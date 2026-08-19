@@ -1,9 +1,13 @@
 """Categoría I del plan de pruebas: dashboard. Integración sobre datos reales."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
-from app.services import dashboard_service
+from app.core.exceptions import ExcelFileNotFoundError
+from app.services import dashboard_service, excel_reader, vigente_service
 from app.services.dashboard_service import (
     calcular_completo,
     calcular_resumen,
@@ -166,7 +170,7 @@ def test_completo_no_envenena_la_cache_si_falla_a_mitad_del_calculo(settings, to
     # vigente_service (donde vive la función original), o no tendría efecto.
     monkeypatch.setattr(dashboard_service, "consultar_vigente", _boom)
     # force_reload=True se salta la lectura de la caché y fuerza el paso por
-    # _calcular_completo_sin_cache -- no hace falta tocar los globales a mano.
+    # _calcular_conjunto_sin_cache -- no hace falta tocar los globales a mano.
     with pytest.raises(ExcelFileNotFoundError):
         calcular_completo(settings, force_reload=True)
     monkeypatch.undo()
@@ -175,6 +179,20 @@ def test_completo_no_envenena_la_cache_si_falla_a_mitad_del_calculo(settings, to
     # vuelve a calcular desde cero con éxito.
     r = calcular_completo(settings, force_reload=True)
     assert r.summary.total_productos == total_productos
+
+
+def _fake_conjunto(total: int):
+    """Conjunto (resumen+detalle) mínimo y COHERENTE: sin errores Campo/Valor,
+    así que el detalle va vacío y las invariantes se cumplen."""
+    from app.models.dashboard import CampoValorDetalle
+
+    return dashboard_service.ConjuntoDashboard(
+        completo=_fake_dashboard(total),
+        detalle=CampoValorDetalle(
+            total_productos_afectados=0, total_incidencias=0,
+            por_tipo={}, productos=[], tipo_filtrado=None,
+        ),
+    )
 
 
 def _fake_dashboard(total: int) -> "DashboardComplete":
@@ -237,9 +255,9 @@ def test_dos_rutas_con_la_misma_huella_de_contenido_no_se_contaminan(tmp_path, m
 
     def _fake_calcular(settings):
         calls["n"] += 1
-        return _fake_dashboard(total=100 if settings is settings_a else 200)
+        return _fake_conjunto(total=100 if settings is settings_a else 200)
 
-    monkeypatch.setattr(dashboard_service, "_calcular_completo_sin_cache", _fake_calcular)
+    monkeypatch.setattr(dashboard_service, "_calcular_conjunto_sin_cache", _fake_calcular)
     dashboard_service.invalidate_cache()
 
     r_a = dashboard_service.calcular_completo(settings_a)
@@ -525,7 +543,7 @@ def test_fallo_de_reconciliacion_conserva_el_ultimo_dato_valido(swr_settings, mo
     def _boom(*_a, **_kw):
         raise ExcelFileNotFoundError("origen inaccesible simulado")
 
-    monkeypatch.setattr(dashboard_service, "_calcular_completo_sin_cache", _boom)
+    monkeypatch.setattr(dashboard_service, "_calcular_conjunto_sin_cache", _boom)
     dashboard_service.solicitar_refresco(swr_settings)
     _esperar_refresco(swr_settings)
     monkeypatch.undo()
@@ -619,10 +637,10 @@ def _contar_accesos(monkeypatch, ruta_objetivo):
 def test_una_construccion_completa_no_toca_el_zk_por_producto(swr_settings, monkeypatch, total_productos):
     """Límite duro: 4 accesos (dos por libro), no uno por producto."""
     _arranque_en_frio()
-    dashboard_service._calcular_completo_sin_cache(swr_settings)  # deja los libros en memoria
+    dashboard_service._calcular_conjunto_sin_cache(swr_settings)  # deja los libros en memoria
 
     contador = _contar_accesos(monkeypatch, swr_settings.ZK_PATH)
-    resultado = dashboard_service._calcular_completo_sin_cache(swr_settings)
+    resultado = dashboard_service._calcular_conjunto_sin_cache(swr_settings).completo
 
     assert resultado.summary.total_productos == total_productos
     assert contador["n"] <= 4, (
@@ -677,3 +695,337 @@ def test_el_resultado_es_identico_producto_por_producto(swr_settings):
         for p, a, f, v in dashboard_service._iter_evaluated_products(swr_settings, None)
     ]
     assert con_cache == sin_cache
+
+
+# --------------------------------------------------------------------------
+# Caché del detalle Campo/Valor (2026-08-19)
+#
+# El detalle sale de la MISMA pasada canónica que el resumen y se guarda con
+# él en un solo archivo: no existe un instante en el que uno sea nuevo y el
+# otro anterior. Antes, `detalle_campo_valor` recorría los 7.577 productos
+# por su cuenta y sin caché -- ~120 s contra el origen productivo.
+# --------------------------------------------------------------------------
+
+def _contar_aperturas(monkeypatch):
+    """Cuenta aperturas reales de libros (XLSM y ZK)."""
+    import openpyxl
+
+    from app.services import excel_reader as _er
+    from app.services import vigente_service as _vs
+
+    contador = {"n": 0, "rutas": []}
+    original = openpyxl.load_workbook
+
+    def contando(*a, **k):
+        contador["n"] += 1
+        contador["rutas"].append(Path(str(a[0])).name if a else "?")
+        return original(*a, **k)
+
+    monkeypatch.setattr(openpyxl, "load_workbook", contando)
+    for modulo in (_er, _vs):
+        if hasattr(modulo, "load_workbook"):
+            monkeypatch.setattr(modulo, "load_workbook", contando)
+    return contador
+
+
+def test_el_detalle_se_sirve_de_cache_sin_abrir_ningun_excel(swr_settings, monkeypatch):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)   # calienta
+    _esperar_refresco(swr_settings)
+
+    contador = _contar_aperturas(monkeypatch)
+    detalle = dashboard_service.detalle_campo_valor(swr_settings)
+
+    assert contador["n"] == 0, "no debe abrir ningun libro; abrio: %s" % contador["rutas"]
+    assert detalle.total_productos_afectados >= 0
+
+
+def test_el_detalle_no_vuelve_a_recorrer_los_productos(swr_settings, monkeypatch):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+
+    llamadas = {"n": 0}
+    original = dashboard_service._iter_evaluated_products
+
+    def contando(*a, **k):
+        llamadas["n"] += 1
+        return original(*a, **k)
+
+    monkeypatch.setattr(dashboard_service, "_iter_evaluated_products", contando)
+    dashboard_service.detalle_campo_valor(swr_settings)
+    assert llamadas["n"] == 0, "con cache valida no debe recorrerse ningun producto"
+
+
+def test_el_indicador_y_los_productos_unicos_del_detalle_coinciden(swr_settings):
+    _arranque_en_frio()
+    completo = dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+    detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+
+    assert completo.summary.productos_con_errores_campo_valor == detalle.total_productos_afectados
+    assert completo.summary.total_incidencias_campo_valor == detalle.total_incidencias
+    claves = [(p.modelo, p.sku, p.excel_row) for p in detalle.productos]
+    assert len(set(claves)) == len(claves), "un producto no puede aparecer dos veces"
+    assert len(claves) == detalle.total_productos_afectados
+
+
+def test_un_producto_conserva_todas_sus_incidencias(swr_settings):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+    detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+
+    for p in detalle.productos:
+        assert p.cantidad_incidencias == len(p.incidencias)
+        assert p.cantidad_incidencias >= 1
+    assert sum(p.cantidad_incidencias for p in detalle.productos) == detalle.total_incidencias
+
+
+def test_los_productos_sin_errores_no_aparecen_en_el_detalle(swr_settings, total_productos):
+    _arranque_en_frio()
+    completo = dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+    detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+
+    assert len(detalle.productos) == completo.summary.productos_pendientes
+    assert completo.summary.productos_completos + len(detalle.productos) == total_productos
+
+
+def test_el_filtro_por_tipo_no_altera_las_cifras_globales(swr_settings):
+    _arranque_en_frio()
+    completo = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+    _esperar_refresco(swr_settings)
+    if not completo.por_tipo:
+        pytest.skip("el origen no tiene errores Campo/Valor")
+
+    tipo = next(iter(completo.por_tipo))
+    filtrado = dashboard_service.detalle_campo_valor(swr_settings, tipo=tipo, limite=2000)
+
+    assert filtrado.total_productos_afectados == completo.total_productos_afectados
+    assert filtrado.total_incidencias == completo.total_incidencias
+    assert filtrado.por_tipo == completo.por_tipo
+    assert filtrado.tipo_filtrado == tipo
+    for p in filtrado.productos:
+        assert all(i.tipo == tipo for i in p.incidencias), "solo se listan las del tipo pedido"
+        assert p.cantidad_incidencias >= len(p.incidencias), "nunca oculta que hay mas"
+
+
+# --- cache invalida ---------------------------------------------------------
+
+def test_cache_sin_detalle_se_descarta(swr_settings):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+
+    archivo = dashboard_service._cache_file(swr_settings)
+    payload = json.loads(archivo.read_text(encoding="utf-8"))
+    del payload["detalle"]
+    archivo.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert dashboard_service._load_persisted(swr_settings) is None
+
+
+def test_cache_con_resumen_y_detalle_incoherentes_se_descarta(swr_settings):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+
+    archivo = dashboard_service._cache_file(swr_settings)
+    payload = json.loads(archivo.read_text(encoding="utf-8"))
+    payload["dashboard"]["summary"]["productos_con_errores_campo_valor"] += 7
+    archivo.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert dashboard_service._load_persisted(swr_settings) is None, \
+        "un resumen que no cuadra con su detalle no debe servirse"
+
+
+def test_cache_con_productos_repetidos_en_el_detalle_se_descarta(swr_settings):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+
+    archivo = dashboard_service._cache_file(swr_settings)
+    payload = json.loads(archivo.read_text(encoding="utf-8"))
+    if not payload["detalle"]["productos"]:
+        pytest.skip("el origen no tiene errores Campo/Valor")
+    primero = payload["detalle"]["productos"][0]
+    payload["detalle"]["productos"].append(dict(primero))
+    payload["detalle"]["total_productos_afectados"] += 1
+    payload["dashboard"]["summary"]["productos_con_errores_campo_valor"] += 1
+    archivo.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert dashboard_service._load_persisted(swr_settings) is None, \
+        "un producto duplicado en el detalle invalida la cache"
+
+
+def test_cache_truncada_se_descarta(swr_settings):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+
+    archivo = dashboard_service._cache_file(swr_settings)
+    texto = archivo.read_text(encoding="utf-8")
+    archivo.write_text(texto[: len(texto) // 2], encoding="utf-8")
+
+    assert dashboard_service._load_persisted(swr_settings) is None
+
+
+def test_cache_con_firma_mal_formada_se_descarta(swr_settings):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+
+    archivo = dashboard_service._cache_file(swr_settings)
+    payload = json.loads(archivo.read_text(encoding="utf-8"))
+    payload["content_key"] = ["solo-una"]
+    archivo.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert dashboard_service._load_persisted(swr_settings) is None
+
+
+def test_una_cache_invalida_no_sustituye_al_conjunto_en_memoria(swr_settings, total_productos):
+    """Rechazar la cache de disco no puede degradar lo que ya hay en memoria."""
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+
+    dashboard_service._cache_file(swr_settings).write_text("{ roto", encoding="utf-8")
+
+    detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+    completo = dashboard_service.calcular_completo_swr(swr_settings)
+    assert completo.summary.total_productos == total_productos
+    assert detalle.total_productos_afectados == completo.summary.productos_con_errores_campo_valor
+
+
+# --- publicacion conjunta y concurrencia ------------------------------------
+
+def test_resumen_y_detalle_se_reinician_juntos_tras_reinicio(swr_settings):
+    _arranque_en_frio()
+    antes_completo = dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+    antes_detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+
+    _arranque_en_frio()   # se pierde la memoria, queda el disco
+    despues_completo = dashboard_service.calcular_completo_swr(swr_settings)
+    despues_detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+
+    assert despues_completo.metadata.persistido is True
+    assert despues_completo.summary.model_dump() == antes_completo.summary.model_dump()
+    assert despues_detalle.model_dump() == antes_detalle.model_dump()
+
+
+def test_el_detalle_nunca_pertenece_a_otra_generacion_que_el_resumen(swr_settings):
+    """Invariante central: se leen por separado pero salen del mismo conjunto."""
+    _arranque_en_frio()
+    for _ in range(5):
+        completo = dashboard_service.calcular_completo_swr(swr_settings)
+        detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+        assert completo.summary.productos_con_errores_campo_valor == detalle.total_productos_afectados
+        assert completo.summary.total_incidencias_campo_valor == detalle.total_incidencias
+    _esperar_refresco(swr_settings)
+
+
+def test_dos_peticiones_simultaneas_al_detalle_son_coherentes(swr_settings):
+    import threading
+
+    _arranque_en_frio()
+    resultados = []
+    errores = []
+
+    def pedir():
+        try:
+            resultados.append(dashboard_service.detalle_campo_valor(swr_settings, limite=2000))
+        except Exception as exc:  # noqa: BLE001
+            errores.append(exc)
+
+    hilos = [threading.Thread(target=pedir) for _ in range(2)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(timeout=180)
+
+    _esperar_refresco(swr_settings)
+    assert not errores, "ninguna peticion debe fallar: %s" % errores
+    assert len(resultados) == 2
+    assert resultados[0].model_dump() == resultados[1].model_dump()
+
+
+def test_complete_y_detalle_simultaneos_durante_la_reconstruccion(swr_settings):
+    import threading
+
+    _arranque_en_frio()
+    salida = {}
+
+    def pedir_completo():
+        salida["completo"] = dashboard_service.calcular_completo_swr(swr_settings)
+
+    def pedir_detalle():
+        salida["detalle"] = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+
+    hilos = [threading.Thread(target=pedir_completo), threading.Thread(target=pedir_detalle)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(timeout=180)
+
+    _esperar_refresco(swr_settings)
+    assert salida["completo"].summary.productos_con_errores_campo_valor == \
+        salida["detalle"].total_productos_afectados
+
+
+def test_un_fallo_antes_de_persistir_conserva_el_conjunto_anterior(swr_settings, monkeypatch):
+    _arranque_en_frio()
+    bueno_completo = dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+    bueno_detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+
+    swr_settings.EXCEL_PATH.touch()
+    excel_reader.invalidate_cache()
+    vigente_service.invalidate_cache()
+
+    def _boom(*_a, **_kw):
+        raise ExcelFileNotFoundError("origen inaccesible simulado")
+
+    monkeypatch.setattr(dashboard_service, "_calcular_conjunto_sin_cache", _boom)
+    dashboard_service.solicitar_refresco(swr_settings)
+    _esperar_refresco(swr_settings)
+    monkeypatch.undo()
+
+    completo = dashboard_service.calcular_completo_swr(swr_settings)
+    detalle = dashboard_service.detalle_campo_valor(swr_settings, limite=2000)
+    assert completo.summary.model_dump() == bueno_completo.summary.model_dump()
+    assert detalle.model_dump() == bueno_detalle.model_dump()
+
+
+def test_un_fallo_al_escribir_el_temporal_no_toca_la_cache_publicada(swr_settings, monkeypatch):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+    archivo = dashboard_service._cache_file(swr_settings)
+    contenido_previo = archivo.read_bytes()
+
+    def _falla_al_escribir(self, *a, **k):
+        raise OSError("disco lleno simulado")
+
+    monkeypatch.setattr(Path, "write_text", _falla_al_escribir)
+    conjunto, _flags = dashboard_service._conjunto_y_flags(
+        swr_settings, force_reload=True, swr=False)
+    monkeypatch.undo()
+
+    assert conjunto.completo.summary.total_productos > 0, "el calculo si debe completarse"
+    assert archivo.read_bytes() == contenido_previo, "la cache publicada no debe alterarse"
+
+
+def test_el_rango_de_parejas_va_de_campo1_a_campo31(swr_settings):
+    """Integridad del rango N:BW sobre el que se calcula todo el detalle."""
+    from openpyxl.utils import get_column_letter
+
+    pares = excel_reader.get_bd_productos_cache(swr_settings).column_map.campo_valor_pairs
+    assert len(pares) == 31
+    assert (pares[0].campo_header, pares[0].valor_header) == ("Campo1", "Valor1")
+    assert (pares[-1].campo_header, pares[-1].valor_header) == ("Campo31", "Valor31")
+    assert get_column_letter(pares[0].campo_col) == "N"
+    assert get_column_letter(pares[-1].valor_col) == "BW"
+    for par in pares:
+        assert par.valor_col == par.campo_col + 1, "Campo y Valor deben ser adyacentes"

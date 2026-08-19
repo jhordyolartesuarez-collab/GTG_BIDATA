@@ -11,6 +11,7 @@ import os
 import threading
 import time
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
@@ -214,12 +215,80 @@ def _fingerprint(mtime: float, size: int) -> str:
     return hashlib.sha256(f"{mtime}:{size}".encode()).hexdigest()[:12]
 
 
-def _calcular_completo_sin_cache(settings: Settings) -> DashboardComplete:
+def _a_producto_con_errores(product: Product, bloqueantes) -> ProductoConErroresCampoValor:
+    """Único sitio donde se construye la entrada de detalle de un producto.
+
+    `bloqueantes` viene siempre de `validation_service.validar_campo_valor`
+    (a través de `avance.errores_bloqueantes`): no hay aquí ninguna segunda
+    definición de qué es un error Campo/Valor.
+    """
+    return ProductoConErroresCampoValor(
+        modelo=str(product.modelo) if product.modelo is not None else "",
+        sku=str(product.sku) if product.sku is not None else "",
+        excel_row=product.excel_row,
+        descripcion=product.descripcion,
+        marca=product.marca,
+        familia=product.familia,
+        l_negocio=product.l_negocio,
+        cantidad_incidencias=len(bloqueantes),
+        tipos=list(dict.fromkeys(i.codigo for i in bloqueantes)),
+        incidencias=[
+            CampoValorIncidencia(
+                tipo=i.codigo, numero_pareja=i.numero_pareja,
+                columna_campo=i.columna_campo, columna_valor=i.columna_valor, mensaje=i.mensaje,
+            )
+            for i in bloqueantes
+        ],
+    )
+
+
+@dataclass
+class ConjuntoDashboard:
+    """Resumen+agrupaciones y detalle Campo/Valor como UNA sola unidad.
+
+    Los dos salen de la MISMA pasada y de la misma firma de origen, se
+    guardan juntos y se sustituyen juntos. Es lo que hace imposible el
+    estado incoherente "resumen nuevo con detalle anterior" (o al revés):
+    no hay dos objetos que publicar por separado, hay uno.
+
+    `detalle` se guarda COMPLETO (todos los productos afectados con todas
+    sus incidencias, sin filtrar ni limitar). El filtro por tipo y el límite
+    se aplican al servir, sobre esta copia ya calculada.
+    """
+    completo: DashboardComplete
+    detalle: CampoValorDetalle
+
+    def coherente(self) -> bool:
+        """Invariantes que ligan resumen y detalle. Una caché que no las
+        cumpla se descarta: es preferible reconstruir a servir dos mitades
+        que no se corresponden."""
+        s = self.completo.summary
+        d = self.detalle
+        if s.productos_con_errores_campo_valor != d.total_productos_afectados:
+            return False
+        if s.total_incidencias_campo_valor != d.total_incidencias:
+            return False
+        if len(d.productos) != d.total_productos_afectados:
+            return False
+        if sum(p.cantidad_incidencias for p in d.productos) != d.total_incidencias:
+            return False
+        # Un producto afectado aparece UNA sola vez.
+        claves = [(p.modelo, p.sku, p.excel_row) for p in d.productos]
+        return len(set(claves)) == len(claves)
+
+
+def _calcular_conjunto_sin_cache(settings: Settings) -> ConjuntoDashboard:
     """Una sola pasada sobre los productos evaluados: antes, resumen +
     4 agrupaciones recorrían `_iter_evaluated_products` (con VLOOKUP de
     VIGENTE por producto) 5 veces de forma independiente -- ~3.7s cada una,
     ~18s en total, causa real de la lentitud observada vía Tailscale Funnel
-    (ver docs/DASHBOARD_REMOTE_OPTIMIZATION.md). Aquí se recorre una vez."""
+    (ver docs/DASHBOARD_REMOTE_OPTIMIZATION.md). Aquí se recorre una vez.
+
+    Desde 2026-08-19 esa misma pasada construye también el detalle
+    Campo/Valor: antes `detalle_campo_valor` volvía a recorrer los 7.577
+    productos por su cuenta y sin caché ninguna, lo que costaba ~120 s
+    contra el origen productivo cada vez que alguien abría el desglose.
+    """
     t0 = time.perf_counter()
 
     # Las dos cachés se resuelven UNA vez para toda la construcción: el
@@ -237,13 +306,20 @@ def _calcular_completo_sin_cache(settings: Settings) -> DashboardComplete:
     grupos: dict[str, dict[str, dict[str, int]]] = {
         attr: defaultdict(lambda: {"total": 0, "completos": 0}) for attr in _AGRUPAR_ATRIBUTOS
     }
+    # Detalle Campo/Valor, construido en esta misma pasada.
+    detalle_productos: list[ProductoConErroresCampoValor] = []
+    por_tipo: dict[str, int] = defaultdict(int)
 
     for product, avance, ft_web, vigente in _iter_evaluated_products(settings, fuentes):
         total += 1
-        tiene_errores = bool(avance.errores_bloqueantes)
+        bloqueantes = avance.errores_bloqueantes
+        tiene_errores = bool(bloqueantes)
         if tiene_errores:
             con_errores += 1
-            total_incidencias += len(avance.errores_bloqueantes)
+            total_incidencias += len(bloqueantes)
+            for incidencia in bloqueantes:
+                por_tipo[incidencia.codigo] += 1
+            detalle_productos.append(_a_producto_con_errores(product, bloqueantes))
         else:
             completos += 1
 
@@ -322,7 +398,7 @@ def _calcular_completo_sin_cache(settings: Settings) -> DashboardComplete:
         zk_cache = get_zk_cache(settings)
     calc_ms = (time.perf_counter() - t0) * 1000
 
-    return DashboardComplete(
+    completo = DashboardComplete(
         summary=summary,
         por_marca=_to_breakdowns("marca"),
         por_familia=_to_breakdowns("familia"),
@@ -336,9 +412,17 @@ def _calcular_completo_sin_cache(settings: Settings) -> DashboardComplete:
             zk_fingerprint=_fingerprint(zk_cache.mtime, zk_cache.size),
         ),
     )
+    detalle = CampoValorDetalle(
+        total_productos_afectados=con_errores,
+        total_incidencias=total_incidencias,
+        por_tipo=dict(sorted(por_tipo.items(), key=lambda kv: -kv[1])),
+        productos=detalle_productos,
+        tipo_filtrado=None,
+    )
+    return ConjuntoDashboard(completo=completo, detalle=detalle)
 
 
-_complete_cache_by_path: dict[str, tuple[DashboardComplete, tuple[str, str]]] = {}
+_complete_cache_by_path: dict[str, tuple[ConjuntoDashboard, tuple[str, str]]] = {}
 _complete_cache_lock = threading.Lock()
 
 # Recálculos en segundo plano en curso, por ruta. Evita que N peticiones
@@ -368,7 +452,10 @@ def _path_key(settings: Settings) -> str:
 # autoritativa: esta caché NUNCA decide nada, solo evita esperar.
 # --------------------------------------------------------------------------
 
-_CACHE_VERSION = 3  # subir invalida los archivos de versiones anteriores
+#: 4 (2026-08-19): el archivo pasa a contener también el detalle Campo/Valor,
+#: para que resumen y detalle se publiquen como una sola unidad coherente.
+#: Subirla invalida los archivos de versiones anteriores.
+_CACHE_VERSION = 4
 
 
 def _cache_file(settings: Settings) -> Path:
@@ -379,11 +466,16 @@ def _cache_file(settings: Settings) -> Path:
     return settings.DATA_DIR / f"dashboard_cache_{clave}.json"
 
 
-def _persist_cache(settings: Settings, resultado: DashboardComplete, content_key: tuple[str, str]) -> None:
+def _persist_cache(settings: Settings, conjunto: ConjuntoDashboard, content_key: tuple[str, str]) -> None:
     """Escritura ATÓMICA: se escribe un temporal en el mismo directorio y se
     renombra con `os.replace()`. Así un fallo a media escritura nunca deja un
     archivo truncado ocupando el lugar del último caché válido -- el rename
-    es atómico dentro del mismo volumen, o no ocurre."""
+    es atómico dentro del mismo volumen, o no ocurre.
+
+    Resumen y detalle viajan en el MISMO archivo y en el mismo rename: no
+    existe ningún instante en el que el disco tenga uno nuevo y el otro
+    anterior. Un fallo antes del rename deja intacta la generación previa.
+    """
     destino = _cache_file(settings)
     try:
         destino.parent.mkdir(parents=True, exist_ok=True)
@@ -391,7 +483,8 @@ def _persist_cache(settings: Settings, resultado: DashboardComplete, content_key
             "version": _CACHE_VERSION,
             "content_key": list(content_key),
             "persisted_at": datetime.now(timezone.utc).isoformat(),
-            "dashboard": resultado.model_dump(mode="json"),
+            "dashboard": conjunto.completo.model_dump(mode="json"),
+            "detalle": conjunto.detalle.model_dump(mode="json"),
         }
         tmp = destino.with_name(destino.name + f".tmp_{os.getpid()}")
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -402,19 +495,28 @@ def _persist_cache(settings: Settings, resultado: DashboardComplete, content_key
         logger.warning("No se pudo persistir la caché del dashboard: %s", exc.__class__.__name__)
 
 
-def _load_persisted(settings: Settings) -> Optional[tuple[DashboardComplete, tuple[str, str]]]:
-    """Devuelve (dashboard, content_key) o None. Un archivo corrupto,
-    truncado o de otra versión se descarta en silencio y se recalcula --
-    jamás sustituye a datos válidos ni propaga una excepción al usuario."""
+def _load_persisted(settings: Settings) -> Optional[tuple[ConjuntoDashboard, tuple[str, str]]]:
+    """Devuelve (conjunto, content_key) o None. Se descarta -- en silencio y
+    sin propagar excepción al usuario -- una caché inexistente, truncada,
+    con JSON inválido, de otra versión, sin detalle, con firma mal formada o
+    INCOHERENTE entre resumen y detalle. Nunca sustituye a datos válidos:
+    quien la pide conserva lo que ya tuviera y se reconstruye."""
     origen = _cache_file(settings)
     try:
         payload = json.loads(origen.read_text(encoding="utf-8"))
         if payload.get("version") != _CACHE_VERSION:
             return None
         content_key = tuple(payload["content_key"])
-        if len(content_key) != 2:
+        if len(content_key) != 2 or not all(isinstance(x, str) for x in content_key):
             return None
-        return DashboardComplete.model_validate(payload["dashboard"]), content_key  # type: ignore[return-value]
+        conjunto = ConjuntoDashboard(
+            completo=DashboardComplete.model_validate(payload["dashboard"]),
+            detalle=CampoValorDetalle.model_validate(payload["detalle"]),
+        )
+        if not conjunto.coherente():
+            logger.warning("Caché persistente del dashboard descartada (resumen y detalle incoherentes)")
+            return None
+        return conjunto, content_key  # type: ignore[return-value]
     except (OSError, ValueError, KeyError, TypeError, ValidationError) as exc:
         logger.warning("Caché persistente del dashboard descartada (%s)", exc.__class__.__name__)
         return None
@@ -439,29 +541,82 @@ def calcular_completo(settings: Settings, force_reload: bool = False) -> Dashboa
     de fondo que `excel_reader` ya corrigió en esta misma fase -- aquí la
     ruta se agrega como primer nivel de clave y la huella de contenido
     sigue decidiendo si esa entrada de ruta sigue vigente."""
+    conjunto, flags = _conjunto_y_flags(settings, force_reload=force_reload, swr=False)
+    return _completo_con_flags(conjunto, flags)
+
+
+#: Flags de `DashboardMetadata` que decide el resolutor, no el cálculo.
+Flags = dict[str, bool]
+
+
+def _completo_con_flags(conjunto: ConjuntoDashboard, flags: Flags) -> DashboardComplete:
+    """Copia SOLO el resumen+agrupaciones y le aplica los metadatos.
+
+    Se copia únicamente esta mitad, no el conjunto entero: el detalle no viaja
+    en esta respuesta y copiarlo aquí sería trabajo puro por petición.
+    """
+    completo = conjunto.completo.model_copy(deep=True)
+    for nombre, valor in flags.items():
+        setattr(completo.metadata, nombre, valor)
+    return completo
+
+
+def _conjunto_y_flags(
+    settings: Settings, force_reload: bool = False, swr: bool = True,
+) -> tuple[ConjuntoDashboard, Flags]:
+    """Resuelve el conjunto vigente y devuelve la instancia **cacheada** junto
+    con los metadatos que le corresponden.
+
+    Devuelve la instancia guardada, SIN copiar: quien la reciba solo debe
+    leerla. Copiar aquí obligaría a duplicar en cada petición también la mitad
+    que el llamador no va a usar -- y el resumen lleva 687 grupos de
+    subfamilia, así que esa copia costaba cientos de milisegundos en el camino
+    del detalle. Cada punto de entrada copia lo suyo y nada más.
+
+    Con `swr=False` no se sirve nada desactualizado: se calcula si hace falta.
+    """
     global _complete_cache_by_path
 
     path_key = _path_key(settings)
     content_key = _content_key(settings)
 
-    existing = _complete_cache_by_path.get(path_key)
-    if not force_reload and existing is not None and existing[1] == content_key:
-        cached = existing[0].model_copy(deep=True)
-        cached.metadata.cached = True
-        return cached
+    if not force_reload:
+        existing = _complete_cache_by_path.get(path_key)
+        if existing is not None and existing[1] == content_key:
+            return existing[0], {"cached": True}
+
+    if swr and not force_reload:
+        anterior = _complete_cache_by_path.get(path_key)
+        persistido = False
+        if anterior is None:
+            cargado = _load_persisted(settings)
+            if cargado is not None:
+                anterior = cargado
+                persistido = True
+                # Se instala en memoria aunque esté desactualizada: es el
+                # "último dato válido" del que hablan los requisitos, y evita
+                # releer el disco en cada petición mientras se revalida.
+                with _complete_cache_lock:
+                    _complete_cache_by_path.setdefault(path_key, cargado)
+        if anterior is not None:
+            solicitar_refresco(settings)
+            return anterior[0], {
+                "cached": True,
+                "stale": anterior[1] != content_key,
+                "actualizando": esta_refrescando(settings),
+                "persistido": persistido,
+            }
 
     with _complete_cache_lock:
         existing = _complete_cache_by_path.get(path_key)
         if not force_reload and existing is not None and existing[1] == content_key:
-            cached = existing[0].model_copy(deep=True)
-            cached.metadata.cached = True
-            return cached
+            return existing[0], {"cached": True}
 
-        result = _calcular_completo_sin_cache(settings)
-        _complete_cache_by_path[path_key] = (result, content_key)
+        resultado = _calcular_conjunto_sin_cache(settings)
+        _complete_cache_by_path[path_key] = (resultado, content_key)
 
-    _persist_cache(settings, result, content_key)
-    return result.model_copy(deep=True)
+    _persist_cache(settings, resultado, content_key)
+    return resultado, {"cached": False}
 
 
 def _content_key(settings: Settings) -> tuple[str, str]:
@@ -500,7 +655,10 @@ def _refrescar_en_segundo_plano(settings: Settings, path_key: str) -> None:
     try:
         t0 = time.perf_counter()
         content_key = _content_key(settings)
-        resultado = _calcular_completo_sin_cache(settings)
+        resultado = _calcular_conjunto_sin_cache(settings)
+        # Publicación en UNA asignación: resumen y detalle nuevos entran a la
+        # vez. Un lector concurrente ve la generación anterior completa o la
+        # nueva completa, nunca una mezcla.
         with _complete_cache_lock:
             _complete_cache_by_path[path_key] = (resultado, content_key)
         _persist_cache(settings, resultado, content_key)
@@ -557,41 +715,8 @@ def calcular_completo_swr(settings: Settings, force_reload: bool = False) -> Das
     `force_reload=True` (botón Reintentar) salta al cálculo síncrono: el
     usuario pidió explícitamente el dato fresco y espera a que llegue.
     """
-    if force_reload:
-        return calcular_completo(settings, force_reload=True)
-
-    path_key = _path_key(settings)
-    content_key = _content_key(settings)
-
-    vigente = _complete_cache_by_path.get(path_key)
-    if vigente is not None and vigente[1] == content_key:
-        cached = vigente[0].model_copy(deep=True)
-        cached.metadata.cached = True
-        return cached
-
-    anterior = vigente
-    persistido = False
-    if anterior is None:
-        cargado = _load_persisted(settings)
-        if cargado is not None:
-            anterior = cargado
-            persistido = True
-            # Se instala en memoria aunque esté desactualizada: es el "último
-            # dato válido" del que hablan los requisitos, y evita releer el
-            # disco en cada petición mientras se revalida.
-            with _complete_cache_lock:
-                _complete_cache_by_path.setdefault(path_key, cargado)
-
-    if anterior is None:
-        return calcular_completo(settings)  # nada que mostrar: toca esperar
-
-    solicitar_refresco(settings)
-    resultado = anterior[0].model_copy(deep=True)
-    resultado.metadata.cached = True
-    resultado.metadata.stale = anterior[1] != content_key
-    resultado.metadata.actualizando = esta_refrescando(settings)
-    resultado.metadata.persistido = persistido
-    return resultado
+    conjunto, flags = _conjunto_y_flags(settings, force_reload=force_reload, swr=True)
+    return _completo_con_flags(conjunto, flags)
 
 
 def detalle_campo_valor(
@@ -606,50 +731,37 @@ def detalle_campo_valor(
 
     `tipo` filtra por código normalizado; el producto se incluye si tiene al
     menos una incidencia de ese tipo, y solo se listan las de ese tipo.
+
+    Desde 2026-08-19 se sirve de la caché: el detalle sale de la misma pasada
+    canónica que el resumen, así que aquí NO se abre ningún Excel ni se
+    recorren de nuevo los productos. Antes esta función hacía su propio
+    recorrido completo y sin caché -- ~120 s contra el origen productivo cada
+    vez que alguien abría el desglose.
+
+    Los totales (`total_productos_afectados`, `total_incidencias`, `por_tipo`)
+    son SIEMPRE los globales, no los del subconjunto filtrado: el filtro
+    afecta a qué productos se listan, nunca a las cifras del indicador.
     """
+    conjunto, _flags = _conjunto_y_flags(settings, swr=True)
+    completo = conjunto.detalle  # instancia cacheada: aquí solo se LEE
+
     productos: list[ProductoConErroresCampoValor] = []
-    por_tipo: dict[str, int] = defaultdict(int)
-    total_incidencias = 0
-    afectados = 0
-
-    for product, avance, _ft_web, _vigente in _iter_evaluated_products(settings):
-        bloqueantes = avance.errores_bloqueantes
-        if not bloqueantes:
+    for producto in completo.productos:
+        if len(productos) >= limite:
+            break
+        mostrar = [i for i in producto.incidencias if tipo is None or i.tipo == tipo]
+        if not mostrar:
             continue
-        afectados += 1
-        for issue in bloqueantes:
-            por_tipo[issue.codigo] += 1
-        total_incidencias += len(bloqueantes)
-
-        mostrar = [i for i in bloqueantes if tipo is None or i.codigo == tipo]
-        if not mostrar or len(productos) >= limite:
-            continue
-
-        productos.append(ProductoConErroresCampoValor(
-            modelo=str(product.modelo) if product.modelo is not None else "",
-            sku=str(product.sku) if product.sku is not None else "",
-            excel_row=product.excel_row,
-            descripcion=product.descripcion,
-            marca=product.marca,
-            familia=product.familia,
-            l_negocio=product.l_negocio,
-            # Cantidad de incidencias del PRODUCTO, no de la selección: el
-            # detalle nunca oculta que un producto tiene más problemas.
-            cantidad_incidencias=len(bloqueantes),
-            tipos=list(dict.fromkeys(i.codigo for i in bloqueantes)),
-            incidencias=[
-                CampoValorIncidencia(
-                    tipo=i.codigo, numero_pareja=i.numero_pareja,
-                    columna_campo=i.columna_campo, columna_valor=i.columna_valor, mensaje=i.mensaje,
-                )
-                for i in mostrar
-            ],
-        ))
+        # `cantidad_incidencias` y `tipos` se conservan del producto entero:
+        # el detalle nunca oculta que un producto tiene más problemas de los
+        # que la selección actual muestra. `model_copy` crea una instancia
+        # nueva, así que nada de lo devuelto comparte estado con la caché.
+        productos.append(producto.model_copy(update={"incidencias": list(mostrar)}, deep=True))
 
     return CampoValorDetalle(
-        total_productos_afectados=afectados,
-        total_incidencias=total_incidencias,
-        por_tipo=dict(sorted(por_tipo.items(), key=lambda kv: -kv[1])),
+        total_productos_afectados=completo.total_productos_afectados,
+        total_incidencias=completo.total_incidencias,
+        por_tipo=dict(completo.por_tipo),
         productos=productos,
         tipo_filtrado=tipo,
     )
