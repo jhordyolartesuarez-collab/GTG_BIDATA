@@ -1,0 +1,61 @@
+# Secretos / entorno
+.env
+.env.local
+*.local
+
+# Respaldos generados por la app (no confundir con los Excel fuente en la raiz)
+backups/*
+!backups/.gitkeep
+
+# Temporales
+temp/*
+!temp/.gitkeep
+*.tmp
+
+# Logs (incluye logs/backend_prod.pid y logs/backend_prod.log de la fase PWA
+# / produccion local, ver docs/LOCAL_PRODUCTION_BUILD.md)
+logs/*
+!logs/.gitkeep
+*.log
+
+# Reportes generados (regenerables via scripts/)
+reports/*.json
+!reports/.gitkeep
+
+# Locks de aplicacion (Etapa 5) -- transitorios, nunca versionables
+locks/*
+!locks/.gitkeep
+
+# Base auxiliar de historial (Etapa 5) -- datos locales, nunca la fuente
+# maestra (esa sigue siendo el Excel); no se versiona
+data/*.sqlite3
+data/*.sqlite3-journal
+!data/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# Node / frontend
+node_modules/
+dist/
+build/
+.next/
+
+# Archivos temporales de Excel (bloqueo al abrir el libro)
+~$*.xlsx
+~$*.xlsm
+~$*.xls
+
+# Credenciales locales
+*.pem
+*.key
+credentials.json
+
+# NOTA: los dos Excel fuente de la raiz (Información de datos técnicos.xlsm,
+# ZK_ORDENAMIENTO.xlsx) NO se ignoran deliberadamente en esta etapa: son la
+# unica fuente oficial de datos y deben permanecer versionables/visibles
+# para quien clone el repo, segun decision documentada en CLAUDE.md.

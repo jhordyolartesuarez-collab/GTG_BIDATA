@@ -1,0 +1,97 @@
+"""Dependencias FastAPI de autenticación/autorización (Etapa 6).
+
+Un solo rol hoy (ADMINISTRADOR). `require_admin` ya existe como dependencia
+separada de `require_authenticated_user` para no tener que reescribir cada
+router cuando se agreguen roles con menos privilegios en el futuro.
+
+Si `AUTH_ENABLED=false` (nunca en producción, solo pensado para depuración
+local puntual), todas las dependencias de este módulo se comportan como si
+hubiera un administrador autenticado -- así el resto del backend no necesita
+ramas condicionales por `AUTH_ENABLED`.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import Depends, Request
+
+from app.core.config import Settings, get_settings
+from app.core.exceptions import AuthorizationError, DeviceNotAuthorizedError, NotAuthenticatedError
+from app.services import auth_service, device_service, history_db
+
+_BYPASS_USER: dict[str, Any] = {"username": "sistema", "role": "ADMINISTRADOR"}
+
+
+def get_current_user(request: Request, settings: Settings = Depends(get_settings)):
+    if not settings.AUTH_ENABLED:
+        return _BYPASS_USER
+    token = request.cookies.get(settings.AUTH_COOKIE_NAME)
+    return auth_service.resolve_session(settings, token)
+
+
+def verify_device(
+    request: Request, user=Depends(get_current_user), settings: Settings = Depends(get_settings),
+) -> None:
+    """El dispositivo se comprueba en CADA petición, no solo al iniciar sesión.
+
+    Sin esto, revocar un dispositivo no surtiría efecto hasta que caducara su
+    sesión, y una sesión emitida antes de la revocación seguiría sirviendo.
+    También es lo que garantiza que una sesión "pendiente" no alcance ningún
+    endpoint protegido.
+
+    Es una dependencia propia (y no código dentro de
+    `require_authenticated_user`) para que las pruebas puedan sustituirla con
+    `dependency_overrides`, igual que ya hacen con `get_current_user` -- si no,
+    cada una de las ~70 pruebas de negocio que simulan un administrador
+    tendría que simular además una cookie de dispositivo aprobado.
+    """
+    if not settings.AUTH_ENABLED:
+        return
+    if user is None:
+        # SIN sesión el resultado correcto es 401 NO_AUTENTICADO, que es lo
+        # que el frontend usa para redirigir a /login. Se deja pasar para que
+        # `require_authenticated_user` lo lance: si esta comprobación fuera
+        # primero, una petición anónima recibiría 403 DISPOSITIVO_NO_AUTORIZADO
+        # y el usuario se quedaría en una pantalla de acceso denegado en vez
+        # de en el formulario de inicio de sesión.
+        return
+    with history_db.session(settings.META_DB_PATH) as conn:
+        autorizado = device_service.verificar_sesion(
+            conn, request.cookies.get(settings.DEVICE_COOKIE_NAME), settings=settings,
+        )
+    if not autorizado:
+        raise DeviceNotAuthorizedError(
+            "Este dispositivo ya no está autorizado. Vuelve a iniciar sesión para solicitar autorización."
+        )
+
+
+def require_authenticated_user(user=Depends(get_current_user), _device=Depends(verify_device)):
+    if user is None:
+        raise NotAuthenticatedError("Se requiere iniciar sesión para acceder a este recurso.")
+    return user
+
+
+def require_admin(user=Depends(require_authenticated_user)):
+    if user["role"] != "ADMINISTRADOR":
+        raise AuthorizationError("Se requiere rol ADMINISTRADOR para acceder a este recurso.")
+    return user
+
+
+def require_device_admin(
+    request: Request, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Administración de dispositivos: solo el administrador y SOLO desde su
+    dispositivo principal (ver device_service.puede_administrar_dispositivos)."""
+    if not settings.AUTH_ENABLED:
+        return user
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = device_service.get_by_token(
+            conn, request.cookies.get(settings.DEVICE_COOKIE_NAME), pepper=settings.SESSION_SECRET,
+        )
+        permitido = device_service.puede_administrar_dispositivos(fila, user["username"], settings)
+    if not permitido:
+        raise AuthorizationError(
+            "La administración de dispositivos solo está disponible para el administrador "
+            "desde su dispositivo principal."
+        )
+    return user

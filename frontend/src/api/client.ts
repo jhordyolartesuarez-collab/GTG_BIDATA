@@ -1,0 +1,133 @@
+// Cliente HTTP centralizado. Nunca se llama a fetch() directamente desde un
+// componente ni se hardcodea la URL base en varios lugares -- todo pasa por
+// aquí (sección 13 del encargo).
+import { emitUnauthenticated } from './authEvents'
+
+// En producción (build de origen único, ver docs/SINGLE_ORIGIN_ARCHITECTURE.md)
+// VITE_API_BASE_URL se deja vacío a propósito (frontend/.env.production) --
+// `|| window.location.origin` (no `??`) resuelve el caso de cadena vacía,
+// no solo undefined, para que la API sea siempre relativa al mismo origen
+// que sirvió el frontend, nunca una URL de desarrollo (127.0.0.1:8000)
+// incrustada en el build. Exportado porque images.ts también construye URLs
+// absolutas (para un <img src>, no vía fetch) -- un solo origen de verdad,
+// nunca un segundo `?? 'http://127.0.0.1:8000'` que repita el mismo bug.
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL || window.location.origin
+
+export class ApiClientError extends Error {
+  readonly status: number
+  readonly codigo: string
+  readonly requestId: string | undefined
+
+  constructor(status: number, codigo: string, mensaje: string, requestId?: string) {
+    super(mensaje)
+    this.name = 'ApiClientError'
+    this.status = status
+    this.codigo = codigo
+    this.requestId = requestId
+  }
+}
+
+/** Emitido cuando el backend responde 401 -- el llamador (ver useAuth) debe
+ * limpiar el estado de sesión del frontend y redirigir a /login. */
+export class NotAuthenticatedError extends ApiClientError {}
+
+/** Emitido cuando el backend responde 403 -- sesión válida, sin permiso. */
+export class ForbiddenError extends ApiClientError {}
+
+interface RequestOptions {
+  // PATCH se añadió con la administración de dispositivos (renombrar).
+  method?: 'GET' | 'POST' | 'PATCH'
+  body?: unknown
+  signal?: AbortSignal
+  // `object` (no `Record<string, ...>`) a propósito: permite pasar
+  // interfaces concretas de parámetros de query (p. ej. `ListarProductosParams`)
+  // sin que TypeScript exija una firma de índice explícita en cada una.
+  query?: object
+}
+
+function buildUrl(path: string, query?: RequestOptions['query']): string {
+  const url = new URL(path, BASE_URL)
+  if (query) {
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== null && value !== '') {
+        url.searchParams.set(key, String(value))
+      }
+    }
+  }
+  return url.toString()
+}
+
+interface ApiEnvelope<T> {
+  success: boolean
+  data: T | null
+  errors: { codigo: string; mensaje: string }[]
+  warnings: string[]
+  metadata: Record<string, unknown>
+  request_id: string
+}
+
+/** Realiza una llamada a la API y devuelve el envoltorio completo
+ * (success/data/errors/warnings/metadata/request_id) -- útil cuando el
+ * llamador necesita `warnings`/`metadata` (p. ej. preview_id). Para el caso
+ * común de "solo quiero `data`", usar `apiRequest`. */
+export async function apiRequestFull<T>(path: string, options: RequestOptions = {}): Promise<ApiEnvelope<T>> {
+  const url = buildUrl(path, options.query)
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: options.method ?? 'GET',
+      credentials: 'include', // envía/recibe la cookie de sesión HttpOnly
+      headers: options.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      signal: options.signal,
+    })
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err
+    throw new ApiClientError(
+      0,
+      'SIN_CONEXION',
+      'No se pudo conectar con el backend. Verifica que esté en ejecución.',
+    )
+  }
+
+  let envelope: ApiEnvelope<T> | null = null
+  try {
+    envelope = (await response.json()) as ApiEnvelope<T>
+  } catch {
+    // respuesta sin cuerpo JSON (poco común) -- se maneja abajo por status_code
+  }
+
+  if (!response.ok) {
+    const codigo = envelope?.errors?.[0]?.codigo ?? `HTTP_${response.status}`
+    const mensaje = envelope?.errors?.[0]?.mensaje ?? `Error ${response.status} del servidor.`
+    if (response.status === 401) {
+      // Distingue "no hay sesión / sesión expirada" (debe limpiar el estado
+      // global y redirigir a /login) de "credenciales incorrectas al hacer
+      // login" o "cuenta bloqueada" (también 401, pero es un error de
+      // FORMULARIO, no de sesión -- no debe disparar un logout global).
+      const esProblemaDeSesion = codigo === 'NO_AUTENTICADO' || codigo === 'SESION_EXPIRADA'
+      if (esProblemaDeSesion) {
+        emitUnauthenticated()
+        throw new NotAuthenticatedError(response.status, codigo, mensaje, envelope?.request_id)
+      }
+      throw new ApiClientError(response.status, codigo, mensaje, envelope?.request_id)
+    }
+    if (response.status === 403)
+      throw new ForbiddenError(response.status, codigo, mensaje, envelope?.request_id)
+    throw new ApiClientError(response.status, codigo, mensaje, envelope?.request_id)
+  }
+
+  if (!envelope) {
+    throw new ApiClientError(
+      response.status,
+      'RESPUESTA_INVALIDA',
+      'El servidor respondió sin un cuerpo válido.',
+    )
+  }
+  return envelope
+}
+
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const envelope = await apiRequestFull<T>(path, options)
+  return envelope.data as T
+}

@@ -1,0 +1,205 @@
+"""App FastAPI de BD_MEJORADA -- Etapa 2, estrictamente de solo lectura.
+
+Ningún router de este backend define POST/PUT/PATCH/DELETE que modifique
+BD_PRODUCTOS. El único POST existente (search-bulk) es búsqueda en memoria.
+"""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import Optional
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app.api.deps import require_admin
+from app.api.routes import (
+    actualizar_data, audit, auth, dashboard, devices, health, history, metadata, products, save, status,
+)
+from app.api.routes import validation as validation_routes
+from app.core.config import ConfigurationError, get_settings
+from app.core.exceptions import DomainError
+from app.core.logging import configure_logging, get_logger
+from app.core.response import error_response
+from app.core.security_headers import install_security_headers
+from app.core.static_frontend import mount_frontend
+
+
+def _warn_if_cors_origins_mix_hosts(settings, logger) -> None:
+    """Detecta al iniciar la combinación que rompió el login real el
+    2026-08-05: si CORS_ORIGINS/FRONTEND_ORIGIN mezclan un hostname
+    ("localhost") con una IP literal ("127.0.0.1"), el navegador los trata
+    como "sites" distintos para SameSite -- la cookie de sesión
+    (AUTH_COOKIE_SAMESITE=lax) se guarda en el login pero no se reenvía en
+    los fetch posteriores si el frontend termina sirviéndose desde el host
+    que no coincide con el de VITE_API_BASE_URL, dando 401 pese a un login
+    exitoso. No bloquea el arranque (podría ser intencional en otro
+    entorno) -- solo advierte con la causa exacta para no repetir el
+    diagnóstico manual."""
+    if not settings.AUTH_ENABLED or settings.AUTH_COOKIE_SAMESITE.lower() != "lax":
+        return
+    hosts = {origin.split("://", 1)[-1].split(":")[0] for origin in settings.cors_origins_list}
+    ip_literal_hosts = {h for h in hosts if h.replace(".", "").isdigit() or h in ("[::1]", "::1")}
+    hostname_hosts = hosts - ip_literal_hosts
+    if ip_literal_hosts and hostname_hosts:
+        logger.warning(
+            "CORS_ORIGINS/FRONTEND_ORIGIN mezcla hostnames (%s) con IPs literales (%s). "
+            "El navegador los trata como sitios distintos para SameSite=lax: si el frontend "
+            "termina sirviéndose desde uno y VITE_API_BASE_URL apunta al otro, la cookie de "
+            "sesión se guarda en el login pero no se reenvía después (401 pese a login exitoso). "
+            "Usa un único host consistente (127.0.0.1 recomendado) para frontend y backend.",
+            sorted(hostname_hosts), sorted(ip_literal_hosts),
+        )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()  # valida configuración; falla rápido y en español si algo falta
+    logger = configure_logging(settings.LOG_DIR, settings.APP_ENV)
+    logger.info(
+        "Backend BD_MEJORADA iniciado (modo solo lectura). APP_ENV=%s EXCEL_PATH=%s ZK_PATH=%s",
+        settings.APP_ENV, settings.EXCEL_PATH, settings.ZK_PATH,
+    )
+    _warn_if_cors_origins_mix_hosts(settings, logger)
+    yield
+    logger.info("Backend BD_MEJORADA detenido.")
+
+
+def docs_kwargs(enabled: bool) -> dict[str, Optional[str]]:
+    """Decisión pura de qué URLs de documentación registrar (sección 21 del
+    encargo) -- extraída como función para poder probarla sin reconstruir el
+    `app` global (que se construye una sola vez, al importar este módulo)."""
+    return {
+        "docs_url": "/docs" if enabled else None,
+        "redoc_url": "/redoc" if enabled else None,
+        "openapi_url": "/openapi.json" if enabled else None,
+    }
+
+
+try:
+    _docs_enabled = get_settings().API_DOCS_ENABLED
+except ConfigurationError:
+    _docs_enabled = True
+
+app = FastAPI(
+    title="BD_MEJORADA API",
+    description="Backend de solo lectura sobre BD_PRODUCTOS (Información de datos técnicos.xlsm) "
+    "y VIGENTE (ZK_ORDENAMIENTO.xlsx). Etapa 2 -- sin endpoints de escritura.",
+    version="0.2.0",
+    lifespan=lifespan,
+    **docs_kwargs(_docs_enabled),
+)
+
+try:
+    _cors_origins = get_settings().cors_origins_list
+except ConfigurationError:
+    _cors_origins = []
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=True,
+    # PATCH se añadió con la administración de dispositivos (renombrar).
+    allow_methods=["GET", "POST", "PATCH"],
+    allow_headers=["*"],
+)
+
+try:
+    _allowed_hosts = get_settings().allowed_hosts_list
+except ConfigurationError:
+    _allowed_hosts = ["127.0.0.1", "localhost"]
+
+# Rechaza cualquier Host que no esté en la lista (sección 15 del encargo).
+# Middleware de Starlette, sin dependencia nueva. La lista real -- que
+# incluye el hostname público de Funnel cuando corresponde -- la fija
+# ALLOWED_HOSTS en el entorno del proceso (ver scripts remotos), nunca un
+# valor fijo aquí.
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
+
+install_security_headers(app)
+
+
+@app.exception_handler(DomainError)
+async def domain_error_handler(request: Request, exc: DomainError):
+    get_logger().warning("Error de dominio en %s: [%s] %s", request.url.path, exc.codigo, exc.mensaje)
+    response = JSONResponse(status_code=exc.status_code, content=error_response(exc.codigo, exc.mensaje))
+    retry_after = getattr(exc, "retry_after_seconds", None)
+    if retry_after is not None:
+        response.headers["Retry-After"] = str(retry_after)
+    return response
+
+
+@app.exception_handler(ConfigurationError)
+async def configuration_error_handler(request: Request, exc: ConfigurationError):
+    get_logger().error("Error de configuración en %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=503, content=error_response("ERROR_CONFIGURACION", str(exc)))
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    detalles = "; ".join(f"{'.'.join(str(x) for x in e['loc'])}: {e['msg']}" for e in exc.errors())
+    return JSONResponse(
+        status_code=422,
+        content=error_response("ENTRADA_INVALIDA", f"Datos de entrada inválidos: {detalles}"),
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    get_logger().exception("Error no controlado en %s", request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content=error_response("ERROR_INTERNO", "Ocurrió un error interno. Revisa los logs del backend."),
+    )
+
+
+# Etapa 6: autenticación real. Únicos routers/rutas públicos: "/" (ping
+# mínimo, arriba), dentro de auth.router -- POST /login, GET /status
+# (ambos sin Depends(require_admin); ver app/api/routes/auth.py) -- y, desde
+# la fase PWA, health.public_router (/api/health/live, /api/health/ready:
+# solo booleanos, para un monitor externo sin sesión). Todo lo demás --
+# incluida la salud DETALLADA (hashes/rutas, /api/health) y los metadatos
+# del libro -- requiere sesión de administrador (sección 10 del encargo:
+# nunca exponer rutas locales completas ni hashes a un usuario no autenticado).
+app.include_router(auth.router)
+# Las rutas de dispositivos traen su propia dependencia
+# (`require_device_admin`), más estricta que `require_admin`.
+app.include_router(devices.router)
+app.include_router(health.public_router)
+app.include_router(health.router, dependencies=[Depends(require_admin)])
+app.include_router(metadata.router, dependencies=[Depends(require_admin)])
+app.include_router(products.router, dependencies=[Depends(require_admin)])
+app.include_router(validation_routes.router, dependencies=[Depends(require_admin)])
+app.include_router(dashboard.router, dependencies=[Depends(require_admin)])
+app.include_router(audit.router, dependencies=[Depends(require_admin)])
+app.include_router(actualizar_data.router, dependencies=[Depends(require_admin)])
+app.include_router(save.router, dependencies=[Depends(require_admin)])
+app.include_router(history.router, dependencies=[Depends(require_admin)])
+app.include_router(status.router, dependencies=[Depends(require_admin)])
+
+
+@app.get("/")
+def root(settings=Depends(get_settings)):
+    # Un solo origen (sección 15 del encargo): si hay un build de producción
+    # del frontend, "/" sirve su index.html (el shell de la SPA) -- nunca el
+    # ping JSON, que solo tiene sentido en modo API-only (desarrollo con Vite
+    # dev server aparte, sin frontend/dist). No usa el catch-all de más abajo
+    # porque "/" ya está registrado aquí primero (Starlette lo resolvería
+    # contra esta ruta de todas formas); se replica el mismo criterio.
+    index_path = settings.FRONTEND_DIST_DIR / "index.html"
+    if index_path.is_file():
+        return FileResponse(index_path, headers={"Cache-Control": "no-cache"})
+    return {"servicio": "BD_MEJORADA API", "modo": "solo_lectura", "documentacion": "/docs"}
+
+
+# Registrado AL FINAL a propósito: el catch-all de esta función solo debe
+# recibir una petición cuando ninguna ruta de arriba (routers /api/*, "/",
+# /docs, /redoc, /openapi.json) ya la resolvió. Ver
+# docs/SINGLE_ORIGIN_ARCHITECTURE.md. Si la configuración no carga (mismo
+# caso ya tolerado arriba para CORS/docs), simplemente no se sirve frontend.
+try:
+    mount_frontend(app, get_settings())
+except ConfigurationError:
+    pass
