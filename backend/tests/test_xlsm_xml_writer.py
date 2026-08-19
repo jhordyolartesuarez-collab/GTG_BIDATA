@@ -451,6 +451,31 @@ def test_original_nunca_se_modifica(settings, source_copy, tmp_path, zk_fixture_
     assert integrity_service.compute_sha256(settings.EXCEL_PATH) == hash_antes
 
 
+def test_append_no_deja_referencias_colgantes_ni_toca_el_vba(source_copy, tmp_path, zk_fixture_valido):
+    """Regresión del defecto de producción del 2026-08-19.
+
+    Al agregar filas el escritor elimina `xl/calcChain.xml`. Durante 12 días
+    eliminó SOLO la parte, dejando su `<Override>` en `[Content_Types].xml` y
+    su `<Relationship>` en `xl/_rels/workbook.xml.rels`. El paquete resultante
+    seguía abriéndose en Excel, pero Power Query lo rechazaba entero con
+    "[DataFormat.Error] No se puede reconocer la entrada como documento de
+    Excel válido", confirmado a mano contra dos sondas idénticas salvo por
+    esas dos referencias.
+    """
+    from app.utils import xlsx_package
+
+    modelo = f"ZZZ-PYTEST-OPC-{uuid.uuid4().hex[:8]}"
+    plan = XmlWritePlan(**_plan(source_copy, tmp_path, mode="APPEND_ROWS",
+                                rows_to_append=[_row_valida(modelo, "555007")]))
+    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=zk_fixture_valido(modelo))
+    salida = Path(result.manifest.output_path)
+
+    assert "xl/calcChain.xml" not in xlsx_package.list_entries(salida)
+    assert xlsx_package.referencias_colgantes(salida) == []
+    assert (xlsx_package.read_entry(salida, "xl/vbaProject.bin")
+            == xlsx_package.read_entry(source_copy, "xl/vbaProject.bin"))
+
+
 # --------------------------------------------------------------------------
 # Celdas calculadas AUSENTES (defecto real de producción, 2026-08-13)
 # --------------------------------------------------------------------------

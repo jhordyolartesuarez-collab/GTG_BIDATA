@@ -59,7 +59,7 @@ Reutiliza sin duplicar: `column_mapping`, `editable_columns`, `validation_servic
 - `spans="1:90"` en la fila de encabezado y en el 97.5% de las filas de datos (7,379/7,571); un bloque final de ~192 filas (hacia el final del archivo, con `spans="1:93"`) no sigue el mismo patrón — un remanente histórico de ediciones, no introducido por este escritor.
 - `xl/tables/table1.xml`: `name="data"`, `ref="A1:CL7572"` (90 columnas, A:CL — **no** incluye CM:CN:CO, coincide exactamente con la regla de negocio), `<autoFilter ref="A1:CL7572"/>` interno a la tabla (no hay `autoFilter` a nivel de hoja).
 - `xl/workbook.xml` tiene 2 nombres `_xlnm._FilterDatabase` (uno para BD_PRODUCTOS, `$A$1:$CL$7572`; otro para AUX_DASHBOARD) + `Tabla1` (vínculo externo roto, ya documentado en la Etapa 1). Al agregar una fila, el escritor actualiza **solo** el de BD_PRODUCTOS (pertenece directamente a la hoja editada, no es una hoja auxiliar) — el de AUX_DASHBOARD y `Tabla1` quedan intactos, según la instrucción de no tocar hojas auxiliares en esta etapa.
-- `xl/calcChain.xml` presente: 235,822 entradas. Confirmado en la Etapa 3 que su ausencia total es benigna (Excel la regenera al abrir) — ver política en sección 14.
+- `xl/calcChain.xml` presente: 235,822 entradas. Su ausencia es benigna **solo si se eliminan también sus dos referencias** (`Override` en `[Content_Types].xml` y `Relationship` en `xl/_rels/workbook.xml.rels`); eliminar únicamente la parte rompe el paquete para Power Query — ver política corregida en sección 14.
 
 ## 6. Representación de cadenas y tipos (investigación con evidencia real)
 
@@ -120,7 +120,20 @@ No se tocan `tableColumns` (agregar filas no agrega columnas) ni ninguna hoja au
 
 ## 14. Estrategia para `calcChain.xml`
 
-Sin cambios respecto al diseño original: preservado **byte a byte, sin tocar**, en toda operación UPDATE/CLEAR (ninguna fórmula nueva aparece — de hecho, ahora se **eliminan** fórmulas existentes de las filas tocadas, lo cual tampoco invalida la cadena: una entrada de `calcChain.xml` que apunta a una celda que ya no tiene fórmula es, en el peor caso, ignorada por Excel al recalcular, nunca un error). **Eliminado por completo** del paquete de salida cuando se agregan filas (APPEND/MIXED con altas) — mismo criterio que antes, respaldado por el hallazgo de la Etapa 3 de que su ausencia total es benigna.
+Preservado **byte a byte, sin tocar**, en toda operación UPDATE/CLEAR (ninguna fórmula nueva aparece — de hecho, ahora se **eliminan** fórmulas existentes de las filas tocadas, lo cual tampoco invalida la cadena: una entrada de `calcChain.xml` que apunta a una celda que ya no tiene fórmula es, en el peor caso, ignorada por Excel al recalcular, nunca un error). **Eliminado por completo** del paquete de salida cuando se agregan filas (APPEND/MIXED con altas).
+
+> **Corrección del 2026-08-19 — la afirmación original de esta sección era incompleta y causó una incidencia en producción.**
+>
+> Esta sección decía que "su ausencia total es benigna", respaldándose en el hallazgo de la Etapa 3. Ese hallazgo venía de `openpyxl.save()`, que al perder `calcChain.xml` **también reescribe** `[Content_Types].xml` y los `.rels`, de modo que nunca dejaba referencias colgantes. El escritor quirúrgico no reescribe esas partes: eliminaba solo la entrada del ZIP y dejaba intactas sus dos referencias:
+>
+> 1. `<Override PartName="/xl/calcChain.xml"/>` en `[Content_Types].xml`;
+> 2. `<Relationship Id="rId7" Type=".../calcChain" Target="calcChain.xml"/>` en `xl/_rels/workbook.xml.rels`.
+>
+> Excel tolera ese paquete y lo abre sin avisar. **Power Query no**: rechaza el libro entero antes de poder elegir hoja, con `[DataFormat.Error] No se puede reconocer la entrada como documento de Excel válido. Detalles: Binary`. El defecto quedó latente 12 días (los paquetes de origen ya no traían `calcChain.xml`, así que no había nada que eliminar) y se disparó el 2026-08-19, cuando un guardado manual con Excel reintrodujo la parte y la siguiente alta por GTG.BIDATA la eliminó dejando las referencias.
+>
+> Confirmado a mano contra dos sondas idénticas salvo por esas dos referencias: la sonda con referencias colgantes reproduce el error; la sonda sin ellas abre correctamente en Power Query.
+>
+> **Regla vigente, general y no específica de `calcChain.xml`:** tras aplicar `replacements` y `removals`, ningún `Override` ni relación interna puede apuntar fuera del conjunto final de partes. Se implementa una sola vez, en `app/utils/xlsx_package.build_package_with_replacements()`, que además elimina en cascada el `.rels` propio de cada parte eliminada, sanea las referencias colgantes que ya vinieran del origen, y **falla en vez de publicar** si el resultado quedara incoherente. Regresión cubierta por `backend/tests/test_xlsx_package.py` y por `test_append_no_deja_referencias_colgantes_ni_toca_el_vba`.
 
 ## 15. Pruebas ejecutadas
 

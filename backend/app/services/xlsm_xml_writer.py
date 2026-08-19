@@ -352,12 +352,18 @@ def write_plan(plan: XmlWritePlan, *, allowed_output_dir: Path, zk_path: Path,
         removals.add("xl/calcChain.xml")  # ver docs/XML_WRITER_PROTOTYPE.md sección 14
 
     allowed_output_dir.mkdir(parents=True, exist_ok=True)
-    xlsx_package.build_package_with_replacements(plan.source_path, output_resolved, replacements, removals)
+    # `ajustadas` son las entradas que el ensamblador tocó para mantener la
+    # coherencia OPC al eliminar partes (Overrides y Relationships colgantes).
+    # Cuentan como modificadas en el manifiesto, no como intactas.
+    ajustadas = xlsx_package.build_package_with_replacements(
+        plan.source_path, output_resolved, replacements, removals
+    )
+    components_modified |= ajustadas
 
     output_hash = compute_sha256(output_resolved)
     with zipfile.ZipFile(plan.source_path) as zf:
         total_entries_source = len(zf.namelist())
-    components_unchanged = total_entries_source - len(components_modified) - len(removals)
+    components_unchanged = total_entries_source - len(components_modified | removals)
 
     manifest = WriteManifest(
         test_id=test_id,
