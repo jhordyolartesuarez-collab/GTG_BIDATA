@@ -19,6 +19,7 @@ from app.models.audit import AuditPreviewRequest
 from app.services import actualizar_data_service as ads
 from app.services import audit_service, excel_reader, preview_service, safe_save_service
 from app.services import vigente_service, zk_consulta_service
+from app.utils import xlsx_package
 from tests.test_zk_consulta_service import build_zk
 
 BD_HEADERS_BASE = [
@@ -442,9 +443,23 @@ def test_zk_cambiado_tras_el_analisis_bloquea(sintetico):
 
 @pytest.fixture
 def copia_real(settings, tmp_path):
-    """Copia AISLADA del XLSM real. Nunca se escribe sobre el original."""
+    """Copia AISLADA y SANEADA del XLSM real. Nunca se escribe sobre el original.
+
+    El paquete se reensambla al copiarlo para que el origen de la prueba sea
+    siempre un OPC coherente y con la forma textual que Power Query acepta,
+    sea cual sea el estado de producción en ese momento. Sin este saneo la
+    prueba mide el estado del archivo productivo en vez del comportamiento
+    del código: el 2026-08-19 producción quedó con `<ns0:Types>` y eso hacía
+    fallar la aserción de "solo cambia sheet1.xml", porque el escritor
+    corregía además esa forma -- correctamente.
+    """
+    crudo = tmp_path / "crudo.xlsm"
     dest = tmp_path / "copia.xlsm"
-    shutil.copy2(settings.EXCEL_PATH, dest)
+    shutil.copy2(settings.EXCEL_PATH, crudo)
+    xlsx_package.build_package_with_replacements(crudo, dest, {})
+    assert xlsx_package.referencias_colgantes(dest) == []
+    assert xlsx_package.incompatibilidades_de_forma(dest) == []
+    crudo.unlink()
     zk_dest = tmp_path / "zk.xlsx"
     shutil.copy2(settings.ZK_PATH, zk_dest)
     return settings.model_copy(update={
@@ -508,6 +523,65 @@ def test_commit_escribe_solo_las_celdas_seleccionadas_y_conserva_el_vba(copia_re
         distintas = [n for n in zb.namelist() if zb.read(n) != zc.read(n)]
         assert distintas == ["xl/worksheets/sheet1.xml"]
         assert zb.read("xl/vbaProject.bin") == zc.read("xl/vbaProject.bin")
+
+
+@pytest.fixture
+def copia_prefijada(copia_real, tmp_path):
+    """La misma copia aislada, con `[Content_Types].xml` en la forma
+    `<ns0:Types xmlns:ns0="...">` en que quedó el XLSM productivo el
+    2026-08-19 tras reserializarlo con ElementTree."""
+    origen = copia_real.EXCEL_PATH
+    with zipfile.ZipFile(origen) as z:
+        entradas = {n: z.read(n) for n in z.namelist()}
+        infos = {i.filename: i for i in z.infolist()}
+    ct = entradas["[Content_Types].xml"]
+    entradas["[Content_Types].xml"] = (
+        ct.replace(b"<Types xmlns=", b"<ns0:Types xmlns:ns0=")
+        .replace(b"<Default", b"<ns0:Default")
+        .replace(b"<Override", b"<ns0:Override")
+        .replace(b"</Types>", b"</ns0:Types>")
+    )
+    with zipfile.ZipFile(origen, "w", zipfile.ZIP_DEFLATED) as z:
+        for nombre, data in entradas.items():
+            info = zipfile.ZipInfo(nombre, date_time=infos[nombre].date_time)
+            info.compress_type = infos[nombre].compress_type
+            z.writestr(info, data)
+    assert xlsx_package.incompatibilidades_de_forma(origen)
+    return copia_real
+
+
+def test_commit_sobre_origen_con_ns0_corrige_ademas_content_types(copia_prefijada):
+    """Regresión de la segunda incidencia del 2026-08-19.
+
+    Si el origen trae `<ns0:Types>` -- XML válido, aceptado por ElementTree y
+    por System.IO.Packaging, pero rechazado por Power Query con "No se
+    encuentra la etiqueta Types requerida" -- el escritor debe corregir esa
+    forma ADEMÁS de escribir la celda. Es el único caso en que
+    `[Content_Types].xml` cambia legítimamente en un UPDATE, y el VBA sigue
+    intacto byte a byte.
+    """
+    a = ads.analizar(copia_prefijada, usuario="pytest")
+    objetivo = next(p for p in a.productos if any(c.campo == "descripcion" and c.seleccionable for c in p.campos))
+    seleccion = [SeleccionProducto(clave=objetivo.clave, campos=["descripcion"])]
+    preview_id, _aud, _celdas = _preview_desde_seleccion(copia_prefijada, seleccion)
+
+    result = safe_save_service.execute(
+        copia_prefijada, preview_id, source_path=copia_prefijada.EXCEL_PATH,
+        user="pytest", dry_run=False, allow_replace=True,
+    )
+    assert result.status == "COMPLETED"
+
+    backup = copia_prefijada.BACKUP_DIR / result.data["backup_path"].split("\\")[-1]
+    with zipfile.ZipFile(backup) as zb, zipfile.ZipFile(copia_prefijada.EXCEL_PATH) as zc:
+        assert set(zb.namelist()) == set(zc.namelist())
+        distintas = sorted(n for n in zb.namelist() if zb.read(n) != zc.read(n))
+        assert distintas == ["[Content_Types].xml", "xl/worksheets/sheet1.xml"]
+        assert zb.read("xl/vbaProject.bin") == zc.read("xl/vbaProject.bin")
+        assert b"ns0:" in zb.read("[Content_Types].xml"), "el respaldo conserva el origen tal cual"
+        ct = zc.read("[Content_Types].xml")
+        assert b"ns0:" not in ct
+        assert ct[ct.find(b"?>") + 2:].lstrip().startswith(b"<Types")
+    assert xlsx_package.incompatibilidades_de_forma(copia_prefijada.EXCEL_PATH) == []
 
 
 

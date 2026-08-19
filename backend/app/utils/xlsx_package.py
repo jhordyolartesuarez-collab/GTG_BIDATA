@@ -27,15 +27,26 @@ en OPC.
 
 Como la regla mira el resultado y no la operación, también sanea las
 referencias colgantes que YA vinieran en el paquete origen, en vez de
-propagarlas. `build_package_with_replacements()` verifica el resultado
-antes de darlo por bueno: si quedara cualquier referencia colgante, falla
-en vez de publicar un paquete corrupto.
+propagarlas.
+
+La limpieza se hace **cortando bytes**, nunca reserializando. Reserializar
+con `ElementTree` produce XML válido pero de otra FORMA: mueve la raíz a un
+prefijo (`<ns0:Types xmlns:ns0="...">` en vez de `<Types xmlns="...">`).
+Power Query lo rechaza con "No se encuentra la etiqueta Types requerida,
+línea 2, posición 2", aunque `ElementTree` y `System.IO.Packaging` lo
+acepten sin queja. Esa fue la segunda incidencia del 2026-08-19.
+
+`build_package_with_replacements()` verifica el resultado antes de darlo
+por bueno, en los dos ejes: `referencias_colgantes()` (coherencia) e
+`incompatibilidades_de_forma()` (forma textual que Power Query exige). Si
+falla cualquiera de los dos, no publica el paquete.
 
 openpyxl no se usa aquí en absoluto -- ni para leer ni para escribir.
 """
 from __future__ import annotations
 
 import posixpath
+import re
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -43,10 +54,15 @@ from pathlib import Path
 CONTENT_TYPES = "[Content_Types].xml"
 _CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 _REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
-_XML_DECL = b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'
 
-ET.register_namespace("", _CT_NS)
-ET.register_namespace("", _REL_NS)
+# Nodos vacíos `<Override .../>` y `<Relationship .../>`, con prefijo opcional
+# y valores de atributo entrecomillados (que pueden contener `>`).
+_NODO = re.compile(
+    rb"<(?:[A-Za-z_][\w.\-]*:)?(?P<tag>Override|Relationship)"
+    rb"(?P<attrs>(?:\s+[A-Za-z_][\w.\-:]*\s*=\s*(?:\"[^\"]*\"|'[^']*'))*)"
+    rb"\s*/>"
+)
+_ATRIBUTO = re.compile(rb"([A-Za-z_][\w.\-:]*)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')")
 
 
 class PackageError(RuntimeError):
@@ -82,24 +98,51 @@ def resolve_target(rels_name: str, target: str) -> str:
 # Limpieza de referencias a partes eliminadas
 # --------------------------------------------------------------------------
 
-def _serializar(root: ET.Element) -> bytes:
-    return _XML_DECL + ET.tostring(root, encoding="utf-8", xml_declaration=False)
+def _atributos(attrs: bytes) -> dict[str, str]:
+    return {
+        m.group(1).decode("utf-8"):
+            (m.group(2) if m.group(2) is not None else m.group(3)).decode("utf-8")
+        for m in _ATRIBUTO.finditer(attrs)
+    }
+
+
+def _quitar_nodos(data: bytes, tag: bytes, sobra) -> bytes:
+    """Elimina nodos `tag` CORTANDO BYTES, sin reserializar el documento.
+
+    Reserializar con `ElementTree` produce XML válido pero de otra FORMA:
+    mueve la raíz a un prefijo (`<ns0:Types xmlns:ns0="...">`). Power Query
+    lo rechaza con "No se encuentra la etiqueta Types requerida, línea 2,
+    posición 2" aunque `ElementTree` y `System.IO.Packaging` lo acepten.
+    Ver docs/XML_WRITER_PROTOTYPE.md sección 14. Por eso aquí solo se
+    recortan los tramos de bytes de los nodos que sobran: todo lo demás --
+    declaración XML, saltos de línea, raíz, namespace por defecto, orden y
+    comillas de los atributos -- sale idéntico al origen.
+
+    `sobra(attrs) -> bool` decide, sobre los atributos ya parseados.
+    """
+    recortes = [
+        (m.start(), m.end())
+        for m in _NODO.finditer(data)
+        if m.group("tag") == tag and sobra(_atributos(m.group("attrs")))
+    ]
+    if not recortes:
+        return data
+    trozos, anterior = [], 0
+    for inicio, fin in recortes:
+        trozos.append(data[anterior:inicio])
+        anterior = fin
+    trozos.append(data[anterior:])
+    nuevo = b"".join(trozos)
+    ET.fromstring(nuevo)  # el recorte no puede dejar XML mal formado
+    return nuevo
 
 
 def _limpiar_content_types(data: bytes, partes_finales: set[str]) -> bytes:
     """Quita los `<Override>` cuyo PartName no está en el paquete final."""
-    root = ET.fromstring(data)
-    sobran = [
-        e
-        for e in root
-        if e.tag == f"{{{_CT_NS}}}Override"
-        and (e.get("PartName") or "").lstrip("/") not in partes_finales
-    ]
-    if not sobran:
-        return data
-    for e in sobran:
-        root.remove(e)
-    return _serializar(root)
+    return _quitar_nodos(
+        data, b"Override",
+        lambda a: a.get("PartName", "").lstrip("/") not in partes_finales,
+    )
 
 
 def _limpiar_relaciones(data: bytes, rels_name: str, partes_finales: set[str]) -> bytes:
@@ -108,18 +151,73 @@ def _limpiar_relaciones(data: bytes, rels_name: str, partes_finales: set[str]) -
     Las relaciones `TargetMode="External"` (hipervínculos, vínculos a otros
     libros) no apuntan a partes del paquete y nunca se tocan.
     """
-    root = ET.fromstring(data)
-    sobran = [
-        e
-        for e in root
-        if e.get("TargetMode") != "External"
-        and resolve_target(rels_name, e.get("Target") or "") not in partes_finales
-    ]
-    if not sobran:
+    return _quitar_nodos(
+        data, b"Relationship",
+        lambda a: a.get("TargetMode") != "External"
+        and resolve_target(rels_name, a.get("Target", "")) not in partes_finales,
+    )
+
+
+def _quitar_prefijo_opc(data: bytes, ns: str) -> bytes:
+    """Devuelve el documento con el namespace OPC como namespace POR DEFECTO.
+
+    Sanea la forma `<ns0:Types xmlns:ns0="...">` -- XML válido, aceptado por
+    `ElementTree` y por `System.IO.Packaging`, pero rechazado por Power Query
+    con "No se encuentra la etiqueta Types requerida". Es una traducción
+    textual del prefijo: no reserializa nada más.
+    """
+    ns_b = ns.encode("utf-8")
+    m = re.search(rb'xmlns:([A-Za-z_][\w.\-]*)\s*=\s*"' + re.escape(ns_b) + rb'"', data)
+    if m is None:
         return data
-    for e in sobran:
-        root.remove(e)
-    return _serializar(root)
+    prefijo = m.group(1)
+    nuevo = (
+        data.replace(m.group(0), b'xmlns="' + ns_b + b'"')
+        .replace(b"<" + prefijo + b":", b"<")
+        .replace(b"</" + prefijo + b":", b"</")
+    )
+    # El cambio de prefijo no puede alterar el arbol: ambas formas normalizan igual.
+    if ET.tostring(ET.fromstring(nuevo)) != ET.tostring(ET.fromstring(data)):
+        raise PackageError(
+            f"Quitar el prefijo del namespace {ns} habria cambiado el contenido -- se aborta."
+        )
+    return nuevo
+
+
+def incompatibilidades_de_forma(path: Path) -> list[str]:
+    """Formas que Power Query rechaza aunque el XML sea válido y el paquete
+    coherente.
+
+    Power Query exige la raíz de `[Content_Types].xml` literalmente como
+    `<Types xmlns="...content-types">` y la de cada `.rels` como
+    `<Relationships xmlns="...relationships">`. Con la raíz en un prefijo
+    falla con "No se encuentra la etiqueta Types requerida". Ni
+    `ElementTree` ni `System.IO.Packaging` detectan esto: ambos aceptan la
+    forma con prefijo. Por eso la comprobación es TEXTUAL, sobre los bytes.
+    """
+    fallos: list[str] = []
+    esperado = {CONTENT_TYPES: (b"<Types", _CT_NS)}
+    with zipfile.ZipFile(path) as z:
+        nombres = z.namelist()
+        for nombre in nombres:
+            if nombre == CONTENT_TYPES:
+                raiz, ns = esperado[CONTENT_TYPES]
+            elif nombre.endswith(".rels"):
+                raiz, ns = b"<Relationships", _REL_NS
+            else:
+                continue
+            data = z.read(nombre)
+            cuerpo = data[data.find(b"?>") + 2:].lstrip()
+            if not cuerpo.startswith(raiz):
+                fallos.append(
+                    f"{nombre}: la raiz debe empezar por {raiz.decode()}, empieza por "
+                    f"{cuerpo[:40].decode('utf-8', 'replace')!r}"
+                )
+                continue
+            etiqueta = cuerpo[: cuerpo.find(b">") + 1]
+            if f'xmlns="{ns}"'.encode("utf-8") not in etiqueta:
+                fallos.append(f"{nombre}: la raiz no declara el namespace OPC por defecto: {etiqueta[:120]!r}")
+    return fallos
 
 
 def referencias_colgantes(path: Path) -> list[str]:
@@ -217,9 +315,11 @@ def build_package_with_replacements(
                 else:
                     data = src.read(info.filename)
                 if info.filename == CONTENT_TYPES:
-                    limpio = _limpiar_content_types(data, partes_finales)
+                    limpio = _quitar_prefijo_opc(_limpiar_content_types(data, partes_finales), _CT_NS)
                 elif info.filename.endswith(".rels"):
-                    limpio = _limpiar_relaciones(data, info.filename, partes_finales)
+                    limpio = _quitar_prefijo_opc(
+                        _limpiar_relaciones(data, info.filename, partes_finales), _REL_NS
+                    )
                 else:
                     limpio = data
                 if limpio != data:
@@ -242,6 +342,11 @@ def build_package_with_replacements(
         raise PackageError(
             "El paquete generado dejaría referencias colgantes (Power Query lo rechazaría): "
             + "; ".join(colgantes)
+        )
+    de_forma = incompatibilidades_de_forma(output_path)
+    if de_forma:
+        raise PackageError(
+            "El paquete generado tiene una forma que Power Query rechaza: " + "; ".join(de_forma)
         )
     return ajustadas
 

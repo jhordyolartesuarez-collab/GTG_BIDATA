@@ -24,9 +24,20 @@ pipeline que `migrar_xlsm_una_hoja.py`: `production_path_guard` ->
 nunca llama `openpyxl.save()`, nunca toca `ZK_ORDENAMIENTO.xlsx` ni el
 archivo LEGACY.
 
+Segunda incidencia del mismo dia: el saneo reserializaba `[Content_Types].xml`
+con ElementTree y lo dejaba como `<ns0:Types xmlns:ns0="...">`. XML valido,
+aceptado por ElementTree y por System.IO.Packaging, pero Power Query lo
+rechaza con "No se encuentra la etiqueta Types requerida, linea 2, posicion
+2". El modo `--reponer-forma` corrige EXCLUSIVAMENTE esa forma textual:
+toma los bytes originales de Excel de un respaldo con forma aceptable, les
+recorta quirurgicamente los nodos que no corresponden al paquete actual, y
+exige que declaren exactamente los mismos content types que el destino. No
+toca ninguna otra parte.
+
 Uso:
     python scripts/reparar_referencias_opc.py --analizar          (solo lectura)
     python scripts/reparar_referencias_opc.py --ejecutar --usuario NOMBRE
+    python scripts/reparar_referencias_opc.py --reponer-forma --usuario NOMBRE
     python scripts/reparar_referencias_opc.py --rollback OPERATION_ID
 """
 from __future__ import annotations
@@ -49,6 +60,7 @@ from app.services import (  # noqa: E402
 from app.utils import xlsx_package  # noqa: E402
 
 MODO = "REPARACION_REFERENCIAS_OPC"
+MODO_FORMA = "REPARACION_FORMA_CONTENT_TYPES"
 
 # Partes que deben salir byte a byte idénticas. `[Content_Types].xml` y los
 # `.rels` quedan fuera a propósito: son justamente las que se sanean.
@@ -116,6 +128,9 @@ def _verificar(referencia: Path, candidato: Path) -> list[str]:
     colgantes = xlsx_package.referencias_colgantes(candidato)
     if colgantes:
         problemas.append("Siguen habiendo referencias colgantes: " + "; ".join(colgantes))
+    forma = xlsx_package.incompatibilidades_de_forma(candidato)
+    if forma:
+        problemas.append("Forma que Power Query rechaza: " + "; ".join(forma))
 
     try:
         f_ref, c_ref, celdas_ref = _celdas(referencia)
@@ -145,6 +160,7 @@ def analizar(settings) -> int:
         return 2
 
     colgantes = xlsx_package.referencias_colgantes(destino)
+    forma = xlsx_package.incompatibilidades_de_forma(destino)
     with zipfile.ZipFile(destino) as z:
         nombres = z.namelist()
         integro = z.testzip()
@@ -154,9 +170,19 @@ def analizar(settings) -> int:
     print(f"  entradas ZIP  : {len(nombres)}   CRC integro: {integro is None}")
     print(f"  vbaProject.bin: {'presente' if 'xl/vbaProject.bin' in nombres else 'AUSENTE'}")
     print()
+    if forma:
+        print(f"  FORMA INCOMPATIBLE ({len(forma)}) -- Power Query rechaza el libro:")
+        for f in forma:
+            print("   -", f)
+        print()
     if not colgantes:
-        print("  REFERENCIAS COLGANTES: ninguna. No hay nada que reparar.")
-        return 0
+        print("  REFERENCIAS COLGANTES: ninguna.")
+        if not forma:
+            print("  No hay nada que reparar.")
+            return 0
+        print("  Reparar aqui exige reponer la FORMA textual desde bytes de Excel,")
+        print("  no solo reensamblar: ver docs/XML_WRITER_PROTOTYPE.md seccion 14.")
+        return 1
     print(f"  REFERENCIAS COLGANTES ({len(colgantes)}) -- Power Query rechaza el libro:")
     for c in colgantes:
         print("   -", c)
@@ -166,13 +192,57 @@ def analizar(settings) -> int:
     return 1
 
 
-def ejecutar(settings, usuario: str) -> int:
+def elegir_referencia(settings) -> Path:
+    """Respaldo más reciente cuyo `[Content_Types].xml` tiene la forma que
+    Power Query acepta. De ahí salen los bytes buenos: no se inventan."""
+    candidatos = sorted(
+        backup_service.list_backups(settings.BACKUP_DIR),
+        key=lambda p: p.stat().st_mtime, reverse=True,
+    )
+    for p in candidatos:
+        try:
+            if not xlsx_package.incompatibilidades_de_forma(p):
+                return p
+        except (zipfile.BadZipFile, OSError, KeyError):
+            continue
+    raise RuntimeError("Ningun respaldo tiene una forma de [Content_Types].xml aceptable.")
+
+
+def content_types_con_forma_buena(destino: Path, referencia: Path) -> bytes:
+    """`[Content_Types].xml` de `referencia` (bytes originales de Excel),
+    recortado a las partes que existen en `destino`.
+
+    Se exige que el resultado declare EXACTAMENTE los mismos content types
+    que el destino: esta operacion corrige la FORMA, nunca el contenido.
+    """
+    with zipfile.ZipFile(destino) as z:
+        partes_finales = set(z.namelist())
+        ct_actual = z.read(xlsx_package.CONTENT_TYPES)
+    with zipfile.ZipFile(referencia) as z:
+        ct_referencia = z.read(xlsx_package.CONTENT_TYPES)
+
+    ct_bueno = xlsx_package._limpiar_content_types(ct_referencia, partes_finales)
+
+    import xml.etree.ElementTree as ET
+    def declaraciones(data: bytes):
+        return sorted((e.tag, tuple(sorted(e.attrib.items()))) for e in ET.fromstring(data))
+    if declaraciones(ct_bueno) != declaraciones(ct_actual):
+        raise RuntimeError(
+            "El [Content_Types].xml de la referencia no declara lo mismo que el del destino: "
+            "esta operacion solo puede corregir la forma, no el contenido."
+        )
+    return ct_bueno
+
+
+def ejecutar(settings, usuario: str, *, reponer_forma: bool = False,
+             referencia: Path | None = None) -> int:
     destino = settings.EXCEL_PATH
     operation_id = lock_service.new_operation_id()
     inicio = _ahora()
+    modo = MODO_FORMA if reponer_forma else MODO
 
     print("=" * 78)
-    print(f"REPARACION PRODUCTIVA -- operacion {operation_id}")
+    print(f"REPARACION PRODUCTIVA ({modo}) -- operacion {operation_id}")
     print("=" * 78)
     print(f"  destino : {destino}")
     print(f"  usuario : {usuario}")
@@ -180,7 +250,7 @@ def ejecutar(settings, usuario: str) -> int:
 
     # --- 1. Barreras previas -------------------------------------------------
     _log("1/12 Validando el destino con production_path_guard ...")
-    production_path_guard.validate_write_target(destino, settings, operation=MODO)
+    production_path_guard.validate_write_target(destino, settings, operation=modo)
     if settings.LEGACY_EXCEL_PATH and production_path_guard.is_same_path(destino, settings.LEGACY_EXCEL_PATH):
         print("  ABORTADO: el destino es el archivo LEGACY.")
         return 2
@@ -194,13 +264,29 @@ def ejecutar(settings, usuario: str) -> int:
         return 2
     _log("      sin reconciliaciones pendientes")
 
-    _log("3/12 Confirmando que hay referencias colgantes que reparar ...")
+    _log("3/12 Confirmando que hay algo que reparar ...")
     colgantes = xlsx_package.referencias_colgantes(destino)
-    if not colgantes:
-        print("  ABORTADO: el paquete ya es coherente. No se toca nada.")
-        return 0
-    for c in colgantes:
-        _log("      colgante:", c)
+    forma = xlsx_package.incompatibilidades_de_forma(destino)
+    replacements: dict[str, bytes] = {}
+    if reponer_forma:
+        if not forma:
+            print("  ABORTADO: la forma de [Content_Types].xml ya es aceptable. No se toca nada.")
+            return 0
+        for f in forma:
+            _log("      forma:", f)
+        referencia = referencia or elegir_referencia(settings)
+        _log("      referencia de forma buena:", str(referencia))
+        replacements[xlsx_package.CONTENT_TYPES] = content_types_con_forma_buena(destino, referencia)
+        _log("      [Content_Types].xml repuesto: %d bytes"
+             % len(replacements[xlsx_package.CONTENT_TYPES]))
+    else:
+        if not colgantes:
+            print("  ABORTADO: no hay referencias colgantes.")
+            if forma:
+                print("  Hay un problema de FORMA. Usa --reponer-forma.")
+            return 0
+        for c in colgantes:
+            _log("      colgante:", c)
 
     hash_previo = integrity_service.compute_sha256(destino)
     _log("4/12 Hash previo registrado", hash_previo)
@@ -220,7 +306,7 @@ def ejecutar(settings, usuario: str) -> int:
         with history_db.session(settings.META_DB_PATH) as conn:
             history_db.create_operation(
                 conn, operation_id=operation_id, batch_id=operation_id, preview_id=None,
-                usuario=usuario, modo=MODO, inicio=inicio, estado="LOCK_ACQUIRED",
+                usuario=usuario, modo=modo, inicio=inicio, estado="LOCK_ACQUIRED",
                 source_path=str(destino), source_hash_before=hash_previo,
                 dry_run=0, write_enabled=1, replacement_performed=0, rollback_performed=0,
             )
@@ -246,10 +332,11 @@ def ejecutar(settings, usuario: str) -> int:
         temporal = settings.TEMP_DIR / f"reparacion_opc_tmp_{datetime.now():%Y%m%d_%H%M%S}.xlsm"
         _log("7/12 Reensamblando sobre un temporal ...", str(temporal))
         t0 = time.time()
-        ajustadas = xlsx_package.build_package_with_replacements(destino, temporal, {})
-        _log(f"      temporal escrito en {time.time() - t0:.1f}s; partes saneadas: {sorted(ajustadas)}")
-        if not ajustadas:
-            raise RuntimeError("El reensamblado no saneo ninguna parte -- se aborta por incoherencia.")
+        ajustadas = xlsx_package.build_package_with_replacements(destino, temporal, replacements)
+        _log(f"      temporal escrito en {time.time() - t0:.1f}s; partes saneadas: {sorted(ajustadas | set(replacements))}")
+        tocadas = ajustadas | set(replacements)
+        if not tocadas:
+            raise RuntimeError("El reensamblado no cambio ninguna parte -- se aborta por incoherencia.")
         with history_db.session(settings.META_DB_PATH) as conn:
             history_db.update_operation(conn, operation_id, estado="TEMP_CREATED", temp_path=str(temporal))
             history_db.record_event(conn, operation_id, _ahora(), "TEMP_CREATED", {"detalle": str(temporal)})
@@ -293,7 +380,7 @@ def ejecutar(settings, usuario: str) -> int:
             )
             for estado in ("REPLACED", "POST_VALIDATION_PASSED", "COMPLETED"):
                 history_db.record_event(conn, operation_id, _ahora(), estado)
-        _log("12/12 Historial registrado", MODO)
+        _log("12/12 Historial registrado", modo)
 
         print()
         print("=" * 78)
@@ -303,7 +390,7 @@ def ejecutar(settings, usuario: str) -> int:
         print(f"  hash previo   : {hash_previo}")
         print(f"  hash posterior: {hash_posterior}")
         print(f"  respaldo      : {backup.backup_path}")
-        print(f"  partes saneadas: {sorted(ajustadas)}")
+        print(f"  partes saneadas: {sorted(tocadas)}")
         print()
         print("  Siguiente: reinicia el backend (invalida las cachés en memoria) y")
         print("  vuelve a ejecutar el paso Origen de Power Query.")
@@ -390,8 +477,13 @@ def main() -> int:
     grupo = parser.add_mutually_exclusive_group(required=True)
     grupo.add_argument("--analizar", action="store_true", help="solo lectura, no modifica nada")
     grupo.add_argument("--ejecutar", action="store_true", help="repara el XLSM productivo")
+    grupo.add_argument("--reponer-forma", action="store_true", dest="reponer_forma",
+                       help="corrige SOLO la forma textual de [Content_Types].xml")
     grupo.add_argument("--rollback", metavar="OPERATION_ID", help="restaura desde el respaldo de esa operacion")
     parser.add_argument("--usuario", default=None)
+    parser.add_argument("--referencia", default=None, type=Path,
+                        help="paquete del que tomar los bytes buenos de [Content_Types].xml "
+                             "(por defecto, el respaldo mas reciente con forma aceptable)")
     args = parser.parse_args()
 
     settings = get_settings()
@@ -400,9 +492,10 @@ def main() -> int:
     if args.rollback:
         return rollback(settings, args.rollback)
     if not args.usuario:
-        print("  --ejecutar requiere --usuario NOMBRE (queda en el historial).")
+        print("  --ejecutar/--reponer-forma requieren --usuario NOMBRE (queda en el historial).")
         return 2
-    return ejecutar(settings, args.usuario)
+    return ejecutar(settings, args.usuario,
+                    reponer_forma=args.reponer_forma, referencia=args.referencia)
 
 
 if __name__ == "__main__":

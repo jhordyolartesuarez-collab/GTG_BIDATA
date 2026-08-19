@@ -237,6 +237,145 @@ def test_vbaproject_se_conserva_byte_a_byte_al_eliminar_partes(tmp_path):
         assert a.getinfo("xl/vbaProject.bin").CRC == b.getinfo("xl/vbaProject.bin").CRC
 
 
+# --------------------------------------------------------------------------
+# FORMA textual del paquete -- segunda incidencia del 2026-08-19
+#
+# El saneo reserializaba `[Content_Types].xml` con ElementTree. El XML salía
+# válido y sin referencias colgantes, pero con la raíz en un prefijo:
+#     <ns0:Types xmlns:ns0="...content-types">
+# en vez de
+#     <Types xmlns="...content-types">
+# Power Query rechazó el libro con "No se encuentra la etiqueta Types
+# requerida, línea 2, posición 2". Ni ElementTree ni System.IO.Packaging
+# detectan la diferencia: ambos aceptan las dos formas. Por eso estas
+# comprobaciones son TEXTUALES, sobre los bytes, no sobre el árbol.
+# --------------------------------------------------------------------------
+
+def _raiz(data: bytes) -> bytes:
+    cuerpo = data[data.find(b"?>") + 2:].lstrip()
+    return cuerpo[: cuerpo.find(b">") + 1]
+
+
+def test_saneo_conserva_la_raiz_types_sin_prefijo(tmp_path):
+    source, output = tmp_path / "origen.xlsm", tmp_path / "salida.xlsm"
+    _make_opc(source)
+
+    pkg.build_package_with_replacements(source, output, {}, removals={"xl/accesoria.xml"})
+
+    ct = pkg.read_entry(output, "[Content_Types].xml")
+    assert _raiz(ct).startswith(b"<Types")
+    assert b'xmlns="http://schemas.openxmlformats.org/package/2006/content-types"' in _raiz(ct)
+    assert b"ns0:" not in ct
+    assert b"<ns0:Types" not in ct
+    assert b"xmlns:ns0=" not in ct
+
+
+def test_saneo_conserva_la_raiz_relationships_sin_prefijo(tmp_path):
+    source, output = tmp_path / "origen.xlsm", tmp_path / "salida.xlsm"
+    _make_opc(source)
+
+    pkg.build_package_with_replacements(source, output, {}, removals={"xl/accesoria.xml"})
+
+    rels = pkg.read_entry(output, "xl/_rels/principal.xml.rels")
+    assert _raiz(rels).startswith(b"<Relationships")
+    assert b'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"' in _raiz(rels)
+    assert b"ns0:" not in rels
+
+
+def test_saneo_recorta_bytes_y_no_reserializa(tmp_path):
+    """La parte saneada debe ser el ORIGEN MENOS el tramo exacto del nodo que
+    sobra -- byte a byte. Es la técnica con la que se construyó la sonda que
+    Power Query aceptó."""
+    source, output = tmp_path / "origen.xlsm", tmp_path / "salida.xlsm"
+    _make_opc(source)
+    antes = pkg.read_entry(source, "[Content_Types].xml")
+    nodo = b'<Override PartName="/xl/accesoria.xml" ContentType="app/accesoria"/>'
+    assert nodo in antes
+
+    pkg.build_package_with_replacements(source, output, {}, removals={"xl/accesoria.xml"})
+
+    despues = pkg.read_entry(output, "[Content_Types].xml")
+    assert despues == antes.replace(nodo, b"")
+    assert len(antes) - len(despues) == len(nodo)
+
+
+def test_incompatibilidades_de_forma_detecta_la_raiz_con_prefijo(tmp_path):
+    roto = tmp_path / "prefijado.xlsm"
+    _make_opc(roto)
+    ct = pkg.read_entry(roto, "[Content_Types].xml")
+    prefijado = (
+        ct.replace(b"<Types xmlns=", b"<ns0:Types xmlns:ns0=")
+        .replace(b"<Default", b"<ns0:Default")
+        .replace(b"<Override", b"<ns0:Override")
+        .replace(b"</Types>", b"</ns0:Types>")
+    )
+    _make_zip(roto, {**{n: pkg.read_entry(roto, n) for n in pkg.list_entries(roto)},
+                     "[Content_Types].xml": prefijado})
+
+    fallos = pkg.incompatibilidades_de_forma(roto)
+    assert any("[Content_Types].xml" in f and "Types" in f for f in fallos)
+    # El paquete es XML válido y no tiene referencias colgantes: solo falla la FORMA.
+    assert pkg.referencias_colgantes(roto) == []
+
+
+def test_incompatibilidades_de_forma_vacio_en_paquete_normal(tmp_path):
+    sano = tmp_path / "sano.xlsm"
+    _make_opc(sano)
+    assert pkg.incompatibilidades_de_forma(sano) == []
+
+
+def _prefijar_content_types(path) -> None:
+    """Deja `[Content_Types].xml` en la forma `<ns0:Types>` que quedó en el
+    XLSM productivo el 2026-08-19."""
+    ct = pkg.read_entry(path, "[Content_Types].xml")
+    prefijado = (
+        ct.replace(b"<Types xmlns=", b"<ns0:Types xmlns:ns0=")
+        .replace(b"<Default", b"<ns0:Default")
+        .replace(b"<Override", b"<ns0:Override")
+        .replace(b"</Types>", b"</ns0:Types>")
+    )
+    _make_zip(path, {**{n: pkg.read_entry(path, n) for n in pkg.list_entries(path)},
+                     "[Content_Types].xml": prefijado})
+
+
+def test_saneo_repara_un_origen_ya_prefijado(tmp_path):
+    """El XLSM productivo quedó con `<ns0:Types>`. Reensamblarlo debe devolver
+    el namespace OPC a la forma por defecto, además de quitar lo que cuelga."""
+    source, output = tmp_path / "origen.xlsm", tmp_path / "salida.xlsm"
+    _make_opc(source)
+    _prefijar_content_types(source)
+    assert b"<ns0:Types" in pkg.read_entry(source, "[Content_Types].xml")
+    assert pkg.incompatibilidades_de_forma(source), "el origen de la prueba debe tener mala forma"
+
+    ajustadas = pkg.build_package_with_replacements(
+        source, output, {}, removals={"xl/accesoria.xml"}
+    )
+
+    ct = pkg.read_entry(output, "[Content_Types].xml")
+    assert b"ns0:" not in ct
+    assert _raiz(ct).startswith(b"<Types")
+    assert b'xmlns="http://schemas.openxmlformats.org/package/2006/content-types"' in _raiz(ct)
+    assert pkg.incompatibilidades_de_forma(output) == []
+    assert pkg.referencias_colgantes(output) == []
+    assert "[Content_Types].xml" in ajustadas
+
+
+def test_saneo_de_forma_no_altera_el_contenido(tmp_path):
+    """Quitar el prefijo es una traducción textual: el árbol debe ser el mismo."""
+    import xml.etree.ElementTree as ET
+
+    source, output = tmp_path / "origen.xlsm", tmp_path / "salida.xlsm"
+    _make_opc(source)
+    _prefijar_content_types(source)
+    antes = ET.fromstring(pkg.read_entry(source, "[Content_Types].xml"))
+
+    pkg.build_package_with_replacements(source, output, {})
+
+    despues = ET.fromstring(pkg.read_entry(output, "[Content_Types].xml"))
+    assert antes.tag == despues.tag
+    assert [(e.tag, e.attrib) for e in antes] == [(e.tag, e.attrib) for e in despues]
+
+
 def test_resolve_target_y_rels_part_for():
     assert pkg.rels_part_for("xl/workbook.xml") == "xl/_rels/workbook.xml.rels"
     assert pkg.rels_part_for("[Content_Types].xml") == "_rels/[Content_Types].xml.rels"

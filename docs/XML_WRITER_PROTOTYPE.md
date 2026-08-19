@@ -135,6 +135,24 @@ Preservado **byte a byte, sin tocar**, en toda operación UPDATE/CLEAR (ninguna 
 >
 > **Regla vigente, general y no específica de `calcChain.xml`:** tras aplicar `replacements` y `removals`, ningún `Override` ni relación interna puede apuntar fuera del conjunto final de partes. Se implementa una sola vez, en `app/utils/xlsx_package.build_package_with_replacements()`, que además elimina en cascada el `.rels` propio de cada parte eliminada, sanea las referencias colgantes que ya vinieran del origen, y **falla en vez de publicar** si el resultado quedara incoherente. Regresión cubierta por `backend/tests/test_xlsx_package.py` y por `test_append_no_deja_referencias_colgantes_ni_toca_el_vba`.
 
+> **Segunda corrección del 2026-08-19 — la FORMA textual importa tanto como la coherencia.**
+>
+> La primera corrección quitaba los nodos colgantes reserializando la parte con `ElementTree`. El resultado era XML válido, coherente y aceptado tanto por `ElementTree` como por `System.IO.Packaging`… pero con la raíz movida a un prefijo:
+>
+> ```xml
+> <ns0:Types xmlns:ns0="http://schemas.openxmlformats.org/package/2006/content-types">
+> ```
+>
+> en vez de `<Types xmlns="…content-types">`. Power Query rechaza esa forma con `DataFormat.Error: No se encuentra la etiqueta Types requerida. línea 2, posición 2`, que es exactamente donde empieza `<ns0:` tras el `\r\n` de la declaración.
+>
+> Causa: `ET.register_namespace(prefix, uri)` **borra cualquier mapeo que ya use ese prefijo** (`if k == uri or v == prefix: del _namespace_map[k]`). Registrar `""` para los dos namespaces OPC dejaba solo el último; el otro caía en `ns0`. Por eso `workbook.xml.rels` salió bien y `[Content_Types].xml` no.
+>
+> **Regla vigente:** las partes OPC se editan **cortando bytes**, nunca reserializando. `_quitar_nodos()` recorta el tramo exacto de cada `<Override>` / `<Relationship>` que sobra y deja intacto todo lo demás — declaración, saltos de línea, raíz, namespace por defecto, orden y comillas de los atributos. `_quitar_prefijo_opc()` repara además un origen que ya venga prefijado, traduciendo el prefijo y verificando que el árbol no cambia. `incompatibilidades_de_forma()` comprueba la forma **sobre los bytes** y `build_package_with_replacements()` no publica si falla.
+>
+> **No basta con que el XML sea válido para ElementTree o para `System.IO.Packaging`: debe ser aceptado por Power Query.** Las pruebas correspondientes son textuales, no sobre el árbol: raíz `<Types`, `xmlns` por defecto, ausencia de `ns0:`, raíz `<Relationships`, recorte quirúrgico byte a byte y VBA intacto.
+>
+> El XLSM productivo quedó con `<ns0:Types>` tras la operación `4a48b51837904a57b10023e129ce1936`. Se corrige con `scripts/reparar_referencias_opc.py --reponer-forma`, que repone los bytes originales de Excel de `[Content_Types].xml` desde un respaldo con forma aceptable y no toca ninguna otra parte.
+
 ## 15. Pruebas ejecutadas
 
 Ver secciones 7-11 del reporte final para el detalle completo de las 5 pruebas (`scripts/test_xlsm_xml_writer.py`, reejecutadas contra el comportamiento de valor calculado) y la sección de pruebas automatizadas para el detalle de la suite pytest (incluye 3 pruebas nuevas específicas de esta migración: recálculo de VIGENTE como valor con valor idéntico si el Modelo no cambia, bloqueo si VIGENTE no se determina al editar, e igualdad `data_only=True`/`False` en un alta).
