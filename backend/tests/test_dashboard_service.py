@@ -580,3 +580,100 @@ def test_la_cache_no_lleva_la_ruta_del_excel_en_el_nombre(swr_settings):
     assert "192.168" not in nombre
     assert swr_settings.EXCEL_PATH.stem not in nombre
     assert nombre.startswith("dashboard_cache_") and nombre.endswith(".json")
+
+
+# --------------------------------------------------------------------------
+# Accesos al sistema de archivos por construcción (optimización 2026-08-19)
+#
+# `consultar_vigente` se llamaba una vez POR PRODUCTO y cada llamada resolvía
+# la caché del ZK por su cuenta: `Path.resolve()` + `Path.stat()`, dos accesos
+# al sistema de archivos multiplicados por 7.577 productos = 15.156 medidos.
+# Sobre SMB cada uno es un viaje de red (~7,4 ms), y eso convertía la
+# agregación en minutos. Estas pruebas fijan el límite para que no vuelva.
+# --------------------------------------------------------------------------
+
+def _contar_accesos(monkeypatch, ruta_objetivo):
+    """Cuenta stat()+resolve() sobre un archivo concreto."""
+    from pathlib import Path
+
+    contador = {"n": 0}
+    objetivo = ruta_objetivo.name
+    stat_original = Path.stat
+    resolve_original = Path.resolve
+
+    def stat_contando(self, *a, **k):
+        if self.name == objetivo:
+            contador["n"] += 1
+        return stat_original(self, *a, **k)
+
+    def resolve_contando(self, *a, **k):
+        if self.name == objetivo:
+            contador["n"] += 1
+        return resolve_original(self, *a, **k)
+
+    monkeypatch.setattr(Path, "stat", stat_contando)
+    monkeypatch.setattr(Path, "resolve", resolve_contando)
+    return contador
+
+
+def test_una_construccion_completa_no_toca_el_zk_por_producto(swr_settings, monkeypatch, total_productos):
+    """Límite duro: 4 accesos (dos por libro), no uno por producto."""
+    _arranque_en_frio()
+    dashboard_service._calcular_completo_sin_cache(swr_settings)  # deja los libros en memoria
+
+    contador = _contar_accesos(monkeypatch, swr_settings.ZK_PATH)
+    resultado = dashboard_service._calcular_completo_sin_cache(swr_settings)
+
+    assert resultado.summary.total_productos == total_productos
+    assert contador["n"] <= 4, (
+        f"{contador['n']} accesos al ZK para {total_productos} productos: la caché del ZK "
+        "volvió a resolverse dentro del bucle"
+    )
+
+
+def test_las_consultas_de_un_solo_producto_siguen_validando_frescura(swr_settings, monkeypatch):
+    """La optimización NO debe desactivar la comprobación por llamada suelta:
+    sin `cache=`, `consultar_vigente` sigue comprobando el archivo."""
+    from app.services import vigente_service
+
+    _arranque_en_frio()
+    vigente_service.get_zk_cache(swr_settings)
+
+    contador = _contar_accesos(monkeypatch, swr_settings.ZK_PATH)
+    vigente_service.consultar_vigente(swr_settings, "241208")
+    assert contador["n"] >= 1, "una consulta suelta debe seguir comprobando la frescura del ZK"
+
+
+def test_un_cambio_de_firma_del_zk_sigue_invalidando(swr_settings):
+    """Pasar la caché ya resuelta no puede ocultar un ZK que cambió entre
+    peticiones: la construcción siguiente debe volver a leerlo."""
+    import os
+    import time as _t
+
+    from app.services import vigente_service
+
+    _arranque_en_frio()
+    primera = vigente_service.get_zk_cache(swr_settings)
+
+    nuevo_mtime = primera.mtime + 10
+    os.utime(swr_settings.ZK_PATH, (nuevo_mtime, nuevo_mtime))
+    _t.sleep(0.01)
+
+    segunda = vigente_service.get_zk_cache(swr_settings)
+    assert segunda.mtime != primera.mtime, "un ZK con firma nueva debe recargarse"
+
+
+def test_el_resultado_es_identico_producto_por_producto(swr_settings):
+    """Equivalencia exacta: pasar la caché resuelta no cambia ni un valor."""
+    _arranque_en_frio()
+    fuentes = dashboard_service._resolver_fuentes(swr_settings)
+
+    con_cache = [
+        (p.modelo, p.sku, v.estado, len(a.errores_bloqueantes), f.ft_web_propuesto)
+        for p, a, f, v in dashboard_service._iter_evaluated_products(swr_settings, fuentes)
+    ]
+    sin_cache = [
+        (p.modelo, p.sku, v.estado, len(a.errores_bloqueantes), f.ft_web_propuesto)
+        for p, a, f, v in dashboard_service._iter_evaluated_products(swr_settings, None)
+    ]
+    assert con_cache == sin_cache

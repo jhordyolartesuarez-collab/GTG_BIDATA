@@ -18,6 +18,7 @@ from typing import Iterator, Optional
 from pydantic import ValidationError
 
 from app.core.config import Settings
+from app.core.exceptions import ExcelFileNotFoundError, ExcelReadError
 from app.core.logging import get_logger
 from app.models.dashboard import (
     CampoValorDetalle,
@@ -34,8 +35,9 @@ from app.services.avance_service import calcular_avance_propuesto
 from app.services import excel_reader
 from app.services.excel_reader import get_bd_productos_cache
 from app.services.ft_web_service import calcular_ft_web_propuesto
+from app.services.excel_reader import BDProductosCache
 from app.services.product_service import row_to_product
-from app.services.vigente_service import VigenteResult, consultar_vigente, get_zk_cache
+from app.services.vigente_service import ZKCache, VigenteResult, consultar_vigente, get_zk_cache
 from app.utils.normalization import is_blank
 
 Evaluado = tuple[Product, AvancePreview, FtWebPreview, VigenteResult]
@@ -43,13 +45,37 @@ Evaluado = tuple[Product, AvancePreview, FtWebPreview, VigenteResult]
 logger = get_logger()
 
 
-def _iter_evaluated_products(settings: Settings) -> Iterator[Evaluado]:
-    cache = get_bd_productos_cache(settings)
-    for row in cache.rows:
-        product = row_to_product(row, cache.column_map)
+#: Las dos cachés de origen ya resueltas. La del ZK puede ser None si la
+#: fuente no está disponible; en ese caso `consultar_vigente` resuelve por su
+#: cuenta y devuelve ERROR_FUENTE, igual que antes de esta optimización.
+Fuentes = tuple["BDProductosCache", Optional["ZKCache"]]
+
+
+def _resolver_fuentes(settings: Settings) -> Fuentes:
+    """Resuelve AMBAS cachés de origen una sola vez por construcción.
+
+    Cada `get_*_cache` cuesta dos accesos al sistema de archivos
+    (`Path.resolve()` + `Path.stat()`). Resolverlas aquí y reutilizarlas es lo
+    que baja el dashboard de 15.156 accesos a 4: dos por libro, una sola vez.
+    """
+    bd = get_bd_productos_cache(settings)
+    try:
+        zk = get_zk_cache(settings)
+    except (ExcelFileNotFoundError, ExcelReadError):
+        # No es fatal aquí: cada producto obtendrá ERROR_FUENTE, que es el
+        # comportamiento previo. Quien necesite la huella del ZK volverá a
+        # pedirla y recibirá la excepción entonces.
+        zk = None
+    return bd, zk
+
+
+def _iter_evaluated_products(settings: Settings, fuentes: Optional[Fuentes] = None) -> Iterator[Evaluado]:
+    bd_cache, zk_cache = fuentes if fuentes is not None else _resolver_fuentes(settings)
+    for row in bd_cache.rows:
+        product = row_to_product(row, bd_cache.column_map)
         avance = calcular_avance_propuesto(product)
         ft_web = calcular_ft_web_propuesto(product, avance.avance_propuesto)
-        vigente = consultar_vigente(settings, product.modelo)
+        vigente = consultar_vigente(settings, product.modelo, cache=zk_cache)
         yield product, avance, ft_web, vigente
 
 
@@ -196,6 +222,10 @@ def _calcular_completo_sin_cache(settings: Settings) -> DashboardComplete:
     (ver docs/DASHBOARD_REMOTE_OPTIMIZATION.md). Aquí se recorre una vez."""
     t0 = time.perf_counter()
 
+    # Las dos cachés se resuelven UNA vez para toda la construcción: el
+    # recorrido y las huellas de más abajo reutilizan estas mismas.
+    fuentes = _resolver_fuentes(settings)
+
     total = 0
     completos = 0
     ft_web_actual_si = ft_web_actual_no = 0
@@ -208,7 +238,7 @@ def _calcular_completo_sin_cache(settings: Settings) -> DashboardComplete:
         attr: defaultdict(lambda: {"total": 0, "completos": 0}) for attr in _AGRUPAR_ATRIBUTOS
     }
 
-    for product, avance, ft_web, vigente in _iter_evaluated_products(settings):
+    for product, avance, ft_web, vigente in _iter_evaluated_products(settings, fuentes):
         total += 1
         tiene_errores = bool(avance.errores_bloqueantes)
         if tiene_errores:
@@ -284,8 +314,12 @@ def _calcular_completo_sin_cache(settings: Settings) -> DashboardComplete:
             for nombre, g in sorted(grupos[attr].items(), key=lambda kv: -kv[1]["total"])
         ]
 
-    bd_cache = get_bd_productos_cache(settings)
-    zk_cache = get_zk_cache(settings)
+    # Huellas: se reutilizan las cachés ya resueltas arriba en vez de volver a
+    # pedirlas. Si el ZK no estaba disponible, se pide ahora para que el fallo
+    # aflore aquí igual que antes de esta optimización.
+    bd_cache, zk_cache = fuentes
+    if zk_cache is None:
+        zk_cache = get_zk_cache(settings)
     calc_ms = (time.perf_counter() - t0) * 1000
 
     return DashboardComplete(
