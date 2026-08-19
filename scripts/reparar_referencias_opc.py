@@ -468,7 +468,9 @@ def rollback(settings, operation_id: str) -> int:
         history_db.update_operation(conn, operation_id, estado="ROLLED_BACK", fin=_ahora(),
                                     rollback_performed=1)
         history_db.record_event(conn, operation_id, _ahora(), "ROLLED_BACK")
-    print(f"  Restaurado. hash actual: {resultado.new_hash}")
+    print(f"  Restaurado. hash actual: {resultado.restored_hash}")
+    if resultado.evidence_path is not None:
+        print(f"  Evidencia del estado defectuoso: {resultado.evidence_path}")
     return 0
 
 
