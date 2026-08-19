@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
@@ -195,12 +196,67 @@ CREATE TABLE IF NOT EXISTS device_recovery_codes (
 CREATE INDEX IF NOT EXISTS idx_devices_username ON devices(username);
 CREATE INDEX IF NOT EXISTS idx_devices_estado ON devices(estado);
 CREATE INDEX IF NOT EXISTS idx_device_events_device ON device_events(device_id);
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    nombre TEXT PRIMARY KEY,
+    aplicada_at TEXT NOT NULL
+);
 """
 
 
 # Renombrado del administrador (fase 2026-08-13, decisión del usuario).
 LEGACY_ADMIN_USERNAME = "admin"
 ADMIN_USERNAME = "JOLARTE"
+
+#: Nombre de la migración de DATOS del renombrado, registrada en
+#: `schema_migrations`. Ver `aplicar_migraciones_pendientes`.
+MIGRACION_ADMIN_JOLARTE = "admin_username_a_jolarte"
+
+
+def aplicar_migraciones_pendientes(conn: sqlite3.Connection) -> list[str]:
+    """Ejecuta UNA sola vez cada migración de DATOS y registra que se aplicó.
+    Devuelve los nombres de las que se ejecutaron en esta llamada.
+
+    Por qué hace falta un registro (defecto real corregido el 2026-08-19)
+    --------------------------------------------------------------------
+    El ESQUEMA es idempotente por construcción (`CREATE TABLE IF NOT EXISTS`),
+    así que puede reejecutarse en cada apertura sin consecuencias. Una
+    migración de DATOS no: `migrate_admin_username` renombra *cualquier*
+    usuario llamado `admin`, y si se ejecuta en cada `connect()` deja de ser
+    una migración histórica para convertirse en una regla permanente
+    ("nunca puede existir un usuario `admin`") que nadie decidió.
+
+    El efecto real: crear un usuario `admin` en una conexión y usarlo en la
+    siguiente lo encontraba ya renombrado a `JOLARTE` -- inofensivo en la base
+    productiva (donde `admin` ya no existe y la migración era no-op), pero
+    rompía cuatro pruebas legítimas y habría roto igual a cualquier
+    instalación futura que decidiera llamar `admin` a un usuario suyo.
+
+    Por qué aquí y no en un arranque aparte
+    ---------------------------------------
+    Se conserva la razón original de vivir en `connect()`: es el único punto
+    por el que pasan TODAS las aperturas (aplicación, scripts y pruebas), así
+    que no hace falta un arranque especial ni un comando manual que alguien
+    pueda olvidar. Lo que cambia es que ahora se ejecuta una vez y queda
+    registrada, en vez de en cada apertura.
+
+    Una base NUEVA nace ya migrada: se registra la migración sin cambiar nada,
+    porque no hay ningún `admin` histórico que convertir. Una base LEGACY (sin
+    fila en `schema_migrations`) la aplica de verdad en su primera apertura
+    con este código.
+    """
+    aplicadas = {
+        fila["nombre"] for fila in conn.execute("SELECT nombre FROM schema_migrations")
+    }
+    ejecutadas: list[str] = []
+    if MIGRACION_ADMIN_JOLARTE not in aplicadas:
+        migrate_admin_username(conn)
+        conn.execute(
+            "INSERT INTO schema_migrations (nombre, aplicada_at) VALUES (?, ?)",
+            (MIGRACION_ADMIN_JOLARTE, datetime.now().isoformat()),
+        )
+        ejecutadas.append(MIGRACION_ADMIN_JOLARTE)
+    return ejecutadas
 
 
 def migrate_admin_username(conn: sqlite3.Connection) -> bool:
@@ -279,12 +335,13 @@ def connect(db_path: Path) -> sqlite3.Connection:
     # correctamente para el volumen de uso real de un solo administrador.
     conn.execute("PRAGMA busy_timeout = 60000")
     conn.executescript(SCHEMA)
-    # Migración idempotente del nombre del administrador. Va aquí, junto al
-    # esquema, porque es el único punto por el que pasan TODAS las aperturas
-    # de la base (aplicación, scripts y pruebas) -- así no hace falta un
-    # arranque especial ni un comando manual que alguien pueda olvidar. El
-    # coste es un SELECT sobre una tabla de una fila.
-    migrate_admin_username(conn)
+    # Migraciones de DATOS: una sola vez cada una, registradas en
+    # `schema_migrations`. Van aquí, junto al esquema, porque este es el único
+    # punto por el que pasan TODAS las aperturas de la base (aplicación,
+    # scripts y pruebas) -- así no hace falta un arranque especial ni un
+    # comando manual que alguien pueda olvidar. El coste es un SELECT sobre
+    # una tabla de una fila.
+    aplicar_migraciones_pendientes(conn)
     conn.commit()
     return conn
 

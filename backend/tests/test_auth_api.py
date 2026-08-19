@@ -8,11 +8,10 @@ from tests.conftest import login_con_dispositivo_autorizado
 from app.services import auth_service, history_db
 
 
-#: El administrador se llama JOLARTE desde 2026-08-13. No es solo un cambio
-#: de literal: `history_db.connect()` RENOMBRA cualquier usuario llamado
-#: `admin` en la siguiente apertura de la base, así que crear uno con ese
-#: nombre y luego intentar entrar con él fallaría -- que es justo lo que debe
-#: pasar en producción.
+#: El administrador se llama JOLARTE desde 2026-08-13. El renombrado del
+#: usuario legacy `admin` es una migración de DATOS que se aplica UNA sola vez
+#: por base y queda registrada (`schema_migrations`) -- no una regla que se
+#: reevalúe en cada apertura, ver `history_db.aplicar_migraciones_pendientes`.
 ADMIN = history_db.ADMIN_USERNAME
 
 

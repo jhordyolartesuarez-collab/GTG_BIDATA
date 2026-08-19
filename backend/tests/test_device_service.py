@@ -35,16 +35,31 @@ def _solicitar(conn, settings, ua=UA_CELULAR, token=None):
 
 # --------------------------------------------------------------------------
 # Migración del usuario admin -> JOLARTE
+#
+# La migración es de DATOS y se aplica UNA sola vez, registrada en
+# `schema_migrations` (corregido el 2026-08-19: antes se reejecutaba en cada
+# `connect()`, lo que la convertía en una regla permanente "nunca puede
+# existir un usuario admin" que nadie decidió). Por eso una instalación
+# legacy se simula BORRANDO esa constancia, que es exactamente el estado de
+# una base creada antes de que la migración existiera.
 # --------------------------------------------------------------------------
 
-def test_admin_se_migra_a_jolarte_conservando_todo(tmp_path):
+def _marcar_como_legacy(conn) -> None:
+    """Deja la base como una instalación ANTERIOR al renombrado: sin
+    constancia de la migración, de modo que la próxima apertura la aplique."""
+    conn.execute(
+        "DELETE FROM schema_migrations WHERE nombre = ?", (history_db.MIGRACION_ADMIN_JOLARTE,)
+    )
+
+
+def test_instalacion_legacy_migra_admin_a_jolarte_conservando_todo(tmp_path):
     ruta = tmp_path / "m.sqlite3"
     with history_db.session(ruta) as conn:
-        # Se crea con el nombre ANTIGUO, saltándose la migración automática.
         auth_service.create_user(conn, username="admin", password="Clave-Original-1")
         antes = dict(auth_service.get_user(conn, "admin"))
+        _marcar_como_legacy(conn)
 
-    with history_db.session(ruta) as conn:   # `connect` ejecuta la migración
+    with history_db.session(ruta) as conn:   # `connect` aplica la migración pendiente
         migrado = auth_service.get_user(conn, history_db.ADMIN_USERNAME)
         assert migrado is not None, "el usuario debió renombrarse"
         assert auth_service.get_user(conn, "admin") is None, "no debe quedar el nombre anterior"
@@ -58,18 +73,83 @@ def test_admin_se_migra_a_jolarte_conservando_todo(tmp_path):
         assert auth_service.verify_password("Clave-Original-1", migrado["password_hash"], migrado["password_salt"])
 
 
-def test_la_migracion_es_idempotente(tmp_path):
+def test_la_migracion_se_aplica_una_sola_vez_y_queda_registrada(tmp_path):
+    ruta = tmp_path / "m.sqlite3"
+    with history_db.session(ruta) as conn:
+        auth_service.create_user(conn, username="admin", password="Clave-Original-1")
+        _marcar_como_legacy(conn)
+
+    with history_db.session(ruta) as conn:   # esta apertura la aplica
+        assert auth_service.get_user(conn, history_db.ADMIN_USERNAME) is not None
+        # Y ya no queda ninguna pendiente para las siguientes.
+        assert history_db.aplicar_migraciones_pendientes(conn) == []
+        registradas = conn.execute(
+            "SELECT COUNT(*) AS n FROM schema_migrations WHERE nombre = ?",
+            (history_db.MIGRACION_ADMIN_JOLARTE,),
+        ).fetchone()["n"]
+        assert registradas == 1, "debe quedar registrada exactamente una vez"
+
+
+def test_conexiones_consecutivas_no_repiten_la_migracion(tmp_path):
+    ruta = tmp_path / "m.sqlite3"
+    with history_db.session(ruta) as conn:
+        auth_service.create_user(conn, username="admin", password="Clave-Original-1")
+        _marcar_como_legacy(conn)
+
+    for _ in range(3):
+        with history_db.session(ruta):
+            pass
+
+    with history_db.session(ruta) as conn:
+        assert conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 1, \
+            "no debe crearse un segundo administrador"
+        assert conn.execute(
+            "SELECT COUNT(*) AS n FROM schema_migrations WHERE nombre = ?",
+            (history_db.MIGRACION_ADMIN_JOLARTE,),
+        ).fetchone()["n"] == 1
+        assert auth_service.get_user(conn, history_db.ADMIN_USERNAME) is not None
+
+
+def test_migrate_admin_username_es_idempotente_por_si_misma(tmp_path):
+    """La función suelta también es idempotente, independientemente del
+    registro: con JOLARTE ya presente y sin `admin`, no hace nada."""
+    ruta = tmp_path / "m.sqlite3"
+    with history_db.session(ruta) as conn:
+        auth_service.create_user(conn, username="admin", password="Clave-Original-1")
+        _marcar_como_legacy(conn)
+
+    with history_db.session(ruta) as conn:   # la apertura ya migró
+        for _ in range(3):
+            assert history_db.migrate_admin_username(conn) is False, "no debe volver a migrar"
+        assert conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 1
+
+
+def test_base_nueva_nace_migrada_y_no_renombra_un_admin_posterior(tmp_path):
+    """Defecto real corregido el 2026-08-19: una base nueva no tiene ningún
+    `admin` histórico que convertir, así que nace ya migrada. Crear después un
+    usuario llamado `admin` es legítimo y la migración NO debe tocarlo -- lo
+    contrario convertía una migración histórica en una regla permanente."""
     ruta = tmp_path / "m.sqlite3"
     with history_db.session(ruta) as conn:
         auth_service.create_user(conn, username="admin", password="Clave-Original-1")
 
-    for _ in range(3):
-        with history_db.session(ruta) as conn:
-            assert history_db.migrate_admin_username(conn) is False, "no debe volver a migrar"
+    with history_db.session(ruta) as conn:
+        assert auth_service.get_user(conn, "admin") is not None, "no debe renombrarse"
+        assert auth_service.get_user(conn, history_db.ADMIN_USERNAME) is None
+        assert conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 1
+
+
+def test_instalacion_ya_migrada_con_jolarte_no_cambia_nada(tmp_path):
+    """Si JOLARTE ya existe y `admin` no, reevaluar la migración es inocuo."""
+    ruta = tmp_path / "m.sqlite3"
+    with history_db.session(ruta) as conn:
+        auth_service.create_user(conn, username=history_db.ADMIN_USERNAME, password="Clave-Original-1")
+        antes = dict(auth_service.get_user(conn, history_db.ADMIN_USERNAME))
+        _marcar_como_legacy(conn)
 
     with history_db.session(ruta) as conn:
-        total = conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
-    assert total == 1, "no debe crearse un segundo administrador"
+        assert dict(auth_service.get_user(conn, history_db.ADMIN_USERNAME)) == antes
+        assert conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] == 1
 
 
 def test_la_migracion_no_corrompe_el_historial(tmp_path):
@@ -82,6 +162,7 @@ def test_la_migracion_no_corrompe_el_historial(tmp_path):
             conn, operation_id="op1", usuario="admin", modo="EDIT",
             inicio=datetime.now().isoformat(), estado="COMPLETED", source_path="X",
         )
+        _marcar_como_legacy(conn)
 
     with history_db.session(ruta) as conn:
         fila = history_db.get_operation(conn, "op1")
@@ -94,6 +175,7 @@ def test_la_migracion_borra_las_sesiones_vivas(tmp_path, settings):
     with history_db.session(ruta) as conn:
         auth_service.create_user(conn, username="admin", password="Clave-Original-1")
         auth_service.create_session(conn, username="admin", expire_minutes=60, pepper="p")
+        _marcar_como_legacy(conn)
 
     with history_db.session(ruta) as conn:
         vivas = conn.execute("SELECT COUNT(*) AS n FROM sessions").fetchone()["n"]

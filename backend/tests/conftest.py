@@ -13,6 +13,26 @@ from app.main import app as fastapi_app
 from app.models.product import CampoValorItem, CaracItem, Product
 
 
+@pytest.fixture(autouse=True)
+def _limitador_de_tasa_limpio():
+    """El limitador de tasa (`app/core/rate_limit.py`) guarda sus contadores en
+    un dict de MÓDULO, compartido por todo el proceso de pytest. Sin limpiarlo,
+    las pruebas HTTP se acumulan en el mismo bucket (`login:ip:testclient`,
+    20/min) y una prueba tardía del archivo recibe 429 por culpa de las
+    anteriores -- no por su propio comportamiento.
+
+    Se hace `autouse` aquí en vez de repetirlo por archivo (dos ya lo hacían a
+    mano) porque afecta a cualquier prueba que llame un endpoint con límite.
+    No relaja el límite: cada prueba arranca con su cuenta en cero, que es el
+    escenario que cada una pretende medir.
+    """
+    from app.core import rate_limit
+
+    rate_limit.reset_all()
+    yield
+    rate_limit.reset_all()
+
+
 @pytest.fixture(scope="session")
 def settings():
     return get_settings()

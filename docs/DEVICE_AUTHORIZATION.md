@@ -16,6 +16,31 @@ Tres tablas nuevas en `data/bd_mejorada_meta.sqlite3` (mismo archivo de Etapas 5
 
 `history_db.ADMIN_USERNAME = "JOLARTE"` (con `LEGACY_ADMIN_USERNAME = "admin"` para migración). `puede_administrar_dispositivos` exige ese username exacto **y** que el dispositivo sea el principal. `settings.ADMIN_USERNAME` (`.env`, por defecto `"admin"`) es un valor distinto usado solo como default de conveniencia en `create_admin.py`/`recuperar_dispositivo_principal.py` — **no controla quién puede administrar dispositivos**. En la base real hoy el único usuario es `JOLARTE`.
 
+### 3.1 El renombrado `admin` → `JOLARTE` es una migración registrada (corregido el 2026-08-19)
+
+`migrate_admin_username` renombra el usuario legacy conservando rol, hash, sal, estado y fecha de creación (nunca crea un segundo administrador, nunca cambia contraseñas, y no reescribe `operations.usuario`/`device_events.actor`/`login_attempts`, que son historial de lo que pasó de verdad).
+
+**El defecto:** se invocaba desde `history_db.connect()` **en cada apertura de conexión**. El esquema puede reejecutarse así porque es `CREATE TABLE IF NOT EXISTS`, idempotente por construcción; una migración de **datos** no. En la práctica dejaba de ser una migración histórica y se convertía en una regla permanente que nadie decidió — *"en esta base nunca puede existir un usuario llamado `admin`"* —, renombrando en silencio cualquier `admin` creado después. Era inofensivo en la base productiva (donde `admin` ya no existe y la migración era no-op) pero rompía cuatro pruebas legítimas y habría afectado igual a cualquier instalación futura que decidiera usar ese nombre.
+
+**La corrección:** una tabla `schema_migrations (nombre, aplicada_at)` en el propio `SCHEMA`, y `aplicar_migraciones_pendientes(conn)`, que ejecuta cada migración de datos **una sola vez** y deja constancia. `connect()` la llama en lugar de la migración suelta.
+
+Por qué esta opción y no las otras que se consideraron:
+
+- **Migración versionada + registro en el esquema** (la elegida): el proyecto no tiene ningún framework de migraciones — es `sqlite3` de la librería estándar, sin ORM, por decisión de la Etapa 5. Añadir Alembic para una sola migración de datos sería desproporcionado; una tabla de dos columnas y una guarda de diez líneas cubren exactamente el requisito.
+- **Ejecutarla solo en un arranque controlado**: descartada. Se habría perdido la razón por la que vivía en `connect()`, que sigue siendo buena: es el único punto por el que pasan **todas** las aperturas (aplicación, scripts operativos y pruebas), así que ninguna vía de entrada puede saltársela ni depende de que alguien recuerde un comando. Moverla a un arranque especial dejaría a los scripts y al CLI sin migrar.
+- **Usar el mecanismo existente**: no existe; el `SCHEMA` idempotente no sirve para datos, que es justamente el origen del defecto.
+
+Comportamiento resultante:
+
+| Situación | Qué ocurre |
+|---|---|
+| Base **legacy** (solo `admin`, sin fila en `schema_migrations`) | Se renombra en la primera apertura con este código, y queda registrada. |
+| Base **nueva** | Nace ya migrada: se registra sin cambiar nada, porque no hay ningún `admin` histórico que convertir. |
+| Base **ya migrada** (`JOLARTE` existe, `admin` no) | No cambia nada, se registre o no. |
+| Se crea un usuario `admin` **después** | Se respeta. No podría administrar dispositivos igualmente (`puede_administrar_dispositivos` exige `ADMIN_USERNAME`), así que la autorización no se debilita. |
+
+La corrección **no toca** autenticación, permisos ni trazabilidad: `migrate_admin_username` conserva su lógica y su firma intactas, y sigue disponible y probada por sí sola.
+
 ## 4. Procedimiento de arranque/recuperación (local, nunca por HTTP)
 
 `python scripts/recuperar_dispositivo_principal.py --usuario JOLARTE` genera un código de un solo uso (vigente `DEVICE_RECOVERY_CODE_MINUTES`, 15 min por defecto), que se canjea desde el celular junto con usuario+contraseña en la pantalla de recuperación. Sin `--usuario JOLARTE` explícito usa `settings.ADMIN_USERNAME` (`"admin"`) por defecto, que **no existe** como usuario en la base real y el script terminaría con error. Al canjear, el principal anterior (si existe) queda `REVOCADO` automáticamente.
@@ -35,16 +60,31 @@ Auditoría completa en `device_events`: `SOLICITADO`→`PRINCIPAL_ASIGNADO` para
 
 `.env` real conserva `WRITE_ENABLED=true`/`ALLOW_ORIGINAL_REPLACEMENT=true` (heredado del despliegue del 2026-08-07, sin cambios en esta fase) — con el dispositivo principal ya activo, el sistema vuelve a poder autenticar y, en consecuencia, a poder escribir si se completa un commit real.
 
-## 6. Pruebas automatizadas ejecutadas el 2026-08-19
+## 6. Pruebas automatizadas
 
-Alcance acotado a esta fase (no la suite completa): `test_auth_service.py`, `test_auth_api.py`, `test_authorization.py`, `test_device_service.py`, `test_devices_api.py` — **92 pruebas, 88 en verde, 4 fallidas**. Las 42 dedicadas a dispositivos (`test_device_service.py` + `test_devices_api.py`) y todas las de `test_authorization.py` pasaron; los 4 fallos son ajenos a la lógica de dispositivos:
+Alcance acotado a esta fase (no la suite completa): `test_auth_service.py`, `test_auth_api.py`, `test_authorization.py`, `test_device_service.py`, `test_devices_api.py`.
 
-- `test_auth_service.py::test_login_correcto_crea_sesion`, `test_login_exitoso_interrumpe_la_racha_de_fallidos`, `test_bloqueo_se_libera_pasada_la_ventana`.
-- `test_auth_api.py::test_change_password_exitoso_permite_login_con_la_nueva`.
+**Primera corrida (2026-08-19, antes de estabilizar): 92 pruebas, 88 en verde, 4 fallidas.** Las 42 dedicadas a dispositivos y todas las de autorización pasaron. Los 4 fallos venían de dos defectos reales, ambos corregidos en la fase de estabilización del mismo día:
 
-**Causa raíz encontrada (defecto real, solo afecta a la suite de pruebas, no a producción):** `history_db.connect()` (línea ~287) llama `migrate_admin_username(conn)` de forma **incondicional en cada apertura de conexión**, no solo en el arranque de la aplicación. Los tres primeros tests crean un usuario literal `"admin"` en una sesión y hacen login en una sesión **distinta** (`auth_service.login` abre su propio `with history_db.session(...)`) — esa segunda apertura dispara la migración, renombra `"admin"` → `"JOLARTE"` a mitad del flujo, y el `get_user(conn, "admin")` posterior ya no encuentra a nadie. El cuarto (`test_change_password...`) falla por `429 Too Many Requests`, aparentemente por acumulación de cuota del limitador de tasa en memoria entre pruebas del mismo archivo (no reiniciado por prueba) — no confirmado con certeza, pendiente de investigación aparte.
+1. `test_auth_service.py::test_login_correcto_crea_sesion`, `::test_login_exitoso_interrumpe_la_racha_de_fallidos`, `::test_bloqueo_se_libera_pasada_la_ventana` — la migración `admin`→`JOLARTE` se reejecutaba en cada `connect()`. Estas pruebas crean el usuario `admin` en una conexión y hacen login en otra (`auth_service.login` abre la suya), así que la segunda apertura lo renombraba a mitad del flujo. **Corregido con la migración registrada** (sección 3.1).
+2. `test_auth_api.py::test_change_password_exitoso_permite_login_con_la_nueva` — `429 Too Many Requests`. El limitador de tasa (`app/core/rate_limit.py`) guarda los contadores en un dict de módulo compartido por todo el proceso de pytest; sin limpiarlo, las pruebas del archivo se acumulaban en el mismo bucket (`login:ip:testclient`, 20/min) y una prueba tardía recibía 429 por culpa de las anteriores. **Corregido con una fixture `autouse` en `conftest.py`** que reinicia el limitador antes y después de cada prueba — el mecanismo que la propia `rate_limit.reset_all()` documenta para pruebas y que dos archivos ya aplicaban a mano. No relaja el límite: cada prueba parte de cero, que es el escenario que pretende medir.
 
-Es un defecto **inofensivo en producción** (allí `"admin"` ya no existe, la migración es no-op) pero real en el código: pruebas legítimas que aún usan el username legacy `"admin"` en dos sesiones separadas fallan por un efecto colateral silencioso de `connect()`. No se corrigió en esta sesión — el encargo era cerrar la documentación y correr las pruebas, no depurarlas; queda registrado como hallazgo, no como acción pendiente automática.
+**Corrida final (tras la estabilización): 96 pruebas, 96 en verde.** Son las 92 anteriores más 4 nuevas de migración. Las pruebas antiguas que usaban `admin` se actualizaron **solo** donde su forma de simular una instalación legacy quedó obsoleta: antes bastaba crear el usuario y reabrir (porque la migración corría siempre); ahora una instalación legacy se simula de forma fiel, borrando la constancia en `schema_migrations`, que es exactamente el estado de una base creada antes de que la migración existiera. Ninguna aserción se debilitó.
+
+Cobertura de la migración (`test_device_service.py`):
+
+| Prueba | Qué garantiza |
+|---|---|
+| `test_instalacion_legacy_migra_admin_a_jolarte_conservando_todo` | Renombrado real conservando rol, hash, sal, `active`, `created_at` y contraseña vigente |
+| `test_la_migracion_se_aplica_una_sola_vez_y_queda_registrada` | Queda exactamente una fila en `schema_migrations`, y no queda ninguna pendiente |
+| `test_conexiones_consecutivas_no_repiten_la_migracion` | Tres aperturas seguidas: un solo usuario, un solo registro |
+| `test_migrate_admin_username_es_idempotente_por_si_misma` | La función suelta devuelve `False` indefinidamente |
+| `test_base_nueva_nace_migrada_y_no_renombra_un_admin_posterior` | Regresión del defecto: un `admin` creado después se respeta |
+| `test_instalacion_ya_migrada_con_jolarte_no_cambia_nada` | Con `JOLARTE` presente y sin `admin`, reevaluar es inocuo |
+| `test_la_migracion_no_corrompe_el_historial` | `operations.usuario` conserva `admin` tal como ocurrió |
+| `test_la_migracion_borra_las_sesiones_vivas` | Las sesiones de la identidad anterior no sobreviven |
+
+**Prueba de arranque del backend:** la aplicación importa, ejecuta el ciclo de vida completo (startup + shutdown) contra el `.env` real y responde `200` en `/api/health/live`, `/api/health/ready` y `/api/auth/status`. `TrustedHostMiddleware` rechaza correctamente un `Host` no autorizado (`400 Invalid host header`) — comprobado de paso.
 
 ## 7. Validación manual real (2026-08-19)
 
