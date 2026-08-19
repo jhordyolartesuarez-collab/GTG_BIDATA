@@ -151,7 +151,9 @@ Preservado **byte a byte, sin tocar**, en toda operación UPDATE/CLEAR (ninguna 
 >
 > **No basta con que el XML sea válido para ElementTree o para `System.IO.Packaging`: debe ser aceptado por Power Query.** Las pruebas correspondientes son textuales, no sobre el árbol: raíz `<Types`, `xmlns` por defecto, ausencia de `ns0:`, raíz `<Relationships`, recorte quirúrgico byte a byte y VBA intacto.
 >
-> El XLSM productivo quedó con `<ns0:Types>` tras la operación `4a48b51837904a57b10023e129ce1936`. Se corrige con `scripts/reparar_referencias_opc.py --reponer-forma`, que repone los bytes originales de Excel de `[Content_Types].xml` desde un respaldo con forma aceptable y no toca ninguna otra parte.
+> El XLSM productivo quedó con `<ns0:Types>` tras la operación `4a48b51837904a57b10023e129ce1936`. Se corrigió con `scripts/reparar_referencias_opc.py --reponer-forma` (operación `97740028f7ef4b6c89191b338578915e`, 2026-08-19 17:48), que repone los bytes originales de Excel de `[Content_Types].xml` desde un respaldo con forma aceptable y no toca ninguna otra parte.
+>
+> **Incidente cerrado.** Cronología completa, hashes, sondas, operaciones productivas y verificación final en [`INCIDENTE_POWER_QUERY_20260819.md`](INCIDENTE_POWER_QUERY_20260819.md).
 
 ## 15. Pruebas ejecutadas
 
