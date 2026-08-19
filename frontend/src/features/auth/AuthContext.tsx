@@ -1,0 +1,126 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import * as authApi from '../../api/auth'
+import { onUnauthenticated } from '../../api/authEvents'
+import { ApiClientError } from '../../api/client'
+import { ServerUnavailableScreen } from '../../components/pwa/ServerUnavailableScreen'
+import { clearSearchWorkspace } from '../search/searchWorkspace'
+import type { UserPublic } from '../../types/api'
+
+interface AuthContextValue {
+  user: UserPublic | null
+  loading: boolean
+  login: (username: string, password: string) => Promise<void>
+  logout: () => Promise<void>
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null)
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<UserPublic | null>(null)
+  const [loading, setLoading] = useState(true)
+  // Distingue "no hay servidor" de "no hay sesión" (sección 12 del encargo
+  // de la fase PWA) -- status===0 en ApiClientError significa que fetch()
+  // ni siquiera obtuvo una respuesta (backend caído o sin red), nunca un
+  // 401 normal de "no autenticado" (ese sí es un resultado válido de status()).
+  const [serverUnreachable, setServerUnreachable] = useState(false)
+  const [lastAttemptAt, setLastAttemptAt] = useState<Date | null>(null)
+  const [retrying, setRetrying] = useState(false)
+
+  // Deliberadamente NO es un useCallback compartido con el efecto de abajo
+  // (react-hooks/set-state-in-effect marca como antipatrón encadenar
+  // setState directamente desde una función invocada en un efecto) -- el
+  // efecto de montaje de abajo tiene su propia función async inline con su
+  // propio guard `active`; esta versión la usa únicamente el botón
+  // "Reintentar" de ServerUnavailableScreen, disparada desde un manejador de
+  // evento, nunca desde un efecto.
+  const checkConnection = useCallback(async (): Promise<void> => {
+    setLastAttemptAt(new Date())
+    try {
+      const s = await authApi.status()
+      const u = s.authenticated ? await authApi.me() : null
+      setUser(u)
+      setServerUnreachable(false)
+    } catch (err) {
+      if (err instanceof ApiClientError && err.status === 0) {
+        setServerUnreachable(true)
+      } else {
+        setUser(null)
+        setServerUnreachable(false)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    async function checkOnMount() {
+      setLastAttemptAt(new Date())
+      try {
+        const s = await authApi.status()
+        const u = s.authenticated ? await authApi.me() : null
+        if (!active) return
+        setUser(u)
+        setServerUnreachable(false)
+      } catch (err) {
+        if (!active) return
+        if (err instanceof ApiClientError && err.status === 0) {
+          setServerUnreachable(true)
+        } else {
+          setUser(null)
+          setServerUnreachable(false)
+        }
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+    void checkOnMount()
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(
+    () =>
+      onUnauthenticated(() => {
+        setUser(null)
+        clearSearchWorkspace() // sesión perdida de forma inesperada -- nunca dejar el workspace de otro usuario a la vista
+      }),
+    [],
+  )
+
+  const login = useCallback(async (username: string, password: string) => {
+    const result = await authApi.login(username, password)
+    setUser(result.user)
+  }, [])
+
+  const logout = useCallback(async () => {
+    try {
+      await authApi.logout()
+    } finally {
+      setUser(null)
+      clearSearchWorkspace()
+    }
+  }, [])
+
+  const retry = useCallback(async () => {
+    setRetrying(true)
+    try {
+      await checkConnection()
+    } finally {
+      setRetrying(false)
+    }
+  }, [checkConnection])
+
+  if (!loading && serverUnreachable) {
+    return (
+      <ServerUnavailableScreen lastAttemptAt={lastAttemptAt} retrying={retrying} onRetry={() => void retry()} />
+    )
+  }
+
+  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext)
+  if (!ctx) throw new Error('useAuth debe usarse dentro de <AuthProvider>')
+  return ctx
+}

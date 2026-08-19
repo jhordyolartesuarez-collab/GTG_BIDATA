@@ -1,0 +1,78 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { AppShell } from './AppShell'
+import { AuthProvider } from '../../features/auth/AuthContext'
+import * as authApi from '../../api/auth'
+import * as statusApi from '../../api/status'
+import type { TechnicalStatus } from '../../types/api'
+
+vi.mock('../../api/auth')
+vi.mock('../../api/status')
+
+function renderShell() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <AuthProvider>
+          <AppShell>
+            <div>Contenido</div>
+          </AppShell>
+        </AuthProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+describe('AppShell -- drawer móvil', () => {
+  beforeEach(() => {
+    vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
+    vi.mocked(authApi.me).mockResolvedValue({ username: 'admin', role: 'ADMINISTRADOR' })
+    vi.mocked(statusApi.technicalStatus).mockResolvedValue({
+      commit_habilitado: false,
+    } as TechnicalStatus)
+  })
+
+  it('el fondo y el botón × del drawer tienen nombres accesibles DISTINTOS (regresión: antes ambos eran "Cerrar menú", ambiguo para lectores de pantalla y para selectores de prueba en modo estricto)', async () => {
+    renderShell()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Abrir menú de navegación' }))
+
+    // Si ambos compartieran nombre accesible, esta consulta lanzaría por
+    // encontrar más de un elemento (comportamiento "modo estricto" de
+    // Testing Library/Playwright ante un selector ambiguo).
+    const cerrar = screen.getByRole('button', { name: 'Cerrar menú' })
+    const fondo = screen.getByRole('button', { name: 'Descartar panel de navegación' })
+    expect(cerrar).not.toBe(fondo)
+    expect(cerrar.getAttribute('aria-label')).not.toBe(fondo.getAttribute('aria-label'))
+  })
+
+  it('clickear el botón × cierra el drawer', async () => {
+    renderShell()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Abrir menú de navegación' }))
+    expect(screen.getByRole('dialog', { name: 'Menú de navegación' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cerrar menú' }))
+    expect(screen.queryByRole('dialog', { name: 'Menú de navegación' })).not.toBeInTheDocument()
+  })
+
+  it('muestra el aviso de modo de prueba cuando commit_habilitado=false (Etapa 7, sección 5/13 del encargo)', async () => {
+    renderShell()
+    const avisos = await screen.findAllByText('MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO')
+    // Una copia visible en escritorio (encabezado) y otra en la franja móvil -- ambas presentes en el DOM.
+    expect(avisos.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('muestra el aviso de escritura real habilitada cuando commit_habilitado=true, en vez del de modo de prueba (corrección 2026-08-07: el aviso ya no es fijo)', async () => {
+    vi.mocked(statusApi.technicalStatus).mockResolvedValue({
+      commit_habilitado: true,
+    } as TechnicalStatus)
+    renderShell()
+    const avisos = await screen.findAllByText('PRODUCCIÓN — ESCRITURA REAL HABILITADA')
+    expect(avisos.length).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText('MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO')).not.toBeInTheDocument()
+  })
+})

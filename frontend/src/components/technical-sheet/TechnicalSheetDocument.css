@@ -1,0 +1,312 @@
+/* Reproducción visual de la ficha técnica (24928.pdf) -- valores en `pt`
+   tomados EXACTOS de reports/technical_sheet/pdf_visual_metrics.json /
+   template_tokens.json (CSS `pt` = 1/72in, idéntico a un punto PDF, sin
+   conversión con pérdida). Nunca mezclar con la paleta de BD_MEJORADA
+   (frontend/src/styles/index.css) -- esta ficha reproduce un documento
+   comercial ajeno a la identidad visual de la aplicación (sección 11 del
+   encargo de auditoría: "Cogito, ergo sum" y la paleta de la app NUNCA
+   aparecen aquí dentro). Corrección de fidelidad de esta etapa: Accesorio/
+   Medida/Peso/Empaque/Marca están en la COLUMNA DERECHA (x≈312pt), debajo de
+   Observaciones -- no en la izquierda como decía una versión anterior de
+   docs/TECHNICAL_SHEET_TEMPLATE_SPEC.md (corregido en esta misma sesión). */
+
+.ts-sheet {
+  --ts-color-bg: #ffffff;
+  --ts-color-primary: #02509d;
+  --ts-color-primary-alt: #004f9f;
+  --ts-color-box-bg: #f6f6f6;
+  --ts-color-text: #000000;
+  --ts-color-border: #d0d0d0;
+
+  /* EurostileLTStd-Bold no tiene equivalente libre exacto (PENDIENTE DE
+     CONFIRMACIÓN, ver docs/TECHNICAL_SHEET_TEMPLATE_SPEC.md sección 10) --
+     se usa una sans-serif condensada de sistema como sustituto razonable. */
+  --ts-font-title: 'Arial Narrow', Oswald, Arial, sans-serif;
+  --ts-font-body: Arial, Helvetica, sans-serif;
+  --ts-font-footer: Arial, Helvetica, sans-serif;
+
+  --ts-margin-x: 28.3pt;
+  --ts-col-right-x: 303.6pt;
+  --ts-col-gap: 18.1pt;
+  --ts-col-left-width: 257.2pt;
+  --ts-col-right-width: 263.3pt;
+  --ts-image-size: 247.8pt;
+
+  position: relative;
+  width: 595.28pt;
+  max-width: 100%;
+  min-height: 841.89pt;
+  background: var(--ts-color-bg);
+  color: var(--ts-color-text);
+  font-family: var(--ts-font-body);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  overflow: visible; /* el contenido crece verticalmente, nunca se recorta */
+}
+
+.ts-header {
+  padding: 12pt var(--ts-margin-x) 6pt;
+}
+
+.ts-title {
+  margin: 0;
+  font-family: var(--ts-font-title);
+  font-weight: 700;
+  font-size: 20.5pt;
+  color: var(--ts-color-primary);
+  letter-spacing: 0.02em;
+}
+
+/* Bloque de identidad (título comercial -> SKU -> MODELO), dentro de la
+   columna izquierda. `min-height` reserva el alto de una descripción de dos
+   líneas (el caso de la composición de referencia) para que ESPECIFICACIONES
+   arranque a una altura estable con descripciones cortas y largas; el bloque
+   puede crecer hacia abajo sin límite -- nunca se trunca contenido comercial
+   ni se agrega scroll interno a un documento pensado para imprimirse. Como
+   vive en la columna izquierda, ese crecimiento jamás desplaza la imagen. */
+.ts-identity {
+  min-height: 60pt;
+  margin-bottom: 6pt;
+}
+
+.ts-description {
+  margin: 0;
+  /* El ancho máximo es el de la propia columna izquierda: la descripción no
+     puede invadir ni empujar la columna de la imagen. */
+  max-width: 100%;
+  font-family: var(--ts-font-body);
+  font-weight: 700;
+  font-size: 15pt;
+  line-height: 1.15;
+  color: var(--ts-color-text);
+  /* Salto de línea natural entre palabras; solo se parte una palabra cuando
+     por sí sola no cabe en la columna (código o referencia larguísima), nunca
+     con guionado automático que inventaría cortes incorrectos. */
+  overflow-wrap: break-word;
+  word-break: normal;
+  hyphens: none;
+}
+
+.ts-sku-row,
+.ts-modelo-row {
+  padding: 3pt 0 0;
+  font-size: 12pt;
+}
+
+.ts-sku-row .ts-label,
+.ts-modelo-row .ts-label {
+  font-weight: 700;
+  margin-right: 4pt;
+}
+
+.ts-sku-row .ts-value,
+.ts-modelo-row .ts-value {
+  font-weight: 600;
+}
+
+.ts-body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ts-col-gap);
+  padding: 8pt var(--ts-margin-x) 4pt;
+}
+
+.ts-col-left {
+  width: var(--ts-col-left-width);
+  flex: 0 0 var(--ts-col-left-width);
+  min-width: 0;
+}
+
+.ts-col-right {
+  width: var(--ts-col-right-width);
+  flex: 0 0 var(--ts-col-right-width);
+  min-width: 0;
+}
+
+.ts-espec-header {
+  background: var(--ts-color-box-bg);
+  padding: 5pt 6pt;
+  font-size: 12pt;
+  font-weight: 700;
+  margin: 0 0 4pt;
+}
+
+.ts-espec-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ts-espec-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4pt;
+  padding: 3pt 2pt;
+  font-size: 10.5pt;
+  border-bottom: 0.5pt solid var(--ts-color-border);
+}
+
+.ts-espec-row .ts-label {
+  font-weight: 700;
+}
+
+.ts-espec-empty {
+  padding: 6pt 2pt;
+  font-size: 9pt;
+  font-style: italic;
+  color: #666666;
+}
+
+/* Área reservada de la imagen: ancho y alto FIJOS. `flex: 0 0 auto` impide
+   que el contenedor flexible de la columna la comprima, y como el marco es
+   hermano de la columna izquierda, ninguna longitud de descripción, de
+   especificaciones ni de Aplicación/Recomendaciones puede desplazarlo. */
+.ts-image-frame {
+  width: var(--ts-image-size);
+  height: var(--ts-image-size);
+  flex: 0 0 auto;
+  background: repeating-conic-gradient(#f0f0f0 0% 25%, #ffffff 0% 50%) 50% / 16pt 16pt;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  margin-bottom: 8pt;
+}
+
+/* `contain` + `max-*` mantiene la proporción original tanto para imágenes
+   horizontales como verticales o cuadradas: nunca se deforma ni se sale del
+   marco, y siempre queda centrada dentro de él. */
+.ts-image-frame img {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.ts-image-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4pt;
+  width: 100%;
+  height: 100%;
+  padding: 8pt;
+  text-align: center;
+  font-size: 8.5pt;
+  color: #666666;
+  background: #fafafa;
+  border: 1pt dashed #cccccc;
+}
+
+.ts-image-placeholder svg {
+  width: 28pt;
+  height: 28pt;
+  opacity: 0.5;
+}
+
+.ts-desc-box {
+  background: var(--ts-color-box-bg);
+  padding: 6pt 8pt;
+  margin-bottom: 4pt;
+}
+
+.ts-desc-box .ts-desc-title {
+  margin: 0 0 3pt;
+  font-size: 11pt;
+  font-weight: 700;
+}
+
+.ts-desc-box .ts-desc-body {
+  margin: 0;
+  font-size: 8pt;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.ts-caracteristicas {
+  margin-top: 6pt;
+  font-size: 10pt;
+}
+
+.ts-caracteristicas .ts-carac-row {
+  display: flex;
+  gap: 4pt;
+  padding: 2pt 0;
+}
+
+.ts-caracteristicas .ts-label {
+  font-weight: 700;
+}
+
+.ts-marca-row {
+  margin-top: 4pt;
+  font-size: 10pt;
+}
+
+.ts-marca-row .ts-label {
+  font-weight: 700;
+  margin-right: 4pt;
+}
+
+.ts-footer {
+  margin-top: 10pt;
+  padding: 6pt var(--ts-margin-x);
+  font-family: var(--ts-font-footer);
+  font-size: 8.4pt;
+  color: var(--ts-color-primary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10pt;
+}
+
+/* Pantallas muy angostas donde el documento se renderiza a tamaño natural
+   (fuera del envoltorio de zoom de TechnicalSheetPreview, que ya ajusta por
+   `transform: scale()`): las dos columnas se apilan en el ORDEN del DOM
+   -- descripción, SKU, MODELO, ESPECIFICACIONES y después la imagen -- así
+   nunca hay superposición ni desplazamiento horizontal. */
+@media (max-width: 480px) {
+  .ts-body {
+    flex-direction: column;
+  }
+
+  .ts-col-left,
+  .ts-col-right {
+    width: 100%;
+    flex: 0 0 auto;
+  }
+
+  .ts-image-frame {
+    width: 100%;
+    max-width: var(--ts-image-size);
+    height: auto;
+    aspect-ratio: 1 / 1;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
+@media print {
+  /* Se imprime SOLO el documento reproducido: la ficha es un entregable
+     comercial, nunca lleva la interfaz de GTG.BIDATA alrededor. */
+  .ts-sheet {
+    box-shadow: none;
+    width: 100%;
+    min-height: auto;
+  }
+
+  .ts-espec-row,
+  .ts-desc-box,
+  .ts-image-frame {
+    break-inside: avoid;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  /* La ficha reproduce un documento impreso -- se mantiene SIEMPRE clara,
+     incluso si el resto de BD_MEJORADA está en modo oscuro (decisión: la
+     fidelidad al PDF tiene prioridad sobre el tema de la interfaz). */
+  .ts-sheet {
+    color-scheme: light;
+  }
+}

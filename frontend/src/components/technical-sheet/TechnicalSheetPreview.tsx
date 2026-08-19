@@ -1,0 +1,286 @@
+// Vista previa de ficha técnica -- componente reutilizable único para
+// Editar, ProductExcelGrid, Agregar, Híbrido y Auditoría (sección 13 del
+// encargo: "No crees versiones independientes para Editar, Agregar e
+// Híbrido"). Usa exclusivamente datos ya en memoria del cliente -- nunca
+// dispara auditoría previa, dry-run, guardado ni PDF.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import * as imagesApi from '../../api/images'
+import {
+  evaluateEspecificacionesIssues,
+  technicalSheetDataEquals,
+  type TechnicalSheetData,
+} from '../../utils/technicalSheetMapping'
+import { TechnicalSheetDocument } from './TechnicalSheetDocument'
+import { PreviewToolbar, type ModoPreview, type VistaSeleccionada } from './PreviewToolbar'
+import { PreviewProductSelector } from './PreviewProductSelector'
+import { PreviewReviewOverlay } from './PreviewReviewOverlay'
+import { useZoom, SHEET_WIDTH_PX, SHEET_HEIGHT_PX } from './useZoom'
+import { useElementSize } from './useElementSize'
+import { buildTechnicalSheetUrl } from '../../utils/productRoutes'
+
+export interface TechnicalSheetPreviewProduct {
+  id: string
+  etiqueta: string
+  actual: TechnicalSheetData
+  /** Ausente = no hay cambios propuestos todavía disponibles para este
+   * producto (p. ej. Agregar antes de terminar de completar la fila). */
+  propuesta?: TechnicalSheetData
+  errores?: string[]
+  advertencias?: string[]
+}
+
+export interface TechnicalSheetPreviewProps {
+  productos: TechnicalSheetPreviewProduct[]
+  indiceInicial?: number
+  vistaInicial?: VistaSeleccionada
+  /** REVISION por defecto. La pestaña propia arranca en FICHA_LIMPIA porque
+   * ahí el usuario ya viene a leer el documento, no a auditarlo. */
+  modoInicial?: ModoPreview
+  onClose: () => void
+  /** Navegación "ir al campo" -- lo maneja el llamador (grilla/formulario),
+   * este componente nunca conoce ProductExcelGrid ni el formulario. */
+  onFocusField?: (productoId: string, numeroEspecificacion: number) => void
+}
+
+function useFocusTrap(containerRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    const previouslyFocused = document.activeElement as HTMLElement | null
+
+    const focusables = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => !el.hasAttribute('disabled'))
+
+    const initial = focusables()[0]
+    initial?.focus()
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+        return
+      }
+      if (e.key !== 'Tab') return
+      const items = focusables()
+      if (items.length === 0) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault()
+        last.focus()
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault()
+        first.focus()
+      }
+    }
+
+    container.addEventListener('keydown', onKeyDown)
+    return () => {
+      container.removeEventListener('keydown', onKeyDown)
+      previouslyFocused?.focus()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+}
+
+export function TechnicalSheetPreview({
+  productos,
+  indiceInicial = 0,
+  vistaInicial = 'ACTUAL',
+  modoInicial = 'REVISION',
+  onClose,
+  onFocusField,
+}: TechnicalSheetPreviewProps) {
+  const [indice, setIndice] = useState(Math.min(indiceInicial, Math.max(productos.length - 1, 0)))
+  const [vista, setVista] = useState<VistaSeleccionada>(vistaInicial)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [modo, setModo] = useState<ModoPreview>(modoInicial)
+  const [revisionActiva, setRevisionActiva] = useState(true)
+  const [highlightNumero, setHighlightNumero] = useState<number | null>(null)
+  const pendingScrollRef = useRef<number | null>(null)
+  const [focusToken, setFocusToken] = useState(0)
+
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(dialogRef, onClose)
+
+  const producto = productos[indice]
+  const tieneCambios = !!producto?.propuesta
+  // Si el producto actual no tiene propuesta pero `vista` quedó en PROPUESTA
+  // (p. ej. justo al cambiar de producto), se muestra ACTUAL -- derivado en
+  // el render, sin un efecto que dispare un setState adicional.
+  const vistaEfectiva: VistaSeleccionada = vista === 'PROPUESTA' && !producto?.propuesta ? 'ACTUAL' : vista
+  const data: TechnicalSheetData | undefined =
+    vistaEfectiva === 'PROPUESTA' && producto?.propuesta ? producto.propuesta : producto?.actual
+
+  const { ref: viewportRef, size: viewportSize } = useElementSize<HTMLDivElement>()
+  const { zoom, zoomIn, zoomOut, zoomTo100, fitToWidth, fitToPage, canZoomIn, canZoomOut } = useZoom(
+    viewportSize.width,
+    viewportSize.height,
+  )
+  const { ref: sheetRef, size: sheetSize } = useElementSize<HTMLDivElement>()
+  const overflowsA4 = sheetSize.height > SHEET_HEIGHT_PX + 1
+
+  const sku = (data?.sku ?? '').trim()
+  const imageStatusQuery = useQuery({
+    queryKey: ['product-image-status', sku, data?.lNegocio ?? ''],
+    queryFn: ({ signal }) => imagesApi.obtenerEstadoImagen(sku, data?.lNegocio || undefined, signal),
+    enabled: sku !== '',
+    staleTime: 60_000,
+  })
+
+  const especificacionesIssues = useMemo(
+    () => (data ? evaluateEspecificacionesIssues(data.especificaciones) : []),
+    [data],
+  )
+
+  const sinDiferencias =
+    vistaEfectiva === 'PROPUESTA' && producto?.propuesta
+      ? technicalSheetDataEquals(producto.actual, producto.propuesta)
+      : false
+
+  // Nueva pestaña: solo para datos YA guardados. La pestaña nueva vuelve a
+  // pedir el producto a la API con la misma sesión (ruta protegida, nada
+  // sensible en la URL -- solo el Modelo, que ya viaja en la URL del editor);
+  // los cambios sin guardar viven únicamente en la memoria de esta pestaña y
+  // no se exportan a ningún almacenamiento, por eso ahí el botón se explica
+  // en vez de mentir.
+  const motivoNuevaPestanaDeshabilitada =
+    vistaEfectiva === 'PROPUESTA'
+      ? 'La ficha propuesta contiene cambios sin guardar, que no viajan a otra pestaña. Usa "Pantalla completa".'
+      : !data?.modelo?.trim()
+        ? 'El producto todavía no tiene Modelo, así que no puede abrirse por su cuenta.'
+        : undefined
+
+  const abrirEnNuevaPestana = useCallback(() => {
+    const modelo = data?.modelo?.trim()
+    if (!modelo) return
+    // `noopener` corta window.opener en la pestaña nueva (evita que pueda
+    // redirigir a esta); `noreferrer` no añade nada aquí porque es el mismo
+    // origen, pero tampoco estorba.
+    window.open(buildTechnicalSheetUrl(modelo), '_blank', 'noopener,noreferrer')
+  }, [data?.modelo])
+
+  const handleFocusEspecificacion = useCallback(
+    (numero: number) => {
+      if (!producto) return
+      setRevisionActiva(true)
+      pendingScrollRef.current = numero
+      setFocusToken((t) => t + 1)
+      onFocusField?.(producto.id, numero)
+    },
+    [producto, onFocusField],
+  )
+
+  // Se desplaza a la fila exacta y la resalta temporalmente DESPUÉS de que
+  // revisionActiva=true ya se refleje en el DOM (si estaba apagada, la fila
+  // de una pareja incompleta ni siquiera existe hasta ese re-render).
+  useEffect(() => {
+    if (focusToken === 0 || pendingScrollRef.current == null) return
+    const numero = pendingScrollRef.current
+    pendingScrollRef.current = null
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(`ts-espec-row-${numero}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    })
+    setHighlightNumero(numero)
+    const t = window.setTimeout(() => setHighlightNumero((n) => (n === numero ? null : n)), 1600)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.clearTimeout(t)
+    }
+  }, [focusToken])
+
+  if (!producto || !data) return null
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Vista previa de ficha técnica -- ${producto.etiqueta}`}
+      ref={dialogRef}
+      className={`fixed inset-0 z-40 flex flex-col bg-[var(--color-bg)] ${fullscreen ? '' : 'sm:inset-4 sm:rounded-lg sm:border sm:border-[var(--color-border)] sm:shadow-2xl'}`}
+    >
+      {/* Tarjetas externas del encabezado: solo en modo revisión. En ficha
+          limpia devuelven su altura al documento, sin dejar de existir. */}
+      {modo === 'REVISION' && (
+        <>
+          <div className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-warning-bg)] px-3 py-1 text-xs font-medium text-[var(--color-warning)]">
+            <span>VISTA PREVIA — DATOS AÚN NO GUARDADOS</span>
+          </div>
+
+          <PreviewProductSelector
+            opciones={productos.map((p) => ({ id: p.id, etiqueta: p.etiqueta }))}
+            indiceActual={indice}
+            onSelect={setIndice}
+          />
+        </>
+      )}
+
+      <PreviewToolbar
+        vista={vistaEfectiva}
+        onVistaChange={setVista}
+        tieneCambios={tieneCambios}
+        modo={modo}
+        onModoChange={setModo}
+        zoom={zoom}
+        onZoomIn={zoomIn}
+        onZoomOut={zoomOut}
+        onZoomTo100={zoomTo100}
+        onFitToWidth={fitToWidth}
+        onFitToPage={fitToPage}
+        canZoomIn={canZoomIn}
+        canZoomOut={canZoomOut}
+        fullscreen={fullscreen}
+        onToggleFullscreen={() => setFullscreen((f) => !f)}
+        onOpenInNewTab={abrirEnNuevaPestana}
+        motivoNuevaPestanaDeshabilitada={motivoNuevaPestanaDeshabilitada}
+        onClose={onClose}
+      />
+
+      <div ref={viewportRef} className="flex-1 overflow-auto bg-[var(--color-neutral-bg)] p-4">
+        <div style={{ width: SHEET_WIDTH_PX * zoom, height: sheetSize.height * zoom }}>
+          <div style={{ transform: `scale(${zoom})`, transformOrigin: 'top left', width: SHEET_WIDTH_PX }}>
+            <TechnicalSheetDocument
+              data={data}
+              ref={sheetRef}
+              especificacionesIssues={especificacionesIssues}
+              revisionActiva={revisionActiva}
+              highlightNumero={highlightNumero}
+            />
+          </div>
+        </div>
+      </div>
+
+      {modo === 'REVISION' ? (
+        <PreviewReviewOverlay
+          especificacionesIssues={especificacionesIssues}
+          imageStatus={imageStatusQuery.data?.status}
+          imageAdvertencia={imageStatusQuery.data?.advertencia}
+          overflowsA4={overflowsA4}
+          sinDiferencias={sinDiferencias}
+          errores={producto.errores}
+          advertencias={producto.advertencias}
+          onFocusEspecificacion={handleFocusEspecificacion}
+          revisionActiva={revisionActiva}
+          onToggleRevision={setRevisionActiva}
+        />
+      ) : (
+        // En ficha limpia el panel de avisos se oculta, pero nunca en
+        // silencio: si hay incidencias se dice cuántas y cómo volver a verlas.
+        especificacionesIssues.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setModo('REVISION')}
+            className="border-t border-[var(--color-border)] bg-[var(--color-warning-bg)] px-3 py-1.5 text-left text-xs font-medium text-[var(--color-warning)] underline"
+          >
+            {especificacionesIssues.length} incidencia(s) de Campo/Valor — volver al modo revisión para verlas
+          </button>
+        )
+      )}
+    </div>
+  )
+}

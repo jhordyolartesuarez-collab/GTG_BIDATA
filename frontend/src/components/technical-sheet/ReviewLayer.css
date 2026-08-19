@@ -1,0 +1,66 @@
+/* Marcado visual de la capa de revisión SOBRE filas de especificaciones --
+   archivo separado de TechnicalSheetDocument.css a propósito: ese archivo
+   reproduce el documento comercial y nunca debe tocarse por esto (sección 25
+   del encargo original / sección 6 de la fase UX 2026-08-06). Estas clases
+   solo se aplican cuando TechnicalSpecificationList recibe revisionActiva --
+   con la capa apagada, el documento vuelve a verse pixel-idéntico al de
+   antes. Colores deliberadamente distintos de la paleta de BD_MEJORADA
+   (frontend/src/styles/index.css) para no mezclar identidades. */
+
+.ts-espec-row--issue-blocking {
+  border-left: 3pt solid #b3261e;
+  background: rgba(179, 38, 30, 0.06);
+  padding-left: 4pt;
+}
+
+.ts-espec-row--issue-warning {
+  border-left: 3pt solid #a86a00;
+  background: rgba(168, 106, 0, 0.06);
+  padding-left: 4pt;
+}
+
+.ts-espec-row--flash {
+  animation: ts-review-flash 1.6s ease-out 1;
+}
+
+@keyframes ts-review-flash {
+  0% {
+    outline: 2pt solid #b3261e;
+    outline-offset: 2pt;
+  }
+  100% {
+    outline-color: transparent;
+  }
+}
+
+.ts-review-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12pt;
+  height: 12pt;
+  flex: 0 0 auto;
+  border-radius: 999px;
+  font-size: 8pt;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffffff;
+  background: #b3261e;
+}
+
+.ts-review-icon--warning {
+  background: #a86a00;
+}
+
+.ts-espec-block--all-missing {
+  outline: 2pt solid #b3261e;
+  outline-offset: 2pt;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ts-espec-row--flash {
+    animation: none;
+    outline: 2pt solid #b3261e;
+    outline-offset: 2pt;
+  }
+}

@@ -1,0 +1,236 @@
+@import 'tailwindcss';
+
+/* Paleta semántica (sección 6 del encargo): verde=completo/válido/encontrado,
+   rojo=error bloqueante, naranja=advertencia/pendiente, azul=acción/información,
+   gris=sin cambios/deshabilitado, morado=cálculo/dato automático. Nunca se usa
+   SOLO el color para transmitir un estado -- siempre va acompañado de texto o ícono. */
+/* Identidad visual "Racionalismo cartesiano contemporáneo" (fase 2026-08-06,
+   ver docs/GTG_BIDATA_VISUAL_SYSTEM.md) -- sustituye la paleta "marfil/azul
+   petróleo" de 2026-08-05 por una variante más cercana a tinta/papel de
+   grabado científico del siglo XVII: papel cálido, tinta azul profunda como
+   color de acción, dorado envejecido como acento MUY limitado (nunca color
+   de estado), verde azulado=válido, ámbar=advertencia, borgoña=error, morado
+   discreto=calculado. Reutiliza exactamente la misma estructura de tokens
+   (ningún componente cambia su código, solo el valor de los tokens) -- por
+   eso el reskin cascadea automáticamente a botones/tarjetas/inputs/grid sin
+   tocarlos uno por uno. Nunca aplicado a TechnicalSheetDocument.css (ficha
+   técnica comercial, deliberadamente fuera de esta identidad). */
+:root {
+  --color-bg: #f7f2e7;
+  --color-surface: #fffcf5;
+  --color-border: #ddd2b8;
+  --color-text: #2a2823;
+  --color-text-muted: #6d6656;
+
+  --color-success: #29796a;
+  --color-success-bg: #e2f0ea;
+  --color-danger: #8f2f34;
+  --color-danger-bg: #f4e3e1;
+  --color-warning: #b9812a;
+  --color-warning-bg: #f7ecd7;
+  --color-info: #1c3c5e;
+  --color-info-bg: #e2e9f0;
+  --color-neutral: #6d6656;
+  --color-neutral-bg: #efe9d9;
+  --color-calculated: #6a5a7a;
+  --color-calculated-bg: #ece6f0;
+
+  /* Acento dorado envejecido -- sección "Paleta orientativa" del encargo:
+     uso deliberadamente escaso (trazo del logotipo, una regla decorativa,
+     nunca un color de estado ni un fondo extenso). */
+  --color-accent-gold: #a3812f;
+
+  /* Tipografía (sección "Tipografía" del encargo): serif editorial solo para
+     títulos/identidad/frases (ver regla global `h1` y `.font-editorial` más
+     abajo); sans para formularios/tablas/controles/datos -- nunca se aplica
+     este serif a AG Grid, la ficha técnica ni bloques de texto denso. Pilas
+     de sistema únicamente -- ninguna fuente remota que pueda fallar. */
+  --font-serif: ui-serif, Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino,
+    'Times New Roman', serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+
+  /* Tokens de "glassmorphism moderado" (fase UX remota 2026-08-06, sección 14
+     del encargo) -- centralizados aquí, nunca valores mágicos repetidos por
+     componente. Solo se usan en superficies de navegación/identidad (login,
+     AppShell); nunca sobre AG Grid, la ficha técnica comercial ni bloques de
+     texto denso, para no perder legibilidad/densidad. */
+  --glass-bg: rgba(255, 252, 245, 0.72);
+  --glass-border: rgba(221, 210, 184, 0.55);
+  --glass-blur: 14px;
+  --glass-shadow: 0 8px 32px rgba(42, 40, 35, 0.1);
+  --gradient-app: radial-gradient(circle at 12% 8%, #e2e9f0 0%, transparent 42%),
+    radial-gradient(circle at 88% 18%, #eae2cd 0%, transparent 45%),
+    radial-gradient(circle at 50% 100%, #e6eee9 0%, transparent 55%), var(--color-bg);
+
+  /* Retícula cartesiana muy sutil (sección "Concepto" del encargo: cuadrículas
+     y ejes) -- ver `.cartesian-grid-bg` más abajo. Solo superficies de
+     identidad/navegación, nunca superficies densas de datos. */
+  --grid-line: rgba(28, 60, 94, 0.05);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* "no agresivamente oscuro": gris azulado profundo, nunca negro puro. */
+    --color-bg: #17191c;
+    --color-surface: #1e2124;
+    --color-border: #34363a;
+    --color-text: #e9e5da;
+    --color-text-muted: #a6a094;
+
+    --color-success: #4fb39f;
+    --color-danger-bg: #3a1f1e;
+    --color-danger: #d98a80;
+    --color-warning: #e4b568;
+    --color-warning-bg: #3a2e17;
+    --color-success-bg: #123430;
+    --color-info: #7ea3c7;
+    --color-info-bg: #1c2a38;
+    --color-neutral: #a6a094;
+    --color-neutral-bg: #26292d;
+    --color-calculated: #ab9bc4;
+    --color-calculated-bg: #2a2534;
+
+    --color-accent-gold: #c9a44f;
+
+    --glass-bg: rgba(30, 33, 36, 0.68);
+    --glass-border: rgba(52, 54, 58, 0.65);
+    --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+    --gradient-app: radial-gradient(circle at 12% 8%, #1c2a38 0%, transparent 45%),
+      radial-gradient(circle at 88% 18%, #241f16 0%, transparent 48%),
+      radial-gradient(circle at 50% 100%, #16241f 0%, transparent 55%), var(--color-bg);
+
+    --grid-line: rgba(126, 163, 199, 0.07);
+  }
+}
+
+/* Superficie translúcida moderada -- ver comentario de --glass-* arriba. */
+.glass-surface {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur));
+  -webkit-backdrop-filter: blur(var(--glass-blur));
+}
+
+/* Navegador sin soporte de backdrop-filter (sección 14): superficie opaca
+   normal en vez de translúcida -- nunca texto ilegible sobre un fondo con
+   gradiente sin desenfocar. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-surface {
+    background: var(--color-surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
+
+/* Serif editorial para títulos de página (identidad, sección "Tipografía") --
+   regla global en vez de tocar cada página: cualquier <h1> de la aplicación
+   hereda el tono editorial automáticamente. Nunca aplicado dentro de AG Grid
+   ni de la ficha técnica (ninguno de los dos usa <h1>). */
+h1 {
+  font-family: var(--font-serif);
+  letter-spacing: -0.01em;
+}
+
+/* Frases de identidad ("Cogito, ergo sum", pie del sidebar, login) --
+   sección "Frases" del encargo. */
+.font-editorial {
+  font-family: var(--font-serif);
+}
+
+/* Retícula cartesiana, MUY sutil (concepto: cuadrículas y ejes) -- solo
+   superficies de identidad/navegación (login, encabezado). Un solo tamaño de
+   celda, sin repetirlo con valores mágicos por componente. */
+.cartesian-grid-bg {
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* Foco visible consistente (sección 31: accesibilidad) */
+:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: 2px;
+}
+
+/* Controles nativos legibles en ambos temas.
+
+   CAUSA RAÍZ del selector Modelo/SKU ilegible: la lista desplegable de un
+   <select> la dibuja el SISTEMA OPERATIVO fuera del DOM, así que ninguna
+   clase de Tailwind del elemento la alcanza. Sin `color-scheme`, el navegador
+   asume tema claro y pinta esa lista en blanco, mientras el texto hereda
+   --color-text (crema claro en modo oscuro): blanco sobre blanco. Los 8
+   <select> de la aplicación usan `bg-transparent`, así que TODOS lo sufrían.
+   `light dark` deja que el navegador elija según la preferencia real del
+   usuario -- una sola declaración, sin duplicar el bloque de modo oscuro. */
+:root {
+  color-scheme: light dark;
+}
+
+/* Firefox no siempre deriva el fondo del popup de `color-scheme`, así que
+   los colores se declaran también de forma explícita con los mismos tokens
+   de la paleta -- nunca valores mágicos. */
+select,
+option,
+optgroup {
+  background-color: var(--color-surface);
+  color: var(--color-text);
+}
+
+option:checked,
+option[selected] {
+  background-color: var(--color-info-bg);
+  color: var(--color-text);
+  /* La selección nunca se transmite SOLO por color (sección de accesibilidad):
+     el negrita acompaña al fondo, y el valor elegido siempre se lee además en
+     el propio control cerrado. */
+  font-weight: 600;
+}
+
+select:disabled,
+option:disabled {
+  color: var(--color-text-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+select:hover:not(:disabled) {
+  border-color: var(--color-info);
+}
+
+/* Encabezados de tabla fijos (sección 17/19: escritorio) */
+.table-sticky-header thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background-color: var(--color-surface);
+}
+
+.table-sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background-color: var(--color-surface);
+}

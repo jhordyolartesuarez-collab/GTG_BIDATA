@@ -1,0 +1,632 @@
+"""Indicadores agregados de solo lectura, calculados dinámicamente sobre TODOS
+los productos cargados en caché -- nunca rangos fijos como los que tiene el
+Excel en COMPLETITUD/RESUMEN_DASH (ver docs/AUDITORIA_EXCEL.md sección 14,
+hallazgo #3: `$D$2:$D$7542` deja fuera hasta 38 filas reales).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import time
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator, Optional
+
+from pydantic import ValidationError
+
+from app.core.config import Settings
+from app.core.logging import get_logger
+from app.models.dashboard import (
+    CampoValorDetalle,
+    CampoValorIncidencia,
+    DashboardComplete,
+    DashboardMetadata,
+    DashboardSummary,
+    GroupBreakdown,
+    ProductoConErroresCampoValor,
+)
+from app.models.preview import AvancePreview, FtWebPreview
+from app.models.product import Product
+from app.services.avance_service import calcular_avance_propuesto
+from app.services import excel_reader
+from app.services.excel_reader import get_bd_productos_cache
+from app.services.ft_web_service import calcular_ft_web_propuesto
+from app.services.product_service import row_to_product
+from app.services.vigente_service import VigenteResult, consultar_vigente, get_zk_cache
+from app.utils.normalization import is_blank
+
+Evaluado = tuple[Product, AvancePreview, FtWebPreview, VigenteResult]
+
+logger = get_logger()
+
+
+def _iter_evaluated_products(settings: Settings) -> Iterator[Evaluado]:
+    cache = get_bd_productos_cache(settings)
+    for row in cache.rows:
+        product = row_to_product(row, cache.column_map)
+        avance = calcular_avance_propuesto(product)
+        ft_web = calcular_ft_web_propuesto(product, avance.avance_propuesto)
+        vigente = consultar_vigente(settings, product.modelo)
+        yield product, avance, ft_web, vigente
+
+
+def _valor_caracteristica(product: Product, numero: int):
+    for item in product.caracteristicas:
+        if item.numero == numero:
+            return item.valor
+    return None
+
+
+def calcular_resumen(settings: Settings) -> DashboardSummary:
+    total = 0
+    completos = 0
+    ft_web_actual_si = ft_web_actual_no = 0
+    ft_web_prop_si = ft_web_prop_no = 0
+    vigente_n = descontinuado_n = no_determinado_n = 0
+    con_errores = 0
+    total_incidencias = 0
+    pendientes: dict[str, int] = defaultdict(int)
+
+    for product, avance, ft_web, vigente in _iter_evaluated_products(settings):
+        total += 1
+        # PENDIENTE = al menos un Error Campo/Valor; COMPLETO = ninguno.
+        # `errores_bloqueantes` viene de validation_service, la fuente única.
+        if avance.errores_bloqueantes:
+            con_errores += 1
+            total_incidencias += len(avance.errores_bloqueantes)
+        else:
+            completos += 1
+
+        actual_ft = (product.ft_web_actual or "").strip().upper()
+        if actual_ft == "SI":
+            ft_web_actual_si += 1
+        elif actual_ft == "NO":
+            ft_web_actual_no += 1
+        if ft_web.ft_web_propuesto == "SI":
+            ft_web_prop_si += 1
+        elif ft_web.ft_web_propuesto == "NO":
+            ft_web_prop_no += 1
+
+        if vigente.estado == "VIGENTE":
+            vigente_n += 1
+        elif vigente.estado == "DESCONTINUADO":
+            descontinuado_n += 1
+        else:
+            no_determinado_n += 1
+
+        if is_blank(product.aplicacion):
+            pendientes["aplicacion"] += 1
+        if is_blank(product.recomendaciones):
+            pendientes["recomendaciones"] += 1
+        if is_blank(product.observaciones):
+            pendientes["observaciones"] += 1
+        if is_blank(_valor_caracteristica(product, 1)):
+            pendientes["accesorios"] += 1
+        if is_blank(_valor_caracteristica(product, 2)):
+            pendientes["medidas"] += 1
+        if is_blank(_valor_caracteristica(product, 3)):
+            pendientes["peso"] += 1
+        if is_blank(_valor_caracteristica(product, 4)):
+            pendientes["empaque"] += 1
+
+    return DashboardSummary(
+        total_productos=total,
+        productos_completos=completos,
+        productos_pendientes=total - completos,
+        ft_web_actual_si=ft_web_actual_si,
+        ft_web_actual_no=ft_web_actual_no,
+        ft_web_propuesto_si=ft_web_prop_si,
+        ft_web_propuesto_no=ft_web_prop_no,
+        vigente=vigente_n,
+        descontinuado=descontinuado_n,
+        vigente_no_determinado=no_determinado_n,
+        productos_con_errores_campo_valor=con_errores,
+        total_incidencias_campo_valor=total_incidencias,
+        pendientes_aplicacion=pendientes["aplicacion"],
+        pendientes_recomendaciones=pendientes["recomendaciones"],
+        pendientes_observaciones=pendientes["observaciones"],
+        pendientes_accesorios=pendientes["accesorios"],
+        pendientes_medidas=pendientes["medidas"],
+        pendientes_peso=pendientes["peso"],
+        pendientes_empaque=pendientes["empaque"],
+    )
+
+
+def _build_breakdown(nombre: str, total: int, completos: int) -> GroupBreakdown:
+    """Único sitio donde se calculan los porcentajes de un grupo, para que
+    resumen y dashboard completo no puedan divergir. Grupo vacío -> 0.0, sin
+    dividir entre cero. Completos + pendientes == total por construcción."""
+    pendientes = total - completos
+    return GroupBreakdown(
+        nombre=nombre,
+        total=total,
+        completos=completos,
+        pendientes=pendientes,
+        porcentaje_completo=round(100 * completos / total, 2) if total else 0.0,
+        porcentaje_pendiente=round(100 * pendientes / total, 2) if total else 0.0,
+    )
+
+
+def _agrupar_por(settings: Settings, atributo: str) -> list[GroupBreakdown]:
+    grupos: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "completos": 0})
+    for product, avance, _ft_web, _vigente in _iter_evaluated_products(settings):
+        nombre = getattr(product, atributo) or "(sin especificar)"
+        g = grupos[nombre]
+        g["total"] += 1
+        if not avance.errores_bloqueantes:
+            g["completos"] += 1
+
+    return [
+        _build_breakdown(nombre, g["total"], g["completos"])
+        for nombre, g in sorted(grupos.items(), key=lambda kv: -kv[1]["total"])
+    ]
+
+
+def resumen_por_marca(settings: Settings) -> list[GroupBreakdown]:
+    return _agrupar_por(settings, "marca")
+
+
+def resumen_por_familia(settings: Settings) -> list[GroupBreakdown]:
+    return _agrupar_por(settings, "familia")
+
+
+def resumen_por_subfamilia(settings: Settings) -> list[GroupBreakdown]:
+    return _agrupar_por(settings, "subfamilia")
+
+
+def resumen_por_linea_negocio(settings: Settings) -> list[GroupBreakdown]:
+    return _agrupar_por(settings, "l_negocio")
+
+
+_AGRUPAR_ATRIBUTOS = ("marca", "familia", "subfamilia", "l_negocio")
+
+
+def _fingerprint(mtime: float, size: int) -> str:
+    return hashlib.sha256(f"{mtime}:{size}".encode()).hexdigest()[:12]
+
+
+def _calcular_completo_sin_cache(settings: Settings) -> DashboardComplete:
+    """Una sola pasada sobre los productos evaluados: antes, resumen +
+    4 agrupaciones recorrían `_iter_evaluated_products` (con VLOOKUP de
+    VIGENTE por producto) 5 veces de forma independiente -- ~3.7s cada una,
+    ~18s en total, causa real de la lentitud observada vía Tailscale Funnel
+    (ver docs/DASHBOARD_REMOTE_OPTIMIZATION.md). Aquí se recorre una vez."""
+    t0 = time.perf_counter()
+
+    total = 0
+    completos = 0
+    ft_web_actual_si = ft_web_actual_no = 0
+    ft_web_prop_si = ft_web_prop_no = 0
+    vigente_n = descontinuado_n = no_determinado_n = 0
+    con_errores = 0
+    total_incidencias = 0
+    pendientes: dict[str, int] = defaultdict(int)
+    grupos: dict[str, dict[str, dict[str, int]]] = {
+        attr: defaultdict(lambda: {"total": 0, "completos": 0}) for attr in _AGRUPAR_ATRIBUTOS
+    }
+
+    for product, avance, ft_web, vigente in _iter_evaluated_products(settings):
+        total += 1
+        tiene_errores = bool(avance.errores_bloqueantes)
+        if tiene_errores:
+            con_errores += 1
+            total_incidencias += len(avance.errores_bloqueantes)
+        else:
+            completos += 1
+
+        actual_ft = (product.ft_web_actual or "").strip().upper()
+        if actual_ft == "SI":
+            ft_web_actual_si += 1
+        elif actual_ft == "NO":
+            ft_web_actual_no += 1
+        if ft_web.ft_web_propuesto == "SI":
+            ft_web_prop_si += 1
+        elif ft_web.ft_web_propuesto == "NO":
+            ft_web_prop_no += 1
+
+        if vigente.estado == "VIGENTE":
+            vigente_n += 1
+        elif vigente.estado == "DESCONTINUADO":
+            descontinuado_n += 1
+        else:
+            no_determinado_n += 1
+
+        if is_blank(product.aplicacion):
+            pendientes["aplicacion"] += 1
+        if is_blank(product.recomendaciones):
+            pendientes["recomendaciones"] += 1
+        if is_blank(product.observaciones):
+            pendientes["observaciones"] += 1
+        if is_blank(_valor_caracteristica(product, 1)):
+            pendientes["accesorios"] += 1
+        if is_blank(_valor_caracteristica(product, 2)):
+            pendientes["medidas"] += 1
+        if is_blank(_valor_caracteristica(product, 3)):
+            pendientes["peso"] += 1
+        if is_blank(_valor_caracteristica(product, 4)):
+            pendientes["empaque"] += 1
+
+        for attr in _AGRUPAR_ATRIBUTOS:
+            nombre = getattr(product, attr) or "(sin especificar)"
+            g = grupos[attr][nombre]
+            g["total"] += 1
+            if not tiene_errores:
+                g["completos"] += 1
+
+    summary = DashboardSummary(
+        total_productos=total,
+        productos_completos=completos,
+        productos_pendientes=total - completos,
+        ft_web_actual_si=ft_web_actual_si,
+        ft_web_actual_no=ft_web_actual_no,
+        ft_web_propuesto_si=ft_web_prop_si,
+        ft_web_propuesto_no=ft_web_prop_no,
+        vigente=vigente_n,
+        descontinuado=descontinuado_n,
+        vigente_no_determinado=no_determinado_n,
+        productos_con_errores_campo_valor=con_errores,
+        total_incidencias_campo_valor=total_incidencias,
+        pendientes_aplicacion=pendientes["aplicacion"],
+        pendientes_recomendaciones=pendientes["recomendaciones"],
+        pendientes_observaciones=pendientes["observaciones"],
+        pendientes_accesorios=pendientes["accesorios"],
+        pendientes_medidas=pendientes["medidas"],
+        pendientes_peso=pendientes["peso"],
+        pendientes_empaque=pendientes["empaque"],
+    )
+
+    def _to_breakdowns(attr: str) -> list[GroupBreakdown]:
+        return [
+            _build_breakdown(nombre, g["total"], g["completos"])
+            for nombre, g in sorted(grupos[attr].items(), key=lambda kv: -kv[1]["total"])
+        ]
+
+    bd_cache = get_bd_productos_cache(settings)
+    zk_cache = get_zk_cache(settings)
+    calc_ms = (time.perf_counter() - t0) * 1000
+
+    return DashboardComplete(
+        summary=summary,
+        por_marca=_to_breakdowns("marca"),
+        por_familia=_to_breakdowns("familia"),
+        por_subfamilia=_to_breakdowns("subfamilia"),
+        por_linea_negocio=_to_breakdowns("l_negocio"),
+        metadata=DashboardMetadata(
+            generated_at=datetime.now(timezone.utc).isoformat(),
+            calc_ms=round(calc_ms, 1),
+            cached=False,
+            xlsm_fingerprint=_fingerprint(bd_cache.mtime, bd_cache.size),
+            zk_fingerprint=_fingerprint(zk_cache.mtime, zk_cache.size),
+        ),
+    )
+
+
+_complete_cache_by_path: dict[str, tuple[DashboardComplete, tuple[str, str]]] = {}
+_complete_cache_lock = threading.Lock()
+
+# Recálculos en segundo plano en curso, por ruta. Evita que N peticiones
+# concurrentes con la caché vencida lancen N reconstrucciones del mismo
+# dashboard -- mismo problema que el "double-checked locking" ya resuelve
+# para la caché en memoria, aquí aplicado a la revalidación asíncrona.
+_refreshing: set[str] = set()
+_refresh_lock = threading.Lock()
+
+
+def _path_key(settings: Settings) -> str:
+    return f"{settings.EXCEL_PATH.resolve()}|{settings.ZK_PATH.resolve()}"
+
+
+# --------------------------------------------------------------------------
+# Caché PERSISTENTE (fase 2026-08-13)
+#
+# La caché en memoria se pierde en cada arranque del backend, y reconstruirla
+# cuesta el camino completo en frío: 4,6 s de parseo del XLSM + 1,8 s de ZK +
+# 4,1 s de agregación (medido sobre los 7.577 productos productivos). Hasta
+# ahora el usuario esperaba esos ~11 s mirando una pantalla vacía cada vez
+# que se reiniciaba el servicio.
+#
+# Se persiste el último dashboard válido en disco y se sirve de inmediato al
+# arrancar, marcándolo `stale` si la huella del origen ya no coincide,
+# mientras un hilo recalcula por detrás. El Excel sigue siendo la fuente
+# autoritativa: esta caché NUNCA decide nada, solo evita esperar.
+# --------------------------------------------------------------------------
+
+_CACHE_VERSION = 3  # subir invalida los archivos de versiones anteriores
+
+
+def _cache_file(settings: Settings) -> Path:
+    """Un archivo por ruta de origen. El nombre lleva un hash de la ruta, no
+    la ruta en claro: el directorio de datos no debe filtrar dónde vive el
+    Excel de producción."""
+    clave = hashlib.sha256(_path_key(settings).encode("utf-8")).hexdigest()[:16]
+    return settings.DATA_DIR / f"dashboard_cache_{clave}.json"
+
+
+def _persist_cache(settings: Settings, resultado: DashboardComplete, content_key: tuple[str, str]) -> None:
+    """Escritura ATÓMICA: se escribe un temporal en el mismo directorio y se
+    renombra con `os.replace()`. Así un fallo a media escritura nunca deja un
+    archivo truncado ocupando el lugar del último caché válido -- el rename
+    es atómico dentro del mismo volumen, o no ocurre."""
+    destino = _cache_file(settings)
+    try:
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": _CACHE_VERSION,
+            "content_key": list(content_key),
+            "persisted_at": datetime.now(timezone.utc).isoformat(),
+            "dashboard": resultado.model_dump(mode="json"),
+        }
+        tmp = destino.with_name(destino.name + f".tmp_{os.getpid()}")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, destino)
+    except OSError as exc:
+        # Nunca es fatal: la caché persistente es una optimización, no una
+        # fuente de datos. Se registra sin exponer la ruta completa.
+        logger.warning("No se pudo persistir la caché del dashboard: %s", exc.__class__.__name__)
+
+
+def _load_persisted(settings: Settings) -> Optional[tuple[DashboardComplete, tuple[str, str]]]:
+    """Devuelve (dashboard, content_key) o None. Un archivo corrupto,
+    truncado o de otra versión se descarta en silencio y se recalcula --
+    jamás sustituye a datos válidos ni propaga una excepción al usuario."""
+    origen = _cache_file(settings)
+    try:
+        payload = json.loads(origen.read_text(encoding="utf-8"))
+        if payload.get("version") != _CACHE_VERSION:
+            return None
+        content_key = tuple(payload["content_key"])
+        if len(content_key) != 2:
+            return None
+        return DashboardComplete.model_validate(payload["dashboard"]), content_key  # type: ignore[return-value]
+    except (OSError, ValueError, KeyError, TypeError, ValidationError) as exc:
+        logger.warning("Caché persistente del dashboard descartada (%s)", exc.__class__.__name__)
+        return None
+
+
+def calcular_completo(settings: Settings, force_reload: bool = False) -> DashboardComplete:
+    """Envuelve `_calcular_completo_sin_cache` con una caché en memoria de
+    proceso, invalidada por RUTA (EXCEL_PATH+ZK_PATH normalizados) y, dentro
+    de esa ruta, por huella de contenido (mtime+tamaño) -- mismo patrón de
+    "double-checked locking" que `excel_reader.get_bd_productos_cache` /
+    `vigente_service.get_zk_cache` (Etapa 6). Evita recalcular el dashboard
+    completo en cada refetch de TanStack Query o doble-render de
+    React.StrictMode mientras la fuente no haya cambiado.
+
+    Corrección (fase de endurecimiento SMB, 2026-08-06): antes la clave de
+    esta caché era SOLO la huella de contenido `(mtime, tamaño)`, sin la
+    ruta -- dos archivos DISTINTOS en rutas distintas pueden compartir
+    exactamente esa huella si uno se copió del otro con `shutil.copy2`
+    (preserva mtime), como ocurre al preparar una copia de prueba o una
+    incorporación a producción; sin la ruta en la clave, esta caché podía
+    devolver silenciosamente el dashboard de la ruta ANTERIOR. Mismo defecto
+    de fondo que `excel_reader` ya corrigió en esta misma fase -- aquí la
+    ruta se agrega como primer nivel de clave y la huella de contenido
+    sigue decidiendo si esa entrada de ruta sigue vigente."""
+    global _complete_cache_by_path
+
+    path_key = _path_key(settings)
+    content_key = _content_key(settings)
+
+    existing = _complete_cache_by_path.get(path_key)
+    if not force_reload and existing is not None and existing[1] == content_key:
+        cached = existing[0].model_copy(deep=True)
+        cached.metadata.cached = True
+        return cached
+
+    with _complete_cache_lock:
+        existing = _complete_cache_by_path.get(path_key)
+        if not force_reload and existing is not None and existing[1] == content_key:
+            cached = existing[0].model_copy(deep=True)
+            cached.metadata.cached = True
+            return cached
+
+        result = _calcular_completo_sin_cache(settings)
+        _complete_cache_by_path[path_key] = (result, content_key)
+
+    _persist_cache(settings, result, content_key)
+    return result.model_copy(deep=True)
+
+
+def _content_key(settings: Settings) -> tuple[str, str]:
+    """Firma del origen a partir de `os.stat` (mtime + tamaño), SIN abrir ni
+    parsear los libros.
+
+    Esto es lo que hace utilizable la caché persistente. La primera versión
+    de esta función derivaba la firma de `get_bd_productos_cache()` /
+    `get_zk_cache()`, lo que obligaba a parsear el XLSM (4,6 s) y el ZK
+    (1,8 s) ANTES de poder decidir si bastaba con servir la caché de disco --
+    es decir, se pagaba el coste completo justo en el camino que existía para
+    evitarlo (medido: 6,3 s en el arranque en frío en vez de milisegundos).
+    La huella siempre fue solo mtime+tamaño; leer el contenido nunca hizo
+    falta para calcularla.
+    """
+    bd_mtime, bd_size = excel_reader._file_signature(settings.EXCEL_PATH)
+    zk_mtime, zk_size = vigente_service_file_signature(settings.ZK_PATH)
+    return (_fingerprint(bd_mtime, bd_size), _fingerprint(zk_mtime, zk_size))
+
+
+def vigente_service_file_signature(path: Path) -> tuple[float, int]:
+    """Firma del ZK. `vigente_service` no expone una función equivalente a
+    `excel_reader._file_signature`, y añadirla allí solo para esto sería
+    tocar un módulo que no lo necesita: `os.stat` es la misma operación."""
+    st = path.stat()
+    return st.st_mtime, st.st_size
+
+
+def _refrescar_en_segundo_plano(settings: Settings, path_key: str) -> None:
+    """Recalcula y actualiza memoria + disco sin bloquear a nadie.
+
+    Si falla (ZK inaccesible, red caída a mitad), NO toca la caché existente:
+    se conserva el último dashboard válido y se registra el error. Esto es
+    justo lo que exige "si la reconstrucción falla, conservar el último caché
+    válido e informar"."""
+    try:
+        t0 = time.perf_counter()
+        content_key = _content_key(settings)
+        resultado = _calcular_completo_sin_cache(settings)
+        with _complete_cache_lock:
+            _complete_cache_by_path[path_key] = (resultado, content_key)
+        _persist_cache(settings, resultado, content_key)
+        logger.info("Dashboard revalidado en segundo plano en %.0f ms", (time.perf_counter() - t0) * 1000)
+    except Exception as exc:  # noqa: BLE001 -- un hilo de fondo nunca debe morir en silencio
+        logger.warning(
+            "Falló la revalidación en segundo plano del dashboard (%s); se conserva el último dato válido",
+            exc.__class__.__name__,
+        )
+    finally:
+        with _refresh_lock:
+            _refreshing.discard(path_key)
+
+
+def solicitar_refresco(settings: Settings) -> bool:
+    """Lanza la revalidación en segundo plano si no hay ya una en curso.
+    Devuelve True si esta llamada la lanzó.
+
+    Se invoca (a) cuando se sirve un dashboard `stale` y (b) justo después de
+    un guardado real, para que los datos nuevos estén listos antes incluso de
+    que el usuario vuelva al dashboard."""
+    path_key = _path_key(settings)
+    with _refresh_lock:
+        if path_key in _refreshing:
+            return False
+        _refreshing.add(path_key)
+
+    hilo = threading.Thread(
+        target=_refrescar_en_segundo_plano, args=(settings, path_key),
+        name="dashboard-revalidacion", daemon=True,
+    )
+    hilo.start()
+    return True
+
+
+def esta_refrescando(settings: Settings) -> bool:
+    with _refresh_lock:
+        return _path_key(settings) in _refreshing
+
+
+def calcular_completo_swr(settings: Settings, force_reload: bool = False) -> DashboardComplete:
+    """Punto de entrada del endpoint: NUNCA deja al usuario esperando el
+    recálculo completo si existe un dashboard válido anterior.
+
+    Orden de preferencia:
+      1. Caché en memoria vigente -> se devuelve tal cual.
+      2. Caché en memoria o en disco de una versión ANTERIOR del origen -> se
+         devuelve marcada `stale` + `actualizando`, y se lanza el recálculo en
+         segundo plano. El usuario ve datos coherentes al instante y el aviso
+         "Actualizando datos…".
+      3. No hay nada válido (primer arranque de verdad) -> se calcula de forma
+         síncrona, porque una pantalla vacía es peor que una espera.
+
+    `force_reload=True` (botón Reintentar) salta al cálculo síncrono: el
+    usuario pidió explícitamente el dato fresco y espera a que llegue.
+    """
+    if force_reload:
+        return calcular_completo(settings, force_reload=True)
+
+    path_key = _path_key(settings)
+    content_key = _content_key(settings)
+
+    vigente = _complete_cache_by_path.get(path_key)
+    if vigente is not None and vigente[1] == content_key:
+        cached = vigente[0].model_copy(deep=True)
+        cached.metadata.cached = True
+        return cached
+
+    anterior = vigente
+    persistido = False
+    if anterior is None:
+        cargado = _load_persisted(settings)
+        if cargado is not None:
+            anterior = cargado
+            persistido = True
+            # Se instala en memoria aunque esté desactualizada: es el "último
+            # dato válido" del que hablan los requisitos, y evita releer el
+            # disco en cada petición mientras se revalida.
+            with _complete_cache_lock:
+                _complete_cache_by_path.setdefault(path_key, cargado)
+
+    if anterior is None:
+        return calcular_completo(settings)  # nada que mostrar: toca esperar
+
+    solicitar_refresco(settings)
+    resultado = anterior[0].model_copy(deep=True)
+    resultado.metadata.cached = True
+    resultado.metadata.stale = anterior[1] != content_key
+    resultado.metadata.actualizando = esta_refrescando(settings)
+    resultado.metadata.persistido = persistido
+    return resultado
+
+
+def detalle_campo_valor(
+    settings: Settings, *, tipo: Optional[str] = None, limite: int = 500,
+) -> CampoValorDetalle:
+    """Desglose del indicador "Errores Campo/Valor" (fase 2026-08-13).
+
+    La tarjeta del dashboard cuenta PRODUCTOS ÚNICOS; aquí se listan sus
+    incidencias una por una. Un producto con cinco incidencias aparece UNA
+    vez en `productos` y suma 5 a `total_incidencias`: los dos números son
+    distintos a propósito y nunca deben mezclarse.
+
+    `tipo` filtra por código normalizado; el producto se incluye si tiene al
+    menos una incidencia de ese tipo, y solo se listan las de ese tipo.
+    """
+    productos: list[ProductoConErroresCampoValor] = []
+    por_tipo: dict[str, int] = defaultdict(int)
+    total_incidencias = 0
+    afectados = 0
+
+    for product, avance, _ft_web, _vigente in _iter_evaluated_products(settings):
+        bloqueantes = avance.errores_bloqueantes
+        if not bloqueantes:
+            continue
+        afectados += 1
+        for issue in bloqueantes:
+            por_tipo[issue.codigo] += 1
+        total_incidencias += len(bloqueantes)
+
+        mostrar = [i for i in bloqueantes if tipo is None or i.codigo == tipo]
+        if not mostrar or len(productos) >= limite:
+            continue
+
+        productos.append(ProductoConErroresCampoValor(
+            modelo=str(product.modelo) if product.modelo is not None else "",
+            sku=str(product.sku) if product.sku is not None else "",
+            excel_row=product.excel_row,
+            descripcion=product.descripcion,
+            marca=product.marca,
+            familia=product.familia,
+            l_negocio=product.l_negocio,
+            # Cantidad de incidencias del PRODUCTO, no de la selección: el
+            # detalle nunca oculta que un producto tiene más problemas.
+            cantidad_incidencias=len(bloqueantes),
+            tipos=list(dict.fromkeys(i.codigo for i in bloqueantes)),
+            incidencias=[
+                CampoValorIncidencia(
+                    tipo=i.codigo, numero_pareja=i.numero_pareja,
+                    columna_campo=i.columna_campo, columna_valor=i.columna_valor, mensaje=i.mensaje,
+                )
+                for i in mostrar
+            ],
+        ))
+
+    return CampoValorDetalle(
+        total_productos_afectados=afectados,
+        total_incidencias=total_incidencias,
+        por_tipo=dict(sorted(por_tipo.items(), key=lambda kv: -kv[1])),
+        productos=productos,
+        tipo_filtrado=tipo,
+    )
+
+
+def invalidate_cache(settings: Optional[Settings] = None) -> None:
+    """Sin argumento: limpia TODAS las entradas (uso en pruebas/aislamiento).
+    Con `settings`: invalida únicamente la entrada de esa ruta."""
+    global _complete_cache_by_path
+    with _complete_cache_lock:
+        if settings is None:
+            _complete_cache_by_path = {}
+        else:
+            _complete_cache_by_path.pop(_path_key(settings), None)

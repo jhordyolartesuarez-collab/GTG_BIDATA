@@ -1,0 +1,271 @@
+"""Autenticación real de administrador (Etapa 6, ver docs/AUTHENTICATION.md).
+
+Contraseñas: nunca en texto plano. Hash con `hashlib.scrypt` (stdlib, sin
+dependencia nueva) + sal aleatoria de 16 bytes por usuario.
+
+Sesiones: tokens OPACOS de alta entropía (`secrets.token_urlsafe(32)`), nunca
+JWT -- el servidor solo guarda el hash del token (con pepper de
+SESSION_SECRET) en `sessions`; el token crudo solo existe en la cookie
+HttpOnly del navegador y en la respuesta de login. Un token filtrado de la
+base de datos por sí solo no sirve para nada (es un hash de un valor de alta
+entropía); el pepper es defensa adicional, no la única defensa.
+
+Un solo rol hoy (ADMINISTRADOR) -- la tabla `users` ya tiene columna `role`
+para no requerir una migración cuando se agreguen roles futuros.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import sqlite3
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Optional
+
+from app.core.config import Settings
+from app.core.exceptions import AccountLockedError, AuthenticationError
+from app.services import history_db
+
+# Parámetros de costo de scrypt. Fijos a propósito (no expuestos por env):
+# es un valor razonable para un solo administrador local: subirlo no aporta
+# nada sin una amenaza real de fuerza bruta offline distribuida, y agregar un
+# knob de configuración que nadie va a tocar es la abstracción que ponytail
+# pide evitar.
+_SCRYPT_N = 2**14
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SCRYPT_DKLEN = 64
+
+
+class AuthError(RuntimeError):
+    """Error de dominio de infraestructura de autenticación (no HTTP). Mensaje en español."""
+
+
+def hash_password(password: str, salt: Optional[bytes] = None) -> tuple[str, str]:
+    """Devuelve (hash_hex, salt_hex). Si no se pasa `salt`, genera uno nuevo aleatorio."""
+    salt = salt if salt is not None else secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode("utf-8"), salt=salt, n=_SCRYPT_N, r=_SCRYPT_R, p=_SCRYPT_P, dklen=_SCRYPT_DKLEN,
+    )
+    return digest.hex(), salt.hex()
+
+
+def verify_password(password: str, hash_hex: str, salt_hex: str) -> bool:
+    salt = bytes.fromhex(salt_hex)
+    candidate, _ = hash_password(password, salt=salt)
+    return hmac.compare_digest(candidate, hash_hex)
+
+
+def _hash_token(token: str, pepper: str) -> str:
+    return hashlib.sha256(f"{pepper}:{token}".encode("utf-8")).hexdigest()
+
+
+# --------------------------------------------------------------------------
+# users
+# --------------------------------------------------------------------------
+
+def create_user(conn: sqlite3.Connection, *, username: str, password: str, role: str = "ADMINISTRADOR") -> None:
+    if get_user(conn, username) is not None:
+        raise AuthError(f"El usuario '{username}' ya existe.")
+    password_hash, salt = hash_password(password)
+    conn.execute(
+        "INSERT INTO users (username, password_hash, password_salt, role, active, created_at, last_login_at) "
+        "VALUES (?, ?, ?, ?, 1, ?, NULL)",
+        (username, password_hash, salt, role, datetime.now().isoformat()),
+    )
+
+
+def set_password(conn: sqlite3.Connection, username: str, new_password: str) -> None:
+    password_hash, salt = hash_password(new_password)
+    cur = conn.execute(
+        "UPDATE users SET password_hash = ?, password_salt = ? WHERE username = ?",
+        (password_hash, salt, username),
+    )
+    if cur.rowcount == 0:
+        raise AuthError(f"El usuario '{username}' no existe.")
+
+
+def get_user(conn: sqlite3.Connection, username: str) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+
+
+def set_active(conn: sqlite3.Connection, username: str, active: bool) -> None:
+    cur = conn.execute("UPDATE users SET active = ? WHERE username = ?", (int(active), username))
+    if cur.rowcount == 0:
+        raise AuthError(f"El usuario '{username}' no existe.")
+
+
+def any_user_exists(conn: sqlite3.Connection) -> bool:
+    return conn.execute("SELECT 1 FROM users LIMIT 1").fetchone() is not None
+
+
+# --------------------------------------------------------------------------
+# login_attempts / bloqueo temporal (prevención básica de fuerza bruta)
+# --------------------------------------------------------------------------
+
+def record_attempt(conn: sqlite3.Connection, *, username: str, success: bool, ip: Optional[str]) -> None:
+    conn.execute(
+        "INSERT INTO login_attempts (username, success, ip, timestamp) VALUES (?, ?, ?, ?)",
+        (username, int(success), ip, datetime.now().isoformat()),
+    )
+
+
+@dataclass
+class LockStatus:
+    locked: bool
+    retry_after_seconds: int = 0
+    failed_count: int = 0
+
+
+def check_lockout(conn: sqlite3.Connection, username: str, *, max_attempts: int, lockout_minutes: int) -> LockStatus:
+    """Cuenta los intentos fallidos MÁS RECIENTES y CONSECUTIVOS (una racha
+    que un login exitoso interrumpe), dentro de la ventana de
+    `lockout_minutes`. Si la racha alcanza `max_attempts`, la cuenta queda
+    bloqueada hasta que el intento fallido más antiguo de la racha salga de
+    la ventana."""
+    since = (datetime.now() - timedelta(minutes=lockout_minutes)).isoformat()
+    rows = conn.execute(
+        "SELECT success, timestamp FROM login_attempts WHERE username = ? AND timestamp >= ? ORDER BY id DESC",
+        (username, since),
+    ).fetchall()
+    consecutive_fails = 0
+    oldest_relevant_ts: Optional[str] = None
+    for row in rows:
+        if row["success"]:
+            break
+        consecutive_fails += 1
+        oldest_relevant_ts = row["timestamp"]
+
+    if consecutive_fails < max_attempts or oldest_relevant_ts is None:
+        return LockStatus(locked=False, failed_count=consecutive_fails)
+
+    locked_until = datetime.fromisoformat(oldest_relevant_ts) + timedelta(minutes=lockout_minutes)
+    remaining = (locked_until - datetime.now()).total_seconds()
+    if remaining <= 0:
+        return LockStatus(locked=False, failed_count=consecutive_fails)
+    return LockStatus(locked=True, retry_after_seconds=int(remaining) + 1, failed_count=consecutive_fails)
+
+
+# --------------------------------------------------------------------------
+# sessions
+# --------------------------------------------------------------------------
+
+def create_session(conn: sqlite3.Connection, *, username: str, expire_minutes: int, pepper: str) -> str:
+    token = secrets.token_urlsafe(32)
+    now = datetime.now()
+    conn.execute(
+        "INSERT INTO sessions (token_hash, username, created_at, expires_at, last_access_at) VALUES (?, ?, ?, ?, ?)",
+        (_hash_token(token, pepper), username, now.isoformat(),
+         (now + timedelta(minutes=expire_minutes)).isoformat(), now.isoformat()),
+    )
+    return token
+
+
+def get_session_user(conn: sqlite3.Connection, token: str, *, pepper: str) -> Optional[sqlite3.Row]:
+    row = conn.execute(
+        "SELECT s.token_hash, s.username, s.expires_at, u.role, u.active "
+        "FROM sessions s JOIN users u ON u.username = s.username WHERE s.token_hash = ?",
+        (_hash_token(token, pepper),),
+    ).fetchone()
+    if row is None:
+        return None
+    if datetime.now() >= datetime.fromisoformat(row["expires_at"]):
+        return None
+    if not row["active"]:
+        return None
+    return row
+
+
+def touch_session(conn: sqlite3.Connection, token: str, *, pepper: str) -> None:
+    conn.execute(
+        "UPDATE sessions SET last_access_at = ? WHERE token_hash = ?",
+        (datetime.now().isoformat(), _hash_token(token, pepper)),
+    )
+
+
+def delete_session(conn: sqlite3.Connection, token: str, *, pepper: str) -> bool:
+    cur = conn.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash_token(token, pepper),))
+    return cur.rowcount > 0
+
+
+def delete_expired_sessions(conn: sqlite3.Connection) -> int:
+    return conn.execute("DELETE FROM sessions WHERE expires_at < ?", (datetime.now().isoformat(),)).rowcount
+
+
+# --------------------------------------------------------------------------
+# orquestación de alto nivel (usada por los endpoints)
+# --------------------------------------------------------------------------
+
+@dataclass
+class LoginResult:
+    token: str
+    username: str
+    role: str
+    expires_minutes: int
+
+
+def login(settings: Settings, *, username: str, password: str, ip: Optional[str]) -> LoginResult:
+    # IMPORTANTE: ningún error de este flujo se lanza DENTRO del bloque
+    # `with` -- `history_db.session` hace ROLLBACK si una excepción escapa
+    # del bloque, lo que borraría el intento fallido recién registrado
+    # (bug real encontrado durante las pruebas manuales de esta etapa: un
+    # login rechazado nunca quedaba en `login_attempts`, así que el bloqueo
+    # por fuerza bruta jamás se activaba). Se decide el desenlace adentro,
+    # se deja que el bloque termine y confirme (commit), y recién after eso
+    # se lanza la excepción correspondiente.
+    outcome_error: Optional[Exception] = None
+    result: Optional[LoginResult] = None
+
+    with history_db.session(settings.META_DB_PATH) as conn:
+        lock = check_lockout(
+            conn, username, max_attempts=settings.MAX_LOGIN_ATTEMPTS, lockout_minutes=settings.LOGIN_LOCKOUT_MINUTES,
+        )
+        if lock.locked:
+            outcome_error = AccountLockedError(
+                f"Cuenta bloqueada temporalmente tras {lock.failed_count} intentos fallidos. "
+                f"Vuelve a intentarlo en {lock.retry_after_seconds} segundos."
+            )
+        else:
+            user = get_user(conn, username)
+            ok = (
+                user is not None
+                and bool(user["active"])
+                and verify_password(password, user["password_hash"], user["password_salt"])
+            )
+            record_attempt(conn, username=username, success=ok, ip=ip)
+            if not ok:
+                outcome_error = AuthenticationError("Usuario o contraseña incorrectos.")
+            else:
+                token = create_session(
+                    conn, username=username, expire_minutes=settings.SESSION_EXPIRE_MINUTES, pepper=settings.SESSION_SECRET,
+                )
+                conn.execute(
+                    "UPDATE users SET last_login_at = ? WHERE username = ?", (datetime.now().isoformat(), username)
+                )
+                result = LoginResult(
+                    token=token, username=username, role=user["role"], expires_minutes=settings.SESSION_EXPIRE_MINUTES,
+                )
+
+    if outcome_error is not None:
+        raise outcome_error
+    assert result is not None
+    return result
+
+
+def logout(settings: Settings, token: str) -> bool:
+    with history_db.session(settings.META_DB_PATH) as conn:
+        return delete_session(conn, token, pepper=settings.SESSION_SECRET)
+
+
+def resolve_session(settings: Settings, token: Optional[str]) -> Optional[sqlite3.Row]:
+    """Usada por la dependencia FastAPI `get_current_user`. Devuelve None si
+    no hay token, la sesión no existe, expiró, o el usuario está desactivado
+    -- nunca lanza, el llamador decide si eso es un 401."""
+    if not token:
+        return None
+    with history_db.session(settings.META_DB_PATH) as conn:
+        row = get_session_user(conn, token, pepper=settings.SESSION_SECRET)
+        if row is not None:
+            touch_session(conn, token, pepper=settings.SESSION_SECRET)
+        return row

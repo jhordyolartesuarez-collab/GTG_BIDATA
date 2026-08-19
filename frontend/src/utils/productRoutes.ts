@@ -1,0 +1,27 @@
+// Construcción centralizada de URLs hacia el editor de un producto. Nunca se
+// concatena Modelo directamente en un pathname (ver CLAUDE.md / corrección de
+// enrutamiento 2026-08-05): Modelo puede contener '/', y un segmento de path
+// con '/' codificado (%2F) se rompe tanto en el navegador (recarga directa)
+// como en el backend (Starlette decodifica %2F antes de resolver la ruta).
+// Por eso Modelo viaja como query parameter, nunca como segmento de path.
+const PRODUCT_EDIT_PATH = '/productos/editar'
+const TECHNICAL_SHEET_PATH = '/ficha'
+
+export function buildProductEditUrl(modelo: string): string {
+  const params = new URLSearchParams({ modelo })
+  return `${PRODUCT_EDIT_PATH}?${params.toString()}`
+}
+
+/** Ficha técnica a pantalla completa en su propia pestaña. Misma regla que
+ * arriba (Modelo como query parameter) y misma protección de sesión: la ruta
+ * está detrás de ProtectedRoute, no es pública y no lleva datos del producto
+ * en la URL -- solo su Modelo, que ya viaja en la URL del editor. */
+export function buildTechnicalSheetUrl(modelo: string): string {
+  const params = new URLSearchParams({ modelo })
+  return `${TECHNICAL_SHEET_PATH}?${params.toString()}`
+}
+
+export function parseProductEditSearch(searchParams: URLSearchParams): { modelo: string | null } {
+  const modelo = searchParams.get('modelo')
+  return { modelo: modelo && modelo.trim() !== '' ? modelo : null }
+}

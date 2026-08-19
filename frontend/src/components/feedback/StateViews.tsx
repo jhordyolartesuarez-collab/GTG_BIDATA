@@ -1,0 +1,80 @@
+import { ApiClientError } from '../../api/client'
+
+export function Skeleton({ className = 'h-24 w-full' }: { className?: string }) {
+  return (
+    <div
+      className={`animate-pulse rounded-md bg-[var(--color-neutral-bg)] ${className}`}
+      aria-hidden="true"
+    />
+  )
+}
+
+export function LoadingBlock({ label = 'Cargando…' }: { label?: string }) {
+  return (
+    <div className="space-y-2 py-6" role="status" aria-live="polite">
+      <span className="sr-only">{label}</span>
+      <Skeleton />
+      <Skeleton className="h-24 w-full" />
+      <Skeleton className="h-24 w-2/3" />
+    </div>
+  )
+}
+
+export function EmptyState({ title, description }: { title: string; description?: string }) {
+  return (
+    <div className="rounded-md border border-dashed border-[var(--color-border)] p-8 text-center">
+      <p className="font-semibold text-[var(--color-text)]">{title}</p>
+      {description && <p className="mt-1 text-sm text-[var(--color-text-muted)]">{description}</p>}
+    </div>
+  )
+}
+
+/** Traduce un error del cliente HTTP a un mensaje entendible por un usuario
+ * de negocio (sección 30: la interfaz nunca debe mostrar un stack trace ni
+ * un código HTTP crudo sin contexto). */
+export function describeApiError(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    switch (err.status) {
+      case 401:
+        return 'Tu sesión expiró o no has iniciado sesión. Vuelve a iniciar sesión.'
+      case 403:
+        return 'No tienes permiso para realizar esta acción.'
+      case 404:
+        return err.message || 'No se encontró el recurso solicitado.'
+      case 409:
+        return `Conflicto: ${err.message}`
+      case 422:
+        return `Datos inválidos: ${err.message}`
+      case 503:
+        return `El servicio no está disponible en este momento: ${err.message}`
+      case 0:
+        return 'No se pudo conectar con el backend. Verifica que esté en ejecución.'
+      default:
+        return err.message
+    }
+  }
+  return err instanceof Error ? err.message : 'Ocurrió un error inesperado.'
+}
+
+export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const requestId = error instanceof ApiClientError ? error.requestId : undefined
+  return (
+    <div
+      role="alert"
+      className="rounded-md border border-[var(--color-danger)] bg-[var(--color-danger-bg)] p-4 text-[var(--color-danger)]"
+    >
+      <p className="font-semibold">No se pudo completar la operación</p>
+      <p className="mt-1 text-sm">{describeApiError(error)}</p>
+      {requestId && <p className="mt-1 text-xs opacity-80">Referencia para soporte: {requestId}</p>}
+      {onRetry && (
+        <button
+          type="button"
+          onClick={onRetry}
+          className="mt-3 rounded-md border border-current px-3 py-1.5 text-sm font-medium hover:bg-white/40"
+        >
+          Reintentar
+        </button>
+      )}
+    </div>
+  )
+}
