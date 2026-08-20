@@ -115,3 +115,51 @@ Auditoría del comportamiento real de `calcular_completo`/`_complete_cache` (`ba
 - **Ausencia de datos de sesión de usuario en la caché global:** confirmado por inspección de los modelos (`DashboardSummary`, `GroupBreakdown`, `DashboardMetadata`) -- ninguno contiene un campo de usuario, sesión, cookie ni dato personal; son estadísticas agregadas de todos los productos, idénticas para cualquier administrador autenticado. No aplica el riesgo de "fuga entre sesiones" porque el contenido nunca fue por-usuario.
 
 **No se rediseñó el servicio.** Los dos hallazgos que sí eran demostrables (falta de prueba de invalidación por ZK, falta de prueba de "no envenenar la caché ante error") se corrigieron agregando 2 pruebas nuevas -- ningún cambio de comportamiento en `dashboard_service.py` fue necesario porque el código ya se comportaba correctamente en ambos casos.
+
+
+## Los endpoints legacy dejan de calcular (2026-08-20)
+
+Cuando `/complete` se añadió en 2026-08-06, los cinco endpoints anteriores se conservaron **sin cambios**, cada uno con su propio cálculo. Esa duplicación sobrevivió dos fases más: `calcular_resumen` repetía entero el bucle del resumen y `_agrupar_por` repetía la agregación, y ambos recorrían `_iter_evaluated_products` por su cuenta, sin caché, con VLOOKUP de VIGENTE por producto.
+
+Eran una segunda definición de las mismas métricas: dos sitios donde arreglar un defecto y dos sitios desde donde divergir. La equivalencia con `/complete` estaba sostenida solo por una prueba.
+
+Ahora los cinco **derivan del mismo resultado canónico cacheado**, por el mismo resolutor (`_conjunto_y_flags`). La equivalencia deja de ser algo que haya que mantener y pasa a ser estructural: salen del mismo objeto.
+
+### Medición, copia local estable, 7.591 productos
+
+El "antes" se mide con las cachés de libros **ya calientes**, para aislar el coste de la agregación: aun así cada endpoint pagaba ~1,2 s.
+
+| ruta | antes | después | aperturas de Excel | stat() | recorridos | KB |
+|---|---:|---:|---:|---:|---:|---:|
+| `/summary` | 1.278,8 ms | **0,7 ms** | 0 → 0 | 4 → 4 | 1 → **0** | 0,5 |
+| `/by-brand` | 1.215,3 ms | **0,6 ms** | 0 → 0 | 4 → 4 | 1 → **0** | 6,2 |
+| `/by-family` | 1.223,7 ms | **0,6 ms** | 0 → 0 | 4 → 4 | 1 → **0** | 17,2 |
+| `/by-subfamily` | 1.241,6 ms | **0,8 ms** | 0 → 0 | 4 → 4 | 1 → **0** | 95,7 |
+| `/by-business-line` | 1.257,2 ms | **0,6 ms** | 0 → 0 | 4 → 4 | 1 → **0** | 0,6 |
+| **total de las 5** | **6.216,6 ms** | **3,3 ms** | | | | |
+
+De referencia, en la misma corrida: `/complete` 9,4 ms / 120,6 KB y `/campo-valor-detalle` 1,6 ms / 15,8 KB.
+
+El tamaño de cada respuesta es **idéntico**: el contrato no cambió. Con caché válida el camino son 4 `stat()` y 2 `resolve()` por petición — los mismos que `/complete`, y los mismos para los cinco. Antes, con las cachés frías, cada endpoint costaba además los 15.156 accesos al sistema de archivos que motivaron la fase de 2026-08-06.
+
+### Contrato preservado
+
+Mismo código de estado, misma estructura, mismos campos, mismo orden (descendente por total, el de la pasada canónica), mismos porcentajes y mismo trato de grupos vacíos — `_build_breakdown` ya era el único sitio donde se calculaban, así que no había dos fórmulas que conciliar.
+
+Las rutas **no se retiran**. Se marcan `deprecated=True`, el mecanismo real de FastAPI: aparece en el esquema OpenAPI y no cambia el comportamiento.
+
+### Consumidores reales
+
+**Ninguno.** La interfaz llama solo a `/complete` y `/campo-valor-detalle` (`frontend/src/features/dashboard/DashboardPage.tsx`). Los envoltorios `resumen`/`porMarca`/`porFamilia`/`porSubfamilia`/`porLineaNegocio` de `frontend/src/api/dashboard.ts` existen pero solo aparecen en los mocks de `LoginFlow.test.tsx`. `/by-subfamily` en particular ya se documentaba en 2026-08-06 como "existe pero ni siquiera se consultaba".
+
+Por eso las cinco se conservan por compatibilidad y ninguna se retira todavía.
+
+### `por_subfamilia`
+
+Hoy `/by-subfamily` deriva del canónico como los demás, porque `por_subfamilia` ya viaja en `/complete` — 95,7 KB de los 120,6 KB de esa respuesta, 687 grupos. Cuando salga del contrato principal, `resumen_por_subfamilia` es el **único punto** que hay que cambiar a un cálculo perezoso con su propia caché; la ruta no se entera y su contrato no cambia.
+
+### Funciones retiradas
+
+- `calcular_resumen`: conserva el nombre y la firma (rutas y pruebas lo importan), pero su bucle de 70 líneas desaparece — ahora devuelve `_canonico(settings).summary`.
+- `_agrupar_por`: eliminada por completo.
+- `_build_breakdown`, `_valor_caracteristica`, `_iter_evaluated_products` y `_AGRUPAR_ATRIBUTOS` se conservan: los usa la pasada canónica, que es ahora el único sitio donde se calcula.

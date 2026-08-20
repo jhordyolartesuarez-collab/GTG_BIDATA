@@ -1029,3 +1029,400 @@ def test_el_rango_de_parejas_va_de_campo1_a_campo31(swr_settings):
     assert get_column_letter(pares[-1].valor_col) == "BW"
     for par in pares:
         assert par.valor_col == par.campo_col + 1, "Campo y Valor deben ser adyacentes"
+
+
+# --------------------------------------------------------------------------
+# Endpoints legacy derivados del resultado canónico (2026-08-20)
+#
+# `/summary`, `/by-brand`, `/by-family`, `/by-subfamily` y `/by-business-line`
+# tenían su propio cálculo: `calcular_resumen` repetía el bucle del resumen y
+# `_agrupar_por` repetía la agregación, cada una recorriendo los 7.591
+# productos por su cuenta, sin caché, con su VLOOKUP de VIGENTE y sus 15.156
+# accesos al sistema de archivos. Ahora se derivan del mismo resultado
+# canónico cacheado que sirve `/complete`.
+# --------------------------------------------------------------------------
+
+def _contar_accesos_a_ambos(monkeypatch, *rutas):
+    """Cuenta `stat()` y `resolve()` por separado sobre las rutas dadas.
+
+    Son operaciones distintas y el presupuesto se expresa en `stat()`. Se
+    cuentan aparte porque en Windows `Path.resolve()` llama internamente a
+    `Path.stat()`: sumarlas daría un número que no corresponde a ninguna
+    magnitud real.
+    """
+    from pathlib import Path as _P
+
+    contador = {"stat": 0, "resolve": 0, "por_ruta": {}}
+    objetivos = {r.name for r in rutas}
+    stat_original, resolve_original = _P.stat, _P.resolve
+
+    def _anotar(self, clave):
+        contador[clave] += 1
+        contador["por_ruta"][self.name] = contador["por_ruta"].get(self.name, 0) + 1
+
+    def stat_contando(self, *a, **k):
+        if self.name in objetivos:
+            _anotar(self, "stat")
+        return stat_original(self, *a, **k)
+
+    def resolve_contando(self, *a, **k):
+        if self.name in objetivos:
+            _anotar(self, "resolve")
+        return resolve_original(self, *a, **k)
+
+    monkeypatch.setattr(_P, "stat", stat_contando)
+    monkeypatch.setattr(_P, "resolve", resolve_contando)
+    return contador
+
+
+def _calentar(settings):
+    dashboard_service.calcular_completo_swr(settings)
+    _esperar_refresco(settings)
+
+
+def _legacy_todos(settings):
+    return {
+        "summary": calcular_resumen(settings),
+        "por_marca": resumen_por_marca(settings),
+        "por_familia": resumen_por_familia(settings),
+        "por_subfamilia": resumen_por_subfamilia(settings),
+        "por_linea_negocio": resumen_por_linea_negocio(settings),
+    }
+
+
+# 1-4. Equivalencia con /complete ------------------------------------------
+
+def test_legacy_equivale_al_canonico_en_las_cuatro_secciones(swr_settings):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+    completo = dashboard_service.calcular_completo_swr(swr_settings)
+    legacy = _legacy_todos(swr_settings)
+
+    assert legacy["summary"].model_dump() == completo.summary.model_dump()
+    for clave in ("por_marca", "por_familia", "por_linea_negocio"):
+        assert [g.model_dump() for g in legacy[clave]] == [
+            g.model_dump() for g in getattr(completo, clave)
+        ], clave
+
+
+def test_legacy_devuelve_listas_propias_no_la_cacheada(swr_settings):
+    """Cada llamada devuelve su propia lista: vaciarla u ordenarla no puede
+    corromper la caché compartida."""
+    _arranque_en_frio()
+    _calentar(swr_settings)
+
+    primera = resumen_por_marca(swr_settings)
+    primera.clear()
+    assert resumen_por_marca(swr_settings), "vaciar la lista devuelta no debe vaciar la caché"
+
+
+# 5-7. Invariantes de los grupos -------------------------------------------
+
+def test_grupo_vacio_no_divide_entre_cero():
+    vacio = dashboard_service._build_breakdown("(sin productos)", 0, 0)
+    assert vacio.total == 0
+    assert vacio.completos == 0
+    assert vacio.pendientes == 0
+    assert vacio.porcentaje_completo == 0.0
+    assert vacio.porcentaje_pendiente == 0.0
+
+
+def test_completos_mas_pendientes_igual_al_total_en_cada_grupo(swr_settings):
+    _arranque_en_frio()
+    _calentar(swr_settings)
+    legacy = _legacy_todos(swr_settings)
+
+    for clave in ("por_marca", "por_familia", "por_subfamilia", "por_linea_negocio"):
+        grupos = legacy[clave]
+        assert grupos, clave
+        for g in grupos:
+            assert g.completos + g.pendientes == g.total, f"{clave}/{g.nombre}"
+        assert sum(g.total for g in grupos) == legacy["summary"].total_productos, clave
+
+
+def test_porcentajes_coherentes_en_cada_grupo(swr_settings):
+    _arranque_en_frio()
+    _calentar(swr_settings)
+    legacy = _legacy_todos(swr_settings)
+
+    for clave in ("por_marca", "por_familia", "por_subfamilia", "por_linea_negocio"):
+        for g in legacy[clave]:
+            assert 0.0 <= g.porcentaje_completo <= 100.0, f"{clave}/{g.nombre}"
+            assert 0.0 <= g.porcentaje_pendiente <= 100.0, f"{clave}/{g.nombre}"
+            assert abs(g.porcentaje_completo + g.porcentaje_pendiente - 100.0) < 0.02
+            assert g.porcentaje_completo == round(100 * g.completos / g.total, 2)
+
+
+def test_los_grupos_van_ordenados_por_total_descendente(swr_settings):
+    """Orden relevante del contrato: la pasada canónica ya ordena así."""
+    _arranque_en_frio()
+    _calentar(swr_settings)
+    legacy = _legacy_todos(swr_settings)
+
+    for clave in ("por_marca", "por_familia", "por_subfamilia", "por_linea_negocio"):
+        totales = [g.total for g in legacy[clave]]
+        assert totales == sorted(totales, reverse=True), clave
+
+
+# 8. Coste con caché válida -------------------------------------------------
+
+def test_con_cache_valida_los_legacy_no_abren_ni_recorren_nada(swr_settings, monkeypatch):
+    _arranque_en_frio()
+    _calentar(swr_settings)
+
+    aperturas = _contar_aperturas(monkeypatch)
+    recorridos = {"n": 0}
+    original = dashboard_service._iter_evaluated_products
+
+    def contando(*a, **k):
+        recorridos["n"] += 1
+        return original(*a, **k)
+
+    monkeypatch.setattr(dashboard_service, "_iter_evaluated_products", contando)
+    _legacy_todos(swr_settings)
+
+    assert aperturas["n"] == 0, "no debe abrirse ningún libro; abrió: %s" % aperturas["rutas"]
+    assert recorridos["n"] == 0, "con caché válida no debe recorrerse ningún producto"
+
+
+def test_con_cache_valida_un_legacy_cuesta_cuatro_stat_o_menos(swr_settings, monkeypatch):
+    """Antes cada endpoint legacy costaba 15.156 accesos al sistema de archivos
+    (dos por producto). Ahora el camino con caché válida es el mismo que el de
+    `/complete`: `_path_key` resuelve las dos rutas y `_content_key` pide la
+    firma de los dos libros -- 4 `stat()` y 2 `resolve()`, sin abrir nada."""
+    _arranque_en_frio()
+    _calentar(swr_settings)
+
+    for fn in (calcular_resumen, resumen_por_marca, resumen_por_familia,
+               resumen_por_subfamilia, resumen_por_linea_negocio):
+        contador = _contar_accesos_a_ambos(monkeypatch, swr_settings.EXCEL_PATH, swr_settings.ZK_PATH)
+        fn(swr_settings)
+        assert contador["stat"] <= 4, f"{fn.__name__}: demasiados stat(): {contador}"
+        assert contador["resolve"] <= 2, f"{fn.__name__}: demasiados resolve(): {contador}"
+        monkeypatch.undo()
+
+
+def test_un_legacy_no_cuesta_mas_accesos_que_complete(swr_settings, monkeypatch):
+    """Invariante robusta frente a los detalles internos de `pathlib`: derivar
+    no puede salir más caro que el endpoint del que se deriva."""
+    _arranque_en_frio()
+    _calentar(swr_settings)
+
+    contador = _contar_accesos_a_ambos(monkeypatch, swr_settings.EXCEL_PATH, swr_settings.ZK_PATH)
+    dashboard_service.calcular_completo_swr(swr_settings)
+    completo = (contador["stat"], contador["resolve"])
+    monkeypatch.undo()
+
+    contador = _contar_accesos_a_ambos(monkeypatch, swr_settings.EXCEL_PATH, swr_settings.ZK_PATH)
+    calcular_resumen(swr_settings)
+    legacy = (contador["stat"], contador["resolve"])
+
+    assert legacy <= completo, f"legacy {legacy} cuesta más que /complete {completo}"
+
+
+def test_no_se_vuelve_a_validar_campo_valor_con_cache_valida(swr_settings, monkeypatch):
+    from app.services import validation_service
+
+    _arranque_en_frio()
+    _calentar(swr_settings)
+
+    llamadas = {"n": 0}
+    original = validation_service.validar_campo_valor
+
+    def contando(*a, **k):
+        llamadas["n"] += 1
+        return original(*a, **k)
+
+    monkeypatch.setattr(validation_service, "validar_campo_valor", contando)
+    _legacy_todos(swr_settings)
+    assert llamadas["n"] == 0
+
+
+# 9. Concurrencia -----------------------------------------------------------
+
+def test_peticiones_legacy_simultaneas_no_reconstruyen_por_duplicado(swr_settings, monkeypatch):
+    import threading
+
+    _arranque_en_frio()
+
+    construcciones = {"n": 0}
+    original = dashboard_service._calcular_conjunto_sin_cache
+    cerrojo = threading.Lock()
+
+    def contando(*a, **k):
+        with cerrojo:
+            construcciones["n"] += 1
+        return original(*a, **k)
+
+    monkeypatch.setattr(dashboard_service, "_calcular_conjunto_sin_cache", contando)
+
+    errores = []
+
+    def pedir(fn):
+        try:
+            fn(swr_settings)
+        except Exception as exc:  # noqa: BLE001
+            errores.append(exc)
+
+    hilos = [
+        threading.Thread(target=pedir, args=(f,))
+        for f in (calcular_resumen, resumen_por_marca, resumen_por_familia,
+                  resumen_por_linea_negocio, dashboard_service.calcular_completo_swr)
+    ]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(timeout=300)
+
+    _esperar_refresco(swr_settings)
+    assert not errores, errores
+    assert construcciones["n"] == 1, f"se reconstruyó {construcciones['n']} veces"
+
+
+# 10-11. /by-subfamily ------------------------------------------------------
+
+def test_by_subfamily_conserva_su_contrato(swr_settings):
+    _arranque_en_frio()
+    dashboard_service.calcular_completo_swr(swr_settings)
+    _esperar_refresco(swr_settings)
+    completo = dashboard_service.calcular_completo_swr(swr_settings)
+
+    grupos = resumen_por_subfamilia(swr_settings)
+    assert isinstance(grupos, list) and grupos
+    assert set(grupos[0].model_dump().keys()) == {
+        "nombre", "total", "completos", "pendientes", "porcentaje_completo", "porcentaje_pendiente",
+    }
+    assert [g.model_dump() for g in grupos] == [g.model_dump() for g in completo.por_subfamilia]
+
+
+def test_pedir_by_subfamily_no_altera_la_forma_de_complete(swr_settings):
+    """Las subfamilias se sirven sin agrandar la respuesta principal:
+    `/complete` mantiene exactamente sus claves antes y después."""
+    _arranque_en_frio()
+    antes = set(dashboard_service.calcular_completo_swr(swr_settings).model_dump().keys())
+    _esperar_refresco(swr_settings)
+
+    resumen_por_subfamilia(swr_settings)
+
+    despues = set(dashboard_service.calcular_completo_swr(swr_settings).model_dump().keys())
+    assert antes == despues == {
+        "summary", "por_marca", "por_familia", "por_subfamilia", "por_linea_negocio", "metadata",
+    }
+
+
+# 12. Revalidación fallida --------------------------------------------------
+
+def test_fallo_de_revalidacion_conserva_el_ultimo_resultado_valido(swr_settings, monkeypatch):
+    import os
+
+    _arranque_en_frio()
+    _calentar(swr_settings)
+    esperado = calcular_resumen(swr_settings).model_dump()
+
+    def explota(*_a, **_k):
+        raise ExcelFileNotFoundError("origen no disponible durante la revalidación")
+
+    monkeypatch.setattr(dashboard_service, "_calcular_conjunto_sin_cache", explota)
+    st = swr_settings.EXCEL_PATH.stat()
+    os.utime(swr_settings.EXCEL_PATH, (st.st_atime + 10, st.st_mtime + 10))
+
+    obtenido = calcular_resumen(swr_settings).model_dump()
+    _esperar_refresco(swr_settings)
+
+    assert obtenido == esperado, "debe seguir sirviéndose el último resultado válido"
+
+
+# 13. Equivalencia numérica con la implementación anterior -------------------
+
+def _resumen_y_grupos_a_la_antigua(settings):
+    """Reimplementación independiente del cálculo que hacían `calcular_resumen`
+    y `_agrupar_por` antes de derivarlos del canónico. Es el oráculo: si el
+    resultado canónico difiere aunque sea en un grupo, esta prueba lo dice."""
+    from collections import defaultdict as _dd
+
+    from app.utils.normalization import is_blank as _is_blank
+
+    total = completos = 0
+    con_errores = total_incidencias = 0
+    vig = desc = nodet = 0
+    ft_act_si = ft_act_no = ft_pro_si = ft_pro_no = 0
+    pend = _dd(int)
+    grupos = {a: _dd(lambda: {"total": 0, "completos": 0}) for a in dashboard_service._AGRUPAR_ATRIBUTOS}
+
+    for product, avance, ft_web, vigente in dashboard_service._iter_evaluated_products(settings):
+        total += 1
+        if avance.errores_bloqueantes:
+            con_errores += 1
+            total_incidencias += len(avance.errores_bloqueantes)
+        else:
+            completos += 1
+        actual = (product.ft_web_actual or "").strip().upper()
+        ft_act_si += actual == "SI"
+        ft_act_no += actual == "NO"
+        ft_pro_si += ft_web.ft_web_propuesto == "SI"
+        ft_pro_no += ft_web.ft_web_propuesto == "NO"
+        if vigente.estado == "VIGENTE":
+            vig += 1
+        elif vigente.estado == "DESCONTINUADO":
+            desc += 1
+        else:
+            nodet += 1
+        for campo, valor in (
+            ("aplicacion", product.aplicacion),
+            ("recomendaciones", product.recomendaciones),
+            ("observaciones", product.observaciones),
+            ("accesorios", dashboard_service._valor_caracteristica(product, 1)),
+            ("medidas", dashboard_service._valor_caracteristica(product, 2)),
+            ("peso", dashboard_service._valor_caracteristica(product, 3)),
+            ("empaque", dashboard_service._valor_caracteristica(product, 4)),
+        ):
+            if _is_blank(valor):
+                pend[campo] += 1
+        for attr in dashboard_service._AGRUPAR_ATRIBUTOS:
+            g = grupos[attr][getattr(product, attr) or "(sin especificar)"]
+            g["total"] += 1
+            if not avance.errores_bloqueantes:
+                g["completos"] += 1
+
+    resumen = {
+        "total_productos": total,
+        "productos_completos": completos,
+        "productos_pendientes": total - completos,
+        "ft_web_actual_si": ft_act_si, "ft_web_actual_no": ft_act_no,
+        "ft_web_propuesto_si": ft_pro_si, "ft_web_propuesto_no": ft_pro_no,
+        "vigente": vig, "descontinuado": desc, "vigente_no_determinado": nodet,
+        "productos_con_errores_campo_valor": con_errores,
+        "total_incidencias_campo_valor": total_incidencias,
+        "pendientes_aplicacion": pend["aplicacion"],
+        "pendientes_recomendaciones": pend["recomendaciones"],
+        "pendientes_observaciones": pend["observaciones"],
+        "pendientes_accesorios": pend["accesorios"],
+        "pendientes_medidas": pend["medidas"],
+        "pendientes_peso": pend["peso"],
+        "pendientes_empaque": pend["empaque"],
+    }
+    agrupado = {
+        attr: [
+            dashboard_service._build_breakdown(n, g["total"], g["completos"]).model_dump()
+            for n, g in sorted(grupos[attr].items(), key=lambda kv: -kv[1]["total"])
+        ]
+        for attr in dashboard_service._AGRUPAR_ATRIBUTOS
+    }
+    return resumen, agrupado
+
+
+def test_sin_diferencia_numerica_con_la_implementacion_anterior(swr_settings):
+    """Instantánea controlada: copia aislada del origen, recalculada a la
+    antigua y comparada con la derivación canónica."""
+    _arranque_en_frio()
+    esperado_resumen, esperado_grupos = _resumen_y_grupos_a_la_antigua(swr_settings)
+
+    _arranque_en_frio()
+    _calentar(swr_settings)
+    legacy = _legacy_todos(swr_settings)
+
+    assert legacy["summary"].model_dump() == esperado_resumen
+    for attr, clave in (("marca", "por_marca"), ("familia", "por_familia"),
+                        ("subfamilia", "por_subfamilia"), ("l_negocio", "por_linea_negocio")):
+        assert [g.model_dump() for g in legacy[clave]] == esperado_grupos[attr], clave

@@ -42,26 +42,43 @@ def campo_valor_detalle(
     return success_response(dashboard_service.detalle_campo_valor(settings, tipo=tipo, limite=limite))
 
 
-@router.get("/summary")
+# --------------------------------------------------------------------------
+# Rutas legacy. Se conservan por compatibilidad, marcadas `deprecated=True`
+# (aparece en el esquema OpenAPI; no cambia el comportamiento ni rompe a nadie).
+# Desde 2026-08-20 no calculan nada: derivan del mismo resultado canónico
+# cacheado que sirve `/complete`. Ver la nota de la sección correspondiente en
+# `dashboard_service.py`.
+#
+# Consumidores reales hoy: ninguno. La interfaz usa `/complete` y
+# `/campo-valor-detalle`.
+# --------------------------------------------------------------------------
+
+
+@router.get("/summary", deprecated=True)
 def summary(settings: Settings = Depends(get_settings)):
+    """Legacy: equivale a `summary` de `/complete`."""
     return success_response(dashboard_service.calcular_resumen(settings))
 
 
-@router.get("/by-brand")
+@router.get("/by-brand", deprecated=True)
 def by_brand(settings: Settings = Depends(get_settings)):
+    """Legacy: equivale a `por_marca` de `/complete`."""
     return success_response(dashboard_service.resumen_por_marca(settings))
 
 
-@router.get("/by-family")
+@router.get("/by-family", deprecated=True)
 def by_family(settings: Settings = Depends(get_settings)):
+    """Legacy: equivale a `por_familia` de `/complete`."""
     return success_response(dashboard_service.resumen_por_familia(settings))
 
 
-@router.get("/by-subfamily")
+@router.get("/by-subfamily", deprecated=True)
 def by_subfamily(settings: Settings = Depends(get_settings)):
+    """Legacy: equivale a `por_subfamilia` de `/complete`."""
     return success_response(dashboard_service.resumen_por_subfamilia(settings))
 
 
-@router.get("/by-business-line")
+@router.get("/by-business-line", deprecated=True)
 def by_business_line(settings: Settings = Depends(get_settings)):
+    """Legacy: equivale a `por_linea_negocio` de `/complete`."""
     return success_response(dashboard_service.resumen_por_linea_negocio(settings))

@@ -87,81 +87,6 @@ def _valor_caracteristica(product: Product, numero: int):
     return None
 
 
-def calcular_resumen(settings: Settings) -> DashboardSummary:
-    total = 0
-    completos = 0
-    ft_web_actual_si = ft_web_actual_no = 0
-    ft_web_prop_si = ft_web_prop_no = 0
-    vigente_n = descontinuado_n = no_determinado_n = 0
-    con_errores = 0
-    total_incidencias = 0
-    pendientes: dict[str, int] = defaultdict(int)
-
-    for product, avance, ft_web, vigente in _iter_evaluated_products(settings):
-        total += 1
-        # PENDIENTE = al menos un Error Campo/Valor; COMPLETO = ninguno.
-        # `errores_bloqueantes` viene de validation_service, la fuente única.
-        if avance.errores_bloqueantes:
-            con_errores += 1
-            total_incidencias += len(avance.errores_bloqueantes)
-        else:
-            completos += 1
-
-        actual_ft = (product.ft_web_actual or "").strip().upper()
-        if actual_ft == "SI":
-            ft_web_actual_si += 1
-        elif actual_ft == "NO":
-            ft_web_actual_no += 1
-        if ft_web.ft_web_propuesto == "SI":
-            ft_web_prop_si += 1
-        elif ft_web.ft_web_propuesto == "NO":
-            ft_web_prop_no += 1
-
-        if vigente.estado == "VIGENTE":
-            vigente_n += 1
-        elif vigente.estado == "DESCONTINUADO":
-            descontinuado_n += 1
-        else:
-            no_determinado_n += 1
-
-        if is_blank(product.aplicacion):
-            pendientes["aplicacion"] += 1
-        if is_blank(product.recomendaciones):
-            pendientes["recomendaciones"] += 1
-        if is_blank(product.observaciones):
-            pendientes["observaciones"] += 1
-        if is_blank(_valor_caracteristica(product, 1)):
-            pendientes["accesorios"] += 1
-        if is_blank(_valor_caracteristica(product, 2)):
-            pendientes["medidas"] += 1
-        if is_blank(_valor_caracteristica(product, 3)):
-            pendientes["peso"] += 1
-        if is_blank(_valor_caracteristica(product, 4)):
-            pendientes["empaque"] += 1
-
-    return DashboardSummary(
-        total_productos=total,
-        productos_completos=completos,
-        productos_pendientes=total - completos,
-        ft_web_actual_si=ft_web_actual_si,
-        ft_web_actual_no=ft_web_actual_no,
-        ft_web_propuesto_si=ft_web_prop_si,
-        ft_web_propuesto_no=ft_web_prop_no,
-        vigente=vigente_n,
-        descontinuado=descontinuado_n,
-        vigente_no_determinado=no_determinado_n,
-        productos_con_errores_campo_valor=con_errores,
-        total_incidencias_campo_valor=total_incidencias,
-        pendientes_aplicacion=pendientes["aplicacion"],
-        pendientes_recomendaciones=pendientes["recomendaciones"],
-        pendientes_observaciones=pendientes["observaciones"],
-        pendientes_accesorios=pendientes["accesorios"],
-        pendientes_medidas=pendientes["medidas"],
-        pendientes_peso=pendientes["peso"],
-        pendientes_empaque=pendientes["empaque"],
-    )
-
-
 def _build_breakdown(nombre: str, total: int, completos: int) -> GroupBreakdown:
     """Único sitio donde se calculan los porcentajes de un grupo, para que
     resumen y dashboard completo no puedan divergir. Grupo vacío -> 0.0, sin
@@ -175,37 +100,6 @@ def _build_breakdown(nombre: str, total: int, completos: int) -> GroupBreakdown:
         porcentaje_completo=round(100 * completos / total, 2) if total else 0.0,
         porcentaje_pendiente=round(100 * pendientes / total, 2) if total else 0.0,
     )
-
-
-def _agrupar_por(settings: Settings, atributo: str) -> list[GroupBreakdown]:
-    grupos: dict[str, dict[str, int]] = defaultdict(lambda: {"total": 0, "completos": 0})
-    for product, avance, _ft_web, _vigente in _iter_evaluated_products(settings):
-        nombre = getattr(product, atributo) or "(sin especificar)"
-        g = grupos[nombre]
-        g["total"] += 1
-        if not avance.errores_bloqueantes:
-            g["completos"] += 1
-
-    return [
-        _build_breakdown(nombre, g["total"], g["completos"])
-        for nombre, g in sorted(grupos.items(), key=lambda kv: -kv[1]["total"])
-    ]
-
-
-def resumen_por_marca(settings: Settings) -> list[GroupBreakdown]:
-    return _agrupar_por(settings, "marca")
-
-
-def resumen_por_familia(settings: Settings) -> list[GroupBreakdown]:
-    return _agrupar_por(settings, "familia")
-
-
-def resumen_por_subfamilia(settings: Settings) -> list[GroupBreakdown]:
-    return _agrupar_por(settings, "subfamilia")
-
-
-def resumen_por_linea_negocio(settings: Settings) -> list[GroupBreakdown]:
-    return _agrupar_por(settings, "l_negocio")
 
 
 _AGRUPAR_ATRIBUTOS = ("marca", "familia", "subfamilia", "l_negocio")
@@ -765,6 +659,76 @@ def detalle_campo_valor(
         productos=productos,
         tipo_filtrado=tipo,
     )
+
+
+# --------------------------------------------------------------------------
+# Endpoints legacy (/summary, /by-brand, /by-family, /by-subfamily,
+# /by-business-line) -- fase 2026-08-20
+#
+# Estas cinco funciones tenían su PROPIO cálculo: `calcular_resumen` repetía
+# el bucle completo del resumen y `_agrupar_por` repetía la agregación, cada
+# una recorriendo `_iter_evaluated_products` por su cuenta, sin caché, con su
+# VLOOKUP de VIGENTE por producto y sus 15.156 accesos al sistema de archivos
+# (~3,7 s cada una en local, mucho peor contra el origen productivo). Eran una
+# segunda definición de las mismas métricas: dos sitios donde arreglar un
+# defecto y dos sitios desde donde divergir.
+#
+# Ahora se derivan del MISMO resultado canónico cacheado que sirve
+# `/complete`, por el mismo resolutor (`_conjunto_y_flags`). Con la caché
+# vigente no se abre ningún Excel, no se recorre ningún producto y no se
+# vuelve a llamar a `validar_campo_valor`: solo se lee lo ya calculado. La
+# equivalencia con `/complete` deja de ser algo que haya que mantener y pasa a
+# ser estructural -- salen del mismo objeto.
+#
+# Los contratos HTTP no cambian: mismos códigos, misma estructura, mismos
+# campos, mismo orden (descendente por total, de la pasada canónica), mismos
+# porcentajes y mismo trato de grupos vacíos, porque `_build_breakdown` ya era
+# el único sitio donde se calculaban.
+#
+# Las rutas siguen publicadas y marcadas `deprecated=True` en FastAPI. Ningún
+# consumidor real las usa hoy: la interfaz llama solo a `/complete` y
+# `/campo-valor-detalle` (`frontend/src/features/dashboard/DashboardPage.tsx`);
+# los envoltorios `resumen`/`porMarca`/`porFamilia`/`porSubfamilia`/
+# `porLineaNegocio` de `frontend/src/api/dashboard.ts` solo aparecen en los
+# mocks de `LoginFlow.test.tsx`. Se conservan por compatibilidad.
+# --------------------------------------------------------------------------
+
+def _canonico(settings: Settings) -> DashboardComplete:
+    """Resumen+agrupaciones vigentes, del mismo resolutor que `/complete`.
+
+    Devuelve la instancia CACHEADA: quien la reciba solo debe leerla. Las
+    funciones de abajo copian la lista que les toca (barata) y nada más.
+    """
+    conjunto, _flags = _conjunto_y_flags(settings, swr=True)
+    return conjunto.completo
+
+
+def calcular_resumen(settings: Settings) -> DashboardSummary:
+    """Resumen del resultado canónico. Ver nota de la sección."""
+    return _canonico(settings).summary
+
+
+def resumen_por_marca(settings: Settings) -> list[GroupBreakdown]:
+    return list(_canonico(settings).por_marca)
+
+
+def resumen_por_familia(settings: Settings) -> list[GroupBreakdown]:
+    return list(_canonico(settings).por_familia)
+
+
+def resumen_por_subfamilia(settings: Settings) -> list[GroupBreakdown]:
+    """Subfamilias: 687 grupos, el mayor de los cuatro.
+
+    Hoy se derivan del canónico como los demás porque `por_subfamilia` ya
+    viaja en él. Cuando salga de `/complete` para aligerar la respuesta
+    principal, esta función es el único punto que hay que cambiar a un
+    cálculo perezoso con su propia caché -- la ruta no se entera.
+    """
+    return list(_canonico(settings).por_subfamilia)
+
+
+def resumen_por_linea_negocio(settings: Settings) -> list[GroupBreakdown]:
+    return list(_canonico(settings).por_linea_negocio)
 
 
 def invalidate_cache(settings: Optional[Settings] = None) -> None:

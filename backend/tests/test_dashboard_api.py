@@ -108,3 +108,88 @@ def test_campo_valor_detalle_filtra_por_tipo(client):
 
 def test_campo_valor_detalle_requiere_sesion(real_client):
     assert real_client.get("/api/dashboard/campo-valor-detalle").status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# Rutas legacy derivadas del resultado canónico (2026-08-20)
+#
+# Ya no calculan nada: derivan del mismo resultado cacheado que `/complete`.
+# Estas pruebas fijan el contrato HTTP que no puede cambiar por ello.
+# ---------------------------------------------------------------------------
+
+_LEGACY = {
+    "/api/dashboard/summary": "summary",
+    "/api/dashboard/by-brand": "por_marca",
+    "/api/dashboard/by-family": "por_familia",
+    "/api/dashboard/by-subfamily": "por_subfamilia",
+    "/api/dashboard/by-business-line": "por_linea_negocio",
+}
+
+
+def test_cada_legacy_equivale_a_su_seccion_de_complete(client):
+    complete = client.get("/api/dashboard/complete").json()["data"]
+    for ruta, clave in _LEGACY.items():
+        r = client.get(ruta)
+        assert r.status_code == 200, ruta
+        cuerpo = r.json()
+        assert cuerpo["success"] is True, ruta
+        assert cuerpo["data"] == complete[clave], ruta
+
+
+def test_los_legacy_devuelven_lista_salvo_summary(client):
+    for ruta, clave in _LEGACY.items():
+        data = client.get(ruta).json()["data"]
+        if clave == "summary":
+            assert isinstance(data, dict)
+            assert data["productos_completos"] + data["productos_pendientes"] == data["total_productos"]
+        else:
+            assert isinstance(data, list) and data, ruta
+            for g in data:
+                assert set(g.keys()) == {
+                    "nombre", "total", "completos", "pendientes",
+                    "porcentaje_completo", "porcentaje_pendiente",
+                }, ruta
+                assert g["completos"] + g["pendientes"] == g["total"], ruta
+            totales = [g["total"] for g in data]
+            assert totales == sorted(totales, reverse=True), ruta
+
+
+def test_los_legacy_estan_marcados_deprecated_en_el_esquema():
+    """El marcado es el mecanismo real de FastAPI (`deprecated=True`), visible
+    en el esquema OpenAPI. No cambia el comportamiento ni rompe consumidores:
+    las rutas siguen respondiendo 200."""
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    for ruta in _LEGACY:
+        assert ruta in paths, ruta
+        assert paths[ruta]["get"].get("deprecated") is True, ruta
+
+    for vigente in ("/api/dashboard/complete", "/api/dashboard/campo-valor-detalle"):
+        assert vigente in paths, vigente
+        assert paths[vigente]["get"].get("deprecated", False) is False, vigente
+
+
+def test_los_legacy_siguen_exigiendo_sesion(real_client):
+    for ruta in _LEGACY:
+        assert real_client.get(ruta).status_code == 401, ruta
+
+
+def test_by_subfamily_no_agranda_la_respuesta_de_complete(client):
+    """Pedir subfamilias no puede cambiar la forma ni el tamaño de `/complete`."""
+    antes = client.get("/api/dashboard/complete")
+    client.get("/api/dashboard/by-subfamily")
+    despues = client.get("/api/dashboard/complete")
+
+    assert set(antes.json()["data"].keys()) == set(despues.json()["data"].keys())
+    assert antes.json()["data"]["por_subfamilia"] == despues.json()["data"]["por_subfamilia"]
+
+
+def test_complete_no_incluye_el_detalle_campo_valor(client):
+    """El detalle viaja solo en su propia ruta: `/complete` no engorda con él."""
+    data = client.get("/api/dashboard/complete").json()["data"]
+    assert "detalle" not in data
+    assert "campo_valor_detalle" not in data
+    assert set(data.keys()) == {
+        "summary", "por_marca", "por_familia", "por_subfamilia", "por_linea_negocio", "metadata",
+    }
