@@ -1,0 +1,62 @@
+"""Validación de la URL específica de conversación de Copilot (fase 2B.1,
+corrección 2). Patrón real confirmado por inspección DOM de solo lectura:
+`https://m365.cloud.microsoft/chat/conversation/{uuid-v4}`, sin query params.
+Base sin conversación: `https://m365.cloud.microsoft/chat`.
+
+Valida sobre `driver.current_url` como texto plano -- nunca sobre HTML,
+etiquetas `<a>`, ni texto copiado del chat. Usa `urllib.parse` (nunca un
+regex sobre la URL completa) para no aceptar por accidente una variante con
+puntuación pegada, un fragmento, o un query param de tracking.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from urllib.parse import urlparse
+
+_HOST_ESPERADO = "m365.cloud.microsoft"
+_PREFIJO_PATH = "/chat/conversation/"
+#: Forma canónica con guiones (8-4-4-4-12) -- `uuid.UUID` solo, por sí sola,
+#: también aceptaría un UUID sin guiones o con mayúsculas mezcladas; se
+#: exige además esta forma exacta para no aflojar el patrón real confirmado.
+_RE_UUID_CANONICO = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def es_url_conversacion_especifica(url: str) -> bool:
+    if not url:
+        return False
+    # `urlparse`/`urlsplit` de la stdlib retira \r\n\t del string ANTES de
+    # parsear (endurecimiento de seguridad de Python, bpo-43882) -- eso
+    # dejaría pasar en silencio una URL contaminada con un salto de línea. Se
+    # rechaza explícitamente cualquier espacio o control ANTES de llamar a
+    # `urlparse`: `driver.current_url` real nunca trae ninguno.
+    if any(c.isspace() for c in url):
+        return False
+    try:
+        partes = urlparse(url)
+    except ValueError:
+        return False
+
+    if partes.scheme != "https":
+        return False
+    if partes.netloc != _HOST_ESPERADO:
+        return False
+    if partes.query or partes.fragment:
+        return False
+
+    path = partes.path
+    if path.endswith("/"):
+        path = path[:-1]
+    if not path.startswith(_PREFIJO_PATH):
+        return False
+
+    identificador = path[len(_PREFIJO_PATH):]
+    if not identificador or not _RE_UUID_CANONICO.match(identificador):
+        return False
+    try:
+        uuid.UUID(identificador)
+    except ValueError:
+        return False
+    return True

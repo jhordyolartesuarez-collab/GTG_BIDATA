@@ -1,0 +1,409 @@
+"""Implementación real (Selenium) de `CopilotDriverPort` (fase 2B).
+
+Importado PEREZOSAMENTE por `copilot_bridge_service._crear_driver` --
+adrede: así el resto del backend, y TODA la suite de pruebas (que usa un
+doble puro, `FakeCopilotDriver`, sin Selenium ni Chrome real -- ver ALCANCE
+ESTRICTO "No usar Copilot real durante pytest"), no dependen de que
+`selenium`/Chrome estén instalados para poder arrancar o importarse.
+
+Cada selector viene de `copilot_selectors.py` -- este archivo nunca declara
+uno propio disperso. Nunca clics por coordenadas, nunca posiciones fijas.
+"""
+from __future__ import annotations
+
+import time
+from typing import Optional
+
+from selenium import webdriver
+from selenium.common.exceptions import TimeoutException, WebDriverException
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.remote.webelement import WebElement
+from selenium.webdriver.support.ui import WebDriverWait
+
+from pathlib import Path
+
+from app.core.config import Settings
+from app.core.exceptions import (
+    TogroupCopilotAdjuntoRechazadoError,
+    TogroupCopilotComposerEstructuraInvalidaError,
+    TogroupCopilotComposerNoVacioError,
+)
+from app.services import copilot_composer_verification as verification
+from app.services.copilot_selectors import (
+    BOTON_ENVIAR,
+    CAJA_MENSAJE,
+    INDICADOR_ERROR_ADJUNTO,
+    INDICADOR_PROGRESO_ADJUNTO,
+    INPUT_ARCHIVO_ADJUNTO,
+    MENSAJE_COPILOT_ACCION_COPIAR,
+    MENSAJE_COPILOT_CONTENIDO,
+    MENSAJE_COPILOT_RESPUESTA_FINAL,
+    MENSAJE_COPILOT_ULTIMO,
+    MENSAJE_USUARIO_ULTIMO,
+    SELECTOR_MODELOS_BOTON,
+    SELECTOR_MODELOS_SUBMENU_GPT,
+    Selector,
+    boton_quitar_adjunto,
+    chip_adjunto_por_nombre,
+    opcion_modelo_objetivo,
+)
+from app.services.copilot_url_utils import es_url_conversacion_especifica
+
+_BY = {"css": By.CSS_SELECTOR, "xpath": By.XPATH}
+
+
+def _localizar(driver, selector: Selector, timeout: float) -> WebElement:
+    """Prueba cada candidato del selector, en orden, hasta encontrar uno --
+    `selector.error` si ninguno aparece dentro del timeout."""
+    fin = time.monotonic() + timeout
+    ultimo_exc: Optional[Exception] = None
+    for candidato in selector.candidatos:
+        restante = max(0.5, fin - time.monotonic())
+        try:
+            return WebDriverWait(driver, restante).until(
+                lambda d, c=candidato: d.find_element(_BY[c.estrategia], c.valor)
+            )
+        except Exception as exc:  # noqa: BLE001 -- se prueba el siguiente candidato
+            ultimo_exc = exc
+            continue
+    raise RuntimeError(selector.error) from ultimo_exc
+
+
+def _localizar_todos(driver, selector: Selector) -> list[WebElement]:
+    for candidato in selector.candidatos:
+        elementos = driver.find_elements(_BY[candidato.estrategia], candidato.valor)
+        if elementos:
+            return elementos
+    return []
+
+
+class SeleniumCopilotDriver:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._webdriver: Optional[webdriver.Chrome] = None
+        #: Cantidad de turnos de Copilot ya presentes ANTES del envío actual
+        #: -- `esperar_respuesta` nunca lee un turno viejo como si fuera nuevo.
+        self._baseline_respuestas = 0
+
+    # --- ciclo de vida -----------------------------------------------------
+
+    def abrir_sesion(self) -> None:
+        opciones = Options()
+        # Perfil DEDICADO, separado del navegador normal del usuario y del
+        # perfil de TOGroup -- nunca se comparte (ver COPILOT_CHROME_PROFILE_DIR).
+        opciones.add_argument(f"--user-data-dir={self._settings.COPILOT_CHROME_PROFILE_DIR}")
+        if self._settings.COPILOT_HEADLESS:
+            opciones.add_argument("--headless=new")
+        opciones.add_argument("--start-maximized")
+        self._webdriver = webdriver.Chrome(options=opciones)
+        self._webdriver.get(self._settings.COPILOT_URL)
+
+    def cerrar(self) -> None:
+        if self._webdriver is not None:
+            try:
+                self._webdriver.quit()
+            finally:
+                self._webdriver = None
+
+    def sesion_iniciada(self) -> bool:
+        """Nunca intenta loguearse -- solo confirma que la caja de mensaje
+        está disponible (la página real de Copilot, no una de login)."""
+        assert self._webdriver is not None
+        try:
+            WebDriverWait(self._webdriver, self._settings.COPILOT_LOAD_TIMEOUT_SECONDS).until(
+                lambda d: _localizar_todos(d, CAJA_MENSAJE)
+            )
+            return True
+        except (TimeoutException, WebDriverException):
+            return False
+
+    # --- navegación ----------------------------------------------------
+
+    def nuevo_chat(self) -> None:
+        assert self._webdriver is not None
+        self._webdriver.get(self._settings.COPILOT_URL)
+        self._baseline_respuestas = len(_localizar_todos(self._webdriver, MENSAJE_COPILOT_ULTIMO))
+
+    def abrir_chat(self, chat_url: str) -> None:
+        assert self._webdriver is not None
+        self._webdriver.get(chat_url)
+        self._baseline_respuestas = len(_localizar_todos(self._webdriver, MENSAJE_COPILOT_ULTIMO))
+
+    def url_actual(self) -> str:
+        assert self._webdriver is not None
+        return self._webdriver.current_url
+
+    def tiene_mensaje_usuario(self) -> bool:
+        """Corrección 2: antes de responder una auditoría sobre un chat
+        reabierto, confirmar que no es una conversación en blanco -- nunca
+        se contesta sobre un chat vacío. Límite deliberado (`ponytail:` no
+        hay forma de verificar que el ÚLTIMO mensaje corresponde al modelo
+        sin guardar más contexto; upgrade si hace falta una garantía más
+        fuerte): solo confirma que existe AL MENOS un mensaje de usuario."""
+        assert self._webdriver is not None
+        return bool(_localizar_todos(self._webdriver, MENSAJE_USUARIO_ULTIMO))
+
+    def esperar_url_conversacion_especifica(self, timeout: Optional[float] = None) -> str:
+        """Corrección 2: espera a que la SPA cambie la URL del navegador a
+        `/chat/conversation/{uuid}` real tras un envío -- nunca acepta la URL
+        base como identificador de conversación. `RuntimeError` descriptivo
+        si no aparece dentro del timeout (el llamador decide qué hacer:
+        `copilot_bridge_service` intenta igual capturar la respuesta si ya
+        está lista, y marca el item como incierto)."""
+        assert self._webdriver is not None
+        limite = self._settings.COPILOT_CONVERSATION_URL_TIMEOUT_SECONDS if timeout is None else timeout
+        fin = time.monotonic() + limite
+        ultima_vista: str = ""
+        while time.monotonic() < fin:
+            ultima_vista = self._webdriver.current_url
+            if es_url_conversacion_especifica(ultima_vista):
+                return ultima_vista
+            time.sleep(self._settings.COPILOT_POLL_INTERVAL_SECONDS)
+        raise RuntimeError(
+            f"La URL no cambió a una conversación específica dentro de {limite:.0f}s "
+            f"(última URL vista: {ultima_vista!r})."
+        )
+
+    # --- modelo ----------------------------------------------------------
+
+    def seleccionar_modelo(self) -> None:
+        assert self._webdriver is not None
+        timeout = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS
+        _localizar(self._webdriver, SELECTOR_MODELOS_BOTON, timeout).click()
+        submenu = _localizar(self._webdriver, SELECTOR_MODELOS_SUBMENU_GPT, timeout)
+        # Fluent UI abre el submenú "GPT" con hover, confirmado sobre la
+        # superficie real -- un clic solo, sin el hover previo, no siempre
+        # lo despliega.
+        ActionChains(self._webdriver).move_to_element(submenu).perform()
+        submenu.click()
+        opcion = _localizar(
+            self._webdriver, opcion_modelo_objetivo(self._settings.COPILOT_MODEL_NOMBRE), timeout,
+        )
+        opcion.click()
+
+    # --- adjuntos (fase 2B.2: DOM real confirmado el 2026-09-03) ------------
+    # Ver el bloque de documentación de `copilot_selectors.py` para la
+    # secuencia observada. Resumen de la estrategia, que es la que la CUARTA
+    # PARTE del encargo pide explícitamente cuando "carga completa" solo se
+    # puede detectar por desaparición del indicador de progreso:
+    #   1. el chip existe con `aria-label` == nombre EXACTO esperado;
+    #   2. no queda ningún `[role="progressbar"]` dentro de ese chip;
+    #   3. no hay ningún `[role="alert"]` en la página;
+    #   4. las tres condiciones se mantienen durante `_ESTABILIDAD_ADJUNTO_S`;
+    #   5. la caja de mensaje sigue presente (se puede escribir y, por tanto,
+    #      enviar);
+    #   6. todo dentro de COPILOT_ATTACHMENT_UPLOAD_TIMEOUT_SECONDS.
+    #
+    # (5) comprueba la CAJA y no el botón Enviar a propósito. Hallazgo real
+    # del primer envío de PMST02B (2026-09-03): en un chat NUEVO,
+    # `button[aria-label="Enviar"]` NO EXISTE mientras la caja está vacía --
+    # Fluent UI lo monta recién cuando hay texto. Exigirlo acá pedía un
+    # elemento que, por diseño, todavía no puede existir: el adjunto estaba
+    # perfectamente cargado y el envío se bloqueaba igual. El botón sí se
+    # comprueba donde corresponde: en `enviar_prompt`, después de escribir el
+    # texto y ANTES del clic.
+
+    #: Ventana en la que el chip debe mantenerse estable (existe, sin
+    #: progressbar, sin alerta) antes de considerarlo cargado. Medido: el
+    #: spinner vivió ~0,8 s; 1,0 s da margen sin volver lento el envío.
+    _ESTABILIDAD_ADJUNTO_S = 1.0
+
+    def adjuntar_archivo(self, ruta: Path) -> None:
+        assert self._webdriver is not None
+        timeout = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS
+        campo = _localizar(self._webdriver, INPUT_ARCHIVO_ADJUNTO, timeout)
+        # send_keys sobre el input[type=file] real -- nunca diálogo nativo,
+        # pyautogui, clics físicos ni portapapeles (encargo explícito).
+        campo.send_keys(str(ruta))
+
+    def _chip_listo(self, nombre: str) -> bool:
+        """Chip presente con el nombre EXACTO y sin indicador de progreso
+        dentro. Nunca compara por 'contiene': `aria-label` es el nombre
+        completo del archivo, así que la coincidencia es exacta por
+        construcción del selector."""
+        assert self._webdriver is not None
+        chips = _localizar_todos(self._webdriver, chip_adjunto_por_nombre(nombre))
+        if not chips:
+            return False
+        candidato = INDICADOR_PROGRESO_ADJUNTO.candidatos[0]
+        return not chips[0].find_elements(_BY[candidato.estrategia], candidato.valor)
+
+    def esperar_adjuntos_listos(self, nombres_esperados: list[str]) -> None:
+        assert self._webdriver is not None
+        if not nombres_esperados:
+            return
+        timeout = self._settings.COPILOT_ATTACHMENT_UPLOAD_TIMEOUT_SECONDS
+        fin = time.monotonic() + timeout
+        listos_desde: Optional[float] = None
+        while time.monotonic() < fin:
+            if self.hay_error_carga():
+                # Copilot mismo rechazó el archivo -- no una condición local
+                # ni transitoria (ver TogroupCopilotAdjuntoRechazadoError):
+                # el mismo archivo produce el mismo aviso en cada intento, así
+                # que esto NUNCA debe tratarse como seguro de reintentar solo.
+                raise TogroupCopilotAdjuntoRechazadoError(
+                    f"Copilot mostró un aviso de error mientras cargaba {nombres_esperados} "
+                    "-- no se hace clic en Enviar."
+                )
+            if all(self._chip_listo(nombre) for nombre in nombres_esperados):
+                ahora = time.monotonic()
+                if listos_desde is None:
+                    listos_desde = ahora
+                elif (ahora - listos_desde) >= self._ESTABILIDAD_ADJUNTO_S:
+                    if not _localizar_todos(self._webdriver, CAJA_MENSAJE):
+                        raise RuntimeError(
+                            "Los adjuntos están cargados pero la caja de mensaje desapareció "
+                            "-- no se hace clic en Enviar."
+                        )
+                    return
+            else:
+                listos_desde = None  # volvió a aparecer un progressbar: se reinicia la ventana
+            time.sleep(self._settings.COPILOT_POLL_INTERVAL_SECONDS)
+        raise RuntimeError(
+            f"Los adjuntos {nombres_esperados} no terminaron de cargar dentro de {timeout:.0f}s "
+            "-- no se hace clic en Enviar."
+        )
+
+    def quitar_adjunto(self, nombre_archivo: str) -> None:
+        """Retira un adjunto ya cargado. No lo usa el envío real (que nunca
+        necesita deshacer una carga); existe porque es la contraparte del
+        selector confirmado y la usa la verificación operativa del DOM."""
+        assert self._webdriver is not None
+        _localizar(
+            self._webdriver, boton_quitar_adjunto(nombre_archivo),
+            self._settings.COPILOT_LOAD_TIMEOUT_SECONDS,
+        ).click()
+
+    def hay_error_carga(self) -> bool:
+        """`[role="alert"]` en la página CON TEXTO VISIBLE. Exige texto (no
+        solo presencia) porque Fluent UI/React suelen montar de forma
+        PERMANENTE una región `role="alert"`/`aria-live` vacía para lectores
+        de pantalla -- sin este chequeo, esa región vacía se confunde con un
+        error real y aborta un adjunto perfectamente bueno antes de escribir
+        el prompt (hallazgo real, TG10911576, 2026-09-03: la carga nunca
+        llegaba a `enviar_prompt` sin que Copilot mostrara ningún aviso
+        visible). Un fallo REAL de carga no se pudo provocar de forma segura
+        para confirmar su markup exacto, así que esto sigue siendo la mejor
+        aproximación -- ver `copilot_selectors.INDICADOR_ERROR_ADJUNTO`."""
+        assert self._webdriver is not None
+        return any(
+            (elemento.text or "").strip()
+            for elemento in _localizar_todos(self._webdriver, INDICADOR_ERROR_ADJUNTO)
+        )
+
+    # --- mensaje -----------------------------------------------------------
+
+    def enviar_prompt(self, texto: str) -> None:
+        assert self._webdriver is not None
+        timeout = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS
+        caja = _localizar(self._webdriver, CAJA_MENSAJE, timeout)
+        # Precondición, ANTES de tocar el teclado: el composer tiene que
+        # estar vacío. Ctrl+A+Backspace solo es seguro sobre contenido que
+        # ESTA operación escribió -- nunca sobre un borrador ajeno o el
+        # residuo de un intento anterior. Se aborta sin foco, sin limpiar,
+        # sin escribir una sola letra.
+        vacio, _lecturas = verification.tres_lecturas_vacias(self._webdriver, caja)
+        if not vacio:
+            raise TogroupCopilotComposerNoVacioError(
+                "El composer de Copilot ya tenía contenido antes de escribir -- no se toca."
+            )
+        # send_keys por línea + Shift+Enter entre líneas, nunca
+        # execCommand('insertText') ni Keys.ENTER/RETURN sueltos: el
+        # execCommand aplanaba los saltos de línea del composer Lexical
+        # real (confirmado, backend/scripts/diagnostico_composer_copilot.py,
+        # Fase 5C). Limpieza con Ctrl+A + Backspace (una sola vez), mismo
+        # mecanismo ya validado allí -- nunca selectAll/delete de execCommand.
+        self._webdriver.execute_script("arguments[0].focus();", caja)
+        ActionChains(self._webdriver).key_down(Keys.CONTROL).send_keys("a").key_up(Keys.CONTROL).perform()
+        ActionChains(self._webdriver).send_keys(Keys.BACKSPACE).perform()
+        lineas = texto.split("\n")
+        for indice, linea in enumerate(lineas):
+            caja.send_keys(linea)
+            if indice < len(lineas) - 1:
+                ActionChains(self._webdriver).key_down(Keys.SHIFT).send_keys(Keys.ENTER).key_up(Keys.SHIFT).perform()
+        # Barrera estructural, ANTES de buscar el botón: los párrafos REALES
+        # del composer tienen que coincidir exacto con las líneas del prompt
+        # -- nunca solo "caja.text no vacío" aplanado (eso deja pasar
+        # contenido parcial, de más, o con un marcador Lexical no
+        # documentado). Mismo criterio ya validado en
+        # backend/scripts/diagnostico_composer_copilot.py, Fase 5C.
+        parrafos = verification.leer_parrafos_composer(self._webdriver, caja)
+        crudos = [p.texto_crudo for p in parrafos] if parrafos is not None else None
+        comparacion = verification.comparar_parrafos_composer(lineas, crudos)
+        if not comparacion.coincide:
+            raise TogroupCopilotComposerEstructuraInvalidaError(
+                f"Los párrafos escritos no coinciden con el prompt ({comparacion.motivo}) "
+                "-- no se hace clic en Enviar.",
+                motivo=comparacion.motivo,
+            )
+        boton = _localizar(self._webdriver, BOTON_ENVIAR, timeout)
+        if not boton.is_enabled() or boton.get_attribute("aria-disabled") == "true":
+            raise RuntimeError("El botón Enviar está deshabilitado -- no se hace clic.")
+        # Baseline justo antes del clic -- el punto de no retorno real.
+        self._baseline_respuestas = len(_localizar_todos(self._webdriver, MENSAJE_COPILOT_ULTIMO))
+        boton.click()
+
+    def _extraer_texto_respuesta_final(self, turno: WebElement) -> str:
+        """Corrección 1: lee SOLO el/los hijo(s) de fai-CopilotMessage__content
+        que no son el bloque de razonamiento colapsable
+        (`MENSAJE_COPILOT_RESPUESTA_FINAL`) -- así `crudo` nunca incluye
+        "Razonamiento completado en N pasos" en un envío nuevo. Si el DOM
+        cambiara y ese selector dejara de encontrar nada, cae al contenedor
+        completo (comportamiento previo); la red de seguridad de
+        `togroup_response_normalizer` cubre ese caso en
+        `copilot_bridge_service`."""
+        finales = turno.find_elements(
+            _BY[MENSAJE_COPILOT_RESPUESTA_FINAL.candidatos[0].estrategia],
+            MENSAJE_COPILOT_RESPUESTA_FINAL.candidatos[0].valor,
+        )
+        if finales:
+            return "\n".join(el.text for el in finales if el.text)
+        contenido = turno.find_elements(
+            _BY[MENSAJE_COPILOT_CONTENIDO.candidatos[0].estrategia],
+            MENSAJE_COPILOT_CONTENIDO.candidatos[0].valor,
+        )
+        return contenido[0].text if contenido else turno.text
+
+    def esperar_respuesta(self) -> str:
+        """Nunca un `sleep` fijo como único mecanismo: espera a que aparezca
+        un turno NUEVO de Copilot (más que `_baseline_respuestas`) cuya barra
+        de acciones ya muestre "Copiar respuesta" (señal PRIMARIA de que la
+        generación terminó -- Fluent UI solo la agrega sobre una respuesta ya
+        completa) Y cuyo texto no haya cambiado durante `COPILOT_STABLE_SECONDS`
+        (señal de confirmación)."""
+        assert self._webdriver is not None
+        settings = self._settings
+        fin = time.monotonic() + settings.COPILOT_RESPONSE_TIMEOUT_SECONDS
+        ultimo_texto: Optional[str] = None
+        texto_estable_desde: Optional[float] = None
+
+        while time.monotonic() < fin:
+            if not _localizar_todos(self._webdriver, CAJA_MENSAJE):
+                raise RuntimeError(
+                    "La caja de mensaje desapareció mientras se esperaba la respuesta -- "
+                    "¿se perdió la sesión o se cerró el navegador?"
+                )
+            turnos = _localizar_todos(self._webdriver, MENSAJE_COPILOT_ULTIMO)
+            if len(turnos) > self._baseline_respuestas:
+                ultimo = turnos[-1]
+                completo = ultimo.find_elements(
+                    _BY[MENSAJE_COPILOT_ACCION_COPIAR.candidatos[0].estrategia],
+                    MENSAJE_COPILOT_ACCION_COPIAR.candidatos[0].valor,
+                )
+                if completo:
+                    texto_actual = self._extraer_texto_respuesta_final(ultimo)
+                    ahora = time.monotonic()
+                    if texto_actual == ultimo_texto and texto_estable_desde is not None:
+                        if (ahora - texto_estable_desde) >= settings.COPILOT_STABLE_SECONDS:
+                            return texto_actual
+                    else:
+                        ultimo_texto = texto_actual
+                        texto_estable_desde = ahora
+            time.sleep(settings.COPILOT_POLL_INTERVAL_SECONDS)
+
+        raise RuntimeError(
+            f"Copilot no terminó de responder dentro de {settings.COPILOT_RESPONSE_TIMEOUT_SECONDS:.0f}s."
+        )

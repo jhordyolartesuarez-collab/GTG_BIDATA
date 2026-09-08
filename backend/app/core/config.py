@@ -175,6 +175,47 @@ class Settings(BaseSettings):
     TRUSTED_PROXY_IPS: str = "127.0.0.1"
     RATE_LIMIT_ENABLED: bool = True
 
+
+    # --- Bridge Selenium de Copilot (fase 2B, corte 2026-09-02) ------------
+    # Perfil de Chrome DEDICADO a esta automatización -- singular a propósito
+    # (arquitectura aprobada: un solo Chrome de Copilot a la vez), separado del
+    # perfil que ya usa TOGroup (`bot_togroup.py`, fuera de este backend).
+    # Nunca se guardan credenciales acá: el login es manual, una sola vez,
+    # sobre este perfil (ver `POST /api/admin/copilot/profile/open`).
+    COPILOT_CHROME_PROFILE_DIR: Optional[Path] = None
+    # Superficie real confirmada por el usuario (2026-09-02): M365 Copilot
+    # Chat. NUNCA la URL con parámetros de redirección SSO de un login
+    # puntual (fromcode/refOrigin/redirfrom) -- esos son de un solo uso; la
+    # base sola basta porque el perfil dedicado ya queda autenticado.
+    COPILOT_URL: str = "https://m365.cloud.microsoft/chat"
+    # Nombre EXACTO del modelo a seleccionar en cada chat nuevo (menú "Selector
+    # de modelos" -> submenú "GPT"), confirmado por el usuario. El selector
+    # (`copilot_selectors.py`) tolera un incremento de versión menor (ej. "GPT
+    # 5.7 Razonamiento profundo") como alternativa documentada, nunca elige
+    # otro modelo en silencio si ninguna variante coincide.
+    COPILOT_MODEL_NOMBRE: str = "GPT 5.6 Razonamiento profundo"
+    COPILOT_LOAD_TIMEOUT_SECONDS: float = 30.0
+    # Fase 3B.1: cuánto debe mantenerse SIN CAMBIOS el host ya permitido antes
+    # de darlo por estable -- ver `diagnostico_composer_copilot.esperar_host_estable`.
+    # Nunca decide por sí solo (un solo tick no basta): protege contra dar por
+    # bueno un host que en realidad sigue en medio de una redirección SSO.
+    COPILOT_URL_ESTABILIDAD_SEGUNDOS: float = 1.0
+    # "Razonamiento profundo" puede tardar minutos en una ficha con fuentes
+    # largas -- más alto que cualquier otro timeout de la app a propósito.
+    COPILOT_RESPONSE_TIMEOUT_SECONDS: float = 480.0
+    COPILOT_POLL_INTERVAL_SECONDS: float = 1.0
+    # Ventana sin cambios en el contenido para considerar una respuesta
+    # estable, además de la señal primaria (botón "Copiar respuesta" en las
+    # acciones del último turno) -- ver `copilot_bridge_service._esperar_respuesta_estable`.
+    COPILOT_STABLE_SECONDS: float = 2.0
+    # Chrome visible durante esta fase (encargo explícito). Se deja como
+    # variable en vez de una constante para no tener que tocar código cuando
+    # una fase futura la autorice a apagarse.
+    COPILOT_HEADLESS: bool = False
+    # --- Fase 2B.1: URL específica de conversación + adjuntos + coordinador -
+    COPILOT_CONVERSATION_URL_TIMEOUT_SECONDS: float = 30.0
+    COPILOT_ATTACHMENT_UPLOAD_TIMEOUT_SECONDS: float = 60.0
+
     @property
     def allowed_hosts_list(self) -> list[str]:
         return [h.strip() for h in self.ALLOWED_HOSTS.split(",") if h.strip()]

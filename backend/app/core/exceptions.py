@@ -172,3 +172,39 @@ class RateLimitExceededError(DomainError):
     def __init__(self, mensaje: str, retry_after_seconds: int):
         super().__init__(mensaje)
         self.retry_after_seconds = retry_after_seconds
+
+
+class TogroupCopilotAdjuntoRechazadoError(DomainError):
+    """Copilot mismo reportó un error al cargar el adjunto ya subido -- no es
+    una condición local ni transitoria: el mismo archivo produce el mismo
+    rechazo en cada intento, así que nunca se reintenta solo (requiere
+    revisión manual del archivo)."""
+    codigo = "TOGROUP_COPILOT_ADJUNTO_RECHAZADO"
+    status_code = 409
+
+
+class TogroupCopilotComposerNoVacioError(DomainError):
+    """El composer de Copilot tiene contenido ANTES de que `enviar_prompt`
+    escriba nada -- nunca se asume que ese contenido pertenece al intento
+    actual (podría ser un borrador del usuario o el residuo de un intento
+    anterior sin limpiar). Se aborta sin tocar Ctrl+A/Backspace ni escribir
+    una letra: la limpieza solo es segura sobre contenido que la propia
+    operación escribió."""
+    codigo = "TOGROUP_COPILOT_COMPOSER_NO_VACIO"
+    status_code = 409
+
+
+class TogroupCopilotComposerEstructuraInvalidaError(DomainError):
+    """Tras escribir, los párrafos reales del composer no coinciden
+    exactamente (`copilot_composer_verification.comparar_parrafos_composer`)
+    con las líneas del prompt -- nunca se busca el botón Enviar en este
+    caso. `motivo` lleva el código de `ComparacionParrafos.motivo`
+    (`PARRAFO_FALTANTE`/`PARRAFO_ADICIONAL`/`PARRAFO_CONTENT_MISMATCH`/
+    `MARCADOR_NO_RECONOCIDO`/`ESTRUCTURA_NO_LEGIBLE`) para que quede
+    trazado sin necesitar una clase por cada clasificación."""
+    codigo = "TOGROUP_COPILOT_COMPOSER_ESTRUCTURA_INVALIDA"
+    status_code = 409
+
+    def __init__(self, mensaje: str, motivo: str):
+        super().__init__(mensaje)
+        self.motivo = motivo
