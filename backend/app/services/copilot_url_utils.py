@@ -1,6 +1,10 @@
 """Validación de la URL específica de conversación de Copilot (fase 2B.1,
 corrección 2). Patrón real confirmado por inspección DOM de solo lectura:
-`https://m365.cloud.microsoft/chat/conversation/{uuid-v4}`, sin query params.
+`https://m365.cloud.microsoft/chat/conversation/{uuid-v4}`, sin query params
+salvo `?es=SSR` -- agregado por Microsoft del lado de la SPA (confirmado por
+envío real controlado, 2026-09-08), no un parámetro nuestro ni de tracking.
+Cualquier otro query string sigue rechazado -- no se abre la validación a
+query params en general.
 Base sin conversación: `https://m365.cloud.microsoft/chat`.
 
 Valida sobre `driver.current_url` como texto plano -- nunca sobre HTML,
@@ -22,6 +26,9 @@ _PREFIJO_PATH = "/chat/conversation/"
 _RE_UUID_CANONICO = re.compile(
     r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 )
+#: Único query string real confirmado (ver módulo). Cualquier otro valor,
+#: incluso con esta misma clave, sigue rechazado.
+_QUERY_PERMITIDA = "es=SSR"
 
 
 def es_url_conversacion_especifica(url: str) -> bool:
@@ -43,7 +50,9 @@ def es_url_conversacion_especifica(url: str) -> bool:
         return False
     if partes.netloc != _HOST_ESPERADO:
         return False
-    if partes.query or partes.fragment:
+    if partes.fragment:
+        return False
+    if partes.query and partes.query != _QUERY_PERMITIDA:
         return False
 
     path = partes.path

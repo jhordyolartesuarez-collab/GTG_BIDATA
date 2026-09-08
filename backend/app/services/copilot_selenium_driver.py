@@ -340,7 +340,15 @@ class SeleniumCopilotDriver:
                 motivo=comparacion.motivo,
             )
         boton = _localizar(self._webdriver, BOTON_ENVIAR, timeout)
-        if not boton.is_enabled() or boton.get_attribute("aria-disabled") == "true":
+        # El botón queda deshabilitado un instante justo después de escribir
+        # -- Lexical/React tarda en procesar el input antes de habilitarlo.
+        # Se espera a que se habilite; nunca se hace clic sobre ese estado
+        # transitorio, y si nunca se habilita se aborta igual que antes.
+        try:
+            WebDriverWait(self._webdriver, timeout).until(
+                lambda d: boton.is_enabled() and boton.get_attribute("aria-disabled") != "true"
+            )
+        except TimeoutException:
             raise RuntimeError("El botón Enviar está deshabilitado -- no se hace clic.")
         # Baseline justo antes del clic -- el punto de no retorno real.
         self._baseline_respuestas = len(_localizar_todos(self._webdriver, MENSAJE_COPILOT_ULTIMO))
