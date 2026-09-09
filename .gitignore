@@ -40,6 +40,18 @@ data/*.sqlite3-journal
 data/dashboard_cache_*.json
 !data/.gitkeep
 
+# Perfil de Chrome dedicado al bridge de Copilot (fase 2B/2B.1,
+# COPILOT_CHROME_PROFILE_DIR) -- sesion real, cookies, historial, credenciales
+# de login guardadas por Chrome. Nunca se versiona (hallazgo de la fase 2B.1:
+# no estaba cubierto todavia).
+data/copilot_chrome_profile/
+
+# Cache de imagenes derivadas de productos, por contenido (SHA-256), regenerable
+# desde el original -- PRODUCT_IMAGE_DERIVED_DIR, ver
+# docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md seccion 3. Mismo criterio que
+# data/dashboard_cache_*.json arriba: cache, no codigo ni configuracion.
+data/image_derivatives/
+
 # Python
 __pycache__/
 *.pyc
@@ -89,3 +101,16 @@ Información de datos técnicos.xlsm
 ZK_ORDENAMIENTO.xlsx
 *.xlsm
 *.xlsx
+
+# Fichas tecnicas y exportaciones en PDF (auditoria de Git, 2026-08-25).
+# `24928.pdf` estaba en la raiz sin rastrear Y SIN IGNORAR: un `git add .` lo
+# habria commiteado. 24928 es un SKU real del catalogo, asi que el archivo
+# lleva datos comerciales de un producto -- mismo criterio que ya excluye los
+# Excel productivos y `reports/`. Ningun PDF esta versionado hoy, asi que el
+# patron no saca nada del historial.
+*.pdf
+
+# Mismo criterio que *.pdf arriba: 26183.docx en la raiz es otro archivo de
+# datos comerciales de un producto (SKU real) sin rastrear y sin ignorar,
+# encontrado en la misma auditoria antes de un commit grande (2026-09-09).
+*.docx

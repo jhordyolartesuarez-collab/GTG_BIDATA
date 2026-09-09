@@ -18,6 +18,7 @@ import { CalculatedTag, StatusBadge, toneForFtWeb, toneForVigente } from '../../
 import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
 import { DryRunPanel } from '../../components/audit/DryRunPanel'
 import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from '../../components/technical-sheet/TechnicalSheetPreview'
+import { ImageBackgroundComparator } from '../../components/images/ImageBackgroundComparator'
 import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
 import type { Product } from '../../types/api'
 
@@ -176,6 +177,13 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [forceEspecOpen, setForceEspecOpen] = useState(false)
 
+  // Deshacer/rehacer para "Editar en ficha" (sección 3 del encargo). Solo
+  // cubre ediciones que entran POR LA FICHA -- el formulario lateral ya tiene
+  // su propio "Restaurar" campo a campo y no necesitaba esto. Escribe en el
+  // MISMO `form` de siempre (vía `setField`), nunca un estado paralelo.
+  const [fichaPast, setFichaPast] = useState<{ name: string; prev: string }[][]>([])
+  const [fichaFuture, setFichaFuture] = useState<{ name: string; prev: string }[][]>([])
+
   const previewMutation = useMutation({
     mutationFn: () =>
       auditApi.previewEdit({ filas: [effectiveForm], usuario: user?.username ?? 'desconocido' }),
@@ -251,10 +259,25 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
         id: `producto-${producto.excel_row}`,
         etiqueta: `${String(producto.modelo)} / ${String(producto.sku)}`,
         actual: buildTechnicalSheetData((l) => initialForm[l]),
-        propuesta: cambios.length > 0 ? buildTechnicalSheetData((l) => effectiveForm[l]) : undefined,
+        // Siempre definida (antes solo con cambios.length > 0): "Editar en
+        // ficha" (sección 3) debe poder arrancar sin haber editado nada
+        // todavía en el formulario lateral. Cuando no hay cambios, PROPUESTA
+        // == ACTUAL -- technicalSheetDataEquals ya lo señala en el overlay.
+        propuesta: buildTechnicalSheetData((l) => effectiveForm[l]),
+        edicion: {
+          onEditField: setFieldFromFicha,
+          onRestoreField: resetField,
+          onRestoreFields: resetFields,
+          onUndo: fichaUndo,
+          onRedo: fichaRedo,
+          canUndo: fichaPast.length > 0,
+          canRedo: fichaFuture.length > 0,
+          cambiosPendientes: cambios.length,
+        },
       },
     ]
-  }, [producto, initialForm, effectiveForm, cambios.length])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [producto, initialForm, effectiveForm, cambios.length, fichaPast.length, fichaFuture.length])
 
   if (query.isLoading) return <LoadingBlock label="Cargando producto…" />
   if (query.isError) return <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />
@@ -269,9 +292,43 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
       [name]: initialForm[name] ?? '',
     }))
   }
+  function resetFields(names: string[]) {
+    for (const name of names) resetField(name)
+  }
   function discardAll() {
     setForm({})
     if (modelo) discardLocalChanges(modelo)
+  }
+
+  // "Editar en ficha": cada campo comprometido (blur/Enter en el campo
+  // editable de la ficha) es UNA entrada de deshacer -- igual granularidad
+  // que una celda de ProductExcelGrid (que tampoco comete por tecla).
+  function setFieldFromFicha(name: string, value: string) {
+    const prev = effectiveForm[name] ?? ''
+    if (prev === value) return
+    setFichaPast((p) => [...p, [{ name, prev }]])
+    setFichaFuture([])
+    setField(name, value)
+  }
+  function fichaUndo() {
+    setFichaPast((p) => {
+      if (p.length === 0) return p
+      const batch = p[p.length - 1]
+      const redoBatch = batch.map(({ name }) => ({ name, prev: effectiveForm[name] ?? '' }))
+      for (const { name, prev } of batch) setField(name, prev)
+      setFichaFuture((f) => [redoBatch, ...f])
+      return p.slice(0, -1)
+    })
+  }
+  function fichaRedo() {
+    setFichaFuture((f) => {
+      if (f.length === 0) return f
+      const batch = f[0]
+      const undoBatch = batch.map(({ name }) => ({ name, prev: effectiveForm[name] ?? '' }))
+      for (const { name, prev } of batch) setField(name, prev)
+      setFichaPast((p) => [...p, undoBatch])
+      return f.slice(1)
+    })
   }
 
   return (
@@ -463,6 +520,10 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
             </div>
           ))}
         </div>
+      </Section>
+
+      <Section title="Imagen del producto">
+        <ImageBackgroundComparator sku={String(producto.sku)} lNegocio={producto.l_negocio ?? undefined} />
       </Section>
 
       <Section title="Estado calculado (solo lectura)">

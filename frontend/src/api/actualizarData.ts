@@ -174,3 +174,173 @@ export function urlExportar(analisisId: string, seccion?: SeccionActualizarData)
   if (seccion) url.searchParams.set('seccion', seccion)
   return url.toString()
 }
+
+// --------------------------------------------------------------------------
+// Modos del plan, filtros y plan inmutable (Fase 4)
+// --------------------------------------------------------------------------
+
+export type ModoPlan = 'SOLO_CAMBIOS_SUSTANTIVOS' | 'SOLO_NORMALIZACIONES' | 'CAMBIOS_Y_NORMALIZACIONES'
+
+export interface ModoResumen {
+  modo: ModoPlan
+  productos: number
+  celdas: number
+  campos: string[]
+  advertencia: string | null
+}
+
+export interface CeldaCandidata {
+  clave: string
+  modelo: string
+  sku: string | null
+  excel_row: number | null
+  campo: string
+  valor_actual: string | null
+  valor_propuesto: string | null
+  clasificacion: string
+  politica_vacio: string
+  incluida: boolean
+  motivo_exclusion: string | null
+}
+
+export interface CandidatasPage {
+  analisis_id: string
+  modo: ModoPlan
+  total: number
+  offset: number
+  limit: number
+  items: CeldaCandidata[]
+}
+
+export interface CandidatasParams {
+  modo?: ModoPlan
+  clasificacion?: string
+  campo?: string
+  marca?: string
+  familia?: string
+  subfamilia?: string
+  lnegocio?: string
+  cambio_sustantivo?: boolean
+  normalizacion?: boolean
+  destino_vacio?: boolean
+  incluido?: boolean
+  excluidos?: string
+  offset?: number
+  limit?: number
+}
+
+export function obtenerModos(analisisId: string) {
+  return apiRequest<ModoResumen[]>(`/api/actualizar-data/${analisisId}/modos`)
+}
+
+export function obtenerCandidatas(analisisId: string, params: CandidatasParams = {}) {
+  return apiRequest<CandidatasPage>(`/api/actualizar-data/${analisisId}/candidatas`, { query: params })
+}
+
+export interface PlanInmutable {
+  plan_id: string
+  analisis_id: string
+  usuario: string
+  creado_at: string
+  modo: ModoPlan
+  source_hash: string
+  zk_hash: string
+  rules_version: string
+  code_version: string
+  productos: number
+  celdas: number
+  excluidas: number
+  plan_fingerprint: string
+}
+
+export function crearPlan(analisisId: string, usuario: string, modo: ModoPlan, excluidos: string[] = []) {
+  return apiRequest<PlanInmutable>(`/api/actualizar-data/${analisisId}/plan`, {
+    method: 'POST',
+    body: { usuario, modo, excluidos },
+  })
+}
+
+export function obtenerPlan(planId: string) {
+  return apiRequest<PlanInmutable>(`/api/actualizar-data/plan/${planId}`)
+}
+
+export interface CeldaRevalidada {
+  clave: string
+  modelo: string
+  campo: string
+  excel_row: number
+  valor_al_auditar: string | null
+  valor_productivo: string | null
+  valor_propuesto: string | null
+  clasificacion: string
+  bloqueante: boolean
+  incluida: boolean
+}
+
+export interface Revalidacion {
+  plan_id: string
+  fuente_cambio: boolean
+  zk_cambio: boolean
+  procedencia: Record<string, unknown>[]
+  celdas: CeldaRevalidada[]
+  productos_desaparecidos: string[]
+  bloqueantes: number
+  aplicables: number
+  puede_continuar: boolean
+}
+
+export function revalidarPlan(planId: string) {
+  return apiRequest<Revalidacion>(`/api/actualizar-data/plan/${planId}/revalidar`, { method: 'POST' })
+}
+
+// --------------------------------------------------------------------------
+// Dry-run AISLADO por modo (Fase 5). Corre sobre una copia descartable del
+// XLSM, nunca sobre el productivo -- no hay ningun endpoint de commit aquí.
+// --------------------------------------------------------------------------
+
+export type ResultadoDryRun = 'OK' | 'BLOQUEADO' | 'SIN_CAMBIOS_APLICABLES' | 'INVARIANTE_ROTA'
+
+export interface CeldaAplicadaDryRun {
+  clave: string
+  campo: string
+}
+
+export interface DryRunResultado {
+  operation_id: string
+  plan_id: string
+  modo: ModoPlan
+  usuario: string
+  creado_at: string
+  hash_inicial: string
+  hash_final: string | null
+  procedencia: Record<string, unknown>[]
+  productos_incluidos: number
+  productos_excluidos: number
+  celdas_previstas: number
+  celdas_escritas: number
+  celdas_omitidas: number
+  conflictos: number
+  cambios_sustantivos: number
+  normalizaciones: number
+  invariantes: Record<string, boolean>
+  invariantes_fallos: string[]
+  resultado: ResultadoDryRun
+  duracion_ms: number
+  memoria_pico_kb: number
+  celdas_aplicadas: CeldaAplicadaDryRun[]
+}
+
+export function ejecutarDryRun(planId: string, usuario: string) {
+  return apiRequest<DryRunResultado>(`/api/actualizar-data/plan/${planId}/dry-run`, {
+    method: 'POST',
+    body: { usuario },
+  })
+}
+
+export function listarDryRuns(planId: string) {
+  return apiRequest<DryRunResultado[]>(`/api/actualizar-data/plan/${planId}/dry-runs`)
+}
+
+export function obtenerDryRun(operationId: string) {
+  return apiRequest<DryRunResultado>(`/api/actualizar-data/dry-run/${operationId}`)
+}

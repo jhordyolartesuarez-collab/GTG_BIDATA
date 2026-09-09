@@ -197,9 +197,351 @@ CREATE INDEX IF NOT EXISTS idx_devices_username ON devices(username);
 CREATE INDEX IF NOT EXISTS idx_devices_estado ON devices(estado);
 CREATE INDEX IF NOT EXISTS idx_device_events_device ON device_events(device_id);
 
+CREATE TABLE IF NOT EXISTS exports (
+    export_id TEXT PRIMARY KEY,
+    usuario TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    file_name TEXT NOT NULL,
+    -- Estado del ORIGEN en el momento de exportar. Es lo que permite decir
+    -- despues si el archivo describe un estado que ya no existe.
+    source_hash TEXT NOT NULL,
+    source_size INTEGER NOT NULL,
+    source_mtime TEXT NOT NULL,
+    zk_hash TEXT NOT NULL,
+    rules_version TEXT NOT NULL,
+    code_version TEXT NOT NULL,
+    header_fingerprint TEXT NOT NULL,
+    selection_mode TEXT NOT NULL,
+    filters_summary TEXT,
+    workspace_id TEXT,
+    total_rows INTEGER NOT NULL,
+    -- CREATED | REIMPORTED | PARTIALLY_USED | EXPIRED | INVALIDATED.
+    -- DOWNLOADED no existe a proposito: el servidor no puede saber de forma
+    -- fiable si el navegador llego a guardar el archivo, y un estado que se
+    -- adivina es peor que no tenerlo.
+    estado TEXT NOT NULL,
+    reimported_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_exports_usuario ON exports(usuario);
+CREATE INDEX IF NOT EXISTS idx_exports_estado ON exports(estado);
+
+CREATE TABLE IF NOT EXISTS export_rows (
+    export_id TEXT NOT NULL,
+    posicion INTEGER NOT NULL,        -- fila en la hoja PRODUCTOS (2..N+1)
+    modelo TEXT NOT NULL,
+    sku TEXT NOT NULL,
+    excel_row INTEGER NOT NULL,       -- fila original en BD_PRODUCTOS
+    n_orden TEXT,                     -- CI original; se conserva, nunca se recalcula al importar
+    row_fingerprint TEXT NOT NULL,
+    -- Valores EXPORTADOS de las columnas editables no vacias, {logical: valor}.
+    -- Sin esto la comparacion de tres vias (exportado / productivo / importado)
+    -- es imposible: el valor exportado no se puede reconstruir desde una huella
+    -- ni leerse del archivo, porque el archivo es justo lo que el usuario edito.
+    -- Solo editables (las 4 calculadas nunca se comparan) y solo no vacias.
+    valores_json TEXT NOT NULL,
+    PRIMARY KEY (export_id, posicion),
+    FOREIGN KEY (export_id) REFERENCES exports(export_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_export_rows_modelo ON export_rows(export_id, modelo);
+
+-- ACTUALIZAR DATA: plan inmutable (fase 2026-08-27).
+--
+-- NO es una segunda familia de tablas: el plan ES un preview de los que ya
+-- existen -- `plan_id` es su `preview_id`, y de ahi hereda la inmutabilidad, la
+-- caducidad y el consumo de un solo uso. Aqui solo vive lo que un preview
+-- generico no sabe: en que MODO se armo, que politica de vacio regia cada celda,
+-- y que celdas se incluyeron o se excluyeron a mano.
+CREATE TABLE IF NOT EXISTS update_data_plans (
+    plan_id TEXT PRIMARY KEY,              -- = preview_id; no se inventa un segundo id
+    analisis_id TEXT NOT NULL,
+    usuario TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    -- SOLO_CAMBIOS_SUSTANTIVOS | SOLO_NORMALIZACIONES | CAMBIOS_Y_NORMALIZACIONES
+    modo TEXT NOT NULL,
+    -- Estado EXACTO de las dos fuentes al armar el plan. Sin size y mtime, un
+    -- archivo restaurado desde un respaldo podria pasar por el mismo estado.
+    source_hash TEXT NOT NULL,
+    source_size INTEGER NOT NULL,
+    source_mtime TEXT NOT NULL,
+    zk_hash TEXT NOT NULL,
+    rules_version TEXT NOT NULL,
+    code_version TEXT NOT NULL,
+    productos INTEGER NOT NULL,
+    celdas INTEGER NOT NULL,
+    excluidas INTEGER NOT NULL DEFAULT 0,
+    conflictos INTEGER NOT NULL DEFAULT 0,
+    bloqueantes INTEGER NOT NULL DEFAULT 0,
+    -- Huella del plan completo. Dos planes con el mismo contenido la comparten;
+    -- cualquier alteracion posterior la rompe.
+    plan_fingerprint TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS update_data_plan_cells (
+    plan_id TEXT NOT NULL,
+    clave TEXT NOT NULL,                   -- Modelo normalizado
+    modelo TEXT NOT NULL,
+    sku TEXT,
+    excel_row INTEGER NOT NULL,
+    campo TEXT NOT NULL,
+    -- Valor A de la comparacion de tres vias: lo que habia AL AUDITAR. Sin el,
+    -- al revalidar no se puede distinguir "lo movio produccion" de "lo movio ZK".
+    valor_actual TEXT,
+    valor_propuesto TEXT,
+    clasificacion TEXT NOT NULL,
+    politica_vacio TEXT NOT NULL,
+    incluida INTEGER NOT NULL DEFAULT 1,
+    motivo_exclusion TEXT,
+    PRIMARY KEY (plan_id, clave, campo),
+    FOREIGN KEY (plan_id) REFERENCES update_data_plans(plan_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_update_data_plan_cells_clave
+    ON update_data_plan_cells(plan_id, clave);
+
+-- ACTUALIZAR DATA: dry-run AISLADO por modo (fase 2026-08-27, Fase 5).
+--
+-- Cada fila es UN ensayo sobre una copia descartable -- nunca un reemplazo
+-- productivo. `operation_id` es propio (no un operation_id de `operations`,
+-- que es la tabla de reemplazos reales) para que no se confunda un ensayo
+-- con un guardado que sí tocó el XLSM productivo.
+CREATE TABLE IF NOT EXISTS update_data_dryruns (
+    operation_id TEXT PRIMARY KEY,
+    plan_id TEXT NOT NULL,
+    modo TEXT NOT NULL,
+    usuario TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    hash_inicial TEXT NOT NULL,
+    hash_final TEXT,
+    procedencia_json TEXT NOT NULL,
+    productos_incluidos INTEGER NOT NULL DEFAULT 0,
+    productos_excluidos INTEGER NOT NULL DEFAULT 0,
+    celdas_previstas INTEGER NOT NULL DEFAULT 0,
+    celdas_escritas INTEGER NOT NULL DEFAULT 0,
+    celdas_omitidas INTEGER NOT NULL DEFAULT 0,
+    conflictos INTEGER NOT NULL DEFAULT 0,
+    cambios_sustantivos INTEGER NOT NULL DEFAULT 0,
+    normalizaciones INTEGER NOT NULL DEFAULT 0,
+    invariantes_json TEXT NOT NULL,
+    resultado TEXT NOT NULL,
+    duracion_ms REAL NOT NULL,
+    memoria_pico_kb REAL NOT NULL,
+    FOREIGN KEY (plan_id) REFERENCES update_data_plans(plan_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_update_data_dryruns_plan ON update_data_dryruns(plan_id);
+
+-- Procesamiento de fondo de imágenes (fase 2026-08-29). Cada fila es UN
+-- análisis/derivado -- nunca se actualiza el hash_original de una fila
+-- existente: si el original cambió, se INSERTA una fila nueva (sección 6,
+-- regla 8: "invalidar el derivado si cambia el original"), así el historial
+-- de revisión de un SKU nunca se pierde. `image_background_service` siempre
+-- lee la más reciente por sku.
+CREATE TABLE IF NOT EXISTS image_background_derivatives (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sku TEXT NOT NULL,
+    carpeta TEXT NOT NULL,
+    hash_original TEXT NOT NULL,
+    hash_derivado TEXT,
+    clasificacion TEXT NOT NULL,
+    metodo TEXT NOT NULL,
+    -- Ruta RELATIVA dentro de PRODUCT_IMAGE_DERIVED_DIR -- nunca una ruta
+    -- absoluta (esta tabla nunca llega tal cual a un cliente, pero se trata
+    -- con la misma disciplina que el resto de la app: ninguna ruta física
+    -- viaja fuera de los servicios que la resuelven).
+    derivado_rel_path TEXT,
+    creado_at TEXT NOT NULL,
+    usuario TEXT NOT NULL,
+    estado_revision TEXT NOT NULL DEFAULT 'PENDIENTE_REVISION',
+    revisado_por TEXT,
+    revisado_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_image_bg_sku ON image_background_derivatives(sku, id DESC);
+
 CREATE TABLE IF NOT EXISTS schema_migrations (
     nombre TEXT PRIMARY KEY,
     aplicada_at TEXT NOT NULL
+);
+
+-- Ficha técnica TOGroup + Copilot (fase 2026-09-02, corte 1.1). Feature 100%
+-- aislada: no referencia ninguna tabla de BD_PRODUCTOS/XLSM/ZK.
+--
+-- Recuperación de lotes huérfanos (corte 1.1, ver docs de la fase):
+--   instance_token  identifica la corrida del backend que creó/está
+--                   corriendo el lote (constante por proceso, generada al
+--                   importar togroup_pipeline_service) -- un lote cuyo
+--                   instance_token NO coincide con la corrida actual es de
+--                   una corrida ANTERIOR del backend, sin importar qué PID
+--                   tenga registrado (Windows reutiliza PIDs; el token no).
+--   backend_pid     PID del proceso backend que lo creó -- solo diagnóstico,
+--                   nunca la base de la decisión de "huérfano o no".
+--   subprocess_pid  PID del bot_togroup.py en curso, si lo hay (para poder
+--                   terminarlo en una cancelación).
+--   heartbeat_at    se actualiza en cada paso real (preparación, cada línea
+--                   STAGE/STATUS/PROGRESS del subprocess, procesamiento del
+--                   Excel). Un lote de la MISMA instancia sin heartbeat
+--                   reciente está colgado, no solo "lento".
+--   cancel_requested bandera cooperativa: el worker la revisa mientras el
+--                   subprocess corre y lo termina si se activó.
+--   terminado_at    se completa al llegar a cualquier estado final
+--                   (COMPLETADO|ERROR|CANCELADO|INTERRUMPIDO).
+CREATE TABLE IF NOT EXISTS togroup_batches (
+    batch_id TEXT PRIMARY KEY,
+    usuario TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    codigos_json TEXT NOT NULL,
+    -- modelos|packing -- modo packing replica extraer_modelos_packing_new.py.
+    modo TEXT NOT NULL DEFAULT 'modelos',
+    packing_prefix TEXT,
+    packing_numero INTEGER,
+    workers_copilot INTEGER NOT NULL DEFAULT 1,
+    -- CREANDO|RESOLVIENDO|SCRAPEANDO|ESPERANDO_COPILOT|COMPLETADO|ERROR|CANCELADO|INTERRUMPIDO
+    estado TEXT NOT NULL,
+    paso_actual TEXT,
+    error TEXT,
+    instance_token TEXT,
+    backend_pid INTEGER,
+    subprocess_pid INTEGER,
+    heartbeat_at TEXT,
+    cancel_requested INTEGER NOT NULL DEFAULT 0,
+    terminado_at TEXT,
+    actualizado_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS togroup_batch_items (
+    batch_id TEXT NOT NULL,
+    codigo_ingresado TEXT NOT NULL,
+    modelo_resuelto TEXT,
+    -- NO_ENCONTRADO|PENDIENTE|SCRAPEANDO|ESPERANDO_COPILOT|ENVIANDO_COPILOT|
+    -- PROCESANDO_COPILOT|ESPERANDO_AUDITORIA|LISTO|ERROR|
+    -- ERROR_REQUIERE_REVISION|INTERRUMPIDO
+    estado TEXT NOT NULL,
+    especificaciones TEXT,
+    aplicacion TEXT,
+    recomendacion TEXT,
+    observacion TEXT,
+    accesorios TEXT,
+    empaque TEXT,
+    medida TEXT,
+    peso TEXT,
+    -- Pregunta de auditoría PENDIENTE (si hay una) -- el historial completo
+    -- de pares pregunta/respuesta vive en togroup_item_audits.
+    pregunta_auditoria TEXT,
+    respuesta_auditoria TEXT,
+    -- Último texto crudo recibido de Copilot (cualquier turno) -- lo que
+    -- interpretó togroup_prompt_parser para llegar a LISTO/ERROR.
+    respuesta_cruda_copilot TEXT,
+    -- Modelo/modo de Copilot realmente usado en la conversación (ej. "GPT
+    -- 5.6 Razonamiento profundo") -- constancia de auditoría, no una config.
+    perfil_copilot TEXT,
+    observacion_resolucion TEXT,
+    -- Preparación determinística de fuentes/prompt (fase 2A, ver
+    -- togroup_prompt_templates.py y togroup_prompt_parser.py). NUNCA
+    -- binarios: solo metadatos/rutas relativas dentro de fuentes_json.
+    prompt_preparado INTEGER NOT NULL DEFAULT 0,
+    fuentes_json TEXT,
+    prompt_version TEXT,
+    preparado_en TEXT,
+    -- Bridge Selenium de Copilot (fase 2B). copilot_chat_url se persiste
+    -- INMEDIATAMENTE después de enviar el prompt (antes de esperar la
+    -- respuesta) -- es la pieza clave de la prevención de reenvíos
+    -- duplicados y de poder reabrir la MISMA conversación para una
+    -- respuesta de auditoría. copilot_intentos cuenta cada intento de envío
+    -- inicial (nunca se reintenta solo; queda como diagnóstico).
+    copilot_chat_url TEXT,
+    copilot_intentos INTEGER NOT NULL DEFAULT 0,
+    copilot_enviado_en TEXT,
+    copilot_respondido_en TEXT,
+    copilot_error TEXT,
+    -- Token único del intento de envío (fase 2B.2), escrito en el punto de
+    -- no retorno. Nunca se borra: es la prueba persistente de que este item
+    -- ya salió a Copilot alguna vez.
+    copilot_execution_token TEXT,
+    actualizado_at TEXT NOT NULL,
+    PRIMARY KEY (batch_id, codigo_ingresado),
+    FOREIGN KEY (batch_id) REFERENCES togroup_batches(batch_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_togroup_batch_items_batch ON togroup_batch_items(batch_id);
+
+-- Historial de auditorías (fase 2B): una fila por pregunta de Copilot,
+-- distinta de `togroup_batch_items.pregunta_auditoria` (que solo guarda la
+-- ÚLTIMA pendiente) -- un item puede pasar por varias rondas de auditoría
+-- antes de llegar a LISTO/ERROR y cada una se conserva.
+CREATE TABLE IF NOT EXISTS togroup_item_audits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id TEXT NOT NULL,
+    codigo_ingresado TEXT NOT NULL,
+    modelo TEXT NOT NULL,
+    pregunta TEXT NOT NULL,
+    respuesta TEXT,
+    preguntado_en TEXT NOT NULL,
+    respondido_en TEXT,
+    -- PENDIENTE|RESPONDIDA
+    estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+    FOREIGN KEY (batch_id, codigo_ingresado)
+        REFERENCES togroup_batch_items(batch_id, codigo_ingresado) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_togroup_item_audits_item
+    ON togroup_item_audits(batch_id, codigo_ingresado, id DESC);
+
+-- Auditoría del reprocesamiento manual de una respuesta ya guardada (fase
+-- 2B.1) -- nunca abre Copilot, nunca envía nada; registra que alguien miró
+-- la vista previa y, si corresponde, confirmó aplicarla.
+CREATE TABLE IF NOT EXISTS togroup_reprocess_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id TEXT NOT NULL,
+    codigo_ingresado TEXT NOT NULL,
+    usuario TEXT NOT NULL,
+    ejecutado_en TEXT NOT NULL,
+    -- PREVIEW|CONFIRMADO
+    resultado_tipo TEXT NOT NULL,
+    resultado_resumen TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_togroup_reprocess_log_item
+    ON togroup_reprocess_log(batch_id, codigo_ingresado, id DESC);
+
+-- Plantilla de prompt editable desde la interfaz (fase 2026-09-03), fila
+-- única (id=1). Nunca sobrescribe TEMPLATE_V1/V2/V3 (siguen inmutables en
+-- togroup_prompt_templates.py para que un prompt ya preparado con esa
+-- versión siga siendo reproducible) -- esto es una versión adicional,
+-- seleccionable como version="custom".
+CREATE TABLE IF NOT EXISTS togroup_prompt_custom_template (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    texto TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    actualizado_por TEXT NOT NULL
+);
+
+-- Notificaciones (fase 2026-09-04): in-app + push real. `enlace` es la ruta
+-- del frontend a la que navega la campana al hacer click; `referencia` es
+-- texto libre (operation_id, o "batch_id:codigo_ingresado") solo para
+-- trazabilidad manual, sin clave foránea -- el emisor ya varía entre
+-- `operations` y `togroup_batch_items`.
+CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    tipo TEXT NOT NULL,
+    mensaje TEXT NOT NULL,
+    enlace TEXT,
+    referencia TEXT,
+    creado_at TEXT NOT NULL,
+    leido_at TEXT,
+    leido_por TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_creado ON notifications(creado_at DESC);
+
+-- Sin device_id a propósito: el envío de push es siempre "a todas las
+-- suscripciones", no hay targeting por dispositivo hoy -- esa columna no
+-- tendría lector. `endpoint` ya es único por navegador/dispositivo real.
+--
+-- Nombre `web_push_subscriptions`, NUNCA `push_subscriptions`: ese nombre ya
+-- existió (fase 2026-09-02, retirado en el corte 1.1 por no tener
+-- comportamiento activo) y `_ensure_togroup_recovery_columns` sigue
+-- haciéndole DROP TABLE IF EXISTS en cada connect() -- reutilizarlo aquí
+-- haría que esta tabla, con datos reales, se borrara sola en cada apertura.
+CREATE TABLE IF NOT EXISTS web_push_subscriptions (
+    endpoint TEXT PRIMARY KEY,
+    p256dh TEXT NOT NULL,
+    auth TEXT NOT NULL,
+    creado_at TEXT NOT NULL
 );
 """
 
@@ -335,6 +677,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
     # correctamente para el volumen de uso real de un solo administrador.
     conn.execute("PRAGMA busy_timeout = 60000")
     conn.executescript(SCHEMA)
+    _ensure_togroup_recovery_columns(conn)
     # Migraciones de DATOS: una sola vez cada una, registradas en
     # `schema_migrations`. Van aquí, junto al esquema, porque este es el único
     # punto por el que pasan TODAS las aperturas de la base (aplicación,
@@ -344,6 +687,94 @@ def connect(db_path: Path) -> sqlite3.Connection:
     aplicar_migraciones_pendientes(conn)
     conn.commit()
     return conn
+
+
+#: Columnas de recuperación de huérfanos (corte 1.1) que una base creada
+#: ANTES de este corte no tiene todavía -- `CREATE TABLE IF NOT EXISTS` no
+#: las agrega a una tabla que ya existe. `ALTER TABLE ADD COLUMN` no es
+#: idempotente por sí solo (falla con "duplicate column" en la segunda
+#: apertura); se comprueba antes con `PRAGMA table_info` para que sí lo sea,
+#: sin necesitar un registro en `schema_migrations` (es un cambio de
+#: ESQUEMA, no de datos -- no hay nada que "reejecutar mal" dos veces).
+_TOGROUP_BATCHES_NUEVAS_COLUMNAS: tuple[tuple[str, str], ...] = (
+    ("modo", "TEXT NOT NULL DEFAULT 'modelos'"),
+    ("packing_prefix", "TEXT"),
+    ("packing_numero", "INTEGER"),
+    ("instance_token", "TEXT"),
+    ("backend_pid", "INTEGER"),
+    ("subprocess_pid", "INTEGER"),
+    ("heartbeat_at", "TEXT"),
+    ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
+    ("terminado_at", "TEXT"),
+)
+
+#: Preparación determinística de fuentes/prompt (fase 2A) + bridge Selenium
+#: de Copilot (fase 2B, ver docstring de la tabla en SCHEMA).
+_TOGROUP_BATCH_ITEMS_NUEVAS_COLUMNAS: tuple[tuple[str, str], ...] = (
+    ("prompt_preparado", "INTEGER NOT NULL DEFAULT 0"),
+    ("fuentes_json", "TEXT"),
+    ("prompt_version", "TEXT"),
+    ("preparado_en", "TEXT"),
+    ("copilot_chat_url", "TEXT"),
+    ("copilot_intentos", "INTEGER NOT NULL DEFAULT 0"),
+    ("copilot_enviado_en", "TEXT"),
+    ("copilot_respondido_en", "TEXT"),
+    ("copilot_error", "TEXT"),
+    # --- Fase 2B.1 ---------------------------------------------------------
+    # Se marcó True solo si `togroup_response_normalizer` retiró de verdad el
+    # encabezado de razonamiento de esta respuesta (red de seguridad, no el
+    # camino normal -- ver ese módulo).
+    ("normalizacion_reasoning_aplicada", "INTEGER NOT NULL DEFAULT 0"),
+    # --- Fase 2B.3 ---------------------------------------------------------
+    # Se marcó True si `togroup_response_normalizer` tuvo que insertar un
+    # salto de línea antes de una etiqueta que Copilot escribió pegada al
+    # contenido anterior (ver ese módulo). Columna propia y distinta de
+    # `normalizacion_reasoning_aplicada`: son dos correcciones independientes,
+    # nunca la misma causa.
+    ("normalizacion_etiquetas_aplicada", "INTEGER NOT NULL DEFAULT 0"),
+    # Snapshot de adjuntos (imagen/manual) construido ANTES de tocar Selenium
+    # -- ver `togroup_attachment_service.construir_snapshot_adjuntos`.
+    ("adjuntos_snapshot_json", "TEXT"),
+    # Habilitación explícita, persistente y por ITEM para que el coordinador
+    # de cola pueda tomarlo -- nunca se activa por una migración ni por
+    # llegar a ESPERANDO_COPILOT/LISTA_PARA_REANUDAR por sí solo. Items
+    # históricos (creados antes de esta fase) quedan en 0.
+    ("copilot_queue_enabled", "INTEGER NOT NULL DEFAULT 0"),
+    ("copilot_queued_at", "TEXT"),
+    # --- Fase 2B.2 ---------------------------------------------------------
+    # Token único del intento de envío, persistido en el PUNTO DE NO RETORNO
+    # (justo antes del clic en Enviar) junto con el incremento de
+    # `copilot_intentos`. Su sola presencia demuestra que ya hubo un envío
+    # real desde este backend: `_verificar_apto_para_envio` lo trata como
+    # bloqueante absoluto, y NUNCA se borra -- ni al terminar bien, ni al
+    # fallar, ni al reprocesar (ver `copilot_bridge_service`).
+    ("copilot_execution_token", "TEXT"),
+)
+
+
+def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
+    existentes = {
+        fila["name"] for fila in conn.execute("PRAGMA table_info(togroup_batches)")
+    }
+    for nombre, definicion in _TOGROUP_BATCHES_NUEVAS_COLUMNAS:
+        if nombre not in existentes:
+            conn.execute(f"ALTER TABLE togroup_batches ADD COLUMN {nombre} {definicion}")
+
+    existentes_items = {
+        fila["name"] for fila in conn.execute("PRAGMA table_info(togroup_batch_items)")
+    }
+    for nombre, definicion in _TOGROUP_BATCH_ITEMS_NUEVAS_COLUMNAS:
+        if nombre not in existentes_items:
+            conn.execute(f"ALTER TABLE togroup_batch_items ADD COLUMN {nombre} {definicion}")
+
+    # `push_subscriptions` (fase 2026-09-02, Fase 1) se retiró en el corte 1.1
+    # de auditoría de alcance: nunca tuvo comportamiento activo (ver informe
+    # de la fase). DROP TABLE IF EXISTS es idempotente y no pierde nada --
+    # la tabla estaba vacía en toda instalación real. Notificaciones (fase
+    # 2026-09-04) SÍ necesita guardar suscripciones push reales -- por eso
+    # vive en `web_push_subscriptions`, un nombre distinto a propósito, para
+    # que este DROP no se la lleve por delante.
+    conn.execute("DROP TABLE IF EXISTS push_subscriptions")
 
 
 @contextmanager
@@ -428,6 +859,25 @@ def get_latest_reconciliation_marker(conn: sqlite3.Connection, source_path: str)
     return conn.execute(
         "SELECT * FROM operations WHERE source_path = ? AND estado IN "
         "('UNCERTAIN_REQUIRES_RECONCILIATION', 'RECONCILED') ORDER BY inicio DESC LIMIT 1",
+        (source_path,),
+    ).fetchone()
+
+
+def get_latest_maintenance_marker(conn: sqlite3.Connection, source_path: str) -> Optional[sqlite3.Row]:
+    """Fase 2026-08-24: última marca de MANTENIMIENTO para `source_path`
+    (`MAINTENANCE_LOCK` o `MAINTENANCE_RELEASED`), ignorando cualquier otro
+    estado. Mismo patrón y mismas razones que
+    `get_latest_reconciliation_marker` -- ver su docstring para el defecto que
+    obliga a filtrar SOLO los dos estados del par, en vez de mirar "la última
+    operación de cualquier tipo".
+
+    Es una consulta SEPARADA a propósito: un `RECONCILED` no debe levantar un
+    bloqueo de mantenimiento ni al revés. Son dos candados independientes
+    sobre la misma ruta, y basta con que uno esté echado para no aceptar
+    commits nuevos."""
+    return conn.execute(
+        "SELECT * FROM operations WHERE source_path = ? AND estado IN "
+        "('MAINTENANCE_LOCK', 'MAINTENANCE_RELEASED') ORDER BY inicio DESC LIMIT 1",
         (source_path,),
     ).fetchone()
 
@@ -575,3 +1025,539 @@ def consume_preview(conn: sqlite3.Connection, preview_id: str, operation_id: str
         (consumed_at, operation_id, preview_id),
     )
     return cur.rowcount == 1
+
+
+# --------------------------------------------------------------------------
+# Exportaciones XLSX (fase 2026-08-25)
+# --------------------------------------------------------------------------
+
+def insert_export(conn: sqlite3.Connection, **fields: Any) -> None:
+    columnas = ", ".join(fields)
+    marcas = ", ".join("?" for _ in fields)
+    conn.execute(f"INSERT INTO exports ({columnas}) VALUES ({marcas})", tuple(fields.values()))
+
+
+def insert_export_rows(conn: sqlite3.Connection, export_id: str, filas: list[dict]) -> None:
+    """Una sola transaccion para las hasta 500 filas: si algo falla, no queda
+    una exportacion registrada a medias."""
+    conn.executemany(
+        "INSERT INTO export_rows (export_id, posicion, modelo, sku, excel_row, n_orden, "
+        "row_fingerprint, valores_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (export_id, f["posicion"], f["modelo"], f["sku"], f["excel_row"],
+             f.get("n_orden"), f["row_fingerprint"], f["valores_json"])
+            for f in filas
+        ],
+    )
+
+
+def get_export(conn: sqlite3.Connection, export_id: str) -> Optional[sqlite3.Row]:
+    cur = conn.execute("SELECT * FROM exports WHERE export_id = ?", (export_id,))
+    return cur.fetchone()
+
+
+def get_export_rows(conn: sqlite3.Connection, export_id: str) -> list[sqlite3.Row]:
+    return list(conn.execute(
+        "SELECT * FROM export_rows WHERE export_id = ? ORDER BY posicion", (export_id,)
+    ))
+
+
+def list_exports(conn: sqlite3.Connection, *, usuario: Optional[str] = None, limite: int = 50) -> list[sqlite3.Row]:
+    if usuario:
+        return list(conn.execute(
+            "SELECT * FROM exports WHERE usuario = ? ORDER BY created_at DESC LIMIT ?", (usuario, limite)
+        ))
+    return list(conn.execute("SELECT * FROM exports ORDER BY created_at DESC LIMIT ?", (limite,)))
+
+
+def marcar_exports_caducadas(conn: sqlite3.Connection, ahora_iso: str) -> int:
+    """Pasa a EXPIRED las que vencieron. NO borra: el rastro sigue auditable.
+    Idempotente -- solo toca las que siguen en CREATED."""
+    cur = conn.execute(
+        "UPDATE exports SET estado = 'EXPIRED' WHERE estado = 'CREATED' AND expires_at < ?", (ahora_iso,)
+    )
+    return cur.rowcount
+
+
+def marcar_export_reimportada(conn: sqlite3.Connection, export_id: str, ahora_iso: str, *, parcial: bool = False) -> None:
+    conn.execute(
+        "UPDATE exports SET estado = ?, reimported_at = ? WHERE export_id = ?",
+        ("PARTIALLY_USED" if parcial else "REIMPORTED", ahora_iso, export_id),
+    )
+
+
+def cadena_de_reemplazos(
+    conn: sqlite3.Connection, source_path: str, hash_desde: str
+) -> tuple[list[sqlite3.Row], bool]:
+    """Operaciones que reemplazaron el archivo DESPUES del estado `hash_desde`.
+
+    Reconstruye la procedencia encadenando `source_hash_before` con el
+    `source_hash_after` de la anterior, que es la unica forma fiable de
+    responder "quien movio el archivo desde que exporte": el hash global cambia
+    con cada guardado normal y por si solo no dice nada.
+
+    Devuelve `(operaciones, reconstruida)`. `reconstruida=False` significa que
+    `hash_desde` no aparece en la cadena -- el estado se alcanzo por una via que
+    el historial no registra, y hay que decirlo en vez de mostrar una lista
+    vacia como si nada hubiera pasado.
+    """
+    filas = conn.execute(
+        "SELECT * FROM operations WHERE source_path = ? AND replacement_performed = 1 "
+        "AND source_hash_after IS NOT NULL ORDER BY inicio ASC",
+        (source_path,),
+    ).fetchall()
+    for indice, fila in enumerate(filas):
+        if fila["source_hash_before"] == hash_desde:
+            return filas[indice:], True
+    # El hash pedido es el resultado de la ultima operacion: nada cambio despues.
+    if filas and filas[-1]["source_hash_after"] == hash_desde:
+        return [], True
+    return [], not filas
+
+
+#: Etiquetas de procedencia de un tramo de la cadena de hashes.
+#: `OPERACION_GTG_BIDATA` es un reemplazo REGISTRADO por el pipeline seguro.
+#: `CAMBIO_EXTERNO_NO_REGISTRADO` es un tramo que el historial no explica: el
+#: archivo se guardo fuera de GTG.BIDATA (tipicamente a mano en Excel). No es un
+#: error ni una operacion COMPLETED, y no debe presentarse como tal.
+PROCEDENCIA_OPERACION = "OPERACION_GTG_BIDATA"
+PROCEDENCIA_EXTERNA = "CAMBIO_EXTERNO_NO_REGISTRADO"
+
+
+def procedencia_del_archivo(
+    conn: sqlite3.Connection, source_path: str, hash_actual: str, *, desde_hash: Optional[str] = None
+) -> list[dict]:
+    """Segmenta la historia del archivo en tramos ETIQUETADOS, en orden cronologico.
+
+    Cada reemplazo registrado declara `source_hash_before` y `source_hash_after`.
+    Si el `after` de uno no es el `before` del siguiente, entre los dos hubo un
+    guardado que GTG.BIDATA no hizo: eso es un tramo externo, y decirlo es lo
+    unico honesto. Lo mismo si el ultimo `after` no coincide con el hash actual.
+
+    `desde_hash` acota el resultado a partir de un estado conocido (por ejemplo
+    el que documenta un informe anterior), para no arrastrar la historia entera.
+
+    NO decide si el archivo esta bien o mal: describe como llego a donde esta.
+    """
+    filas = conn.execute(
+        "SELECT operation_id, usuario, modo, inicio, fin, estado, source_hash_before, "
+        "source_hash_after, celdas_modificadas, celdas_borradas, backup_path "
+        "FROM operations WHERE source_path = ? AND replacement_performed = 1 "
+        "AND source_hash_after IS NOT NULL ORDER BY inicio ASC",
+        (source_path,),
+    ).fetchall()
+
+    if desde_hash:
+        for indice, fila in enumerate(filas):
+            if fila["source_hash_before"] == desde_hash or fila["source_hash_after"] == desde_hash:
+                filas = filas[indice:] if fila["source_hash_before"] == desde_hash else filas[indice + 1:]
+                break
+
+    segmentos: list[dict] = []
+    anterior: Optional[str] = desde_hash
+    for fila in filas:
+        if anterior is not None and fila["source_hash_before"] != anterior:
+            segmentos.append({
+                "tipo": PROCEDENCIA_EXTERNA,
+                "desde_hash": anterior,
+                "hasta_hash": fila["source_hash_before"],
+                "operation_id": None,
+                "usuario": None,
+                "detalle": (
+                    "El archivo se guardo fuera de GTG.BIDATA. No hay operacion que lo explique y "
+                    "no es un guardado del pipeline seguro."
+                ),
+            })
+        segmentos.append({
+            "tipo": PROCEDENCIA_OPERACION,
+            "desde_hash": fila["source_hash_before"],
+            "hasta_hash": fila["source_hash_after"],
+            "operation_id": fila["operation_id"],
+            "usuario": fila["usuario"],
+            "modo": fila["modo"],
+            "estado": fila["estado"],
+            "fin": fila["fin"],
+            "celdas_modificadas": fila["celdas_modificadas"],
+            "celdas_borradas": fila["celdas_borradas"],
+            "respaldo_disponible": bool(fila["backup_path"]),
+            "detalle": None,
+        })
+        anterior = fila["source_hash_after"]
+
+    if anterior is not None and anterior != hash_actual:
+        segmentos.append({
+            "tipo": PROCEDENCIA_EXTERNA,
+            "desde_hash": anterior,
+            "hasta_hash": hash_actual,
+            "operation_id": None,
+            "usuario": None,
+            "detalle": (
+                "El archivo cambio DESPUES del ultimo guardado registrado. Se guardo fuera de "
+                "GTG.BIDATA."
+            ),
+        })
+    return segmentos
+
+
+# --------------------------------------------------------------------------
+# ACTUALIZAR DATA: plan inmutable
+# --------------------------------------------------------------------------
+
+def insert_update_data_plan(conn: sqlite3.Connection, detalle: list[dict], /, **fields: Any) -> None:
+    """Guarda el plan y sus celdas en UNA transaccion.
+
+    `detalle` es posicional-only a proposito: el propio plan tiene una clave
+    `celdas` (el contador), y con un parametro homonimo `**fields` chocaba con
+    ella.
+
+    Las dos cosas van juntas a proposito: un plan sin sus celdas seria un plan
+    vacio con aspecto de plan valido, y ese es justo el objeto que no puede
+    existir.
+    """
+    columnas = ", ".join(fields)
+    marcas = ", ".join("?" for _ in fields)
+    conn.execute(f"INSERT INTO update_data_plans ({columnas}) VALUES ({marcas})", tuple(fields.values()))
+    conn.executemany(
+        "INSERT INTO update_data_plan_cells (plan_id, clave, modelo, sku, excel_row, campo, "
+        "valor_actual, valor_propuesto, clasificacion, politica_vacio, incluida, motivo_exclusion) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+            (fields["plan_id"], c["clave"], c["modelo"], c.get("sku"), c["excel_row"], c["campo"],
+             c.get("valor_actual"), c.get("valor_propuesto"), c["clasificacion"], c["politica_vacio"],
+             1 if c.get("incluida", True) else 0, c.get("motivo_exclusion"))
+            for c in detalle
+        ],
+    )
+
+
+def get_update_data_plan(conn: sqlite3.Connection, plan_id: str) -> Optional[sqlite3.Row]:
+    cur = conn.execute("SELECT * FROM update_data_plans WHERE plan_id = ?", (plan_id,))
+    return cur.fetchone()
+
+
+def get_update_data_plan_cells(
+    conn: sqlite3.Connection, plan_id: str, *, solo_incluidas: bool = False
+) -> list[sqlite3.Row]:
+    sql = "SELECT * FROM update_data_plan_cells WHERE plan_id = ?"
+    if solo_incluidas:
+        sql += " AND incluida = 1"
+    return list(conn.execute(sql + " ORDER BY excel_row, campo", (plan_id,)))
+
+
+# --------------------------------------------------------------------------
+# ACTUALIZAR DATA: dry-run aislado por modo
+# --------------------------------------------------------------------------
+
+def insert_update_data_dryrun(conn: sqlite3.Connection, /, **fields: Any) -> None:
+    columnas = ", ".join(fields)
+    marcas = ", ".join("?" for _ in fields)
+    conn.execute(f"INSERT INTO update_data_dryruns ({columnas}) VALUES ({marcas})", tuple(fields.values()))
+
+
+def get_update_data_dryrun(conn: sqlite3.Connection, operation_id: str) -> Optional[sqlite3.Row]:
+    cur = conn.execute("SELECT * FROM update_data_dryruns WHERE operation_id = ?", (operation_id,))
+    return cur.fetchone()
+
+
+def list_update_data_dryruns(conn: sqlite3.Connection, plan_id: str) -> list[sqlite3.Row]:
+    return list(conn.execute(
+        "SELECT * FROM update_data_dryruns WHERE plan_id = ? ORDER BY creado_at ASC", (plan_id,)
+    ))
+
+
+# --------------------------------------------------------------------------
+# Procesamiento de fondo de imágenes (fase 2026-08-29)
+# --------------------------------------------------------------------------
+
+def insert_image_background_derivative(conn: sqlite3.Connection, /, **fields: Any) -> int:
+    columnas = ", ".join(fields)
+    marcas = ", ".join("?" for _ in fields)
+    cur = conn.execute(
+        f"INSERT INTO image_background_derivatives ({columnas}) VALUES ({marcas})", tuple(fields.values())
+    )
+    return int(cur.lastrowid)
+
+
+def get_latest_image_background_derivative(conn: sqlite3.Connection, sku: str) -> Optional[sqlite3.Row]:
+    """La fila MÁS RECIENTE para este SKU (id más alto) -- nunca se
+    actualiza `hash_original` de una fila existente, así que "la última"
+    siempre es la vigente."""
+    cur = conn.execute(
+        "SELECT * FROM image_background_derivatives WHERE sku = ? ORDER BY id DESC LIMIT 1", (sku,)
+    )
+    return cur.fetchone()
+
+
+def get_image_background_derivative(conn: sqlite3.Connection, derivative_id: int) -> Optional[sqlite3.Row]:
+    cur = conn.execute("SELECT * FROM image_background_derivatives WHERE id = ?", (derivative_id,))
+    return cur.fetchone()
+
+
+def update_image_background_decision(
+    conn: sqlite3.Connection, derivative_id: int, *, estado_revision: str, revisado_por: str, revisado_at: str
+) -> None:
+    conn.execute(
+        "UPDATE image_background_derivatives SET estado_revision = ?, revisado_por = ?, revisado_at = ? "
+        "WHERE id = ?",
+        (estado_revision, revisado_por, revisado_at, derivative_id),
+    )
+
+
+# --------------------------------------------------------------------------
+# Ficha técnica TOGroup + Copilot (fase 2026-09-02)
+# --------------------------------------------------------------------------
+
+def create_togroup_batch(conn: sqlite3.Connection, /, **fields: Any) -> None:
+    columnas = ", ".join(fields)
+    marcas = ", ".join("?" for _ in fields)
+    conn.execute(f"INSERT INTO togroup_batches ({columnas}) VALUES ({marcas})", tuple(fields.values()))
+
+
+def update_togroup_batch(conn: sqlite3.Connection, batch_id: str, **fields: Any) -> None:
+    if not fields:
+        return
+    set_clause = ", ".join(f"{k} = :{k}" for k in fields)
+    fields["batch_id"] = batch_id
+    conn.execute(f"UPDATE togroup_batches SET {set_clause} WHERE batch_id = :batch_id", fields)
+
+
+def get_togroup_batch(conn: sqlite3.Connection, batch_id: str) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM togroup_batches WHERE batch_id = ?", (batch_id,)).fetchone()
+
+
+def batch_en_curso_existe(conn: sqlite3.Connection) -> bool:
+    """Un solo lote puede estar en `RESOLVIENDO`/`SCRAPEANDO` a la vez en toda
+    la app -- un solo Chrome de TOGroup posible en esta PC."""
+    fila = conn.execute(
+        "SELECT 1 FROM togroup_batches WHERE estado IN ('RESOLVIENDO', 'SCRAPEANDO') LIMIT 1"
+    ).fetchone()
+    return fila is not None
+
+
+def insert_togroup_batch_items(conn: sqlite3.Connection, batch_id: str, items: list[dict]) -> None:
+    conn.executemany(
+        "INSERT INTO togroup_batch_items (batch_id, codigo_ingresado, modelo_resuelto, estado, "
+        "observacion_resolucion, actualizado_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            (batch_id, it["codigo_ingresado"], it.get("modelo_resuelto"), it["estado"],
+             it.get("observacion_resolucion"), it["actualizado_at"])
+            for it in items
+        ],
+    )
+
+
+def update_togroup_batch_item(
+    conn: sqlite3.Connection, batch_id: str, codigo_ingresado: str, **fields: Any
+) -> None:
+    if not fields:
+        return
+    set_clause = ", ".join(f"{k} = :{k}" for k in fields)
+    fields["batch_id"] = batch_id
+    fields["codigo_ingresado"] = codigo_ingresado
+    conn.execute(
+        f"UPDATE togroup_batch_items SET {set_clause} "
+        "WHERE batch_id = :batch_id AND codigo_ingresado = :codigo_ingresado",
+        fields,
+    )
+
+
+def list_togroup_batch_items(conn: sqlite3.Connection, batch_id: str) -> list[sqlite3.Row]:
+    return list(conn.execute(
+        "SELECT * FROM togroup_batch_items WHERE batch_id = ? ORDER BY rowid ASC", (batch_id,)
+    ))
+
+
+def get_togroup_batch_item(conn: sqlite3.Connection, batch_id: str, codigo_ingresado: str) -> Optional[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM togroup_batch_items WHERE batch_id = ? AND codigo_ingresado = ?",
+        (batch_id, codigo_ingresado),
+    ).fetchone()
+
+
+def list_togroup_items_con_fuentes(conn: sqlite3.Connection, *, limite: int = 200) -> list[sqlite3.Row]:
+    """Ítems de CUALQUIER lote que ya tienen `fuentes_json` guardado (fase
+    2B.3) -- catálogo para reutilizar sin volver a scrapear TOGroup. Más
+    reciente primero (`rowid DESC`); `togroup_pipeline_service.
+    listar_items_con_fuentes` deduplica por modelo quedándose con el
+    primero que encuentra."""
+    return list(conn.execute(
+        "SELECT * FROM togroup_batch_items WHERE fuentes_json IS NOT NULL "
+        "ORDER BY rowid DESC LIMIT ?",
+        (limite,),
+    ))
+
+
+def list_togroup_batches_activos(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Lotes en una etapa que implica un hilo/worker corriendo de verdad
+    (`RESOLVIENDO`/`SCRAPEANDO`) -- la base de la recuperación de huérfanos
+    (corte 1.1). `ESPERANDO_COPILOT` NO cuenta como activo acá: es un estado
+    del LOTE que persiste mientras sus items pasan, cada uno por su cuenta,
+    por la etapa Copilot (fase 2B) -- ver `list_togroup_items_copilot_activos`
+    para la recuperación de huérfanos de ESA etapa, que es por ITEM, no por lote."""
+    return list(conn.execute(
+        "SELECT * FROM togroup_batches WHERE estado IN ('RESOLVIENDO', 'SCRAPEANDO')"
+    ))
+
+
+# --------------------------------------------------------------------------
+# Bridge Selenium de Copilot (fase 2B)
+# --------------------------------------------------------------------------
+
+def item_copilot_activo_existe(conn: sqlite3.Connection) -> bool:
+    """Un solo item en ENVIANDO_COPILOT/PROCESANDO_COPILOT a la vez en TODA
+    la app, sin importar el lote -- un solo navegador Copilot posible."""
+    fila = conn.execute(
+        "SELECT 1 FROM togroup_batch_items WHERE estado IN ('ENVIANDO_COPILOT', 'PROCESANDO_COPILOT') LIMIT 1"
+    ).fetchone()
+    return fila is not None
+
+
+def get_togroup_item_copilot_activo(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM togroup_batch_items WHERE estado IN ('ENVIANDO_COPILOT', 'PROCESANDO_COPILOT') LIMIT 1"
+    ).fetchone()
+
+
+def list_togroup_items_copilot_activos(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Items que un reinicio del backend deja a medio camino en la etapa
+    Copilot -- nunca se sabe con certeza si el mensaje llegó a enviarse, así
+    que se recuperan a ERROR_REQUIERE_REVISION (nunca INTERRUMPIDO, que
+    sugeriría que es seguro reintentar solo) al arrancar (ver
+    `copilot_bridge_service.recuperar_copilot_interrumpidos`)."""
+    return list(conn.execute(
+        "SELECT * FROM togroup_batch_items WHERE estado IN ('ENVIANDO_COPILOT', 'PROCESANDO_COPILOT')"
+    ))
+
+
+def insert_togroup_item_audit(
+    conn: sqlite3.Connection, *, batch_id: str, codigo_ingresado: str, modelo: str,
+    pregunta: str, preguntado_en: str,
+) -> int:
+    cur = conn.execute(
+        "INSERT INTO togroup_item_audits "
+        "(batch_id, codigo_ingresado, modelo, pregunta, preguntado_en, estado) "
+        "VALUES (?, ?, ?, ?, ?, 'PENDIENTE')",
+        (batch_id, codigo_ingresado, modelo, pregunta, preguntado_en),
+    )
+    return int(cur.lastrowid)
+
+
+def get_togroup_item_audit_pendiente(
+    conn: sqlite3.Connection, batch_id: str, codigo_ingresado: str,
+) -> Optional[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM togroup_item_audits WHERE batch_id = ? AND codigo_ingresado = ? "
+        "AND estado = 'PENDIENTE' ORDER BY id DESC LIMIT 1",
+        (batch_id, codigo_ingresado),
+    ).fetchone()
+
+
+def responder_togroup_item_audit(
+    conn: sqlite3.Connection, audit_id: int, *, respuesta: str, respondido_en: str,
+) -> None:
+    conn.execute(
+        "UPDATE togroup_item_audits SET respuesta = ?, respondido_en = ?, estado = 'RESPONDIDA' WHERE id = ?",
+        (respuesta, respondido_en, audit_id),
+    )
+
+
+def list_togroup_item_audits(conn: sqlite3.Connection, batch_id: str, codigo_ingresado: str) -> list[sqlite3.Row]:
+    return list(conn.execute(
+        "SELECT * FROM togroup_item_audits WHERE batch_id = ? AND codigo_ingresado = ? ORDER BY id ASC",
+        (batch_id, codigo_ingresado),
+    ))
+
+
+# --------------------------------------------------------------------------
+# Coordinador de cola no bloqueante (fase 2B.1)
+# --------------------------------------------------------------------------
+
+def get_togroup_item_lista_para_reanudar(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
+    """El item `LISTA_PARA_REANUDAR` más antiguo de CUALQUIER lote activo --
+    prioridad 1 del coordinador. `copilot_queue_enabled` es redundante en la
+    práctica para este estado (solo se llega a él desde
+    `enviar_respuesta_auditoria`, que lo enciende), pero se exige igual para
+    que el criterio de selección sea uniforme y auditable."""
+    return conn.execute(
+        "SELECT i.* FROM togroup_batch_items i JOIN togroup_batches b ON b.batch_id = i.batch_id "
+        "WHERE i.estado = 'LISTA_PARA_REANUDAR' AND i.copilot_queue_enabled = 1 "
+        "AND b.estado NOT IN ('CANCELADO', 'INTERRUMPIDO') "
+        "ORDER BY i.copilot_queued_at ASC, i.rowid ASC LIMIT 1"
+    ).fetchone()
+
+
+def get_togroup_item_esperando_copilot_mas_antiguo(
+    conn: sqlite3.Connection, *, prompt_version_autorizada: str,
+) -> Optional[sqlite3.Row]:
+    """El item `ESPERANDO_COPILOT` más antiguo elegible -- prioridad 2 del
+    coordinador. Exige simultáneamente: habilitación explícita
+    (`copilot_queue_enabled=1`, nunca encendida por una migración ni por
+    llegar a este estado por sí solo -- ver `_TOGROUP_BATCH_ITEMS_NUEVAS_COLUMNAS`),
+    prompt preparado con la versión autorizada, fuentes válidas
+    (`fuentes_json` no nulo), ausencia de ejecución incierta previa
+    (`copilot_intentos = 0` y `copilot_execution_token IS NULL` -- el único
+    intento real que existiría ya movería el item fuera de ESPERANDO_COPILOT,
+    ver `copilot_bridge_service`), y lote no cancelado ni interrumpido."""
+    return conn.execute(
+        "SELECT i.* FROM togroup_batch_items i JOIN togroup_batches b ON b.batch_id = i.batch_id "
+        "WHERE i.estado = 'ESPERANDO_COPILOT' AND i.copilot_queue_enabled = 1 "
+        "AND i.prompt_preparado = 1 AND i.prompt_version = ? AND i.fuentes_json IS NOT NULL "
+        "AND i.copilot_intentos = 0 AND i.copilot_execution_token IS NULL "
+        "AND b.estado NOT IN ('CANCELADO', 'INTERRUMPIDO') "
+        "ORDER BY i.copilot_queued_at ASC, i.rowid ASC LIMIT 1",
+        (prompt_version_autorizada,),
+    ).fetchone()
+
+
+def contar_togroup_items_en_cola(conn: sqlite3.Connection, *, prompt_version_autorizada: str) -> dict[str, int]:
+    """Conteos de solo lectura para `GET /status` -- mismos filtros que
+    `get_togroup_item_lista_para_reanudar`/
+    `get_togroup_item_esperando_copilot_mas_antiguo`, nunca toca nada."""
+    lista_para_reanudar = conn.execute(
+        "SELECT COUNT(*) FROM togroup_batch_items i JOIN togroup_batches b ON b.batch_id = i.batch_id "
+        "WHERE i.estado = 'LISTA_PARA_REANUDAR' AND i.copilot_queue_enabled = 1 "
+        "AND b.estado NOT IN ('CANCELADO', 'INTERRUMPIDO')"
+    ).fetchone()[0]
+    esperando_copilot = conn.execute(
+        "SELECT COUNT(*) FROM togroup_batch_items i JOIN togroup_batches b ON b.batch_id = i.batch_id "
+        "WHERE i.estado = 'ESPERANDO_COPILOT' AND i.copilot_queue_enabled = 1 "
+        "AND i.prompt_preparado = 1 AND i.prompt_version = ? AND i.fuentes_json IS NOT NULL "
+        "AND i.copilot_intentos = 0 AND i.copilot_execution_token IS NULL "
+        "AND b.estado NOT IN ('CANCELADO', 'INTERRUMPIDO')",
+        (prompt_version_autorizada,),
+    ).fetchone()[0]
+    return {"lista_para_reanudar": int(lista_para_reanudar), "esperando_copilot": int(esperando_copilot)}
+
+
+def insert_togroup_reprocess_log(
+    conn: sqlite3.Connection, *, batch_id: str, codigo_ingresado: str, usuario: str,
+    ejecutado_en: str, resultado_tipo: str, resultado_resumen: Optional[str],
+) -> int:
+    cur = conn.execute(
+        "INSERT INTO togroup_reprocess_log "
+        "(batch_id, codigo_ingresado, usuario, ejecutado_en, resultado_tipo, resultado_resumen) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (batch_id, codigo_ingresado, usuario, ejecutado_en, resultado_tipo, resultado_resumen),
+    )
+    return int(cur.lastrowid)
+
+
+def list_togroup_reprocess_log(conn: sqlite3.Connection, batch_id: str, codigo_ingresado: str) -> list[sqlite3.Row]:
+    return list(conn.execute(
+        "SELECT * FROM togroup_reprocess_log WHERE batch_id = ? AND codigo_ingresado = ? ORDER BY id ASC",
+        (batch_id, codigo_ingresado),
+    ))
+
+
+def get_togroup_prompt_custom_template(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM togroup_prompt_custom_template WHERE id = 1").fetchone()
+
+
+def set_togroup_prompt_custom_template(conn: sqlite3.Connection, *, texto: str, usuario: str, ahora: str) -> None:
+    conn.execute(
+        "INSERT INTO togroup_prompt_custom_template (id, texto, actualizado_at, actualizado_por) "
+        "VALUES (1, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET "
+        "texto = excluded.texto, actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
+        (texto, ahora, usuario),
+    )

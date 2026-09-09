@@ -43,6 +43,18 @@ describe('useGridEditState', () => {
     expect(result.current.getEffectiveValue('fila-1', 'modelo')).toBe('ABC')
   })
 
+  it('restoreCells revierte solo el subconjunto de columnas pedido -- "restaurar sección" desde la ficha', () => {
+    const { result } = renderHook(() => useGridEditState(rows))
+    act(() => {
+      result.current.setCell('fila-1', 'marca', 'X')
+      result.current.setCell('fila-1', 'modelo', 'Y')
+    })
+    act(() => result.current.restoreCells('fila-1', ['marca']))
+    expect(result.current.getEffectiveValue('fila-1', 'marca')).toBe('Safari')
+    expect(result.current.getEffectiveValue('fila-1', 'modelo')).toBe('Y')
+    expect(result.current.totalChangedCells).toBe(1)
+  })
+
   it('undo/redo deshacen y rehacen una edición de celda', () => {
     const { result } = renderHook(() => useGridEditState(rows))
     act(() => result.current.setCell('fila-1', 'marca', 'X'))

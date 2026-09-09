@@ -6,6 +6,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
+from cryptography.hazmat.primitives import serialization
+from py_vapid import Vapid02, b64urlencode
 from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -108,6 +110,23 @@ class Settings(BaseSettings):
     # (mejor esfuerzo vía os.access, nunca crítico) en vez de asumirlos.
     PRECHECK_ALLOW_WRITE_PROBE: bool = False
 
+    # --- Exportación XLSX (fase 2026-08-25, ver docs/PRODUCT_XLSX_EXPORT.md) ---
+    # Clave PROPIA para firmar el manifiesto de la exportación. No se reutiliza
+    # SESSION_SECRET a propósito: son dos secretos con ciclos de vida
+    # distintos -- rotar el de sesión cierra sesiones, rotar este solo hace que
+    # los archivos exportados antes queden "no verificados", que es un estado
+    # previsto y no una avería.
+    #
+    # Igual que SESSION_SECRET: en development/test se genera uno efímero por
+    # proceso si falta. Consecuencia honesta de eso: tras reiniciar el backend,
+    # un archivo exportado antes ya no verifica su firma y se trata como NO
+    # VERIFICADO. No es una pérdida de datos -- la AUTORIDAD de una exportación
+    # es siempre la tabla `exports` de SQLite, nunca la hoja GTG_METADATA.
+    EXPORT_SIGNING_SECRET: str = ""
+    #: Días que una exportación se considera vigente para reimportarla. Pasado
+    #: el plazo se marca EXPIRED; no se borra, para que su rastro siga auditable.
+    EXPORT_EXPIRE_DAYS: int = 30
+
     META_DB_PATH: Path = _PROJECT_ROOT_DEFAULT / "data" / "bd_mejorada_meta.sqlite3"
     PREVIEW_EXPIRE_MINUTES: int = 30
     LOCK_EXPIRE_SECONDS: int = 300
@@ -149,6 +168,19 @@ class Settings(BaseSettings):
     #: Una solicitud pendiente caduca si nadie la resuelve, para que no se
     #: acumulen indefinidamente ni puedan reutilizarse mucho después.
     DEVICE_REQUEST_EXPIRE_HOURS: int = 24
+    # Notificaciones push (fase 2026-09-04). Claves VAPID (RFC 8292): un solo
+    # par para todo el backend, no por usuario -- hay un único administrador.
+    # `VAPID_PUBLIC_KEY` no es secreta (viaja al navegador como
+    # applicationServerKey); `VAPID_PRIVATE_KEY` sí. Ambas en base64url del
+    # punto/escalar crudo (32 bytes privado, 65 bytes público sin comprimir),
+    # el mismo formato que produce `Vapid.from_string`/`from_raw` de
+    # py_vapid -- nunca PEM aquí. En development/test, igual que
+    # SESSION_SECRET, se genera un par efímero por proceso si falta (ver
+    # validate_settings): las suscripciones push no sobreviven un reinicio
+    # del backend en ese caso, aceptable para un solo administrador local.
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+
     #: Ventana del código de recuperación generado desde el equipo local.
     DEVICE_RECOVERY_CODE_MINUTES: int = 15
     AUTH_COOKIE_NAME: str = "bd_mejorada_session"
@@ -175,7 +207,60 @@ class Settings(BaseSettings):
     TRUSTED_PROXY_IPS: str = "127.0.0.1"
     RATE_LIMIT_ENABLED: bool = True
 
+    @property
+    def allowed_hosts_list(self) -> list[str]:
+        return [h.strip() for h in self.ALLOWED_HOSTS.split(",") if h.strip()]
 
+    # --- Vista previa de ficha técnica: imagen de producto por SKU ---------
+    # Ninguna ruta absoluta de estas carpetas se escribe en el frontend ni en
+    # más de un lugar del backend -- todo pasa por image_service.py, que lee
+    # estas dos rutas de aquí. Opcionales (a diferencia de EXCEL_PATH/ZK_PATH):
+    # si no están configuradas o la carpeta no está disponible (p. ej. OneDrive
+    # no montado), la vista previa simplemente muestra "imagen no disponible"
+    # -- no se bloquea el arranque del backend por esto, a diferencia del
+    # Excel principal que sí es indispensable para todo lo demás.
+    PRODUCT_IMAGES_SAFARI_DIR: Optional[Path] = None
+    PRODUCT_IMAGES_AUTOPARTES_DIR: Optional[Path] = None
+    # Nunca se sirve `_backup_originales` -- image_service la excluye
+    # explícitamente sin importar el valor de estas rutas.
+    PRODUCT_IMAGE_EXTENSIONS: str = ".png,.jpg"
+    PRODUCT_IMAGE_CACHE_SECONDS: int = 300
+
+    # --- Ficha técnica TOGroup + Copilot (fase 2026-09-02) -----------------
+    # Feature aislada: nunca toca BD_PRODUCTOS/XLSM/ZK. Ruta del proyecto
+    # externo ya existente que scrapea texto/imágenes/medidas/manuales desde
+    # web.togroup.com (Selenium, perfil Chrome propio, credenciales propias
+    # en su config.json -- el backend nunca las lee ni las duplica). Se
+    # invoca por subprocess con su propio venv, nunca se reescribe aquí.
+    TOGROUP_PIPELINE_DIR: Optional[Path] = None
+    TOGROUP_PIPELINE_VENV_PYTHON: Optional[Path] = None
+    # `modelos_salida_lineas.xlsx` que ya genera ese scraper: columna A
+    # modelo, columna C medida, columna D peso -- única fuente de medida/peso
+    # de esta feature (nunca de Copilot).
+    TOGROUP_SPECS_LINEAS_XLSX: Optional[Path] = None
+    # Recuperación de lotes huérfanos (corte 1.1): un lote de la MISMA
+    # instancia del backend sin heartbeat más reciente que esto se considera
+    # colgado. 600s (10 min): el hueco más largo posible entre dos líneas de
+    # log de `bot_togroup.py` sin que nada esté realmente colgado es la
+    # descarga de un manual (timeout propio de 90s) o de una imagen (timeout
+    # propio de 45s) -- 600s da un margen de 6-7x sobre el peor caso real
+    # documentado en ese script, sin arriesgar cortar un scraping lento que
+    # sigue avivo. No se toca por PID reutilizado ni por instancia anterior:
+    # ver `instance_token` en `togroup_batches` (siempre huérfano sin mirar
+    # el heartbeat) -- esto SOLO cubre el caso "mismo proceso, colgado".
+    TOGROUP_HEARTBEAT_STALE_SECONDS: int = 600
+    # GENERADOR_PAQUETES_DIR (fase 2A) retirado en la fase 2B.1: las 3
+    # funciones puras que se importaban dinámicamente desde
+    # Desktop/GENERADOR_PAQUETES_FICHAS/generar_paquetes.py (`crear_prompt`,
+    # `validar_plantilla`, `escapar_entre_comillas`) viven ahora, portadas
+    # literalmente, en `app/services/togroup_prompt_builder.py` -- un
+    # pipeline permanente no puede depender en tiempo de ejecución de un
+    # archivo suelto en el Desktop del usuario. `generar_paquetes.py` se
+    # conserva intacto en Desktop; ya no se importa desde el backend.
+    #
+    # NOTA (auditoría de alcance, corte 1.1): VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY
+    # siguen sin reincorporarse -- Web Push sigue sin código que los lea.
+    #
     # --- Bridge Selenium de Copilot (fase 2B, corte 2026-09-02) ------------
     # Perfil de Chrome DEDICADO a esta automatización -- singular a propósito
     # (arquitectura aprobada: un solo Chrome de Copilot a la vez), separado del
@@ -215,25 +300,28 @@ class Settings(BaseSettings):
     # --- Fase 2B.1: URL específica de conversación + adjuntos + coordinador -
     COPILOT_CONVERSATION_URL_TIMEOUT_SECONDS: float = 30.0
     COPILOT_ATTACHMENT_UPLOAD_TIMEOUT_SECONDS: float = 60.0
+    # Kill-switch de seguridad: en la base real ya hay items en
+    # ESPERANDO_COPILOT (incluido TAC0501) -- un coordinador activo al
+    # arrancar el backend les enviaría un prompt real sin autorización.
+    # Encenderlo es una decisión explícita posterior del usuario, fuera de
+    # este corte (ver también `copilot_queue_enabled` por item, que además
+    # exige habilitación explícita item por item incluso con el coordinador
+    # encendido).
+    COPILOT_COORDINATOR_ENABLED: bool = False
+    COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS: float = 5.0
+    # Fase 2C: candado interproceso real (app.core.copilot_process_lock) sobre
+    # la sesión/perfil de Copilot -- corto a propósito, para que un intento
+    # ocupado falle rápido (nunca bloquea la petición HTTP de forma notable)
+    # en vez de esperar un timeout largo de arranque de Chrome.
+    COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS: float = 2.0
 
-    @property
-    def allowed_hosts_list(self) -> list[str]:
-        return [h.strip() for h in self.ALLOWED_HOSTS.split(",") if h.strip()]
-
-    # --- Vista previa de ficha técnica: imagen de producto por SKU ---------
-    # Ninguna ruta absoluta de estas carpetas se escribe en el frontend ni en
-    # más de un lugar del backend -- todo pasa por image_service.py, que lee
-    # estas dos rutas de aquí. Opcionales (a diferencia de EXCEL_PATH/ZK_PATH):
-    # si no están configuradas o la carpeta no está disponible (p. ej. OneDrive
-    # no montado), la vista previa simplemente muestra "imagen no disponible"
-    # -- no se bloquea el arranque del backend por esto, a diferencia del
-    # Excel principal que sí es indispensable para todo lo demás.
-    PRODUCT_IMAGES_SAFARI_DIR: Optional[Path] = None
-    PRODUCT_IMAGES_AUTOPARTES_DIR: Optional[Path] = None
-    # Nunca se sirve `_backup_originales` -- image_service la excluye
-    # explícitamente sin importar el valor de estas rutas.
-    PRODUCT_IMAGE_EXTENSIONS: str = ".png,.jpg"
-    PRODUCT_IMAGE_CACHE_SECONDS: int = 300
+    # --- Procesamiento de fondo de imágenes (fase 2026-08-29) --------------
+    # Carpeta PROPIA para los derivados (fondo procesado) -- nunca dentro de
+    # PRODUCT_IMAGES_SAFARI_DIR/PRODUCT_IMAGES_AUTOPARTES_DIR (sección 6,
+    # reglas 2 y 6 del encargo: jamás sobrescribir ni tocar las carpetas
+    # originales). Vive junto a DATA_DIR, igual que META_DB_PATH: una carpeta
+    # propia de la aplicación, no del repositorio de imágenes del negocio.
+    PRODUCT_IMAGE_DERIVED_DIR: Path = _PROJECT_ROOT_DEFAULT / "data" / "image_derivatives"
 
     @property
     def product_image_extensions_list(self) -> list[str]:
@@ -279,6 +367,17 @@ def validate_settings(settings: Settings) -> None:
     ):
         directory.mkdir(parents=True, exist_ok=True)
 
+    if not settings.EXPORT_SIGNING_SECRET:
+        if settings.APP_ENV in ("development", "test"):
+            settings.EXPORT_SIGNING_SECRET = secrets.token_hex(32)
+        else:
+            raise ConfigurationError(
+                "EXPORT_SIGNING_SECRET es obligatorio fuera de development/test. "
+                "Genera uno con `python -c \"import secrets; print(secrets.token_hex(32))\"` y "
+                "colócalo en tu .env (nunca en .env.example ni en el repositorio). "
+                "No reutilices SESSION_SECRET: ver docs/XLSX_EXPORT_SECURITY.md."
+            )
+
     if settings.AUTH_ENABLED and not settings.SESSION_SECRET:
         if settings.APP_ENV in ("development", "test"):
             # Efímero por proceso -- suficiente para un solo administrador
@@ -289,6 +388,29 @@ def validate_settings(settings: Settings) -> None:
                 "SESSION_SECRET es obligatorio cuando AUTH_ENABLED=true fuera de development/test. "
                 "Genera uno con `python -c \"import secrets; print(secrets.token_hex(32))\"` y "
                 "colócalo en tu .env (nunca en .env.example ni en el repositorio)."
+            )
+
+    if not settings.VAPID_PUBLIC_KEY or not settings.VAPID_PRIVATE_KEY:
+        if settings.APP_ENV in ("development", "test"):
+            vapid = Vapid02()
+            vapid.generate_keys()
+            settings.VAPID_PRIVATE_KEY = b64urlencode(
+                vapid.private_key.private_numbers().private_value.to_bytes(32, "big")
+            )
+            settings.VAPID_PUBLIC_KEY = b64urlencode(
+                vapid.public_key.public_bytes(
+                    serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+                )
+            )
+        else:
+            raise ConfigurationError(
+                "VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY son obligatorios fuera de development/test. "
+                "Genera el par con: python -c \"from py_vapid import Vapid02, b64urlencode; "
+                "from cryptography.hazmat.primitives import serialization; v = Vapid02(); v.generate_keys(); "
+                "print('VAPID_PRIVATE_KEY=' + b64urlencode(v.private_key.private_numbers().private_value.to_bytes(32, 'big'))); "
+                "print('VAPID_PUBLIC_KEY=' + b64urlencode(v.public_key.public_bytes(serialization.Encoding.X962, "
+                "serialization.PublicFormat.UncompressedPoint)))\" "
+                "y colócalos en tu .env (nunca en .env.example ni en el repositorio)."
             )
 
 

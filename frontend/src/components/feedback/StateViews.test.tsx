@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import { describeApiError, ErrorBanner, EmptyState } from './StateViews'
+import { describeApiError, ErrorBanner, EmptyState, Skeleton } from './StateViews'
 import { ApiClientError } from '../../api/client'
 
 describe('describeApiError', () => {
@@ -48,5 +48,22 @@ describe('EmptyState', () => {
     render(<EmptyState title="Sin resultados" description="Ajusta los filtros" />)
     expect(screen.getByText('Sin resultados')).toBeInTheDocument()
     expect(screen.getByText('Ajusta los filtros')).toBeInTheDocument()
+  })
+})
+
+describe('sistema de movimiento -- StateViews (docs/GTG_BIDATA_MOTION_SYSTEM.md)', () => {
+  it('Skeleton conserva el tamaño fijo pasado por className -- nunca causa layout shift al reemplazarse', () => {
+    const { container } = render(<Skeleton className="h-24 w-2/3" />)
+    const el = container.firstElementChild as HTMLElement
+    expect(el).toHaveClass('skeleton-loading')
+    expect(el).toHaveClass('h-24')
+    expect(el).toHaveClass('w-2/3')
+    // Sigue siendo puramente decorativo para lectores de pantalla.
+    expect(el).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('ErrorBanner lleva la clase de destello de error del sistema de movimiento', () => {
+    render(<ErrorBanner error={new Error('x')} />)
+    expect(screen.getByRole('alert')).toHaveClass('error-feedback')
   })
 })

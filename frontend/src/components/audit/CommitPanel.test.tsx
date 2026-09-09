@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { CommitPanel } from './CommitPanel'
 import * as saveApi from '../../api/save'
 
@@ -10,6 +11,10 @@ vi.mock('../../api/save', async (importOriginal) => {
   return { ...real, commit: vi.fn(), REAL_SAVE_ENABLED: true }
 })
 
+// Desde la fase de conciliación el panel enlaza al Centro y ofrece "Comprobar
+// nuevamente", así que necesita router y este cliente de API.
+vi.mock('../../api/reconciliation', () => ({ comprobarDisponibilidad: vi.fn() }))
+
 vi.mock('../../features/auth/AuthContext', () => ({
   useAuth: () => ({ user: { username: 'qa', role: 'ADMINISTRADOR' } }),
 }))
@@ -17,15 +22,17 @@ vi.mock('../../features/auth/AuthContext', () => ({
 function renderPanel(props: Partial<Parameters<typeof CommitPanel>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
-    <QueryClientProvider client={client}>
-      <CommitPanel
-        previewId="prev-abc123456789"
-        puedeGuardarse
-        productos={3}
-        celdas={8}
-        {...props}
-      />
-    </QueryClientProvider>,
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <CommitPanel
+          previewId="prev-abc123456789"
+          puedeGuardarse
+          productos={3}
+          celdas={8}
+          {...props}
+        />
+      </QueryClientProvider>
+    </MemoryRouter>,
   )
 }
 

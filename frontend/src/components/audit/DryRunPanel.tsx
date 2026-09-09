@@ -55,7 +55,7 @@ export function DryRunPanel({
   const deshabilitado = !previewId || !puedeGuardarse
 
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <div className="space-y-3 card-surface">
       <h2 className="font-semibold">Dry-run (prueba de guardado)</h2>
 
       <div className="rounded-md bg-[var(--color-info-bg)] p-3 text-sm text-[var(--color-info)]">

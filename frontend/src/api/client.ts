@@ -49,9 +49,20 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   const url = new URL(path, BASE_URL)
   if (query) {
     for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== '') {
-        url.searchParams.set(key, String(value))
+      if (value === undefined || value === null || value === '') continue
+      if (Array.isArray(value)) {
+        // Parámetro REPETIDO (?pendiente=a&pendiente=b), que es como FastAPI
+        // recibe una lista. Unirlos con coma daría un solo valor "a,b" que el
+        // backend rechazaría como id desconocido. Se hace aquí, en el único
+        // sitio por donde pasan todas las llamadas, y no en cada cliente.
+        for (const item of value) {
+          if (item !== undefined && item !== null && item !== '') {
+            url.searchParams.append(key, String(item))
+          }
+        }
+        continue
       }
+      url.searchParams.set(key, String(value))
     }
   }
   return url.toString()

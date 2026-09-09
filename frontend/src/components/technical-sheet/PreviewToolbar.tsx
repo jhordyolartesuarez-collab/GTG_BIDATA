@@ -25,6 +25,14 @@ export function PreviewToolbar({
   onOpenInNewTab,
   motivoNuevaPestanaDeshabilitada,
   onClose,
+  edicionDisponible,
+  modoEdicion,
+  onToggleModoEdicion,
+  cambiosPendientes,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
 }: {
   vista: VistaSeleccionada
   onVistaChange: (v: VistaSeleccionada) => void
@@ -46,6 +54,17 @@ export function PreviewToolbar({
    * texto como explicación -- nunca se oculta en silencio. */
   motivoNuevaPestanaDeshabilitada?: string
   onClose: () => void
+  /** "Editar en ficha" (sección 3 del encargo). Ausente/false = el producto
+   * actual no soporta edición desde la ficha (auditoría, historial, ficha
+   * pública) -- el botón ni se muestra. */
+  edicionDisponible?: boolean
+  modoEdicion?: boolean
+  onToggleModoEdicion?: () => void
+  cambiosPendientes?: number
+  onUndo?: () => void
+  onRedo?: () => void
+  canUndo?: boolean
+  canRedo?: boolean
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm">
@@ -118,6 +137,32 @@ export function PreviewToolbar({
           Ficha limpia
         </button>
       </div>
+
+      {edicionDisponible && onToggleModoEdicion && (
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            aria-pressed={!!modoEdicion}
+            onClick={onToggleModoEdicion}
+            className={`rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs ${modoEdicion ? 'bg-[var(--color-info)] text-white' : ''}`}
+          >
+            {modoEdicion ? 'Editando en ficha' : 'Editar en ficha'}
+          </button>
+          {modoEdicion && (
+            <>
+              <button type="button" aria-label="Deshacer" disabled={!canUndo} onClick={onUndo} className="rounded-md border border-[var(--color-border)] px-2 py-1 disabled:opacity-50">
+                ↶
+              </button>
+              <button type="button" aria-label="Rehacer" disabled={!canRedo} onClick={onRedo} className="rounded-md border border-[var(--color-border)] px-2 py-1 disabled:opacity-50">
+                ↷
+              </button>
+              {!!cambiosPendientes && (
+                <span className="text-xs text-[var(--color-text-muted)]">{cambiosPendientes} cambio(s) pendiente(s)</span>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {onOpenInNewTab && (
         <button

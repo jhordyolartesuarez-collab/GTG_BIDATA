@@ -311,6 +311,59 @@ def verificar_apto_para_envio(item: Any) -> None:
         )
 
 
+def encolar_items(
+    settings: Settings, batch_id: str, codigos_ingresados: list[str]
+) -> dict[str, dict[str, Any]]:
+    """Habilita varios items `ESPERANDO_COPILOT` para el coordinador
+    (`copilot_queue_enabled=1`) SIN dispararlos -- nunca toca `_driver_lock`
+    ni el candado interproceso, nunca cambia `estado`: es
+    `procesar_siguiente_de_cola` quien los toma de a uno, en el orden que ya
+    impone `get_togroup_item_esperando_copilot_mas_antiguo`
+    (`copilot_queued_at ASC`). Mismas validaciones que `iniciar_envio` ANTES
+    de tocar el driver lock, por item -- un item inválido no aborta a los
+    demás, se reporta su motivo de rechazo."""
+    autorizada = togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA
+    resultados: dict[str, dict[str, Any]] = {}
+    with history_db.session(settings.META_DB_PATH) as conn:
+        if history_db.get_togroup_batch(conn, batch_id) is None:
+            raise TogroupBatchNotFoundError(f"No existe el lote '{batch_id}'.")
+        for codigo in codigos_ingresados:
+            item = history_db.get_togroup_batch_item(conn, batch_id, codigo)
+            try:
+                if item is None:
+                    raise TogroupBatchNotFoundError(
+                        f"No existe el item '{codigo}' en el lote '{batch_id}'."
+                    )
+                if item["estado"] != "ESPERANDO_COPILOT":
+                    raise TogroupCopilotItemEstadoInvalidoError(
+                        f"El item '{codigo}' no está en ESPERANDO_COPILOT (estado actual: {item['estado']})."
+                    )
+                if not item["prompt_preparado"] or not item["prompt_version"]:
+                    raise TogroupFuentesNoDisponiblesError(
+                        f"El item '{codigo}' todavía no tiene fuentes/prompt preparados."
+                    )
+                if item["prompt_version"] != autorizada:
+                    raise TogroupCopilotItemEstadoInvalidoError(
+                        f"El item '{codigo}' está preparado con la plantilla '{item['prompt_version']}' y "
+                        f"la autorizada para enviar es '{autorizada}'. Re-prepará el item con la plantilla "
+                        "autorizada antes de encolarlo."
+                    )
+                verificar_apto_para_envio(item)
+            except (
+                TogroupBatchNotFoundError,
+                TogroupCopilotItemEstadoInvalidoError,
+                TogroupFuentesNoDisponiblesError,
+                TogroupCopilotEnvioDuplicadoError,
+            ) as exc:
+                resultados[codigo] = {"encolado": False, "motivo": str(exc)}
+                continue
+            history_db.update_togroup_batch_item(
+                conn, batch_id, codigo, copilot_queue_enabled=1, copilot_queued_at=_now(),
+            )
+            resultados[codigo] = {"encolado": True, "motivo": None}
+    return resultados
+
+
 def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str) -> None:
     if settings.COPILOT_CHROME_PROFILE_DIR is None:
         raise TogroupCopilotNoConfiguradoError(

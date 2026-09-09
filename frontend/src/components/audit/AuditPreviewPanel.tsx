@@ -235,7 +235,7 @@ export function AuditPreviewPanel({
 }) {
   const r = preview.resumen
   return (
-    <div className="space-y-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <div className="space-y-4 card-surface">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold">Auditoría previa ({preview.modo})</h2>
         <StatusBadge

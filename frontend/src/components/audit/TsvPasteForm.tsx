@@ -27,7 +27,7 @@ export function TsvPasteForm({
   })
 
   return (
-    <div className="space-y-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <div className="space-y-3 card-surface">
       <h2 className="font-semibold">{title}</h2>
       <p className="text-sm text-[var(--color-text-muted)]">{hint}</p>
 

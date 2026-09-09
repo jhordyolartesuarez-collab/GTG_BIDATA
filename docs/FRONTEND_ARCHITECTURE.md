@@ -136,3 +136,29 @@ TanStack Query es la única fuente de estado remoto (nunca se copian datos del s
 - `ProductEditPage.tsx` se dividió en un wrapper (resuelve `modelo`) y `ProductEditPageInner` remontado por `key={modelo}` -- Anterior/Siguiente reutiliza la misma ruta con distinto query param y react-router no remonta el componente por sí solo; el `key` fuerza ese remontaje sin necesitar un `useEffect` de reinicio (evita el lint `react-hooks/set-state-in-effect`).
 - `DashboardPage.tsx` migrado de 4 `useQuery` independientes a una sola contra `GET /api/dashboard/complete` -- ver `docs/DASHBOARD_REMOTE_OPTIMIZATION.md`.
 - Tokens de "glassmorphism moderado" (`--glass-*`, `--gradient-app`, clase `.glass-surface`) en `src/styles/index.css`, aplicados solo a login/AppShell -- nunca a AG Grid ni a la ficha técnica. Ver `docs/GTG_BIDATA_VISUAL_SYSTEM.md`.
+
+## 10. Sistema de movimiento y fluidez visual (2026-08-31)
+
+`src/styles/index.css` centraliza tokens de duración/easing/desplazamiento y
+clases reutilizables (`card-surface`, `interactive-card`, `page-enter`,
+`section-enter`, `modal-enter`, `drawer-enter`, `dropdown-enter`,
+`stagger-in`, `skeleton-loading`, `success/warning/error-feedback`,
+`button-loading`, `focus-ring`) sobre los mismos tokens `--glass-*` de la
+sección 9/anterior -- ningún componente reescribe un valor de animación a
+mano. `card-surface` sustituyó el Tailwind repetido
+`rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
+p-4` que estaba copiado sin variar en 18 archivos.
+
+`src/hooks/useFocusTrap.ts` (nuevo) es el ÚNICO focus trap del repo -- antes
+vivía duplicable dentro de `TechnicalSheetPreview.tsx`. Lo comparten esa
+misma vista previa, el drawer móvil de `AppShell` (extraído a su propio
+componente `MobileDrawer` para que el hook se monte/desmonte con él) y
+`ColumnSelectorPanel`.
+
+AG Grid (`ProductExcelGrid.css`) y la ficha técnica comercial
+(`TechnicalSheetDocument.css`) quedan explícitamente fuera de blur/transform/
+animation de contenedor -- la grilla anula la transición genérica de
+botón/input dentro de `.ag-root-wrapper`, y usa la API nativa
+`api.flashCells()` (no una reimplementación) para el resaltado al navegar a
+una celda. Detalle completo, incluidas las exclusiones deliberadas y el
+alcance no cubierto, en `docs/GTG_BIDATA_MOTION_SYSTEM.md`.

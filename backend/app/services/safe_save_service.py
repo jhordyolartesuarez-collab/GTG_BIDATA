@@ -25,8 +25,9 @@ from openpyxl.utils import get_column_letter
 from app.core.config import Settings
 from app.models.safe_save import OperationStatus, SafeSaveResult, StateTransition
 from app.models.xml_write_plan import CellChange, RowAppend, XmlWritePlan
-from app.services import backup_service, history_db, integrity_service, lock_service, preview_service
-from app.services import replace_service, temp_file_service, temp_verification_service
+from app.services import backup_service, file_availability_service, history_db, integrity_service
+from app.services import lock_service, notification_service, preview_service, replace_service, save_error_catalog
+from app.services import temp_file_service, temp_verification_service
 from app.services.production_path_guard import validate_write_target
 from app.services.xlsm_xml_writer import XmlWriterError, write_plan
 from app.utils.column_mapping import ColumnMap, build_column_map
@@ -197,6 +198,67 @@ def check_pending_reconciliation(settings: Settings, source_path: Path) -> Optio
     return row["operation_id"]
 
 
+# --------------------------------------------------------------------------
+# Bloqueo de MANTENIMIENTO (fase 2026-08-24, saneamiento de calcChain).
+#
+# Segundo candado, independiente de la reconciliación: se usa cuando se sabe
+# perfectamente qué le pasa al archivo y se está corrigiendo, en vez de
+# cuando su estado es incierto. Reutiliza el mismo mecanismo probado (una
+# operación-marcador sobre la misma `source_path` + una consulta que mira solo
+# los dos estados de su par) para no abrir un segundo camino de bloqueo que
+# pudiera divergir del que ya funciona.
+#
+# NO se toca ninguna variable de configuración productiva para bloquear:
+# `WRITE_ENABLED`/`ALLOW_ORIGINAL_REPLACEMENT` siguen exactamente como estaban.
+# --------------------------------------------------------------------------
+
+def check_maintenance_lock(settings: Settings, source_path: Path) -> Optional[str]:
+    """Motivo del bloqueo de mantenimiento vigente sobre `source_path`, o
+    `None` si no hay ninguno."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        row = history_db.get_latest_maintenance_marker(conn, str(source_path))
+    if row is None or row["estado"] != "MAINTENANCE_LOCK":
+        return None
+    return row["error"] or "Mantenimiento de integridad en curso."
+
+
+def lock_for_maintenance(settings: Settings, source_path: Path, *, reason: str, actor: str) -> str:
+    """Bloquea commits nuevos sobre `source_path` por mantenimiento. No
+    modifica ningún Excel ni ninguna variable de configuración."""
+    operation_id = lock_service.new_operation_id()
+    now = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.create_operation(
+            conn, operation_id=operation_id, batch_id=operation_id, preview_id=None,
+            usuario=actor, modo="MANTENIMIENTO", inicio=now, fin=now, estado="MAINTENANCE_LOCK",
+            source_path=str(source_path), source_hash_before=None, source_hash_after=None, zk_hash=None,
+            backup_path=None, temp_path=None, cantidad_recibida=0, altas=0, actualizaciones=0,
+            sin_cambios=0, bloqueados=0, celdas_modificadas=0, celdas_borradas=0, dry_run=0,
+            write_enabled=int(settings.WRITE_ENABLED), replacement_performed=0, rollback_performed=0,
+            error=reason,
+        )
+        history_db.record_event(conn, operation_id, now, "MAINTENANCE_LOCK", {"detalle": reason})
+    return operation_id
+
+
+def release_maintenance(settings: Settings, source_path: Path, *, actor: str, note: str) -> str:
+    """Levanta el bloqueo de mantenimiento. Simétrico a `lock_for_maintenance`."""
+    operation_id = lock_service.new_operation_id()
+    now = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.create_operation(
+            conn, operation_id=operation_id, batch_id=operation_id, preview_id=None,
+            usuario=actor, modo="MANTENIMIENTO", inicio=now, fin=now, estado="MAINTENANCE_RELEASED",
+            source_path=str(source_path), source_hash_before=None, source_hash_after=None, zk_hash=None,
+            backup_path=None, temp_path=None, cantidad_recibida=0, altas=0, actualizaciones=0,
+            sin_cambios=0, bloqueados=0, celdas_modificadas=0, celdas_borradas=0, dry_run=0,
+            write_enabled=int(settings.WRITE_ENABLED), replacement_performed=0, rollback_performed=0,
+            error=note,
+        )
+        history_db.record_event(conn, operation_id, now, "MAINTENANCE_RELEASED", {"detalle": note})
+    return operation_id
+
+
 def mark_reconciled(settings: Settings, source_path: Path, *, resolved_by: str, note: str) -> str:
     """Registra una reconciliación administrativa explícita para
     `source_path` -- una vez llamada, `check_pending_reconciliation` deja de
@@ -242,6 +304,17 @@ def prepare(settings: Settings, preview_id: str, *, source_path: Path, user: str
             write_enabled=int(settings.WRITE_ENABLED), replacement_performed=0, rollback_performed=0, error=None,
         )
         recorder.transition("PREVIEW_CREATED")
+
+        motivo_mantenimiento = check_maintenance_lock(settings, source_path)
+        if motivo_mantenimiento is not None:
+            status = "BLOCKED_FOR_MAINTENANCE"
+            errors.append(motivo_mantenimiento)
+            recorder.transition(status, motivo_mantenimiento)
+            history_db.update_operation(
+                conn, operation_id, estado=status, fin=datetime.now().isoformat(), error=motivo_mantenimiento,
+            )
+            return _build_result(operation_id, preview_id, status, False, True, settings.WRITE_ENABLED,
+                                  data, errors, warnings, recorder.transitions, started_at)
 
         blocking_op = check_pending_reconciliation(settings, source_path)
         if blocking_op is not None:
@@ -343,7 +416,40 @@ def execute(
                     "Se aborta sin reemplazar; se conservan respaldo/temporal/manifiesto como evidencia.",
                 )
 
+        def _assert_available(step: str) -> None:
+            """Precheck de disponibilidad (sección 11 del encargo).
+
+            Existe por el incidente real del 2026-08-24: leer el archivo
+            funcionaba (Excel comparte lectura), así que el pipeline avanzó
+            entero -- respaldo, temporal, escritor, verificación -- y solo
+            falló `os.replace()`, dejando la operación incierta y bloqueando
+            los guardados siguientes. Comprobar la ESCRITURA antes convierte
+            ese desenlace en un aviso limpio: nada creado, nada que reconciliar.
+
+            Solo se aplica a un reemplazo real: en dry-run el destino es una
+            copia aislada del servidor que nadie tiene abierta, y exigirle el
+            precheck rompería el ensayo sin protegerlo de nada.
+            """
+            if dry_run or not allow_replace:
+                return
+            estado = file_availability_service.check_availability(source_path)
+            if estado.can_proceed:
+                return
+            info = save_error_catalog.for_availability(estado.status)
+            raise _Abort(
+                "FILE_IN_USE",
+                f"{info.user_message} (comprobación {step}; estado={estado.status}"
+                f"{', ' + estado.technical_detail if estado.technical_detail else ''})",
+            )
+
         try:
+            # El bloqueo de mantenimiento se comprueba ANTES que el de
+            # reconciliación: es el candado más externo y el que un
+            # administrador acaba de echar a propósito.
+            motivo_mantenimiento = check_maintenance_lock(settings, source_path)
+            if motivo_mantenimiento is not None:
+                raise _Abort("BLOCKED_FOR_MAINTENANCE", motivo_mantenimiento)
+
             blocking_op = check_pending_reconciliation(settings, source_path)
             if blocking_op is not None:
                 raise _Abort(
@@ -361,6 +467,10 @@ def execute(
                 status = "PREVIEW_EXPIRED" if validation.status == "PREVIEW_EXPIRED" else "VALIDATION_FAILED"
                 raise _Abort(status, validation.reason or "Preview inválido.")
             recorder.transition("PREVIEW_VALID")
+            # 1/3: antes de consumir definitivamente el preview y antes de
+            # cualquier E/S -- si el archivo no está disponible, este es el
+            # punto donde detenerse cuesta cero.
+            _assert_available("antes de iniciar el guardado")
             payload = validation.payload
             history_db.update_operation(conn, operation_id, modo=payload["modo"], usuario=payload["usuario"])
 
@@ -379,6 +489,9 @@ def execute(
             recorder.transition("LOCK_ACQUIRED")
 
             _assert_unchanged("antes del respaldo")
+            # 2/3: el archivo pudo abrirse en Excel entre el precheck anterior
+            # y ahora (basta que alguien haga doble clic).
+            _assert_available("antes del respaldo")
 
             backup_result = backup_service.create_backup(source_path, settings.BACKUP_DIR)
             state["backup_created"] = True
@@ -451,6 +564,11 @@ def execute(
             else:
                 recorder.transition("READY_TO_REPLACE")
                 _assert_unchanged("antes del reemplazo")
+                # 3/3: el último instante en que detenerse sigue siendo
+                # gratis. Después de esta línea, un fallo ya obliga a
+                # reconciliar -- que es precisamente lo que ocurrió el
+                # 2026-08-24 por no existir esta comprobación.
+                _assert_available("antes del reemplazo")
                 temp_hash = integrity_service.compute_sha256(temp_path_obj)
                 replace_result = replace_service.atomic_replace(
                     temp_path=temp_path_obj, destination=source_path,
@@ -542,6 +660,12 @@ def execute(
                 conn, operation_id, estado=final_status, fin=datetime.now().isoformat(),
                 error=message, rollback_performed=int(state["rollback_performed"]),
             )
+            if final_status == "UNCERTAIN_REQUIRES_RECONCILIATION":
+                notification_service.enviar(
+                    settings, conn, "RECONCILIACION_PENDIENTE",
+                    f"Guardado incierto: operación {operation_id} requiere reconciliación administrativa.",
+                    "/administracion/conciliacion", referencia=operation_id,
+                )
         finally:
             if lock_acquired:
                 lock_service.release(settings.LOCK_DIR, source_path, operation_id)

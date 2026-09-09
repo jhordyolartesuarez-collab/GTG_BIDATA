@@ -1,0 +1,77 @@
+/* Marcado visual del modo "Editar en ficha" -- archivo separado a propósito,
+   igual que ReviewLayer.css: el documento reproducido nunca debe cambiar de
+   aspecto por esto. Estas clases solo existen cuando un campo se renderiza
+   con `editable`, y desaparecen por completo (el documento vuelve a verse
+   pixel-idéntico) cuando el modo edición está apagado (sección 4/6/7 del
+   encargo: "preservar visualmente el diseño", "borde o indicador sutil",
+   "nunca convertir la ficha en un formulario convencional"). Colores
+   deliberadamente ajenos a la paleta de BD_MEJORADA, como en ReviewLayer.css. */
+
+.ts-editable-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 3pt;
+  width: 100%;
+}
+
+.ts-editable-field {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 1pt 3pt;
+  font: inherit;
+  color: inherit;
+  background: rgba(2, 80, 157, 0.04);
+  border: none;
+  border-bottom: 1pt dashed #6b8cae;
+  border-radius: 2pt;
+  resize: none;
+  overflow: hidden;
+}
+
+.ts-editable-field:focus {
+  outline: 1.5pt solid #02509d;
+  outline-offset: 1pt;
+  background: rgba(2, 80, 157, 0.08);
+}
+
+.ts-editable-field--dirty {
+  border-bottom-style: solid;
+  border-bottom-color: #a86a00;
+  background: rgba(168, 106, 0, 0.08);
+}
+
+.ts-editable-restore {
+  flex: 0 0 auto;
+  font-size: 9pt;
+  line-height: 1;
+  padding: 1pt 3pt;
+  color: #a86a00;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.ts-editable-restore:hover,
+.ts-editable-restore:focus-visible {
+  text-decoration: underline;
+}
+
+.ts-editable-section-restore {
+  margin-left: 6pt;
+  font-size: 8pt;
+  font-weight: 400;
+  color: #a86a00;
+  background: transparent;
+  border: none;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ts-editable-field {
+    transition: background-color 0.12s ease, outline-color 0.12s ease;
+  }
+}

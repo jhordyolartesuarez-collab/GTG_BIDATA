@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
+  agregarASeleccion,
+  alternarSeleccion,
   clearForNewSearch,
   clearSearchWorkspace,
   discardLocalChanges,
@@ -11,6 +13,10 @@ import {
   setSearchResults,
   setSelectedIndex,
   subscribeSearchWorkspace,
+  SCHEMA_VERSION,
+  estaSeleccionado,
+  limpiarSeleccion,
+  quitarDeSeleccion,
 } from './searchWorkspace'
 import type { BulkSearchResponse } from '../../types/api'
 
@@ -78,7 +84,7 @@ describe('searchWorkspace', () => {
     const raw = sessionStorage.getItem('bd_mejorada_search_workspace')
     expect(raw).not.toBeNull()
     const parsed = JSON.parse(raw!)
-    expect(parsed.version).toBe(1)
+    expect(parsed.version).toBe(SCHEMA_VERSION)
     expect(parsed.resultados).toHaveLength(2)
   })
 
@@ -137,7 +143,7 @@ describe('searchWorkspace', () => {
     vi.resetModules()
     const fresh = await import('./searchWorkspace')
     expect(fresh.getSearchWorkspace().resultados).toEqual([])
-    expect(fresh.getSearchWorkspace().version).toBe(1)
+    expect(fresh.getSearchWorkspace().version).toBe(SCHEMA_VERSION)
   })
 
   it('al importar el módulo, datos válidos previos de sessionStorage se recuperan (sobrevive una recarga de pestaña)', async () => {
@@ -154,5 +160,84 @@ describe('searchWorkspace', () => {
     const s = getSearchWorkspace()
     expect(s.scrollY).toBe(450)
     expect(s.indiceSeleccionado).toBe(3)
+  })
+})
+
+
+// ---------------------------------------------------------------------------
+// workspace_id y selección (fase 2026-08-25, sección 13 del encargo)
+// ---------------------------------------------------------------------------
+
+describe('searchWorkspace — conjunto de trabajo y selección', () => {
+  beforeEach(() => {
+    clearSearchWorkspace()
+  })
+
+  it('siempre hay un workspaceId, incluso sin búsqueda', () => {
+    expect(getSearchWorkspace().workspaceId).toBeTruthy()
+  })
+
+  it('una búsqueda nueva estrena conjunto de trabajo', () => {
+    const antes = getSearchWorkspace().workspaceId
+    setSearchResults('A B', 'auto', makeResponse())
+    const despues = getSearchWorkspace().workspaceId
+    expect(despues).toBeTruthy()
+    expect(despues).not.toBe(antes)
+  })
+
+  it('una búsqueda nueva vacía la selección anterior', () => {
+    agregarASeleccion(['VIEJO-1', 'VIEJO-2'])
+    setSearchResults('A', 'auto', makeResponse())
+    // Conservarla dejaría marcados Modelos que ya no están a la vista.
+    expect(getSearchWorkspace().seleccion).toEqual([])
+  })
+
+  it('alternar marca y desmarca el mismo Modelo', () => {
+    alternarSeleccion('M-1')
+    expect(estaSeleccionado('M-1')).toBe(true)
+    alternarSeleccion('M-1')
+    expect(estaSeleccionado('M-1')).toBe(false)
+  })
+
+  it('agregar no duplica ni pierde lo ya seleccionado', () => {
+    agregarASeleccion(['M-1', 'M-2'])
+    agregarASeleccion(['M-2', 'M-3'])
+    expect(getSearchWorkspace().seleccion).toEqual(['M-1', 'M-2', 'M-3'])
+  })
+
+  it('quitar solo retira lo indicado', () => {
+    agregarASeleccion(['M-1', 'M-2', 'M-3'])
+    quitarDeSeleccion(['M-2'])
+    expect(getSearchWorkspace().seleccion).toEqual(['M-1', 'M-3'])
+  })
+
+  it('limpiar deja la selección vacía sin tocar el resto', () => {
+    setSearchResults('A', 'auto', makeResponse())
+    saveLocalChanges('M-1', { modelo: 'M-1' })
+    agregarASeleccion(['M-1'])
+    limpiarSeleccion()
+    expect(getSearchWorkspace().seleccion).toEqual([])
+    expect(hasPendingChanges()).toBe(true)
+  })
+
+  it('la selección sobrevive a una recarga (sessionStorage)', () => {
+    agregarASeleccion(['M-1', 'M-2'])
+    const guardado = JSON.parse(sessionStorage.getItem('bd_mejorada_search_workspace')!)
+    expect(guardado.seleccion).toEqual(['M-1', 'M-2'])
+    expect(guardado.workspaceId).toBeTruthy()
+  })
+
+  it('nunca persiste filas completas de producto, solo Modelos', () => {
+    setSearchResults('A', 'auto', makeResponse())
+    agregarASeleccion(['M-1'])
+    const guardado = JSON.parse(sessionStorage.getItem('bd_mejorada_search_workspace')!)
+    expect(guardado.seleccion.every((v: unknown) => typeof v === 'string')).toBe(true)
+  })
+
+  it('cerrar sesión borra el conjunto de trabajo entero', () => {
+    agregarASeleccion(['M-1'])
+    clearSearchWorkspace()
+    expect(getSearchWorkspace().seleccion).toEqual([])
+    expect(sessionStorage.getItem('bd_mejorada_search_workspace')).toBeNull()
   })
 })

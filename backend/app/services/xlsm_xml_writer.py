@@ -105,7 +105,16 @@ def resolve_table_path_for_sheet(zf: zipfile.ZipFile, sheet_path: str) -> str:
     for rel in rels_root.findall("pr:Relationship", NS):
         if rel.attrib.get("Type", "").endswith("/table"):
             target = rel.attrib["Target"]
-            return target.replace("../", "xl/") if target.startswith("../") else target
+            if target.startswith("../"):
+                return target.replace("../", "xl/")
+            # Destino ABSOLUTO de OPC ("/xl/tables/table1.xml"): válido según la
+            # especificación y lo que escribe openpyxl, pero las entradas de un
+            # ZIP no llevan barra inicial. `resolve_bd_productos_sheet_path` ya
+            # contemplaba este caso; esta función no, y fallaba con KeyError al
+            # leer la parte. El libro productivo usa la forma relativa, así que
+            # el defecto solo aflora con paquetes generados por otras
+            # herramientas.
+            return target.lstrip("/")
     raise XmlWriterError(f"La hoja '{sheet_path}' no tiene una relación de tipo 'table'.")
 
 
@@ -349,7 +358,37 @@ def write_plan(plan: XmlWritePlan, *, allowed_output_dir: Path, zk_path: Path,
     if appended_rows_xml:
         replacements[table_path] = table_xml_text.encode("utf-8")
         replacements["xl/workbook.xml"] = workbook_xml_text.encode("utf-8")
-        removals.add("xl/calcChain.xml")  # ver docs/XML_WRITER_PROTOTYPE.md sección 14
+
+    # --- Política de calcChain (fase 2026-08-24) --------------------------
+    # Se elimina SIEMPRE que exista en el origen, no solo al agregar filas.
+    #
+    # Defecto real corregido aquí (ver docs/CALCCHAIN_INCIDENT_20260824.md):
+    # esta línea vivía DENTRO del `if appended_rows_xml:` de arriba, así que
+    # solo se aplicaba en ADD/MIXED. Pero TODA operación que toca una fila
+    # pasa por `_recompute_calculated_cells_for_row`, que reemplaza CJ/CK/CL
+    # y con ello ELIMINA sus fórmulas. En un EDIT la cadena se copiaba intacta
+    # mientras la hoja perdía fórmulas debajo: el 2026-08-24 eso dejó 3
+    # entradas (CJ4060/CK4060/CL4060) apuntando a celdas sin `<f>` y Excel
+    # abrió el libro productivo con «Registros quitados: Fórmula de
+    # /xl/calcChain.xml parte».
+    #
+    # No se PODAN las entradas obsoletas: el atributo `i` se hereda de la
+    # entrada anterior cuando se omite, así que un filtrado parcial produce
+    # cadenas sutilmente incorrectas -- política ya fijada por el proyecto en
+    # docs/MIGRACION_XLSM_SOLO_BD_PRODUCTOS.md §3.5 y aplicada igual por
+    # `sheet_migration_service`. Excel la reconstruye al abrir; su eliminación
+    # está confirmada como benigna desde la Etapa 3
+    # (docs/XML_WRITER_PROTOTYPE.md sección 14).
+    #
+    # Incondicional a propósito, y no "solo si cambiaron fórmulas": no existe
+    # en este libro una escritura que no reemplace CJ/CK/CL de las filas
+    # tocadas, y una caché regenerable de sobra es inofensiva mientras que una
+    # obsoleta marca el libro como reparado. `build_package_with_replacements`
+    # arrastra en cascada la relación de `xl/_rels/workbook.xml.rels` y el
+    # `<Override>` de `[Content_Types].xml`.
+    with zipfile.ZipFile(plan.source_path) as zf_src:
+        if "xl/calcChain.xml" in zf_src.namelist():
+            removals.add("xl/calcChain.xml")
 
     allowed_output_dir.mkdir(parents=True, exist_ok=True)
     # `ajustadas` son las entradas que el ensamblador tocó para mantener la
@@ -747,3 +786,410 @@ def _finalize_row_xml(values: dict, row_number: int, norden: int, column_map: Co
         final_cells_xml.append(cell_xml)
 
     return worksheet_xml.build_row_xml(row_number, final_cells_xml, row_style="10", height="25.5")
+
+
+# ==========================================================================
+# Escritura por LOTE (fase 2026-08-27) -- docs/UPDATE_DATA_BATCH_XML_WRITER.md
+# ==========================================================================
+#
+# `write_plan` aplica cada celda contra el texto COMPLETO de la hoja: por cada
+# celda hace un `re.search` sobre los ~14 MB y reconstruye la cadena entera
+# (`sheet[:a] + nuevo + sheet[b:]`), y por cada fila tocada reconstruye el
+# producto leyendo ~90 celdas de la misma forma. Medido sobre el libro
+# productivo: ~100 barridos de 14 MB por fila tocada, 506 s para 491 celdas.
+#
+# El escritor por lote NO cambia ninguna regla: reutiliza `build_value_cell_xml`
+# / `build_empty_cell_xml` (politica de tipos, escapado, ceros iniciales,
+# vacios), `logical_column_is_identifier`, `_validate_change_against_columns`,
+# `_read_source_index`, `_consultar_vigente_aislado`, avance/ft_web/vigente y
+# `xlsx_package`. Lo unico que cambia es DONDE se aplica cada edicion: sobre el
+# texto local de su fila (~2 KB), con la hoja indexada una vez y serializada
+# una vez.
+#
+# `write_plan` se conserva intacto a proposito: es el oraculo de las pruebas de
+# equivalencia y la medicion "antes" del informe de rendimiento.
+
+# Mismos patrones que `worksheet_xml._row_pattern`/`_cell_pattern` pero
+# genericos. La alternancia va en el nivel SUPERIOR (forma autocontenida
+# primero) a proposito: un patron combinado del tipo `(?:/>|>.*?</row>)`
+# retrocede y hace que `[^>]*` se coma el `/`, tras lo cual `.*?</row>` salta
+# hasta el CIERRE DE OTRA FILA y se traga las filas siguientes.
+_ROW_ANY_RE = re.compile(r'<row r="(\d+)"(?: [^>]*)?/>|<row r="(\d+)"(?: [^>]*)?>.*?</row>', re.DOTALL)
+_CELL_ANY_RE = re.compile(r'<c r="([A-Z]+\d+)"(?: [^>]*)?/>|<c r="([A-Z]+\d+)"(?: [^>]*)?>.*?</c>', re.DOTALL)
+
+
+class _BatchSheet:
+    """Hoja indexada UNA sola vez.
+
+    Guarda las filas por separado del texto que las rodea, de modo que editar
+    una celda toque solo el texto de SU fila. `serialize()` vuelve a unir todo
+    una unica vez. Cada byte que no pertenece a una celda escrita se conserva
+    literalmente, igual que en `write_plan`.
+    """
+
+    __slots__ = ("_segments", "_rows", "_index", "_cells")
+
+    def __init__(self, sheet_xml: str) -> None:
+        self._segments: list[str] = []   # texto entre filas; len == len(_rows) + 1
+        self._rows: list[str] = []
+        self._index: dict[int, int] = {}
+        self._cells: dict[int, dict[str, worksheet_xml.ParsedCell]] = {}
+        pos = 0
+        for m in _ROW_ANY_RE.finditer(sheet_xml):
+            numero = int(m.group(1) if m.group(1) is not None else m.group(2))
+            self._segments.append(sheet_xml[pos:m.start()])
+            self._index[numero] = len(self._rows)
+            self._rows.append(m.group(0))
+            pos = m.end()
+        self._segments.append(sheet_xml[pos:])
+
+    def has_row(self, numero: int) -> bool:
+        return numero in self._index
+
+    def max_row_number(self) -> int:
+        if not self._index:
+            raise XmlWriterError("No se encontraron filas <row> en la hoja.")
+        return max(self._index)
+
+    def cells(self, numero: int) -> dict:
+        """Celdas de la fila, parseadas una vez y mantenidas al dia por
+        `set_cell`. Evita los ~90 barridos de 14 MB por fila que hace
+        `_build_product_from_row_cells`."""
+        i = self._index[numero]
+        cache = self._cells.get(i)
+        if cache is None:
+            cache = {}
+            for m in _CELL_ANY_RE.finditer(self._rows[i]):
+                ref = m.group(1) if m.group(1) is not None else m.group(2)
+                cache[ref] = worksheet_xml.parse_cell_raw(ref, m.group(0))
+            self._cells[i] = cache
+        return cache
+
+    def get_cell(self, numero: int, ref: str):
+        return self.cells(numero).get(ref)
+
+    def set_cell(self, numero: int, ref: str, new_cell_xml: str) -> None:
+        i = self._index[numero]
+        celdas = self.cells(numero)  # antes de mutar la fila
+        self._rows[i] = worksheet_xml.replace_or_insert_cell_in_row(self._rows[i], ref, new_cell_xml)
+        celdas[ref] = worksheet_xml.parse_cell_raw(ref, new_cell_xml)
+
+    def serialize(self) -> str:
+        partes: list[str] = []
+        for i, fila in enumerate(self._rows):
+            partes.append(self._segments[i])
+            partes.append(fila)
+        partes.append(self._segments[-1])
+        return "".join(partes)
+
+
+def _build_product_from_cells(celdas: dict, row_number: int, column_map: ColumnMap, shared: list[str]):
+    """Igual que `_build_product_from_row_cells` pero leyendo del indice de la
+    fila en vez de barrer la hoja entera. Termina en el MISMO
+    `audit_service._build_synthetic_product`: no duplica ninguna regla."""
+    from openpyxl.utils import get_column_letter
+
+    def cell_text(col_idx: int) -> Optional[str]:
+        cell = celdas.get(f"{get_column_letter(col_idx)}{row_number}")
+        if cell is None:
+            return None
+        return shared_strings.resolve_cell_text(cell.t, cell.value, cell.inline_text, shared)
+
+    row_dict: dict[str, Optional[str]] = {}
+    for logical, col in column_map.single.items():
+        row_dict[logical] = cell_text(col)
+    for pair in column_map.campo_valor_pairs:
+        row_dict[f"campo{pair.numero}"] = cell_text(pair.campo_col)
+        row_dict[f"valor{pair.numero}"] = cell_text(pair.valor_col)
+    for cp in column_map.carac_pairs:
+        row_dict[f"carac{cp.numero}"] = cell_text(cp.carac_col)
+        if cp.valor_col:
+            row_dict[f"valorpunto{cp.numero}"] = cell_text(cp.valor_col)
+
+    return audit_service._build_synthetic_product(row_dict)
+
+
+def _recompute_calculated_cells_batch(sheet: "_BatchSheet", row_number: int, column_map: ColumnMap,
+                                      shared: list[str], zk_path: Path, excel_cache_ttl: int,
+                                      estilos_columna: dict) -> None:
+    """Contraparte por lote de `_recompute_calculated_cells_for_row`. Mismas
+    reglas y mismo orden CJ/CK/CL; misma excepcion si VIGENTE no se puede
+    determinar."""
+    product = _build_product_from_cells(sheet.cells(row_number), row_number, column_map, shared)
+
+    avance_preview = calcular_avance_propuesto(product)
+    ft_web_preview = calcular_ft_web_propuesto(product, avance_preview.avance_propuesto)
+
+    vigente_result = _consultar_vigente_aislado(zk_path, product.modelo, excel_cache_ttl)
+    if vigente_result.estado in ("NO_ENCONTRADO", "ERROR_FUENTE", "AMBIGUO"):
+        raise XmlWriterError(
+            f"No se pudo determinar VIGENTE para el Modelo '{product.modelo}' (fila {row_number}, "
+            f"estado: {vigente_result.estado}) -- la operacion se bloquea, segun regla confirmada."
+        )
+
+    valores_por_columna = {
+        "CJ": avance_preview.avance_propuesto,
+        "CK": vigente_result.estado_original,
+        "CL": ft_web_preview.ft_web_propuesto,
+    }
+    for col_letter, new_value in valores_por_columna.items():
+        ref = f"{col_letter}{row_number}"
+        cell = sheet.get_cell(row_number, ref)
+        estilo = cell.s if cell is not None else estilos_columna.get(col_letter)
+        sheet.set_cell(row_number, ref, worksheet_xml.build_value_cell_xml(ref, estilo, new_value))
+
+
+def write_plan_batch(plan: XmlWritePlan, *, allowed_output_dir: Path, zk_path: Path,
+                     excel_cache_ttl: int = 300, test_id: str = "sin_id") -> WriteResult:
+    """Aplica un `XmlWritePlan` cargando la hoja una vez, resolviendo todas las
+    celdas en memoria y serializando/empaquetando una sola vez.
+
+    Mismas garantias que `write_plan` (mismo modelo de entrada, misma politica
+    de tipos, mismo saneo de calcChain, mismo ensamblado binario del paquete,
+    misma verificacion posterior por el llamador). NO es una via de guardado
+    nueva: no reemplaza produccion, no abre lock ni respaldo por su cuenta y
+    escribe siempre un archivo NUEVO dentro de `allowed_output_dir`.
+    """
+    t_start = datetime.now()
+
+    if not plan.source_path.exists():
+        raise XmlWriterError(f"El origen no existe: '{plan.source_path}'.")
+    if plan.source_path.suffix.lower() != ".xlsm":
+        raise XmlWriterError(f"El origen no es .xlsm: '{plan.source_path}'.")
+    actual_hash = compute_sha256(plan.source_path)
+    if actual_hash != plan.source_hash_expected:
+        raise XmlWriterError(
+            f"El hash del origen no coincide con el esperado por el plan "
+            f"(esperado={plan.source_hash_expected[:16]}..., actual={actual_hash[:16]}...). "
+            "El archivo cambio desde que se construyo el plan; operacion rechazada."
+        )
+
+    output_resolved = plan.output_path.resolve()
+    allowed_resolved = allowed_output_dir.resolve()
+    try:
+        output_resolved.relative_to(allowed_resolved)
+    except ValueError as exc:
+        raise XmlWriterError(
+            f"output_path ('{output_resolved}') esta fuera del directorio permitido ('{allowed_resolved}')."
+        ) from exc
+    if output_resolved.exists():
+        raise XmlWriterError(f"Ya existe un archivo en output_path: '{output_resolved}'. No se sobrescribe.")
+
+    from app.utils.column_mapping import CRITICAL_SINGLE_HEADERS
+    source_index = _read_source_index(plan.source_path, CRITICAL_SINGLE_HEADERS["norden"])
+    max_norden_actual = source_index.max_norden
+    column_map = build_column_map(source_index.headers)
+    logical_to_header = build_logical_to_header(column_map)
+
+    for change in plan.changes:
+        _validate_change_against_columns(change, column_map, logical_to_header)
+
+    # Garantia propia del lote (secciones 5.6/5.7 del encargo): una misma celda
+    # no puede aparecer dos veces con valores finales distintos. Repetirla con
+    # el MISMO valor es idempotente y se acepta; con valores distintos el
+    # resultado dependeria del orden de la lista, asi que se rechaza.
+    por_celda: dict = {}
+    for ch in plan.changes:
+        clave = (ch.row_number, ch.column_letter.upper())
+        previo = por_celda.get(clave)
+        if previo is not None and (previo.new_value, previo.change_type) != (ch.new_value, ch.change_type):
+            raise XmlWriterError(
+                f"El plan asigna dos valores finales distintos a la celda "
+                f"{ch.column_letter}{ch.row_number}: '{previo.new_value}' y '{ch.new_value}'. "
+                "Un plan debe ser inequivoco; operacion rechazada."
+            )
+        por_celda[clave] = ch
+
+    with zipfile.ZipFile(plan.source_path) as zf:
+        sheet_path = resolve_bd_productos_sheet_path(zf)
+        table_path = resolve_table_path_for_sheet(zf, sheet_path)
+        sheet_xml = zf.read(sheet_path).decode("utf-8")
+        table_xml_text = zf.read(table_path).decode("utf-8")
+        shared = shared_strings.parse_shared_strings(plan.source_path)
+
+    # Las formulas compartidas se disuelven ANTES de indexar: la maestra y sus
+    # seguidoras pueden vivir en filas distintas, asi que es la unica operacion
+    # que necesita ver la hoja entera.
+    #
+    # Se localizan TODAS las maestras con UN solo barrido y despues se cruza con
+    # el conjunto de celdas a escribir. La version anterior preguntaba por cada
+    # ref (`get_cell` sobre la hoja completa): 6,1 ms de media sobre el libro
+    # real, o sea ~218 s de los 608 s del modo combinado -- justo el patron de
+    # "un barrido de la hoja por celda" que este escritor existe para eliminar,
+    # y ademas para no encontrar nada (el libro migrado tiene 0 formulas).
+    refs_a_escribir = {f"{col}{fila}" for (fila, col) in por_celda}
+    for fila in {ch.row_number for ch in plan.changes}:
+        refs_a_escribir.update(f"{c}{fila}" for c in ("CJ", "CK", "CL"))
+
+    maestras: dict[str, str] = {}  # ref de la celda maestra -> si del grupo
+    for m in re.finditer(r'<f (?=[^>]*t="shared")(?=[^>]*ref=)[^>]*si="(\d+)"', sheet_xml):
+        inicio = sheet_xml.rfind("<c ", 0, m.start())
+        if inicio == -1:
+            continue
+        ref_m = re.match(r'<c [^>]*r="([A-Z]+\d+)"', sheet_xml[inicio:m.start()])
+        if ref_m:
+            maestras[ref_m.group(1)] = m.group(1)
+
+    # Disolver un grupo solo materializa SEGUIDORAS, nunca otra maestra, asi
+    # que recorrer el mapa ya calculado es seguro aunque el texto se mueva.
+    for ref, si in maestras.items():
+        if ref in refs_a_escribir:
+            sheet_xml, _ = _dissolve_shared_group(sheet_xml, si, shared)
+
+    # Estilo predominante por columna calculada: se mide UNA vez sobre la hoja
+    # de partida. Escribir ~400 celdas de CJ:CL no mueve la moda de una columna
+    # de 7.622 filas (CJ: 7.473 celdas con s="10" frente a 29/24/22/27), asi
+    # que es equivalente a recalcularlo por celda como hace `write_plan`.
+    estilos_columna = {c: _column_style(sheet_xml, c) for c in ("CJ", "CK", "CL")}
+
+    sheet = _BatchSheet(sheet_xml)
+
+    components_modified: set = {sheet_path}
+    rows_updated = 0
+    cells_updated = 0
+    cells_cleared = 0
+
+    # Se recorre el plan YA DEDUPLICADO (`por_celda` conserva una entrada por
+    # celda): repetir una celda con el mismo valor es idempotente y se aplica
+    # una sola vez. Recorrer `plan.changes` en crudo escribiria la celda dos
+    # veces y la segunda pasada fallaria su propio control de concurrencia
+    # (`expected_old_value` ya no coincidiria con lo que acaba de escribirse).
+    changes_by_row: dict = {}
+    for ch in por_celda.values():
+        changes_by_row.setdefault(ch.row_number, []).append(ch)
+
+    for row_number, row_changes in changes_by_row.items():
+        if not sheet.has_row(row_number):
+            raise XmlWriterError(f"La fila {row_number} no existe en la hoja -- no se puede actualizar.")
+
+        touched_columns_logical: set = set()
+        for ch in (c for c in row_changes if c.source == "USER"):
+            ref = f"{ch.column_letter}{row_number}"
+            existing = sheet.get_cell(row_number, ref)
+            current_text = shared_strings.resolve_cell_text(
+                existing.t if existing else None,
+                existing.value if existing else None,
+                existing.inline_text if existing else None,
+                shared,
+            )
+            current_norm = (current_text or "").strip()
+            expected_norm = (ch.expected_old_value or "").strip()
+            if current_norm != expected_norm:
+                raise XmlWriterError(
+                    f"Valor actual de {ch.column_letter}{row_number} ('{current_norm}') no coincide con "
+                    f"expected_old_value ('{expected_norm}') -- el plan esta desactualizado respecto al archivo."
+                )
+
+            style = existing.s if existing else None
+            if ch.change_type == "CLEAR":
+                new_cell = worksheet_xml.build_empty_cell_xml(ref, style)
+                cells_cleared += 1
+            elif ch.change_type == "UPDATE":
+                force_text = logical_column_is_identifier(ch.column_header)
+                new_cell = worksheet_xml.build_value_cell_xml(ref, style, ch.new_value, force_text=force_text)
+                cells_updated += 1
+            else:
+                raise XmlWriterError(f"change_type '{ch.change_type}' no soportado sobre fila existente.")
+
+            sheet.set_cell(row_number, ref, new_cell)
+            touched_columns_logical.add(_header_to_logical(ch.column_header, logical_to_header))
+
+        if touched_columns_logical:
+            _recompute_calculated_cells_batch(
+                sheet, row_number, column_map, shared, zk_path, excel_cache_ttl, estilos_columna,
+            )
+            rows_updated += 1
+
+    sheet_xml = sheet.serialize()
+
+    # Altas: son pocas por lote y ya no dominan el coste, asi que reutilizan tal
+    # cual el camino de `write_plan` (mismo `_prepare_row_for_append` /
+    # `_finalize_row_xml` / `append_row`).
+    rows_blocked_detail: list = []
+    rows_added = 0
+    next_row = worksheet_xml.get_max_row_number(sheet_xml) + 1
+    next_norden = max_norden_actual + 1
+    appended_rows_xml: list = []
+    seen_in_batch: dict = {}
+
+    for row_append in plan.rows_to_append:
+        outcome, values, product_and_vigente = _prepare_row_for_append(
+            row_append, column_map, zk_path, excel_cache_ttl, next_row,
+            source_index.index_modelo, source_index.index_sku, seen_in_batch,
+        )
+        if outcome.estado == "BLOQUEADO":
+            rows_blocked_detail.append(outcome)
+            continue
+        appended_rows_xml.append(_finalize_row_xml(values, next_row, next_norden, column_map, product_and_vigente))
+        rows_added += 1
+        next_row += 1
+        next_norden += 1
+
+    if appended_rows_xml:
+        old_max_row = worksheet_xml.get_max_row_number(sheet_xml)
+        for row_xml in appended_rows_xml:
+            sheet_xml = worksheet_xml.append_row(sheet_xml, row_xml)
+        new_max_row = old_max_row + len(appended_rows_xml)
+
+        old_dimension = worksheet_xml.get_dimension(sheet_xml)
+        new_dimension = re.sub(r":([A-Z]+)\d+$", rf":\g<1>{new_max_row}", old_dimension)
+        sheet_xml = worksheet_xml.update_dimension(sheet_xml, new_dimension)
+
+        old_table_ref = table_xml.get_table_ref(table_xml_text)
+        new_table_ref = re.sub(r":([A-Z]+)\d+$", rf":\g<1>{new_max_row}", old_table_ref)
+        table_xml_text = table_xml.update_table_range(table_xml_text, old_table_ref, new_table_ref)
+        components_modified.add(table_path)
+
+        with zipfile.ZipFile(plan.source_path) as zf:
+            workbook_xml_text = zf.read("xl/workbook.xml").decode("utf-8")
+        last_col_letters = re.match(r"[A-Z]+", new_table_ref.split(":")[1]).group(0)
+        workbook_xml_text = table_xml.update_bd_productos_filter_database(
+            workbook_xml_text, f"$A$1:${last_col_letters}${new_max_row}"
+        )
+        components_modified.add("xl/workbook.xml")
+
+    replacements = {sheet_path: sheet_xml.encode("utf-8")}
+    removals: set = set()
+    if appended_rows_xml:
+        replacements[table_path] = table_xml_text.encode("utf-8")
+        replacements["xl/workbook.xml"] = workbook_xml_text.encode("utf-8")
+
+    # Misma politica incondicional de calcChain que `write_plan`
+    # (docs/CALCCHAIN_INCIDENT_20260824.md): se elimina la parte completa
+    # siempre que exista en el origen, nunca se podan entradas sueltas.
+    with zipfile.ZipFile(plan.source_path) as zf_src:
+        if "xl/calcChain.xml" in zf_src.namelist():
+            removals.add("xl/calcChain.xml")
+
+    allowed_output_dir.mkdir(parents=True, exist_ok=True)
+    ajustadas = xlsx_package.build_package_with_replacements(
+        plan.source_path, output_resolved, replacements, removals
+    )
+    components_modified |= ajustadas
+
+    output_hash = compute_sha256(output_resolved)
+    with zipfile.ZipFile(plan.source_path) as zf:
+        total_entries_source = len(zf.namelist())
+    components_unchanged = total_entries_source - len(components_modified | removals)
+
+    manifest = WriteManifest(
+        test_id=test_id,
+        operation_id=plan.operation_id,
+        timestamp=t_start.isoformat(),
+        source_path=str(plan.source_path),
+        source_hash=actual_hash,
+        output_path=str(output_resolved),
+        output_hash=output_hash,
+        mode=plan.mode,
+        rows_updated=rows_updated,
+        rows_added=rows_added,
+        rows_blocked=len(rows_blocked_detail),
+        cells_updated=cells_updated,
+        cells_cleared=cells_cleared,
+        components_modified=sorted(components_modified | removals),
+        components_unchanged=components_unchanged,
+        table_updated=bool(appended_rows_xml),
+        validation_result="OK",
+        classification="PASS",
+    )
+    return WriteResult(manifest=manifest, rows_blocked_detail=rows_blocked_detail)

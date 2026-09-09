@@ -6,10 +6,11 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SearchPage } from './SearchPage'
 import * as productsApi from '../../api/products'
-import type { PagedProductList, ProductListItem } from '../../types/api'
+import { clearSearchWorkspace } from '../search/searchWorkspace'
+import type { BulkSearchResponse, PagedProductList, Product, ProductListItem, ZKIdentidadResultado } from '../../types/api'
 
 vi.mock('../../api/products')
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'prueba', role: 'ADMINISTRADOR' } }) }))
@@ -19,7 +20,7 @@ function item(modelo: string, sku: string): ProductListItem {
     excel_row: 2, modelo, sku, descripcion: `Descripción de ${modelo}`, marca: 'TILER',
     familia: null, subfamilia: null, l_negocio: 'MAQUINARIA', n_orden: '1',
     avance_actual: null, vigente_actual: 'VIGENTE', ft_web_actual: 'SI',
-    tiene_errores_campo_valor: false,
+    tiene_errores_campo_valor: false, banderas: [],
   }
 }
 
@@ -162,7 +163,7 @@ describe('SearchPage — búsqueda automática', () => {
 
     await user.type(screen.getByLabelText('Valor a buscar'), 'XYZNOEXISTE')
 
-    await waitFor(() => expect(screen.getByText(/No se encontró ningún producto/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/No se encontró en BD_PRODUCTOS/i)).toBeInTheDocument())
   })
 
   it('el selector Modelo/SKU es accesible por teclado y tiene nombre', () => {
@@ -174,5 +175,273 @@ describe('SearchPage — búsqueda automática', () => {
     // opciones Modelo/SKU y una consulta global encontraría ambas.
     const opciones = within(selector).getAllByRole('option').map((o) => o.textContent)
     expect(opciones).toEqual(['Modelo', 'SKU'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Selección + exportar + "Editar resultados en grilla" desde la búsqueda
+// masiva (secciones 9-13 del encargo). El workspace es un store fuera de
+// React (searchWorkspace.ts) -- se limpia antes/después de cada prueba para
+// que no sobreviva entre casos.
+// ---------------------------------------------------------------------------
+function producto(modelo: string, sku: string): Product {
+  return {
+    excel_row: 5,
+    modelo,
+    sku,
+    descripcion: `Descripción de ${modelo}`,
+    marca: 'TILER',
+    codigo_familia: null,
+    familia: null,
+    codigo_subfamilia: null,
+    subfamilia: null,
+    l_negocio: 'MAQUINARIA',
+    orden: '1',
+    aplicacion: '',
+    recomendaciones: '',
+    observaciones: '',
+    especificaciones: [],
+    caracteristicas: [],
+    n_orden: '1',
+    avance_actual: null,
+    vigente_actual: 'VIGENTE',
+    ft_web_actual: 'SI',
+    columnas_originales: {},
+  }
+}
+
+function bulkResponse(modelos: [string, string][]): BulkSearchResponse {
+  const resultados = modelos.map(([modelo, sku], i) => ({
+    posicion: i + 1,
+    entrada_original: modelo,
+    entrada_normalizada: modelo,
+    estado: 'ENCONTRADO_POR_MODELO' as const,
+    tipo_coincidencia: 'MODELO' as const,
+    producto: producto(modelo, sku),
+    mensaje: null,
+  }))
+  return {
+    total_recibido: resultados.length,
+    total_validas: resultados.length,
+    total_encontrado: resultados.length,
+    total_no_encontrado: 0,
+    total_duplicado: 0,
+    total_ambiguo: 0,
+    total_invalida: 0,
+    resultados,
+    tiempo_procesamiento_ms: 5,
+  }
+}
+
+function renderPageConGrilla() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/buscar']}>
+        <Routes>
+          <Route path="/buscar" element={<SearchPage />} />
+          <Route path="/productos-grilla" element={<div>GRILLA-DESTINO</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+async function buscarMasivamente(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(screen.getByPlaceholderText(/^241208/), '241208\n10006')
+  await user.click(screen.getByRole('button', { name: 'Filtrar' }))
+  await screen.findByRole('button', { name: 'Marcar los 2 encontrados' })
+}
+
+describe('SearchPage — búsqueda masiva: selección, exportar, editar en grilla', () => {
+  beforeEach(() => {
+    clearSearchWorkspace()
+    vi.mocked(productsApi.busquedaMasiva).mockResolvedValue(
+      bulkResponse([
+        ['241208', '10006'],
+        ['SEGUNDO', '20007'],
+      ]),
+    )
+  })
+  afterEach(() => {
+    clearSearchWorkspace()
+    vi.clearAllMocks()
+  })
+
+  it('"Marcar los N encontrados" selecciona todos, y el conteo se refleja en las acciones', async () => {
+    const user = userEvent.setup()
+    renderPageConGrilla()
+    await buscarMasivamente(user)
+
+    await user.click(screen.getByRole('button', { name: 'Marcar los 2 encontrados' }))
+
+    expect(screen.getByText('2 marcado(s) · se conservan al abrir un producto y volver')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Exportar seleccionados (2)' })).toBeEnabled()
+  })
+
+  it('marcar una fila individual actualiza el conteo, y "Desmarcar todo" lo vacía', async () => {
+    const user = userEvent.setup()
+    renderPageConGrilla()
+    await buscarMasivamente(user)
+
+    await user.click(screen.getByLabelText('Seleccionar 241208'))
+    expect(screen.getByText('1 marcado(s) · se conservan al abrir un producto y volver')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Desmarcar todo' }))
+    expect(screen.getByText('0 marcado(s) · se conservan al abrir un producto y volver')).toBeInTheDocument()
+  })
+
+  it('"Editar resultados en grilla" navega a la grilla con el conteo de encontrados', async () => {
+    const user = userEvent.setup()
+    renderPageConGrilla()
+    await buscarMasivamente(user)
+
+    await user.click(screen.getByRole('button', { name: 'Editar resultados en grilla (2)' }))
+
+    expect(await screen.findByText('GRILLA-DESTINO')).toBeInTheDocument()
+  })
+
+  it('"Exportar todos los encontrados" no se ofrece desde la búsqueda masiva (no hay filtro real, solo una lista pegada)', async () => {
+    const user = userEvent.setup()
+    renderPageConGrilla()
+    await buscarMasivamente(user)
+
+    expect(screen.getByRole('button', { name: /Exportar todos los encontrados/ })).toBeDisabled()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// ALTA DESDE ZK (encargo "CREAR PRODUCTO DESDE ZK CUANDO NO EXISTE EN
+// BD_PRODUCTOS"): la búsqueda individual y la masiva ofrecen "Crear desde ZK"
+// solo cuando BD_PRODUCTOS no tiene nada y ZK sí, con una única coincidencia.
+// ---------------------------------------------------------------------------
+function zkUnico(datos: Record<string, string | null>): ZKIdentidadResultado {
+  return { clasificacion: 'SOLO_EN_ZK_COINCIDENCIA_UNICA', mensaje: 'Se encontró en ZK.', datos, total_coincidencias: null }
+}
+
+function zkBloqueado(clasificacion: ZKIdentidadResultado['clasificacion'], mensaje: string): ZKIdentidadResultado {
+  return { clasificacion, mensaje, datos: null, total_coincidencias: null }
+}
+
+describe('SearchPage — ALTA DESDE ZK, búsqueda individual', () => {
+  afterEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('ofrece "Crear desde ZK" cuando BD no tiene nada pero ZK sí (coincidencia única)', async () => {
+    const user = userEvent.setup()
+    vi.mocked(productsApi.listarProductos).mockResolvedValue(pagina([]))
+    vi.mocked(productsApi.zkIdentidad).mockResolvedValue(
+      zkUnico({ modelo: 'NUEVO241', sku: '999', descripcion: 'AMOLADORA NUEVA' }),
+    )
+    renderPage()
+
+    await user.type(screen.getByLabelText('Valor a buscar'), 'NUEVO241')
+
+    const link = await screen.findByRole('link', { name: 'Crear desde ZK' })
+    expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=NUEVO241')
+    expect(screen.getByText('AMOLADORA NUEVA')).toBeInTheDocument()
+  })
+
+  it('no ofrece "Crear desde ZK" cuando el Modelo es ambiguo en ZK', async () => {
+    const user = userEvent.setup()
+    vi.mocked(productsApi.listarProductos).mockResolvedValue(pagina([]))
+    vi.mocked(productsApi.zkIdentidad).mockResolvedValue(
+      zkBloqueado('MODELO_AMBIGUO_EN_ZK', 'El Modelo aparece 2 veces en ZK_ORDENAMIENTO.xlsx.'),
+    )
+    renderPage()
+
+    await user.type(screen.getByLabelText('Valor a buscar'), 'AMBIGUO')
+
+    await screen.findByText('El Modelo aparece 2 veces en ZK_ORDENAMIENTO.xlsx.')
+    expect(screen.queryByRole('link', { name: 'Crear desde ZK' })).not.toBeInTheDocument()
+  })
+
+  it('Modelo ambiguo CON candidatos: ofrece un selector por SKU en vez de solo el mensaje', async () => {
+    const user = userEvent.setup()
+    vi.mocked(productsApi.listarProductos).mockResolvedValue(pagina([]))
+    vi.mocked(productsApi.zkIdentidad).mockResolvedValue({
+      clasificacion: 'MODELO_AMBIGUO_EN_ZK',
+      mensaje: 'El Modelo aparece 2 veces en ZK_ORDENAMIENTO.xlsx.',
+      datos: null,
+      total_coincidencias: 2,
+      candidatos: [
+        { sku: '28040', descripcion: 'CEPILLO DE BARRIDO P/BK-GS800Y-SP-001' },
+        { sku: '28085', descripcion: 'CEPILLO DE BARRIDO P/BK-GS800Y' },
+      ],
+    })
+    renderPage()
+
+    await user.type(screen.getByLabelText('Valor a buscar'), 'BK-GS800Y-SP-001')
+
+    await screen.findByText('El Modelo aparece 2 veces en ZK_ORDENAMIENTO.xlsx.')
+    expect(screen.getByRole('link', { name: /SKU 28040/ })).toHaveAttribute(
+      'href', '/productos/nuevo-desde-zk?sku=28040',
+    )
+    expect(screen.getByRole('link', { name: /SKU 28085/ })).toHaveAttribute(
+      'href', '/productos/nuevo-desde-zk?sku=28085',
+    )
+    expect(screen.queryByRole('link', { name: 'Crear desde ZK' })).not.toBeInTheDocument()
+  })
+})
+
+describe('SearchPage — ALTA DESDE ZK, búsqueda masiva', () => {
+  beforeEach(() => {
+    clearSearchWorkspace()
+  })
+  afterEach(() => {
+    clearSearchWorkspace()
+    vi.clearAllMocks()
+  })
+
+  it('marca "Solo en ZK" y ofrece "Crear desde ZK" para una entrada no encontrada en BD', async () => {
+    const user = userEvent.setup()
+    vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
+      total_recibido: 1, total_validas: 1, total_encontrado: 0, total_no_encontrado: 1,
+      total_duplicado: 0, total_ambiguo: 0, total_invalida: 0, tiempo_procesamiento_ms: 1,
+      resultados: [{
+        posicion: 1, entrada_original: 'NUEVO241', entrada_normalizada: 'NUEVO241',
+        estado: 'NO_ENCONTRADO', tipo_coincidencia: null, producto: null, mensaje: null,
+        zk: zkUnico({ modelo: 'NUEVO241', sku: '999' }),
+      }],
+    })
+    renderPageConGrilla()
+
+    await user.type(screen.getByPlaceholderText(/^241208/), 'NUEVO241')
+    await user.click(screen.getByRole('button', { name: 'Filtrar' }))
+
+    expect(await screen.findByText('Solo en ZK')).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: 'Crear desde ZK' })
+    expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=NUEVO241')
+  })
+
+  it('un candidato "Solo en ZK" se marca igual que uno encontrado, y viaja en la MISMA exportación', async () => {
+    const user = userEvent.setup()
+    vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
+      total_recibido: 2, total_validas: 2, total_encontrado: 1, total_no_encontrado: 1,
+      total_duplicado: 0, total_ambiguo: 0, total_invalida: 0, tiempo_procesamiento_ms: 1,
+      resultados: [
+        {
+          posicion: 1, entrada_original: '241208', entrada_normalizada: '241208',
+          estado: 'ENCONTRADO_POR_MODELO', tipo_coincidencia: 'MODELO', producto: producto('241208', '10006'),
+          mensaje: null,
+        },
+        {
+          posicion: 2, entrada_original: 'NUEVO241', entrada_normalizada: 'NUEVO241',
+          estado: 'NO_ENCONTRADO', tipo_coincidencia: null, producto: null, mensaje: null,
+          zk: zkUnico({ modelo: 'NUEVO241', sku: '999' }),
+        },
+      ],
+    })
+
+    renderPageConGrilla()
+    await user.type(screen.getByPlaceholderText(/^241208/), '241208\nNUEVO241')
+    await user.click(screen.getByRole('button', { name: 'Filtrar' }))
+
+    await user.click(await screen.findByLabelText('Seleccionar 241208'))
+    await user.click(screen.getByLabelText('Seleccionar NUEVO241'))
+
+    expect(screen.getByText('2 marcado(s) · se conservan al abrir un producto y volver')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Exportar seleccionados (2)' })).toBeEnabled()
   })
 })

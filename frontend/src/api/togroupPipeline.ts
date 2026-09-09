@@ -1,0 +1,172 @@
+import { apiRequest } from './client'
+import type {
+  CopilotStatus,
+  TogroupBatchEstado,
+  TogroupEncolarResponse,
+  TogroupFuentesResponse,
+  TogroupItemConFuentes,
+  TogroupModoLote,
+  TogroupPackingRuta,
+  TogroupPlantillaPersonalizada,
+  TogroupPromptResponse,
+  TogroupReprocesarPreviewResponse,
+} from '../types/api'
+
+const BASE = '/api/admin/togroup-pipeline'
+
+export function crearLoteModelos(codigos: string[]) {
+  return apiRequest<{ batch_id: string }>(`${BASE}/batches`, {
+    method: 'POST',
+    body: { modo: 'modelos' as TogroupModoLote, codigos, workers_copilot: 1 },
+  })
+}
+
+export function crearLotePacking(prefijo: string, numero: number) {
+  return apiRequest<{ batch_id: string }>(`${BASE}/batches`, {
+    method: 'POST',
+    body: {
+      modo: 'packing' as TogroupModoLote, codigos: [],
+      packing_prefix: prefijo, packing_numero: numero, workers_copilot: 1,
+    },
+  })
+}
+
+export function estado(batchId: string, signal?: AbortSignal) {
+  return apiRequest<TogroupBatchEstado>(`${BASE}/batches/${encodeURIComponent(batchId)}`, { signal })
+}
+
+export function cancelarLote(batchId: string) {
+  return apiRequest<TogroupBatchEstado>(`${BASE}/batches/${encodeURIComponent(batchId)}/cancel`, {
+    method: 'POST',
+  })
+}
+
+export function urlExportar(batchId: string) {
+  return `${BASE}/batches/${encodeURIComponent(batchId)}/export.xlsx`
+}
+
+// --- Fase 2B.3: reutilizar fuentes ya scrapeadas, sin repetir el scraping
+// de TOGroup. ---
+
+export function itemsConFuentes(signal?: AbortSignal) {
+  return apiRequest<TogroupItemConFuentes[]>(`${BASE}/items-con-fuentes`, { signal })
+}
+
+export function reutilizarFuentes(batchIdOrigen: string, codigoIngresado: string) {
+  return apiRequest<{ batch_id: string }>(`${BASE}/items-con-fuentes/reutilizar`, {
+    method: 'POST',
+    body: { batch_id: batchIdOrigen, codigo_ingresado: codigoIngresado },
+  })
+}
+
+// --- Fase 2A: fuentes/prompt determinísticos por item (solo lectura, sin
+// enviar nada a Copilot todavía) ---
+
+export function fuentesDeItem(batchId: string, codigoIngresado: string, signal?: AbortSignal) {
+  return apiRequest<TogroupFuentesResponse>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/fuentes`,
+    { signal },
+  )
+}
+
+export function promptDeItem(batchId: string, codigoIngresado: string, signal?: AbortSignal) {
+  return apiRequest<TogroupPromptResponse>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/prompt`,
+    { signal },
+  )
+}
+
+/** Fase 2B.2: fija la plantilla de UN item y recalcula sus fuentes. No abre
+ * Copilot, no envía nada y no habilita la cola. El backend rechaza cualquier
+ * item que ya haya tenido un envío real. */
+export function prepararItemConVersion(batchId: string, codigoIngresado: string, version: string) {
+  return apiRequest<TogroupPromptResponse>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/preparar`,
+    { method: 'POST', body: { version } },
+  )
+}
+
+// --- Fase 2026-09-03: plantilla de prompt editable desde la interfaz
+// (version="custom"). Nunca sobrescribe TEMPLATE_V1/V2/V3. ---
+
+export function plantillaPersonalizada(signal?: AbortSignal) {
+  return apiRequest<TogroupPlantillaPersonalizada>(`${BASE}/plantilla-personalizada`, { signal })
+}
+
+export function guardarPlantillaPersonalizada(texto: string) {
+  return apiRequest<TogroupPlantillaPersonalizada>(`${BASE}/plantilla-personalizada`, {
+    method: 'POST',
+    body: { texto },
+  })
+}
+
+// --- Fase 2026-09-07: ruta configurable del Excel de packings. Nunca copia
+// ni abre el archivo -- solo lee/escribe dónde está. ---
+
+export function packingSource(signal?: AbortSignal) {
+  return apiRequest<TogroupPackingRuta>(`${BASE}/packing-source`, { signal })
+}
+
+export function guardarPackingSource(ruta: string) {
+  return apiRequest<TogroupPackingRuta>(`${BASE}/packing-source`, {
+    method: 'POST',
+    body: { ruta },
+  })
+}
+
+// --- Fase 2B: bridge Selenium de Copilot ---
+
+export function copilotIniciarEnvio(batchId: string, codigoIngresado: string) {
+  return apiRequest<TogroupBatchEstado>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/copilot/start`,
+    { method: 'POST' },
+  )
+}
+
+/** Fase 2026-09-09: habilita varios items para el coordinador de cola de una
+ * sola vez -- nunca dispara el envío acá mismo (eso lo hace el coordinador,
+ * `COPILOT_COORDINATOR_ENABLED`, de a un item por vez). */
+export function copilotEncolar(batchId: string, codigosIngresados: string[]) {
+  return apiRequest<TogroupEncolarResponse>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/copilot/encolar`,
+    { method: 'POST', body: { codigos_ingresados: codigosIngresados } },
+  )
+}
+
+export function copilotResponderAuditoria(batchId: string, modelo: string, respuesta: string) {
+  return apiRequest<TogroupBatchEstado>(`${BASE}/batches/${encodeURIComponent(batchId)}/audit-answer`, {
+    method: 'POST',
+    body: { modelo, respuesta },
+  })
+}
+
+// --- Fase 2B.1: reprocesamiento manual de una respuesta ya guardada. Nunca
+// abre Copilot, nunca envía nada. ---
+
+export function reprocesarPreview(batchId: string, codigoIngresado: string) {
+  return apiRequest<TogroupReprocesarPreviewResponse>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/reprocesar-preview`,
+    { method: 'POST' },
+  )
+}
+
+export function reprocesarConfirmar(batchId: string, codigoIngresado: string) {
+  return apiRequest<TogroupBatchEstado>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/reprocesar-confirmar`,
+    { method: 'POST', body: { confirmar: true } },
+  )
+}
+
+const COPILOT_BASE = '/api/admin/copilot'
+
+export function copilotEstado(signal?: AbortSignal) {
+  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/status`, { signal })
+}
+
+export function copilotAbrirPerfil() {
+  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/profile/open`, { method: 'POST' })
+}
+
+export function copilotCerrarPerfil() {
+  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/profile/close`, { method: 'POST' })
+}

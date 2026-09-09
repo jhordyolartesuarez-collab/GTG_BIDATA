@@ -90,6 +90,23 @@ export function useGridEditState(rows: GridRow[]) {
     [overlay, commit],
   )
 
+  /** Restaura solo un subconjunto de columnas de una fila -- "restaurar
+   * sección" desde la ficha técnica (p. ej. las 31 parejas Campo/Valor o solo
+   * Aplicación/Recomendaciones/Observaciones), sin tocar el resto de la fila. */
+  const restoreCells = useCallback(
+    (rowId: string, logicals: string[]) => {
+      const rowMap = overlay.get(rowId)
+      if (!rowMap) return
+      const patches: Patch[] = []
+      for (const logical of logicals) {
+        if (!rowMap.has(logical)) continue
+        patches.push({ rowId, logical, prev: rowMap.get(logical), next: undefined })
+      }
+      commit(patches)
+    },
+    [overlay, commit],
+  )
+
   const clearAll = useCallback(() => {
     const patches: Patch[] = []
     for (const [rowId, rowMap] of overlay) {
@@ -152,6 +169,7 @@ export function useGridEditState(rows: GridRow[]) {
     setCells,
     restoreCell,
     restoreRow,
+    restoreCells,
     clearAll,
     undo,
     redo,

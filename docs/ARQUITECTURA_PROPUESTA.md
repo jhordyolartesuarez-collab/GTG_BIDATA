@@ -381,3 +381,44 @@ de configuración**: con `WRITE_ENABLED` o `ALLOW_ORIGINAL_REPLACEMENT` en false
 
 Detalle completo del despliegue, con hallazgos y defectos corregidos, en
 `docs/ACTUALIZAR_DATA.md` sección 14.
+
+---
+
+## Migración global de CJ/CK/CL: el paso que cierra la sección 21 (2026-08-24)
+
+La arquitectura objetivo (sección 21) pedía un Excel que no dependiera de
+fórmulas entre hojas, de vínculos externos para VIGENTE ni de cachés de
+fórmula. Dos de los tres pasos ya estaban dados:
+
+1. **Una sola hoja** — hecho el 2026-08-07
+   (`docs/MIGRACION_XLSM_SOLO_BD_PRODUCTOS.md`). Consecuencia práctica: donde
+   este documento y el encargo dicen «9 hojas», el estado real es **una**.
+2. **CI:CL calculadas por la aplicación** — la regla estaba confirmada desde el
+   2026-08-04, pero solo se aplicaba a las filas efectivamente editadas
+   (`REGLAS_NEGOCIO.md` §18, «transición controlada»).
+3. **La migración global** — esta fase. Convierte las 7.622 filas de una vez,
+   con auditoría y copia de validación previa.
+
+### Qué queda del vínculo externo
+
+Con CK convertida a valor, **ninguna fórmula del libro consulta ya
+`[2]TOTAL_ZK`**. Pero las dos partes `xl/externalLinks/` siguen en el paquete
+(una cachea ~18.000 filas de `TOTAL_ZK`) y la migración **no las toca a
+propósito**: eliminarlas es una operación distinta, con su propia auditoría y su
+propia validación manual, no algo que se hace de paso mientras se migran
+columnas. Queda registrado en `docs/EXCEL_EXPORT_IMPORT_FUTURO.md` §3.
+
+La consulta a ZK no desaparece: se mueve del Excel al backend
+(`vigente_service`), que es exactamente lo que esta sección proponía.
+
+### El precio de convertir una caché en dato
+
+Un `VLOOKUP` se actualiza solo cuando Excel recalcula; un valor no. Eso es una
+mejora — el valor deja de mentir sobre cuándo se calculó — pero traslada la
+responsabilidad de refrescar a la aplicación. La contraparte necesaria es el
+**refresco global de VIGENTE/FT. WEB desde ZK** descrito en
+`docs/EXCEL_EXPORT_IMPORT_FUTURO.md` §2, que reutiliza la misma maquinaria
+parametrizada, no una copia de ella.
+
+Hasta que exista, el camino que ya funciona sigue siendo el de siempre: editar
+un producto recalcula sus CJ/CK/CL contra ZK en ese momento.

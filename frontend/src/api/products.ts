@@ -5,6 +5,7 @@ import type {
   PagedProductList,
   SingleSearchResult,
   TipoBusqueda,
+  ZKIdentidadResultado,
 } from '../types/api'
 
 export function buscarPorModelo(modelo: string, signal?: AbortSignal) {
@@ -16,6 +17,14 @@ export function buscarPorModelo(modelo: string, signal?: AbortSignal) {
 
 export function buscarPorSku(sku: string, signal?: AbortSignal) {
   return apiRequest<SingleSearchResult>(`/api/products/by-sku/${encodeURIComponent(sku)}`, { signal })
+}
+
+/** ALTA DESDE ZK: reconstruye la identidad SIEMPRE en el servidor. Se llama
+ * al abrir el borrador y de nuevo justo antes de auditarlo -- nunca se
+ * confía en un `datos` de ZK que ya tenga el navegador de una consulta
+ * anterior (sección 9 del encargo). */
+export function zkIdentidad(params: { modelo?: string; sku?: string }, signal?: AbortSignal) {
+  return apiRequest<ZKIdentidadResultado>('/api/products/zk-identidad', { query: params, signal })
 }
 
 export function busquedaMasiva(params: { textoPegado: string; tipo: TipoBusqueda }, signal?: AbortSignal) {
@@ -36,6 +45,9 @@ export interface ListarProductosParams {
   ft_web_actual?: string
   vigente_actual?: string
   con_errores?: boolean
+  /** Ids del catálogo de pendientes. Varios = OR entre ellos; combinado con
+   * marca/familia/etc. = AND. Viaja como parámetro repetido. */
+  pendiente?: string[]
   q?: string
   /** Acota `q` al campo elegido en el selector Modelo/SKU. Sin él, el backend
    * busca en Modelo + SKU + Descripción a la vez (comportamiento previo). */

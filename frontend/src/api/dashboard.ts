@@ -4,7 +4,23 @@ import type {
   DashboardComplete,
   DashboardSummary,
   GroupBreakdown,
+  PendingByGroup,
+  PendingFilterDef,
 } from '../types/api'
+
+export type Agrupacion = 'marca' | 'familia' | 'subfamilia' | 'linea'
+
+/** Catálogo de filtros de pendientes. El backend es la fuente de verdad de la
+ * definición; la interfaz no mantiene su propia lista de etiquetas. */
+export function catalogoFiltros(signal?: AbortSignal) {
+  return apiRequest<PendingFilterDef[]>('/api/dashboard/filtros', { signal })
+}
+
+/** Todos los pendientes agrupados por marca/familia/subfamilia/línea. Deriva
+ * de la misma pasada canónica que `/complete`, así que no cuesta un recálculo. */
+export function pendientesPorAgrupacion(agrupacion: Agrupacion, signal?: AbortSignal) {
+  return apiRequest<PendingByGroup>('/api/dashboard/pendientes', { query: { agrupacion }, signal })
+}
 
 /** Desglose de la tarjeta "Errores Campo/Valor". `tipo` filtra por código
  * normalizado (FIELD_WITHOUT_VALUE, INTERMEDIATE_PAIR_GAP, ...). */

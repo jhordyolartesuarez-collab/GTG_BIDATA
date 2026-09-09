@@ -20,8 +20,7 @@ test('Modelo con "/": buscar, abrir editor, ficha técnica, recarga directa, log
   // 1-2. Buscar por Modelo.
   await page.goto('/buscar')
   await page.getByRole('combobox', { name: 'Buscar por' }).selectOption('modelo')
-  await page.getByRole('textbox', { name: 'Valor a buscar' }).fill(MODELO_CON_BARRA)
-  await page.getByRole('button', { name: 'Buscar' }).click()
+  await page.getByRole('searchbox', { name: 'Valor a buscar' }).fill(MODELO_CON_BARRA)
   await expect(page.getByText(MODELO_CON_BARRA, { exact: true })).toBeVisible({ timeout: 15_000 })
 
   // 3. Abrir el editor individual del producto.
@@ -67,8 +66,7 @@ test('flujo alternativo: buscar por SKU llega al mismo editor con el Modelo comp
   await login(page)
   await page.goto('/buscar')
   await page.getByRole('combobox', { name: 'Buscar por' }).selectOption('sku')
-  await page.getByRole('textbox', { name: 'Valor a buscar' }).fill(SKU_REFERENCIA)
-  await page.getByRole('button', { name: 'Buscar' }).click()
+  await page.getByRole('searchbox', { name: 'Valor a buscar' }).fill(SKU_REFERENCIA)
   await expect(page.getByText(`SKU ${SKU_REFERENCIA}`)).toBeVisible({ timeout: 15_000 })
 
   await page.getByRole('link', { name: 'Ver / editar detalle' }).click()

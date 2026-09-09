@@ -53,7 +53,7 @@ import openpyxl
 from app.core.config import Settings
 from app.core.exceptions import ExcelFileNotFoundError, ExcelReadError, SheetNotFoundError
 from app.core.logging import get_logger
-from app.utils.normalization import normalize_modelo
+from app.utils.normalization import normalize_modelo, normalize_sku
 
 logger = get_logger()
 
@@ -84,6 +84,23 @@ ORDEN_EMPTY_SENTINEL = " "
 
 _TOTAL_ZK_KEY_HEADER = "CODIGO"
 _SISTEMAS_KEY_HEADER = "modelo"
+#: Columna de SKU en cada hoja -- existe en las DOS (confirmado por
+#: inspección de ZK_ORDENAMIENTO.xlsx real), lo que permite resolver la fila
+#: EXACTA por SKU en ambas, no solo en TOTAL_ZK.
+_TOTAL_ZK_SKU_HEADER = "SKU"
+_SISTEMAS_SKU_HEADER = "sku"
+
+
+@dataclass(frozen=True)
+class ZKFila:
+    """Una fila FÍSICA de una hoja, con su propia identidad completa -- a
+    diferencia de la entrada deduplicada de `total_zk`/`sistemas` (que solo
+    guarda la PRIMERA fila por CODIGO, para reproducir VLOOKUP). Un CODIGO
+    duplicado no vuelve ambiguas las OTRAS columnas de cada fila física; en
+    particular, cada una conserva su propio SKU real."""
+    codigo_normalizado: str
+    excel_row: int
+    valores: dict[str, Any]
 
 
 @dataclass(frozen=True)
@@ -127,6 +144,19 @@ class ZKConsultaCache:
     filas_total_zk: int
     filas_sistemas: int
     tiempo_carga_ms: float
+    #: CODIGO normalizado -> TODAS las filas físicas con ese CODIGO en cada
+    #: hoja (normalmente 1; más de 1 = Modelo ambiguo -- ver `duplicados_*`).
+    #: A diferencia de `total_zk`/`sistemas`, no se deduplica: es lo que
+    #: permite ofrecer un selector con SKU+Descripción por cada coincidencia
+    #: cuando el Modelo es ambiguo, y resolver una fila EXACTA por SKU aunque
+    #: su CODIGO esté duplicado.
+    filas_por_codigo_total_zk: dict[str, list[ZKFila]]
+    filas_por_codigo_sistemas: dict[str, list[ZKFila]]
+    #: SKU normalizado -> filas físicas con ese SKU en cada hoja (normalmente
+    #: 1; más de 1 = SKU ambiguo -- filas físicas DISTINTAS que declaran el
+    #: mismo SKU, algo aparte de que su CODIGO esté o no duplicado).
+    filas_por_sku_total_zk: dict[str, list[ZKFila]]
+    filas_por_sku_sistemas: dict[str, list[ZKFila]]
 
 
 _cache_by_path: dict[str, ZKConsultaCache] = {}
@@ -154,7 +184,7 @@ def _cache_is_valid(cache: ZKConsultaCache, ttl_seconds: int) -> bool:
 
 def _read_sheet(
     wb, sheet_name: str, key_header: str, required_headers: tuple[str, ...]
-) -> tuple[dict[str, tuple[int, dict[str, Any]]], dict[str, int], dict[str, list[str]], int]:
+) -> tuple[dict[str, tuple[int, dict[str, Any]]], dict[str, int], dict[str, list[str]], int, list[ZKFila]]:
     if sheet_name not in wb.sheetnames:
         raise SheetNotFoundError(
             f"La hoja '{sheet_name}' no existe en ZK_ORDENAMIENTO.xlsx. Hojas: {wb.sheetnames}."
@@ -175,6 +205,15 @@ def _read_sheet(
     index: dict[str, tuple[int, dict[str, Any]]] = {}
     counts: dict[str, int] = {}
     originales: dict[str, set[str]] = {}
+    # TODAS las filas, sin deduplicar por clave -- a diferencia de `index`
+    # (que solo guarda la PRIMERA fila por clave, para el lookup por
+    # CODIGO/Modelo tipo VLOOKUP, donde una clave duplicada ya se bloquea
+    # aparte). Un CODIGO duplicado no vuelve ambiguas las OTRAS columnas de
+    # cada fila física; en particular, cada una conserva su propio SKU real.
+    # Sin esta lista, la búsqueda por SKU solo vería la fila que "ganó" el
+    # índice y el SKU de cualquier fila duplicada quedaría invisible, aunque
+    # existiera de verdad en ZK_ORDENAMIENTO.xlsx (bug real, 2026-08-31).
+    todas: list[ZKFila] = []
     total = 0
 
     for excel_row, row in enumerate(rows_iter, start=2):
@@ -190,18 +229,35 @@ def _read_sheet(
         total += 1
         counts[key] = counts.get(key, 0) + 1
         originales.setdefault(key, set()).add(normalized.original_str)
+        values = {h: (row[i] if i < len(row) else None) for h, i in header_index.items()}
+        todas.append(ZKFila(codigo_normalizado=key, excel_row=excel_row, valores=values))
         if key not in index:
-            index[key] = (
-                excel_row,
-                {h: (row[i] if i < len(row) else None) for h, i in header_index.items()},
-            )
+            index[key] = (excel_row, values)
 
     duplicados = {k: n for k, n in counts.items() if n > 1}
     colisiones = {k: sorted(v) for k, v in originales.items() if len(v) > 1}
-    return index, duplicados, colisiones, total
+    return index, duplicados, colisiones, total, todas
 
 
-def _load(path: Path) -> tuple[dict, dict, dict, dict, dict, int, int]:
+def _agrupar_filas(filas: list[ZKFila], sku_header: str) -> tuple[dict[str, list[ZKFila]], dict[str, list[ZKFila]]]:
+    """(filas_por_codigo, filas_por_sku) para UNA hoja, sobre TODAS sus filas
+    físicas (sin deduplicar). `sku_header` es el encabezado de SKU real de
+    esa hoja -- TOTAL_ZK y SISTEMAS lo llaman distinto ("SKU" / "sku")."""
+    por_codigo: dict[str, list[ZKFila]] = {}
+    por_sku: dict[str, list[ZKFila]] = {}
+    for fila in filas:
+        por_codigo.setdefault(fila.codigo_normalizado, []).append(fila)
+        sku_valor = _cell_to_text(fila.valores.get(sku_header))
+        if sku_valor is None:
+            continue
+        key = normalize_sku(sku_valor).normalized
+        if not key:
+            continue
+        por_sku.setdefault(key, []).append(fila)
+    return por_codigo, por_sku
+
+
+def _load(path: Path) -> tuple[dict, dict, dict, dict, dict, int, int, list[ZKFila], list[ZKFila]]:
     if not path.exists():
         raise ExcelFileNotFoundError(f"ZK_ORDENAMIENTO.xlsx no existe en '{path}'.")
     try:
@@ -211,12 +267,12 @@ def _load(path: Path) -> tuple[dict, dict, dict, dict, dict, int, int]:
     try:
         need_total = tuple(h for _n, s, h in CONSULTA_FIELD_SOURCES if s == SHEET_TOTAL_ZK)
         need_sist = tuple(h for _n, s, h in CONSULTA_FIELD_SOURCES if s == SHEET_SISTEMAS)
-        total_zk, dup_t, col_t, n_t = _read_sheet(wb, SHEET_TOTAL_ZK, _TOTAL_ZK_KEY_HEADER, need_total)
-        sistemas, dup_s, col_s, n_s = _read_sheet(wb, SHEET_SISTEMAS, _SISTEMAS_KEY_HEADER, need_sist)
+        total_zk, dup_t, col_t, n_t, filas_total_zk = _read_sheet(wb, SHEET_TOTAL_ZK, _TOTAL_ZK_KEY_HEADER, need_total)
+        sistemas, dup_s, col_s, n_s, filas_sistemas = _read_sheet(wb, SHEET_SISTEMAS, _SISTEMAS_KEY_HEADER, need_sist)
     finally:
         wb.close()
     colisiones = {**col_t, **col_s}
-    return total_zk, sistemas, dup_t, dup_s, colisiones, n_t, n_s
+    return total_zk, sistemas, dup_t, dup_s, colisiones, n_t, n_s, filas_total_zk, filas_sistemas
 
 
 def get_consulta_cache(settings: Settings, force_reload: bool = False) -> ZKConsultaCache:
@@ -236,7 +292,11 @@ def get_consulta_cache(settings: Settings, force_reload: bool = False) -> ZKCons
 
         t0 = time.perf_counter()
         mtime, size = _file_signature(settings.ZK_PATH)
-        total_zk, sistemas, dup_t, dup_s, colisiones, n_t, n_s = _load(settings.ZK_PATH)
+        total_zk, sistemas, dup_t, dup_s, colisiones, n_t, n_s, filas_total_zk_todas, filas_sistemas_todas = _load(
+            settings.ZK_PATH
+        )
+        por_codigo_t, por_sku_t = _agrupar_filas(filas_total_zk_todas, _TOTAL_ZK_SKU_HEADER)
+        por_codigo_s, por_sku_s = _agrupar_filas(filas_sistemas_todas, _SISTEMAS_SKU_HEADER)
         elapsed = (time.perf_counter() - t0) * 1000
 
         cache = ZKConsultaCache(
@@ -244,6 +304,8 @@ def get_consulta_cache(settings: Settings, force_reload: bool = False) -> ZKCons
             total_zk=total_zk, sistemas=sistemas,
             duplicados_total_zk=dup_t, duplicados_sistemas=dup_s, colisiones=colisiones,
             filas_total_zk=n_t, filas_sistemas=n_s, tiempo_carga_ms=elapsed,
+            filas_por_codigo_total_zk=por_codigo_t, filas_por_codigo_sistemas=por_codigo_s,
+            filas_por_sku_total_zk=por_sku_t, filas_por_sku_sistemas=por_sku_s,
         )
         _cache_by_path[key] = cache
         logger.info(
@@ -323,3 +385,92 @@ def lookup(cache: ZKConsultaCache, modelo: Any) -> ZKConsultaResult:
         fila_sistemas=None if hit_sist is None else hit_sist[0],
         campos=campos,
     )
+
+
+def _resolver_fila_en_hoja(
+    por_codigo: dict[str, list[ZKFila]], por_sku: dict[str, list[ZKFila]],
+    *, codigo: str, sku: Optional[str],
+) -> Optional[ZKFila]:
+    """La fila EXACTA de una hoja para un CODIGO, o `None` si no se puede
+    decidir con certeza (ausente, o ambigua sin un SKU que la resuelva).
+
+    Si `sku` identifica una única fila EN ESTA HOJA, es la fila exacta -- una
+    fila física no deja de ser una sola cosa solo porque otra fila comparta
+    su CODIGO tras normalizar (ALTA DESDE ZK, ajuste 2026-08-31). Sin `sku`
+    (o si esta hoja no lo tiene, o no aparece en ella), se cae al CODIGO: una
+    sola fila -> esa; ninguna -> ausente; más de una -> no se puede decidir
+    (nunca se elige "la primera")."""
+    if sku:
+        filas_sku = por_sku.get(sku, [])
+        if len(filas_sku) == 1:
+            return filas_sku[0]
+    filas_codigo = por_codigo.get(codigo, [])
+    return filas_codigo[0] if len(filas_codigo) == 1 else None
+
+
+def lookup_fila_exacta(cache: ZKConsultaCache, *, codigo: str, sku: Optional[str] = None) -> ZKConsultaResult:
+    """Como `lookup()`, pero para ALTA DESDE ZK: resuelve la fila EXACTA de
+    CADA hoja por SKU cuando se lo dan, en vez de la primera fila tipo
+    VLOOKUP. Un campo cuya hoja no se puede resolver con certeza (ausente, o
+    ambigua sin SKU que la desempate) llega como `clave_ausente=True` -- se
+    omite, nunca se inventa ni se elige a ciegas entre las filas duplicadas.
+
+    `codigo` y `sku` deben llegar YA NORMALIZADOS (mismo contrato que
+    `normalize_modelo`/`normalize_sku`); es responsabilidad del llamador
+    haber decidido antes que esa combinación identifica una fila sin
+    ambigüedad real (ver `add_from_zk_service`).
+    """
+    fila_total = _resolver_fila_en_hoja(
+        cache.filas_por_codigo_total_zk, cache.filas_por_sku_total_zk, codigo=codigo, sku=sku,
+    )
+    fila_sist = _resolver_fila_en_hoja(
+        cache.filas_por_codigo_sistemas, cache.filas_por_sku_sistemas, codigo=codigo, sku=sku,
+    )
+
+    campos: dict[str, ZKLookupField] = {}
+    for nombre, hoja, encabezado in CONSULTA_FIELD_SOURCES:
+        fila = fila_total if hoja == SHEET_TOTAL_ZK else fila_sist
+        if fila is None:
+            valor, excel_row, ausente = None, None, True
+        else:
+            valor, excel_row, ausente = _cell_to_text(fila.valores.get(encabezado)), fila.excel_row, False
+
+        if nombre == "orden" and valor is None:
+            valor = ORDEN_EMPTY_SENTINEL
+
+        campos[nombre] = ZKLookupField(
+            campo=nombre, valor=valor, hoja_origen=hoja, encabezado_origen=encabezado,
+            fila_origen=excel_row, clave_ausente=ausente,
+        )
+
+    return ZKConsultaResult(
+        clave=codigo,
+        encontrado_en_total_zk=fila_total is not None,
+        encontrado_en_sistemas=fila_sist is not None,
+        fila_total_zk=None if fila_total is None else fila_total.excel_row,
+        fila_sistemas=None if fila_sist is None else fila_sist.excel_row,
+        campos=campos,
+    )
+
+
+def sku_de_fila(fila: ZKFila) -> Optional[str]:
+    """El SKU normalizado propio de una fila de TOTAL_ZK -- para que, al
+    resolver un Modelo con una sola fila en TOTAL_ZK, esa fila pueda usar su
+    propio SKU y así intentar desambiguar también SISTEMAS si hiciera
+    falta (ver `lookup_fila_exacta`)."""
+    valor = _cell_to_text(fila.valores.get(_TOTAL_ZK_SKU_HEADER))
+    return normalize_sku(valor).normalized if valor else None
+
+
+def candidatos_por_codigo(cache: ZKConsultaCache, codigo: str) -> list[dict[str, Optional[str]]]:
+    """Todas las filas físicas de TOTAL_ZK para un CODIGO normalizado, cada
+    una con su SKU y Descripción -- para que ALTA DESDE ZK pueda ofrecer un
+    selector cuando el Modelo es ambiguo, en vez de bloquear sin más. Nunca
+    elige una: solo enumera lo que hay para que el usuario decida."""
+    return [
+        {
+            "sku": _cell_to_text(fila.valores.get(_TOTAL_ZK_SKU_HEADER)),
+            "descripcion": _cell_to_text(fila.valores.get("NOMBRE")),
+        }
+        for fila in cache.filas_por_codigo_total_zk.get(codigo, [])
+    ]

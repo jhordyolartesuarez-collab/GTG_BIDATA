@@ -132,3 +132,88 @@ def test_preview_insertado_y_consumido_una_sola_vez(conn):
     row = history_db.get_preview(conn, "prev1")
     assert row["consumed"] == 1
     assert row["consumed_by_operation_id"] == "op1"  # el segundo intento no lo sobrescribió
+
+
+# --------------------------------------------------------------------------
+# Procedencia del archivo: distinguir un guardado del pipeline de uno externo
+# (fase 2026-08-27). El hash productivo cambia con cada guardado normal, asi
+# que la pregunta util no es "cambio?" sino "QUIEN lo cambio".
+# --------------------------------------------------------------------------
+
+RUTA = "C:/x.xlsm"
+
+
+def _reemplazo(conn, op_id, antes, despues, inicio, usuario="JOLARTE"):
+    history_db.create_operation(
+        conn, operation_id=op_id, usuario=usuario, modo="EDIT", inicio=inicio,
+        fin=inicio, estado="COMPLETED", source_path=RUTA,
+        source_hash_before=antes, source_hash_after=despues,
+        replacement_performed=1, dry_run=0, write_enabled=1,
+        celdas_modificadas=4, backup_path=f"/backups/{op_id}.xlsm",
+    )
+
+
+def test_una_cadena_continua_no_tiene_tramos_externos(conn):
+    _reemplazo(conn, "op1", "AAA", "BBB", "2026-01-01T10:00:00")
+    _reemplazo(conn, "op2", "BBB", "CCC", "2026-01-02T10:00:00")
+    segmentos = history_db.procedencia_del_archivo(conn, RUTA, "CCC", desde_hash="AAA")
+    assert [s["tipo"] for s in segmentos] == [
+        history_db.PROCEDENCIA_OPERACION, history_db.PROCEDENCIA_OPERACION,
+    ]
+    assert [s["operation_id"] for s in segmentos] == ["op1", "op2"]
+
+
+def test_un_hueco_entre_dos_operaciones_se_marca_como_externo(conn):
+    """El caso real del 2026-08-27: alguien guardo el libro en Excel entre dos
+    operaciones del pipeline."""
+    _reemplazo(conn, "op1", "AAA", "BBB", "2026-01-01T10:00:00")
+    _reemplazo(conn, "op2", "XXX", "YYY", "2026-01-02T10:00:00")
+    segmentos = history_db.procedencia_del_archivo(conn, RUTA, "YYY", desde_hash="AAA")
+    assert [s["tipo"] for s in segmentos] == [
+        history_db.PROCEDENCIA_OPERACION,
+        history_db.PROCEDENCIA_EXTERNA,
+        history_db.PROCEDENCIA_OPERACION,
+    ]
+    externo = segmentos[1]
+    assert (externo["desde_hash"], externo["hasta_hash"]) == ("BBB", "XXX")
+    assert externo["operation_id"] is None, "un tramo externo no tiene operacion que lo explique"
+    assert "fuera de GTG.BIDATA" in externo["detalle"]
+
+
+def test_un_cambio_posterior_al_ultimo_guardado_registrado_es_externo(conn):
+    _reemplazo(conn, "op1", "AAA", "BBB", "2026-01-01T10:00:00")
+    segmentos = history_db.procedencia_del_archivo(conn, RUTA, "ZZZ", desde_hash="AAA")
+    assert segmentos[-1]["tipo"] == history_db.PROCEDENCIA_EXTERNA
+    assert (segmentos[-1]["desde_hash"], segmentos[-1]["hasta_hash"]) == ("BBB", "ZZZ")
+    assert "DESPUES del ultimo guardado registrado" in segmentos[-1]["detalle"]
+
+
+def test_un_tramo_externo_nunca_se_presenta_como_operacion_completed(conn):
+    """Seccion 6 del encargo: no clasificarlo como operacion COMPLETED."""
+    _reemplazo(conn, "op1", "AAA", "BBB", "2026-01-01T10:00:00")
+    segmentos = history_db.procedencia_del_archivo(conn, RUTA, "ZZZ", desde_hash="AAA")
+    externos = [s for s in segmentos if s["tipo"] == history_db.PROCEDENCIA_EXTERNA]
+    assert externos
+    for s in externos:
+        assert s.get("estado") is None
+        assert s.get("usuario") is None
+        assert s["tipo"] != history_db.PROCEDENCIA_OPERACION
+
+
+def test_la_operacion_registrada_conserva_su_evidencia(conn):
+    _reemplazo(conn, "op1", "AAA", "BBB", "2026-01-01T10:00:00", usuario="JOLARTE")
+    segmento = history_db.procedencia_del_archivo(conn, RUTA, "BBB", desde_hash="AAA")[0]
+    assert segmento["usuario"] == "JOLARTE"
+    assert segmento["estado"] == "COMPLETED"
+    assert segmento["celdas_modificadas"] == 4
+    assert segmento["respaldo_disponible"] is True
+
+
+def test_un_dry_run_no_cuenta_como_procedencia(conn):
+    """Solo los reemplazos REALES mueven el archivo."""
+    history_db.create_operation(
+        conn, operation_id="dry", usuario="pytest", modo="EDIT", inicio="2026-01-03T10:00:00",
+        estado="COMPLETED", source_path=RUTA, source_hash_before="AAA", source_hash_after="QQQ",
+        replacement_performed=0, dry_run=1,
+    )
+    assert history_db.procedencia_del_archivo(conn, RUTA, "AAA", desde_hash="AAA") == []

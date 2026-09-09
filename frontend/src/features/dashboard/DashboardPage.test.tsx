@@ -5,9 +5,22 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { DashboardPage } from './DashboardPage'
 import * as dashboardApi from '../../api/dashboard'
-import type { DashboardComplete } from '../../types/api'
+import type { DashboardComplete, PendingFilterDef } from '../../types/api'
 
 vi.mock('../../api/dashboard')
+
+/** Catálogo mínimo con un representante de cada grupo, para poder comprobar
+ * que solo "seccion" se pinta como fila del dashboard. */
+const CATALOGO: PendingFilterDef[] = [
+  { id: 'medidas', etiqueta: 'Pendientes de Medidas', tooltip: 'Valor.2 vacío.',
+    severidad: 'advertencia', grupo: 'seccion', alias_de: null },
+  { id: 'avance_pendiente', etiqueta: 'AVANCE desactualizado', tooltip: 'No coincide.',
+    severidad: 'advertencia', grupo: 'seccion', alias_de: null },
+  { id: 'sin_especificaciones', etiqueta: 'Sin especificaciones', tooltip: 'Ninguna pareja completa.',
+    severidad: 'error', grupo: 'campo_valor', alias_de: null },
+  { id: 'vigente', etiqueta: 'VIGENTE', tooltip: 'CK vale VIGENTE.',
+    severidad: 'estado', grupo: 'estado', alias_de: null },
+]
 
 function makeComplete(overrides: Partial<DashboardComplete> = {}): DashboardComplete {
   return {
@@ -31,6 +44,14 @@ function makeComplete(overrides: Partial<DashboardComplete> = {}): DashboardComp
       pendientes_medidas: 0,
       pendientes_peso: 0,
       pendientes_empaque: 0,
+      pendientes: {
+        aplicacion: 0, recomendaciones: 0, observaciones: 0, accesorios: 0,
+        medidas: 2735, peso: 0, empaque: 0, avance_pendiente: 12,
+        especificaciones: 10, campo_sin_valor: 25, valor_sin_campo: 1,
+        sin_especificaciones: 10, hueco_intermedio: 0, con_advertencias: 3,
+        ft_web_no: 50, vigente: 7368, descontinuado: 203,
+        completo: 7560, incompleto: 11, con_errores: 11,
+      },
     },
     por_marca: [],
     por_familia: [],
@@ -61,6 +82,7 @@ function renderDashboard() {
 describe('DashboardPage', () => {
   beforeEach(() => {
     vi.mocked(dashboardApi.completo).mockReset()
+    vi.mocked(dashboardApi.catalogoFiltros).mockResolvedValue(CATALOGO)
   })
 
   it('hace una sola llamada consolidada al montar', async () => {
@@ -99,6 +121,7 @@ describe('DashboardPage', () => {
 describe('DashboardPage — indicadores unificados', () => {
   beforeEach(() => {
     vi.mocked(dashboardApi.completo).mockReset()
+    vi.mocked(dashboardApi.catalogoFiltros).mockResolvedValue(CATALOGO)
     vi.mocked(dashboardApi.completo).mockResolvedValue(makeComplete())
   })
 
@@ -193,6 +216,7 @@ describe('DashboardPage — indicadores unificados', () => {
 describe('DashboardPage — datos anteriores mientras se recalcula', () => {
   beforeEach(() => {
     vi.mocked(dashboardApi.completo).mockReset()
+    vi.mocked(dashboardApi.catalogoFiltros).mockResolvedValue(CATALOGO)
   })
 
   it('muestra "Actualizando datos…" y los datos anteriores cuando el servidor recalcula', async () => {
@@ -236,5 +260,92 @@ describe('DashboardPage — datos anteriores mientras se recalcula', () => {
     renderDashboard()
     await screen.findByText('Dashboard')
     expect(screen.getByRole('status')).toHaveTextContent(/sigan al día/i)
+  })
+})
+
+
+// ---------------------------------------------------------------------------
+// Objetivo A (2026-08-25): pulsar un indicador abre el listado YA FILTRADO.
+// Antes, las siete filas de "Pendientes por sección" enlazaban a `/productos`
+// sin ningún parámetro: navegaban al catálogo completo.
+// ---------------------------------------------------------------------------
+describe('DashboardPage — los indicadores aplican el filtro de verdad', () => {
+  beforeEach(() => {
+    vi.mocked(dashboardApi.completo).mockReset()
+    vi.mocked(dashboardApi.completo).mockResolvedValue(makeComplete())
+    vi.mocked(dashboardApi.catalogoFiltros).mockResolvedValue(CATALOGO)
+  })
+
+  it('ninguna fila de pendientes enlaza al listado sin filtrar', async () => {
+    renderDashboard()
+    const fila = await screen.findByRole('link', { name: /Pendientes de Medidas/ })
+    const href = fila.getAttribute('href')!
+    expect(href).toContain('pendiente=medidas')
+    expect(href).not.toBe('/productos')
+  })
+
+  it('la cifra mostrada es la del mismo filtro que abre el enlace', async () => {
+    renderDashboard()
+    const fila = await screen.findByRole('link', { name: /Pendientes de Medidas/ })
+    // 2735 = pendientes.medidas del resumen; el enlace filtra por ese mismo id.
+    expect(fila).toHaveTextContent((2735).toLocaleString('es'))
+    expect(fila.getAttribute('href')).toContain('pendiente=medidas')
+  })
+
+  it('marca el origen para poder volver al dashboard', async () => {
+    renderDashboard()
+    const fila = await screen.findByRole('link', { name: /Pendientes de Medidas/ })
+    expect(fila.getAttribute('href')).toContain('origen=dashboard')
+  })
+
+  it('las tarjetas de estado siguen llevando su filtro', async () => {
+    renderDashboard()
+    await screen.findByText('Dashboard')
+    const descontinuado = screen.getByRole('link', { name: /DESCONTINUADO/ })
+    expect(descontinuado.getAttribute('href')).toContain('vigente_actual=DESCONTINUADO')
+  })
+
+  it('los subtipos de Campo/Valor NO vuelven como fila del dashboard', async () => {
+    // Guarda de la unificación del 2026-08-13: existen como filtro, pero
+    // listarlos aquí junto a "Errores Campo/Valor" contaría dos veces.
+    renderDashboard()
+    await screen.findByRole('link', { name: /Pendientes de Medidas/ })
+    expect(screen.queryByRole('link', { name: /Sin especificaciones/ })).not.toBeInTheDocument()
+  })
+
+  it('si el catálogo falla lo dice, no deja la sección vacía en silencio', async () => {
+    vi.mocked(dashboardApi.catalogoFiltros).mockRejectedValue(new Error('sin catálogo'))
+    renderDashboard()
+    await screen.findByText('Pendientes por sección')
+    expect(await screen.findByText(/sin catálogo/i)).toBeInTheDocument()
+  })
+})
+
+describe('DashboardPage -- sistema de movimiento (docs/GTG_BIDATA_MOTION_SYSTEM.md)', () => {
+  beforeEach(() => {
+    vi.mocked(dashboardApi.completo).mockReset()
+    vi.mocked(dashboardApi.completo).mockResolvedValue(makeComplete())
+    vi.mocked(dashboardApi.catalogoFiltros).mockResolvedValue(CATALOGO)
+  })
+
+  it('las tarjetas de estado son card-surface + interactive-card, y su contenedor tiene la entrada escalonada acotada', async () => {
+    renderDashboard()
+    const total = await screen.findByRole('link', { name: /Total de productos/ })
+    const tarjeta = total.firstElementChild as HTMLElement
+    expect(tarjeta).toHaveClass('card-surface')
+    expect(tarjeta).toHaveClass('interactive-card')
+    // El contenedor de la fila de tarjetas de estado usa el stagger acotado
+    // (regla "no escalonar más de 8 elementos"), nunca uno por fila de tabla.
+    expect(total.closest('.stagger-in')).not.toBeNull()
+  })
+
+  it('el panel de desglose de errores Campo/Valor es una tarjeta de tono error con entrada propia', async () => {
+    renderDashboard()
+    const user = (await import('@testing-library/user-event')).default.setup()
+    await user.click(await screen.findByRole('button', { name: 'Ver desglose de errores Campo/Valor' }))
+    const panel = (await screen.findByText('Desglose de errores Campo/Valor')).closest('.card-surface')
+    expect(panel).not.toBeNull()
+    expect(panel).toHaveClass('card-surface--error')
+    expect(panel).toHaveClass('section-enter')
   })
 })

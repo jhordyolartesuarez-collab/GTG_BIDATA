@@ -32,6 +32,7 @@ configurado, y el destino nunca viene del cuerpo de la petición.
 from __future__ import annotations
 
 import shutil
+from datetime import datetime
 
 from fastapi import APIRouter, Depends
 
@@ -39,10 +40,66 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import DryRunNotAllowedError, SaveTargetRejectedError, WriteDisabledError
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
-from app.models.safe_save import SaveDryRunRequest, SavePrepareRequest, SaveReconcileRequest
-from app.services import dashboard_service, integrity_service, production_path_guard, safe_save_service
+from app.models.reconciliation import AvailabilityResponse
+from app.models.safe_save import SaveCheckAvailabilityRequest, SaveDryRunRequest, SavePrepareRequest
+from app.services import dashboard_service, file_availability_service, history_db, integrity_service
+from app.services import production_path_guard, safe_save_service, save_error_catalog
 
 router = APIRouter(prefix="/api/save", tags=["save"])
+
+
+@router.post(
+    "/check-availability",
+    dependencies=[Depends(rate_limit("check-availability", limit=30, window_seconds=60))],
+)
+def check_availability(request: SaveCheckAvailabilityRequest, settings: Settings = Depends(get_settings)):
+    """Comprueba si el archivo productivo puede reemplazarse AHORA, sin tocarlo.
+
+    Es el botón "Comprobar nuevamente": deliberadamente no crea ninguna
+    operación, no toma el lock, no consume el preview y no reanuda nada por su
+    cuenta. Pulsarlo veinte veces deja el sistema exactamente igual que
+    pulsarlo cero (sección 13 del encargo).
+    """
+    estado = file_availability_service.check_availability(settings.EXCEL_PATH)
+    disponible = estado.can_proceed
+    info = None if disponible else save_error_catalog.for_availability(estado.status)
+
+    fuente_sin_cambios = None
+    preview_vigente = None
+    if request.preview_id:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            fila = history_db.get_preview(conn, request.preview_id)
+        if fila is None:
+            preview_vigente = False
+        else:
+            caducado = datetime.fromisoformat(fila["expires_at"]) < datetime.now()
+            preview_vigente = not (caducado or fila["consumed"])
+            if estado.readable:
+                try:
+                    actual = integrity_service.compute_sha256(settings.EXCEL_PATH)
+                except OSError:
+                    fuente_sin_cambios = None
+                else:
+                    fuente_sin_cambios = actual == (fila["source_hash"] or "").upper()
+                    # Una auditoría calculada sobre otra versión del archivo no
+                    # sirve aunque no haya caducado: se invalida aquí mismo para
+                    # que la interfaz no ofrezca continuar con ella.
+                    if not fuente_sin_cambios:
+                        preview_vigente = False
+
+    bloqueo = safe_save_service.check_pending_reconciliation(settings, settings.EXCEL_PATH)
+
+    return success_response(AvailabilityResponse(
+        disponible=disponible, estado=estado.status, archivo_alias=estado.alias,
+        codigo_error=info.code if info else None, titulo=info.title if info else None,
+        mensaje=info.user_message if info else "El archivo productivo está disponible.",
+        que_no_ocurrio=info.what_did_not_happen if info else None,
+        accion_recomendada=info.recommended_action if info else None,
+        pasos=list(info.next_steps) if info else [],
+        reconciliacion_requerida=bool(info and info.reconciliation_required) or bloqueo is not None,
+        fuente_sin_cambios=fuente_sin_cambios, preview_vigente=preview_vigente,
+        bloqueo_pendiente=bloqueo is not None,
+    ))
 
 
 @router.post("/prepare")
@@ -149,23 +206,17 @@ def commit(request: SaveDryRunRequest, settings: Settings = Depends(get_settings
     return success_response(result)
 
 
-@router.post("/reconciliar")
-def reconciliar(request: SaveReconcileRequest, settings: Settings = Depends(get_settings)):
-    """Marca administrativamente como reconciliada una operación que quedó en
-    `UNCERTAIN_REQUIRES_RECONCILIATION` (p. ej. una desconexión de red justo en
-    la llamada a `os.replace()`, donde el resultado real no puede darse por
-    sabido). No modifica ningún Excel: solo agrega una entrada de historial que
-    desbloquea nuevos commits sobre esa ruta.
-
-    Nunca se reintenta automáticamente una operación incierta: quien reconcilia
-    debe haber verificado antes, a mano, en qué estado quedó el archivo.
-    """
-    operation_id = safe_save_service.mark_reconciled(
-        settings, settings.EXCEL_PATH, resolved_by=request.usuario, note=request.nota,
-    )
-    return success_response({
-        "operation_id": operation_id,
-        "source_path_redactada": settings.EXCEL_PATH.name,
-        "resuelto_por": request.usuario,
-        "nota": request.nota,
-    })
+# `/api/save/reconciliar` fue RETIRADO en la fase 2026-08-24 y sustituido por
+# `/api/admin/reconciliation/{operation_id}/resolve`.
+#
+# Motivo: aquel endpoint desbloqueaba los guardados con una sola llamada, sin
+# diagnóstico, sin reautenticación, sin token de un solo uso, sin confirmación
+# escrita, sin comprobar la clasificación y tomando el nombre del responsable
+# del CUERPO de la petición (es decir, cualquiera podía firmar como cualquiera
+# en el historial). Mientras existiera, todas las barreras nuevas eran
+# opcionales: bastaba no usar la pantalla que las aplica.
+#
+# `safe_save_service.mark_reconciled` SIGUE existiendo como función de
+# servicio: es la vía para los scripts locales de mantenimiento que corren en
+# el servidor, donde el operador ya tiene acceso físico. Lo que se retira es
+# su exposición por HTTP, que es lo que la volvía saltable desde fuera.

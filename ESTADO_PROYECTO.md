@@ -6,6 +6,614 @@
 
 ## Etapa actual
 
+### SISTEMA DE MOVIMIENTO Y FLUIDEZ VISUAL — 2026-08-31
+
+Fase de solo frontend, aislada: cero cambios en reglas de negocio, XLSM, ZK,
+endpoints, autenticación, importación, exportación o guardado productivo.
+Hash del XLSM (`F364A595…A77021`) y del ZK (`67533C0D…67A34`) verificados
+idénticos al abrir y al cerrar la fase — no hubo escritura de ningún tipo.
+
+Sistema centralizado en `frontend/src/styles/index.css`, construido sobre
+los tokens que ya existían (`--glass-*`, `.glass-surface` de la identidad
+"Racionalismo cartesiano contemporáneo") — nunca un segundo lenguaje visual
+ni una dependencia nueva de animación (CSS nativo en todo el sistema).
+Tokens de duración por escala de superficie (120–320ms), curvas de easing, y
+clases reutilizables: `card-surface`, `interactive-card`, `page-enter`,
+`section-enter`, `modal-enter`, `drawer-enter`, `dropdown-enter`,
+`stagger-in`, `skeleton-loading`, `success/warning/error-feedback`,
+`button-loading`, `focus-ring`.
+
+`card-surface` sustituye el Tailwind `rounded-lg border border-[var(--color-
+border)] bg-[var(--color-surface)] p-4` que estaba copiado sin variar en 18
+archivos (28 apariciones) — reemplazo mecánico verificado archivo por
+archivo.
+
+`frontend/src/hooks/useFocusTrap.ts` (nuevo) extrae el hook que ya vivía,
+duplicable, dentro de `TechnicalSheetPreview.tsx` (única implementación
+previa). Mismo comportamiento exacto; ahora lo comparten
+`TechnicalSheetPreview`, el drawer móvil de `AppShell` (antes sin Escape ni
+trampa de foco — ahora con un componente `MobileDrawer` propio para que el
+hook se monte/desmonte con él) y `ColumnSelectorPanel` (mismo caso).
+
+AG Grid nunca gana blur/transform/animation en el contenedor general
+(verificado con una prueba estática, `motionSystem.test.ts`). Las clases de
+estado de celda existentes solo ganaron transición de
+`background-color`/`box-shadow`. "Resaltado temporal al navegar hacia una
+celda" usa la API nativa `api.flashCells()` de AG Grid Community, dentro del
+`focusCell` que ya existía — cero reimplementación a mano. La ficha técnica
+comercial (`TechnicalSheetDocument`) no se tocó; solo el contenedor del
+modal de vista previa y los paneles de revisión externos.
+
+Pruebas: `motionSystem.test.ts` (nuevo, invariantes estáticas del CSS),
+`ColumnSelectorPanel.test.tsx` y `ToastProvider.test.tsx` (nuevos),
+extensiones a `AppShell.test.tsx`, `StateViews.test.tsx`,
+`LoginPage.test.tsx`, `DashboardPage.test.tsx`. Vitest 437/437, lint 0
+errores, `tsc -b` limpio, `vite build` exitoso.
+`frontend/e2e/general-motion-system.spec.ts` (nuevo, Playwright, SOLO
+LECTURA — nunca guarda/importa/comete producción): 44/46 pasaron en
+`desktop-1440`+`mobile-390` (2 omitidas a propósito: el selector de columnas
+de la grilla no existe en el layout móvil, por diseño previo de la app).
+`responsive.spec.ts` preexistente sigue en verde tras el refactor del
+drawer. Capturas en `reports/frontend/general-motion-system/` (16 pantallas
+mínimas del encargo en desktop-1440/mobile-390, más un chequeo ligero de
+Login/Dashboard en los otros 4 anchos del encargo: 1024×768, 768×1024,
+430×932, 320×568 -- sin desbordamiento horizontal, con captura propia).
+
+Pendiente, con motivo: `button-loading` solo se conectó a los botones de
+mayor riesgo (login, comprobar/guardar de verdad en `CommitPanel`) como
+demostración real de punta a punta, no a cada botón de envío de la
+aplicación.
+
+Detalle: `docs/GTG_BIDATA_MOTION_SYSTEM.md`.
+
+### CREAR PRODUCTO DESDE ZK CUANDO NO EXISTE EN BD_PRODUCTOS (ADD_FROM_ZK) — 2026-08-29
+
+**Esta fase NO modificó producción.** ZK verificado idéntico al abrir y al
+cerrar: `27B68670…871914`. El hash del XLSM sí cambió durante la sesión
+(`30A214E4…D4EA9` → `F364A595…A77021`), pero **no por este trabajo**: cadena
+reconstruida contra `operations` sin huecos --
+`30A214E4…D4EA9` → [`6b427670`, EDIT, JOLARTE, 12:24:40] → `8D179C14…F6DB32`
+→ [`f4d7f10b`, HYBRID, JOLARTE, 12:44:15] → `F364A595…A77021` -- dos guardados
+reales del usuario por la interfaz normal mientras esta fase corría en
+paralelo, ninguno con modo `ADD`. Cero operaciones `ADD_FROM_ZK` en el
+historial durante toda la fase: ni un dry-run ni un guardado real. Sin lock
+activo sobre el XLSM real (`lock_service.read_lock` devuelve `None`), sin
+conciliación pendiente.
+
+Clasificación interna `ADD_FROM_ZK`, terminando SIEMPRE en el mismo pipeline
+de ADD (`audit_service.preview_add` → `preview_service` → `safe_save_service`):
+no se creó un segundo modo de escritura.
+
+#### Backend
+
+`zk_consulta_service` solo resolvía por CODIGO (Modelo); ganó
+`ZKConsultaCache.sku_index` (SKU normalizado → lista de CODIGO de TOTAL_ZK)
+para poder entrar también por SKU — extensión del mismo lector, no uno
+nuevo. `add_from_zk_service.resolver_identidad_zk(settings, modelo, sku)` es
+el único punto de entrada de la resolución (solo lectura): comprueba
+BD_PRODUCTOS primero, y solo si falta ahí consulta ZK, con ocho
+clasificaciones (`EXISTE_EN_BD`, `SOLO_EN_ZK_COINCIDENCIA_UNICA`,
+`NO_EXISTE_EN_BD_NI_ZK`, `MODELO_AMBIGUO_EN_ZK`, `SKU_AMBIGUO_EN_ZK`,
+`MODELO_Y_SKU_APUNTAN_A_REGISTROS_DISTINTOS`, `IDENTIDAD_INCOMPLETA`,
+`ZK_NO_DISPONIBLE`) y nunca coincidencias aproximadas. Único endpoint nuevo:
+`GET /api/products/zk-identidad`. `search-bulk` ganó un campo opcional `zk`
+en las entradas `NO_ENCONTRADO`, sin cambiar su contrato.
+
+#### Frontend
+
+`CreateFromZkPage` (`/productos/nuevo-desde-zk`, carga diferida como
+Agregar/Híbrido/Grilla por usar AG Grid): borrador ADD de una fila
+prellenado con los 9 campos confiables de ZK (el mismo mapeo que ya
+demostró ACTUALIZAR DATA), etiqueta "Nuevo desde ZK", lista de campos
+precargados vs. pendientes, `ProductExcelGrid` + "Editar en ficha"
+reutilizados sin cambios. Antes de auditar, reconsulta la identidad con el
+Modelo/SKU vigentes en la grilla (detecta creación concurrente o cambio de
+identidad). `SearchPage` ofrece "Crear desde ZK" tanto en la búsqueda
+individual (tras una búsqueda exacta sin resultados) como en la masiva
+(badge por fila `NO_ENCONTRADO`).
+
+#### Pruebas
+
+- **Backend:** `test_zk_consulta_service.py` (+2, `sku_index`),
+  `test_add_from_zk_service.py` (13, archivo nuevo),
+  `test_add_from_zk_api.py` (5, archivo nuevo) — 20/20 verdes.
+  `test_api.py` completo (32/32) sigue verde sin cambios: el endpoint nuevo
+  es GET y no aparece en ninguna lista blanca de escritura.
+- **Frontend:** `SearchPage.test.tsx` (+3), `CreateFromZkPage.test.tsx`
+  (4, archivo nuevo) — 21/21 verdes. Vitest completo 418/419 (1 prueba de
+  login preexistente, ajena a esta fase, en rojo por flaqueza al correr con
+  el resto de la suite y en verde aislada — confirmado antes de tocar nada).
+  `tsc -b` limpio, `eslint` 0 errores en los archivos tocados, `vite build`
+  correcto (`CreateFromZkPage` sale en su propio chunk diferido, 6,56 kB).
+
+**Hallazgo real durante esta fase, ajeno a ella:** una corrida completa de
+`pytest` en un solo proceso (79 archivos) da **62 pruebas en rojo**
+(`test_listing_api.py`, `test_pending_filters_api.py`,
+`test_reconciliation_api.py`, `test_save_api.py`, `test_status_api.py` --
+mayormente `401` donde se esperaba `200`, señal de contaminación de
+`fastapi_app.dependency_overrides` entre archivos). **Confirmado que no lo
+causa esta fase:** el mismo rango exacto de archivos, corrido SIN
+`test_add_from_zk_api.py`/`test_add_from_zk_service.py`, reproduce las
+mismas 62 fallas letra por letra (706 passed, 62 failed). Coincide con lo ya
+documentado en la fase 2026-08-27 ("seis particiones disjuntas -- no fue una
+única corrida"): esta suite ya tenía esa fragilidad antes de esta fase. Cada
+archivo nuevo de esta fase, y cada archivo que esta fase pudo haber afectado
+(`test_api.py`, `test_zk_consulta_service.py`), se verificó en verde por
+separado. No se investigó ni se corrigió la causa raíz -- no está autorizado
+en el encargo de esta fase.
+
+Pendiente, con motivo (`docs/ADD_FROM_ZK.md` sección 6): alta múltiple desde
+ZK en un solo lote (el borrador es de un producto a la vez, a propósito) y
+exportar filas "Solo en ZK" con el exportador existente (reconstruye
+productos reales de BD_PRODUCTOS por `workspace_id`; una fila "Solo en ZK"
+no lo es).
+
+Detalle: `docs/ADD_FROM_ZK.md`.
+
+---
+
+### EDICIÓN EN FICHA, FONDO DE IMÁGENES Y ACCIONES DE GRILLA — 2026-08-29
+
+**Producción NO fue modificada.** Verificado al abrir la sesión y de nuevo al
+cerrarla: mismo hash del XLSM (cadena reconstruida contra `operations`, sin
+huecos) y mismo hash de ZK que el registrado por la última operación
+completada. El ZK cambió 10 minutos después de esa última operación sin
+ningún registro que lo explique (+10.814 B) -- hallazgo comunicado al
+usuario antes de continuar, ajeno a esta fase (ninguna de las tres features
+lee ZK en su camino de escritura ni depende de VIGENTE en vivo), autorizado
+a continuar.
+
+Tres features independientes (edición directa en ficha, procesamiento de
+fondo de imágenes, exportar/editar-en-grilla desde cada listado),
+deliberadamente sin tocar ACTUALIZAR DATA, las 491 celdas sustantivas, las
+14.143 normalizaciones, la plantilla INDD/IDML, fórmulas ni infraestructura.
+
+#### Reutilización, no reconstrucción
+
+La investigación inicial (tres subagentes en paralelo: documentación,
+componentes frontend, backend) confirmó que casi toda la infraestructura ya
+existía: `ExportPanel`/el endpoint XLSX ya cubrían exportar
+seleccionados/todos con límite 500; `useGridEditState` ya tenía
+undo/redo/restoreCell/restoreRow; `TechnicalSheetDocument` ya era
+presentacional puro. El trabajo real fue extender esas piezas (nunca
+reconstruirlas) y cablear más pantallas a ellas.
+
+#### Edición en ficha
+
+Modo "Editar en ficha" explícito, apagado por defecto, solo edita PROPUESTA.
+Escribe en el MISMO estado que ya usaban editor/grilla -- cero estado
+duplicado, sincronización bidireccional por construcción. Documento
+reproducido pixel-idéntico cuando el modo está apagado (capa de edición en
+`EditLayer.css`, archivo separado, igual patrón que `ReviewLayer.css`).
+
+Un ajuste de arquitectura real durante la implementación:
+`previewProductos` en `EditGridPage`/`HybridPage` era un snapshot congelado
+al abrir la ficha (no reaccionaba a ediciones posteriores). Pasó a
+reconstruirse en manejadores de evento (`onChangeSummary`, que ya dispara en
+cada edición) -- nunca en un efecto ni durante el render, porque
+`gridRef.current` es un handle imperativo y el linter de este repo
+(`eslint-plugin-react-hooks` v7) rechaza leer un ref durante el render
+(`react-hooks/refs`) y llamar `setState` síncronamente dentro de un efecto
+(`react-hooks/set-state-in-effect`) -- la misma regla que ya forzó un patrón
+equivalente en `AuthContext.tsx`.
+
+#### Fondo de imágenes
+
+Backend sin ninguna librería de imágenes instalada -- se agregó Pillow (única
+dependencia nueva, mínima viable: sin ella no hay forma de tocar píxeles).
+`classify()`/`process()` puros, verificados contra imágenes sintéticas
+(alfa real, fondo uniforme, cuadrícula, complejo) y contra la imagen de
+referencia real de `26183.docx` (confirmó transparencia alfa genuina, no
+cuadrícula incrustada). Derivados cacheados por hash de contenido en
+`PRODUCT_IMAGE_DERIVED_DIR`, nunca en las carpetas de origen. Un derivado
+solo llega a la ficha real tras aprobación explícita.
+
+#### Exportar/editar en grilla
+
+`ProductResultActions` (envuelve `ExportPanel`) + "Editar resultados en
+grilla" en `ProductsListPage` y `SearchPage` (antes solo `ProductsListPage`
+tenía exportación, y ninguna tenía "editar en grilla"). `EditGridPage` con
+`?origen=workspace` reutiliza `workspace.resultados` sin repetir la
+búsqueda.
+
+#### Pruebas
+
+- **Backend:** 23 pruebas nuevas (`test_image_background.py`): núcleo
+  `classify`/`process` + 18 de API (original intacto, derivado fuera de las
+  carpetas de origen, reutilización sin reprocesar, invalidación al cambiar
+  el original, 404 hasta aprobar, rechazo de decisión desconocida, sin
+  exposición de ruta, exige administrador). Lista blanca de POST actualizada
+  con los 2 endpoints nuevos; `test_solo_los_post_no_destructivos_conocidos_existen`
+  sigue en verde.
+- **Frontend:** 412/412 (Vitest, 38 archivos) al cierre de esta fase. 26
+  pruebas nuevas de esta fase: `TechnicalSheetPreview` (+8),
+  `useGridEditState` (+1), `ProductResultActions` (+4, archivo nuevo),
+  `SearchPage` (+4), `ImageBackgroundComparator` (+9, archivo nuevo). El
+  resto (386) ya existía al abrir la sesión -- no verificado con una corrida
+  completa antes del primer cambio, así que esa cifra no se afirma como el
+  conteo exacto previo, solo como diferencia aritmética. `tsc --noEmit`
+  limpio, `eslint` sin errores (los 7 avisos `react-refresh` preexistentes
+  siguen igual).
+
+Detalle: `docs/TECHNICAL_SHEET_INLINE_EDITING.md`,
+`docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md`, `docs/GRID_EXPORT_ACTIONS.md`.
+
+---
+
+### FASE 4 — EXPORTACIÓN XLSX — 2026-08-25
+
+**Producción NO fue modificada.** La única escritura es en la base auxiliar de SQLite.
+
+`POST /api/exports/products/xlsx` genera un `.xlsx` **nuevo** (openpyxl, en memoria) con las 90 columnas `A:CL`, tres hojas (`PRODUCTOS`, `INSTRUCCIONES`, `GTG_METADATA`), tabla con filtros, fila congelada, Modelo/SKU como texto y CI:CL en morado, bloqueadas. `GET /api/exports` da el historial sin el archivo. Ambos bajo `require_admin` + límite de tasa (10 / 5 min).
+
+**El cliente envía QUÉ, nunca los DATOS.** `identificadores` son referencias que el servidor busca en el libro real; un Modelo inexistente es **404 con la lista**, no una exportación parcial. Superar los 500 (`MAX_BULK_SEARCH_ITEMS`, el mismo de la búsqueda masiva) es rechazo explícito con las dos cifras — nunca «las primeras 500 de 7.622».
+
+#### Tres defectos encontrados al probarlo, no leyendo el código
+
+| Qué | Por qué importaba |
+|---|---|
+| **openpyxl convierte `"=1+1"` en FÓRMULA** (medido: sale `<f>1+1</f>`) | Un Modelo o una descripción que empiece por `=` metería una fórmula en un archivo que no puede llevar ninguna — y `=cmd\|calc` es el vector clásico. Todas las celdas pasan ahora por `_texto()`, que fuerza `data_type="s"`, y `_verificar_paquete()` inspecciona los **bytes** de salida exigiendo cero `<f>` |
+| **Se exportaban 93 columnas, tres sin nombre** | `column_map.headers` sale de la fila 1 de la HOJA, cuya dimensión llega hasta **CO**; la tabla `data` termina en CL. `encabezados_de_tabla()` corta por la última columna que `column_mapping` reconoce, no por la letra escrita a mano |
+| **La firma no verificaba nunca** | Una celda vacía vuelve de openpyxl como `None`, no `""`: se firmaba `workspace_id: ""` y se leía `None`. Además los enteros volvían como cadenas. El manifiesto es ahora **todo texto**, y `leer_manifiesto()` vive junto a `_hoja_metadata()` para que las dos mitades del viaje no puedan discrepar |
+
+#### Firma y registro
+
+HMAC-SHA256 versionado (`v1:<hex>`), `compare_digest`, secreto **propio** (`EXPORT_SIGNING_SECRET`, no `SESSION_SECRET`: rotar el de sesión cierra sesiones, rotar este solo deja archivos `NO_VERIFICADO`). **La firma no autoriza nada**: la autoridad es la tabla `exports`, y un `export_id` inventado no existe en ella.
+
+`exports` + `export_rows` en SQLite. `DOWNLOADED` **no existe** como estado: el servidor no puede saber si el navegador guardó el archivo, y un estado que se adivina es peor que no tenerlo. Las vencidas se marcan `EXPIRED` al leer el listado, y no se borran.
+
+`export_rows.valores_json` guarda los valores exportados de las columnas **editables no vacías** — la decisión del usuario sobre la tensión §28/§34. Sin ellos la comparación de tres vías no existiría: el valor original no se reconstruye desde una huella ni se lee del archivo, porque el archivo es justo lo que el usuario editó. El archivo generado **no** se guarda en SQLite.
+
+#### Interfaz
+
+Casillas en el listado (tabla y tarjetas de celular) conectadas a la selección del **workspace**, así que sobreviven a abrir un producto y volver. `ExportPanel` con las dos acciones; «todos los encontrados» usa `total_items` del filtro, no los 25 de la página. El límite se comprueba también en el navegador, pero solo para evitar un viaje inútil: la barrera real es del servidor. Un doble clic no genera dos exportaciones.
+
+#### Pruebas
+
+- **Backend: 37/37** en `test_export_xlsx.py`, con Excel/ZK reales en solo lectura y base auxiliar aislada en `tmp_path` (fixture `export_client` nueva). **109/109** en las guardas de esquema y seguridad tras declarar el endpoint en la lista blanca de POST; `test_no_existe_ningun_endpoint_que_reemplace_produccion` sigue en verde.
+- **Frontend: 358/358** (10 nuevas en `ExportPanel.test.tsx`). `tsc` limpio, `lint` 0 errores.
+- Se **retiró** una prueba de integración de «restaurar celda» que pasaba aislada y fallaba en la corrida completa: dependía de `editCellWithRetry`, cuya inestabilidad en jsdom ya documenta ese archivo, y duplicaba cobertura que `useGridEditState.test.ts` da de forma determinista. Se dejó escrito el motivo en su lugar.
+
+Detalle: `docs/PRODUCT_XLSX_EXPORT.md`, `docs/XLSX_EXPORT_SECURITY.md`.
+
+---
+
+### CONDICIONES DE ACEPTACIÓN DE LA FASE 1 + FASES 2-3 — 2026-08-25
+
+**Producción NO fue modificada.** Todo lo de esta sesión es de solo lectura sobre el XLSM y ZK.
+
+#### Las siete condiciones
+
+| # | Condición | Estado |
+|---|---|---|
+| 1 | Registrar el SHA-256 completo del XLSM | ✔ «BASE PRODUCTIVA VIGENTE», abajo |
+| 2 | Registrar ZK, tamaño, mtime, operaciones, Modelo `SF-AERO 520 BK`, SKU `28028` | ✔ ídem |
+| 3 | `B9C843FF…D722C29F` como base productiva vigente en `ESTADO_PROYECTO.md` y `CLAUDE.md` | ✔ |
+| 4 | `E48E12A1…` solo como punto histórico | ✔ las 9 referencias restantes son históricas; la fila que decía «hash productivo vigente» está marcada **SUPERADO**; `aplicar_candidata_a_produccion.py` lleva un aviso de «ya ejecutado, inerte» |
+| 5 | `test_xlsm_xml_writer_calcchain.py` con fixture XLSM sintética | ✔ **8/8**, y ya no lee `settings.EXCEL_PATH` |
+| 6 | No reintroducir fórmulas en producción | ✔ nada de esta fase escribe en el XLSM |
+| 7 | No modificar XLSM ni ZK | ✔ hashes idénticos al inicio y al final |
+
+#### Condición 5: dos defectos REALES de producción que salieron al independizar la prueba
+
+La fixture ahora construye el libro que la prueba necesita (`tests/synthetic_workbook.py`: 90 encabezados A:CL, tabla `data`, fórmulas en CJ/CK/CL con un grupo COMPARTIDO maestro+seguidoras, y `calcChain.xml` coherente). Al ejecutarla contra un paquete generado por openpyxl —y no contra el libro real— afloraron dos fallos que llevaban tiempo latentes:
+
+| Defecto | Dónde | Efecto |
+|---|---|---|
+| Destino OPC **absoluto** (`/xl/worksheets/sheet1.xml`) mal normalizado: se quitaba la barra pero se anteponía `xl/` igual, dando `xl/xl/worksheets/sheet1.xml` | `app/utils/calc_chain.py::_sheet_parts` | `audit()` marcaba **las 60 entradas** como `HOJA_NO_PRESENTE_EN_EL_PAQUETE` → `consistent=False` → `temp_verification` habría **rechazado un guardado legítimo** |
+| Declaración XML tratada como obligatoria: `data[data.find(b"?>") + 2:]` con `find` = −1 corta en `data[1:]` y se come el `<` | `app/utils/xlsx_package.py::incompatibilidades_de_forma` | Falso positivo «la raiz debe empezar por `<Relationships`» contra un paquete válido; el escritor **rechazaba su propia salida** |
+| Misma clase de error, hermana sin arreglar | `xlsm_xml_writer.py::resolve_table_path_for_sheet` | Devolvía `/xl/tables/table1.xml` con barra inicial: ninguna entrada de un ZIP se llama así |
+
+Los tres son del **lado seguro** (rechazan en vez de corromper), pero los tres habrían bloqueado trabajo legítimo. Ninguno afectaba al libro productivo porque este usa la forma relativa y sí lleva declaración XML. Cada uno tiene ahora su prueba de regresión dedicada.
+
+Efecto colateral: las 8 pruebas de calcChain bajaron de **~40 s a 1,9 s** (ya no copian 2,4 MB por el recurso SMB en cada caso).
+
+#### §50 — Inventario de Git
+
+Rama `master`, `HEAD` `5700c0c`. Sin commits, sin cambio de rama, sin `reset`, sin `stash`, sin descartes.
+
+`.gitignore` ya cubría `.env`, secretos, Excel productivos, SQLite, `backups/`, `temp/`, `logs/`, `locks/`, `reports/`, cachés del dashboard y credenciales. **Un hallazgo:** `24928.pdf` estaba en la raíz sin rastrear **y sin ignorar** — un `git add .` lo habría commiteado, y `24928` es un SKU real del catálogo. Añadido `*.pdf` (ningún PDF estaba versionado, así que el patrón no saca nada del historial). Revisados también `.env.example` y `frontend/.env.production`: sin secretos, sin rutas UNC, sin hostname del tailnet.
+
+Separación de cambios: **7 archivos nuevos** de esta actualización (`pending_flags.py`, `synthetic_workbook.py`, `test_pending_flags.py`, `test_pending_filters_api.py`, `productFilters.ts`, `productFilters.test.ts`, `DASHBOARD_PENDING_FILTERS.md`) más `useRangeSelection.test.ts` y `EXCEL_GRID_ADVANCED_INTERACTIONS.md`; **22 modificados**; y **79 cambios previos sin commitear** de las fases de conciliación, calcChain, vínculos externos y migración global, que esta sesión no tocó.
+
+#### FASE 2 — workspace persistente (lo que faltaba)
+
+`searchWorkspace.ts` ya conservaba texto, tipo, resultados, scroll, producto activo, cambios locales y revisados. Se añadió lo que de verdad faltaba: **`workspaceId`** (para que una exportación futura se pida por referencia y el backend reconstruya el conjunto autorizado, en vez de confiar en la lista que envíe el navegador) y **`seleccion`** (Modelos marcados, que debe sobrevivir a abrir un producto y volver). Esquema `1 → 2`; `SCHEMA_VERSION` pasa a exportarse porque dos pruebas tenían el literal `1` incrustado y se rompieron al subirlo.
+
+**Los filtros, el orden y la agrupación de origen NO se copiaron al store, a propósito:** viven en la URL, que ya da recarga, gesto Atrás y enlace compartible. Duplicarlos habría creado la segunda fuente de verdad que esta misma actualización acaba de eliminar del dashboard.
+
+La **interfaz** de selección (casillas) llega en la FASE 4, junto a los botones de exportación que la consumen: casillas sin exportación serían interfaz muerta.
+
+#### FASE 3 — grilla
+
+Ya existía casi todo el «Nivel 2». Lo añadido: **`Ctrl+A` con alcance explícito** (1ª = filas mostradas × columnas visibles; 2ª = aviso con cuántas filas oculta el filtro y cuántas columnas están ocultas — nunca selecciona lo oculto, porque no debe poderse borrar lo que no se ve), **`Escape`** (sin robárselo al editor de celda), **indicador de rango** con `aria-live`, **clic en encabezado = seleccionar columna** (`columnHeaderClicked`, evento **público de Community**), **«Aplicar valor a selección»** (una sola operación de deshacer; se salta calculadas y Modelo/SKU vacíos) y **«Restaurar celda» / «Restaurar fila»** (la lógica ya existía en `useGridEditState`; solo faltaba interfaz).
+
+**Defecto encontrado al probarlo:** el reseteo del contador de `Ctrl+A` se disparaba con el `keydown` de la propia tecla `Control`, así que la segunda pulsación nunca se detectaba. Los modificadores ya no cuentan como «otra tecla». Solo aparece en un navegador o en una prueba de integración.
+
+**No se reimplementaron** `F2`, `Home`, `End`, `Ctrl+Home`, `Ctrl+End`, `Re Pág` ni `Av Pág`: son navegación nativa de AG Grid Community. Se verifican en Playwright (navegador real), no en Vitest — la propia suite ya documenta que AG Grid necesita eventos de teclado reales y en jsdom esas comprobaciones son inestables.
+
+Sigue sin instalarse Enterprise, sin trial y sin usar ninguna función de pago.
+
+#### Pruebas
+
+- **Frontend Vitest: 349/349.** Nuevas: `useRangeSelection.test.ts` (12), `ProductExcelGrid.test.tsx` (+6), `searchWorkspace.test.ts` (+9), `productFilters.test.ts` (15), `DashboardPage.test.tsx` (+6). `tsc --noEmit` limpio; `lint` 0 errores (7 avisos `react-refresh` preexistentes).
+- **Backend:** `test_xlsm_xml_writer_calcchain.py` 8/8, `test_calc_chain.py` + `test_xlsx_package.py` 42/42, `test_xlsm_xml_writer.py` + calcChain 38/38, filtros de pendientes 36/36.
+- `LoginFlow.test.tsx` sigue siendo *flaky* (falla en corrida completa, pasa aislado y en la siguiente corrida completa). Documentado desde 2026-08-25; ajeno a estas fases.
+
+Detalle: `docs/DASHBOARD_PENDING_FILTERS.md`, `docs/EXCEL_GRID_ADVANCED_INTERACTIONS.md`.
+
+---
+
+### BASE PRODUCTIVA VIGENTE — registro canónico (2026-08-25)
+
+**Este es el hash de referencia. `E48E12A1…1BC1D7C8` queda como punto HISTÓRICO
+posterior a la migración global CJ/CK/CL, y no debe volver a usarse como valor
+esperado actual.**
+
+| Concepto | Valor |
+|---|---|
+| **XLSM · SHA-256** | `B9C843FFA1F39C1E9BD3C5FC38963B4F822CED7D116D30C26F2FFA93D722C29F` |
+| XLSM · tamaño | 2.444.717 bytes |
+| XLSM · mtime | 2026-08-25 14:06:46 |
+| **ZK · SHA-256** | `3AECCC5C5B8FEBCD831F3DDA71403C2D7560E4D79280B4F9EB0CE21E2C436776` |
+| ZK · tamaño | 1.734.005 bytes |
+| ZK · mtime | 2026-08-22 13:32:57 (sin cambios desde entonces) |
+| Disponibilidad | libre — abre con `share=None`; nadie lo tiene abierto sin compartir |
+| Operación pendiente | ninguna |
+| Conciliación pendiente | ninguna (la única registrada, `1cf135e5…`, quedó `RECONCILED` el 2026-08-24) |
+| Bloqueo de mantenimiento | ninguno (`f3317060…` = `MAINTENANCE_RELEASED`) |
+| Estructura | 17 entradas ZIP · 1 hoja `BD_PRODUCTOS` · tabla `data` `A1:CL7623` · 90 columnas · 7.622 productos |
+| Invariantes | sin `calcChain` · sin `externalLinks` · 0 fórmulas en la hoja · 0 `calculatedColumnFormula` · VBA presente |
+
+#### Las tres operaciones productivas que explican el hash
+
+| # | `operation_id` | Hora | Modo | `source_hash_before` → `source_hash_after` | Tamaño resultante |
+|---|---|---|---|---|---|
+| 1 | `49f509c37cb24791a35def13788c7798` | 12:58:44 | `GLOBAL_CALCULATED_COLUMNS_MIGRATION` | `17720BEC…2A7299` → `E48E12A1…1BC1D7C8` | 2.444.656 B |
+| 2 | `f6206abede8f401688c3247fac5abe9f` | 14:04:45 | `EDIT` | `E48E12A1…1BC1D7C8` → `12F32A2A17DAF8F9BC507CBA7913460B26A72075EC91D2E63EA6BD820834809E` | 2.444.668 B |
+| 3 | `a42f9a04c46d47f1b88ce50fb413adb4` | 14:06:36 | `EDIT` | `12F32A2A…0834809E` → **`B9C843FF…D722C29F`** | 2.444.717 B |
+
+Las tres `COMPLETED`, usuario `JOLARTE`, `replacement_performed=1`, `rollback_performed=0`, `error=NULL`.
+Cada `source_hash_before` coincide exactamente con el `source_hash_after` de la anterior: la cadena no tiene huecos.
+
+#### El producto editado
+
+| Campo | Valor |
+|---|---|
+| **Modelo** | `SF-AERO 520 BK` |
+| **SKU** | `28028` |
+| Fila en `BD_PRODUCTOS` | 7584 |
+| Operación 2 · columna `U` (`Valor4`) | `"Liso Brillante"` → `"Burbuja"` |
+| Operación 3 · columna `C` (`Descripción Corta`) | `"PORTA EQUIPAJE 176X80X44CM NEGRO BRILLANTE MD-9012"` → `"PORTA EQUIPAJE 176X80X44CM NEGRO BURBUJA MD-9012"` |
+
+Una celda por operación (`celdas_modificadas=1`, `celdas_borradas=0`, `altas=0`, `actualizaciones=1`).
+
+#### Respaldos que sostienen la cadena, verificados por hash
+
+| Respaldo | SHA-256 | Tamaño |
+|---|---|---|
+| `backups/migracion_cjckcl_20260825_125846/Información de datos técnicos.xlsm` | `17720BEC…2A7299` | 3.624.655 B |
+| `backups/Información de datos técnicos_backup_20260825_140447_858607.xlsm` | `E48E12A1…1BC1D7C8` | 2.444.656 B |
+| `backups/Información de datos técnicos_backup_20260825_140639_009191.xlsm` | `12F32A2A…0834809E` | 2.444.668 B |
+
+Cualquier estado anterior es recuperable con el mismo mecanismo a la inversa.
+
+---
+
+### FASE 1: FILTROS REALES DEL DASHBOARD Y PENDIENTES POR AGRUPACIÓN — 2026-08-25
+
+**Producción NO fue modificada por esta fase.** Todo lo implementado es de solo lectura: ni un endpoint nuevo escribe en el XLSM, en ZK ni en el pipeline de guardado.
+
+#### Verificación inicial: el hash documentado ya no era el vigente, y estaba bien
+
+Al arrancar la sesión, el XLSM productivo **no coincidía** con `E48E12A115880AAE37C171AF21EE43B63E423B1886E4F92450F167CF1BC1D7C8`. Se aplicó la regla: detenerse, no restaurar, no tocar código de escritura, y demostrar la causa antes de afirmar nada.
+
+| | Documentado | Real al iniciar |
+|---|---|---|
+| XLSM | `E48E12A1…1BC1D7C8` · 2.444.656 B | **`B9C843FFA1F39C1E9BD3C5FC38963B4F822CED7D116D30C26F2FFA93D722C29F`** · 2.444.717 B · mtime `14:06:46` |
+| ZK | `3AECCC5C…C436776` | `3AECCC5C…C436776` ✔ |
+
+**No había anomalía.** La cadena, reconstruida del historial en SQLite, está completa y cada eslabón encaja:
+
+```
+17720BEC…2A7299  (pre-migración, 3.624.655 B, respaldado y verificado)
+  └─ 49f509c3  12:58  GLOBAL_CALCULATED_COLUMNS_MIGRATION  → E48E12A1…1BC1D7C8  (2.444.656 B)
+      └─ f6206abe  14:04  EDIT  fila 7584 col U (Valor4)     → 12F32A2A…0834809E  (2.444.668 B)
+          └─ a42f9a04  14:06  EDIT  fila 7584 col C (Descr.)  → B9C843FF…D722C29F  (2.444.717 B)
+```
+
+Dos ediciones ordinarias de `JOLARTE` sobre `SF-AERO 520 BK / 28028`: «Liso Brillante» → «Burbuja» en `Valor4`, y la Descripción Corta en consecuencia. Ambas con el pipeline íntegro (`PREVIEW_CREATED → PREVIEW_VALID → WAITING_FOR_LOCK → LOCK_ACQUIRED → BACKUP_CREATED → TEMP_CREATED → XML_WRITTEN → TEMP_VERIFIED → READY_TO_REPLACE → REPLACED → POST_VALIDATION_PASSED → COMPLETED`). Cada `source_hash_before` == el `source_hash_after` de la anterior; los dos respaldos existen en `backups/` y su hash lo confirma. Cero rollbacks, cero conciliaciones pendientes, ZK intacto, sin temporales residuales de esas operaciones.
+
+**Invariantes del libro, releídos del archivo real:** 17 entradas ZIP · sin `calcChain` · sin `externalLinks` · una sola hoja `BD_PRODUCTOS` · tabla `data` `A1:CL7623` con 90 columnas · **0 fórmulas en la hoja** · **0 `calculatedColumnFormula`** · VBA presente.
+
+**Conclusión, autorizada por el usuario:** lo desfasado era la documentación, no la producción. Se adopta `B9C843FF…D722C29F` como hash vigente. Lección incorporada a `CLAUDE.md`: *el hash productivo cambia con cada guardado normal y no es una constante del proyecto* — el del libro migrado duró 66 minutos. Verificar contra el historial, no contra un documento.
+
+#### El defecto corregido
+
+Las siete filas de «Pendientes por sección» enlazaban a `/productos` **sin parámetro**: pulsar «Pendientes de Medidas: 2.735» abría el catálogo completo. No faltaba maquinaria — `ProductsListPage` ya era dirigida por URL y las tarjetas de Errores/FT.WEB/VIGENTE sí llevaban filtro. Faltaban los predicados en el backend y el parámetro en siete enlaces.
+
+#### Qué se construyó
+
+**`backend/app/services/pending_flags.py`** — catálogo único de 20 banderas y `evaluar()`, función **pura sin E/S** que solo lee lo que ya calcularon `validation_service`, `avance_service` y las columnas CK/CL. La usan **los dos** lados: `dashboard_service` para contar y `listing_service` para filtrar. Por eso la cifra de una tarjeta y el total del listado al pulsarla son el mismo número *por construcción*, no porque una prueba los compare.
+
+- `GET /api/products?pendiente=…` — repetible; **OR** dentro del grupo, **AND** entre grupos. Id desconocido → **422** (`FILTRO_PENDIENTE_DESCONOCIDO`), nunca ignorado en silencio.
+- `GET /api/dashboard/filtros` — el catálogo (id, etiqueta, definición, severidad, grupo, alias).
+- `GET /api/dashboard/pendientes?agrupacion=marca|familia|subfamilia|linea` — objetivo B, derivado de la misma pasada canónica cacheada (coste de cálculo cero). **No** se metió en `/complete`: 687 grupos de subfamilia × 20 contadores son ~410 KB y desharían la optimización remota de 2026-08-06.
+- `DashboardSummary.pendientes` — catálogo completo id→conteo; los siete campos históricos se conservan como **copia**, no como segundo cálculo.
+- `ConjuntoDashboard.pendientes_por_grupo` + `_CACHE_VERSION` 4 → **5**. `coherente()` gana el invariante de partición: la suma de una bandera sobre los grupos debe dar la cifra global.
+- `frontend/src/utils/productFilters.ts` — único sitio que construye y lee la URL del listado. `PendingRow` **exige** el id del filtro: una fila sin filtro ya no es representable.
+- `buildUrl` de `api/client.ts` manda arrays como parámetro repetido (arreglado en el único punto por donde pasan todas las llamadas).
+- Chips editables, «Filtro activo», total encontrado, «Quitar todos», «← Volver al dashboard» (con `origen=dashboard`; nunca una URL de retorno externa).
+
+**Guarda deliberada:** los subtipos de Campo/Valor existen como filtro pero llevan `grupo="campo_valor"` y **no** vuelven al dashboard como fila — la unificación de 2026-08-13 los retiró porque contaban dos veces el mismo producto. Hay una prueba dedicada que lo impide.
+
+#### Pruebas
+
+- **Backend: 1.116 aprobadas / 2 omitidas / 0 fallidas.** 36 nuevas (`test_pending_flags.py` 14, `test_pending_filters_api.py` 22).
+- **Frontend Vitest: 320/320.** 21 nuevas (`productFilters.test.ts` 15, `DashboardPage.test.tsx` 6). `tsc --noEmit` limpio; `lint` 0 errores (7 avisos `react-refresh` preexistentes).
+- **Contra datos reales** (`temp/suite_local/`, 7.622 productos): las 20 banderas cuadran entre resumen, agrupaciones y listado; OR/AND se comportan como se documenta; los cuatro ejes responden.
+- Se corrigió `test_sin_diferencia_numerica_con_la_implementacion_anterior` **sin relajarlo**: el oráculo sigue comparando el resumen entero, y el campo nuevo se comprueba aparte contra sus mismas cifras.
+
+#### Hallazgo abierto, ajeno a esta fase
+
+Los **7 errores** de `test_xlsm_xml_writer_calcchain.py` son anteriores a esta fase: su fixture exige que el libro productivo tenga celdas con fórmula, y **la migración del 2026-08-25 lo dejó con cero**. El archivo es del 2026-08-24, escrito contra el libro anterior. Necesita una fixture que sintetice un libro con fórmulas en vez de exigírselo al real. No se arregló aquí para no mezclar dos asuntos.
+
+#### Pendiente de este encargo (fases 2-4, no iniciadas)
+
+Grilla tipo Excel (`Ctrl+A`, `Escape`, indicador de rango, selección de columna por encabezado, «Aplicar valor a selección», restaurar celda/fila), exportación XLSX y reimportación híbrida con comparación a tres vías. Decisión ya tomada para la fase 4: se **guardarán los valores exportados** (solo columnas editables, solo celdas no vacías, con caducidad) — es el único modo de que la comparación a tres vías sea real y de poder mostrar «exportado original» en la auditoría.
+
+Detalle: `docs/DASHBOARD_PENDING_FILTERS.md`.
+
+---
+
+### MIGRACIÓN CJ/CK/CL APLICADA A PRODUCCIÓN — 2026-08-25 12:58 (FASE 2, COMPLETED)
+
+**El libro productivo está migrado.** Autorizado explícitamente por el usuario tras validar la candidata 2 en Microsoft Excel.
+
+| Concepto | Valor |
+|---|---|
+| `operation_id` | `49f509c37cb24791a35def13788c7798` |
+| Estado | **`COMPLETED`** · eventos `MANUAL_VALIDATION_APPROVED → BACKUP_CREATED → REPLACED → POST_VALIDATION_PASSED → COMPLETED` |
+| Hash productivo **anterior** | `17720BECB3CC270DDE1F6CACA96DFBD143229ED6F64256A5476992D0D12A7299` (3.624.655 B) |
+| **Hash productivo tras esta migración** | `E48E12A115880AAE37C171AF21EE43B63E423B1886E4F92450F167CF1BC1D7C8` (2.444.656 B) — **SUPERADO el mismo día a las 14:06.** Punto histórico, ya no es el valor esperado: ver «BASE PRODUCTIVA VIGENTE» al inicio |
+| ZK | `3AECCC5C5B8FEBCD831F3DDA71403C2D7560E4D79280B4F9EB0CE21E2C436776` — **no se tocó** |
+| Respaldo verificado | `backups/migracion_cjckcl_20260825_125846/` — libro completo, hash idéntico al estado anterior |
+| Ruta usada | `backend/scripts/aplicar_candidata_a_produccion.py --confirmar CONFIRMAR` |
+
+**Salvaguardas ejecutadas, en orden:** hash del origen == el auditado · hash de la candidata == la validada · sin bloqueos del proyecto · **disponibilidad comprobada en tres puntos** (inicio, antes del temporal, antes del reemplazo) · respaldo verificado por hash *antes* de tocar nada · temporal en el MISMO recurso SMB (para que `os.replace` sea un rename intra-volumen, atómico) · reemplazo · verificación posterior · registro en el historial.
+
+**Verificación posterior, releída desde la red (no de la salida del script):** hash coincide con la candidata · ZIP válido sin entradas corruptas · VBA presente · tabla `data` `A1:CL7623` · **cero fórmulas en la hoja** · **cero vínculos externos y cero huérfanos** · sin referencias colgantes · el backend lee **7.622 productos con los dos índices completos (7.622/7.622)** · sin temporales residuales en el recurso.
+
+**Qué cambió en el libro:** las 22.555 fórmulas de CJ/CK/CL son ahora valores; 2.818 celdas cambiaron de contenido (2.785 `MEJORA_REDACCION`, 15 `MEJORA_REGLA_MAS_ESTRICTA`, 15 `CONSECUENCIA_DEL_NUEVO_AVANCE`, 3 `DATO_DESACTUALIZADO_VS_FUENTE`); desaparecieron los **dos vínculos externos** y las **tres `calculatedColumnFormula`** que reinyectaban la fórmula heredada en cada fila nueva. CI (`Nº ORDEN`), VBA, estilos, `sharedStrings` y el resto de columnas, idénticos.
+
+**Para revertir:** el respaldo es un libro completo y verificado; se restaura con el mismo mecanismo a la inversa (copiar al temporal del recurso SMB y `os.replace`), comprobando después que el hash vuelve a `17720BEC…2A7299`.
+
+**Sigue sin existir endpoint ni botón productivo.** `test_no_existe_ningun_endpoint_que_reemplace_produccion` sigue en verde: la ruta creada es un script de consola que exige la palabra exacta `CONFIRMAR`, no una ruta de la API. La interfaz no ofrece commit productivo.
+
+**Estado del servicio al cerrar:** backend en `127.0.0.1:8000` respondiendo, Tailscale Funnel encendido publicando `https://desktop-qsrknno.tail7a3fb3.ts.net`, ya sirviendo el libro migrado. El Funnel llevaba encendido desde el arranque del equipo (08:12), no lo encendió esta sesión.
+
+---
+
+### CANDIDATA 2 SIN VÍNCULOS EXTERNOS — 2026-08-25 (validación manual APROBADA)
+
+**Producción NO fue modificada.** Hashes idénticos al inicio y al final: XLSM `17720BECB3CC270DDE1F6CACA96DFBD143229ED6F64256A5476992D0D12A7299`, ZK `3AECCC5C5B8FEBCD831F3DDA71403C2D7560E4D79280B4F9EB0CE21E2C436776`. La operación `8ae16752a9394df2aec88aa5e1c75007` **sigue en `READY_FOR_MANUAL_VALIDATION`**: no se escribió en SQLite. La candidata 1 se conserva íntegra como evidencia.
+
+**Qué pasó.** La candidata 1 pasó todas sus comprobaciones automáticas y **fue rechazada al abrirla en Excel**: «Modificar vínculos → Error: no se ha encontrado el origen», apuntando a una ruta local inexistente que es la UNC del servidor **sin las dos barras iniciales**. La verificación no falló por descuido: medía "cero fórmulas en CJ:CL", y el aviso de Excel no depende de que una celda use el vínculo sino de que el paquete lo **declare**. El vínculo venía **byte a byte del XLSM productivo**; la migración no lo introdujo.
+
+**Auditoría de dependencias externas.** Dos vínculos: `[1]` → `LISTA DE PRECIOS 25-01-27.xlsx` (carpeta de descargas de otro equipo, no existe aquí), usado **solo** por el nombre definido `Tabla1`; `[2]` → `ZK_ORDENAMIENTO.xlsx`, usado en el productivo por 7.559 celdas de CK y, en la candidata 1, **solo** por la `<calculatedColumnFormula>` de la columna `VIGENTE` de `xl/tables/table1.xml`. Barrido de celdas (con `iter_cells`), tablas, nombres definidos, validaciones, formatos condicionales, `Override`s, relaciones y **VBA descomprimido con `oletools`** (10 módulos): sin más usos. El paquete no tiene conexiones, queryTables, dinámicas, dibujos ni gráficos.
+
+**Hallazgo mayor que el aviso.** Las **tres** columnas conservaban su `<calculatedColumnFormula>` en la definición de la tabla — la fórmula que Excel reescribe al agregar una fila. La migración a valores **no era duradera**: la primera fila nueva habría reinyectado la fórmula heredada en CJ/CK/CL y reactivado el `VLOOKUP` al vínculo roto.
+
+**Regla aplicada, sin excepción.** Ambos vínculos se clasificaron `EXTERNAL_LINK_PARTIALLY_REFERENCED`, así que **no se eliminaron directamente**: primero se quitaron sus referencias (las 3 fórmulas de columna calculada y el nombre `Tabla1`), se **volvió a auditar** — `OBSOLETE_AFTER_MIGRATION` — y solo entonces se eliminaron, uno por uno, del índice mayor al menor. `build_package_without_link` solo acepta obsoletos; se **eliminó** el parámetro `permitir_parcial` que ampliaba lo aceptado, y una prueba inspecciona firma y cuerpo para que no vuelva.
+
+**`Tabla1` era obsoleto y seguro:** 0 usos en las 7.622 filas × 90 columnas, 0 en la tabla, 0 en otros nombres, 0 en validaciones y formatos, 0 en VBA, y el backend no usa nombres definidos (resuelve por relación y encabezado). Además ya estaba roto — apunta a un rango de un archivo inexistente — y es local al libro, así que no puede afectar a ZK ni a ningún otro archivo.
+
+**Candidata 2** — `GTG_BIDATA_CJ_CK_CL_MIGRADO_VALIDACION_2_SIN_VINCULOS_20260825_085048.xlsm`, 2.444.656 bytes, SHA-256 `E48E12A115880AAE37C171AF21EE43B63E423B1886E4F92450F167CF1BC1D7C8`. Generada **a partir de la candidata 1**, no repitiendo la migración. 21 entradas → 17: se eliminaron los dos `externalLinkN.xml` y sus `.rels`; se modificaron `workbook.xml`, `workbook.xml.rels`, `[Content_Types].xml` y `table1.xml`. **13 de las 17 entradas comunes son byte a byte idénticas**, incluida `xl/worksheets/sheet1.xml` — es decir CJ/CK/CL/CI y todos los datos son exactamente los ya auditados. Todo por corte de bytes; sin `openpyxl.save()`, sin Excel, sin COM.
+
+**Verificación automática: 48 comprobaciones, 47 en verde y 1 en rojo esperada.** Cero vínculos, cero huérfanos, cero referencias colgantes, forma OPC válida, cero rastros de `ZK_ORDENAMIENTO`/`TOTAL_ZK`/`VLOOKUP`/`[1]`/`[2]`, cero fórmulas en la hoja y cero `calculatedColumnFormula`, tabla `A1:CL7623` con sus 90 columnas, CI y CJ/CK/CL idénticas celda por celda a la candidata 1, `BY4060` correcto, `data_only` True==False, VBA idéntico, y el backend aislado lee 7.622 productos con los dos índices completos. El único `FAIL`, `componentes_protegidos_preservados`, es **esperado**: `temp_verification_service` protege `xl/externalLinks/` a propósito y esa comprobación **no se debilitó** — el script exige que la única diferencia crítica sean exactamente esas partes.
+
+**VALIDACIÓN MANUAL EN EXCEL: APROBADA (2026-08-25).** Sin aviso de reparación, sin ventana «Modificar vínculos», sin solicitud de actualizar vínculos; CJ/CK/CL sin fórmulas, CI intacta, tabla `data` `A1:CL7623`, `BY4060` correcto, filas representativas correctas, VBA presente, sin `#REF!` ni `#N/A`, ninguna función visible afectada. Cerrada sin guardar.
+
+**Código nuevo:** `backend/app/services/external_links_service.py`, `backend/tests/test_external_links_service.py` (**25 pruebas**) y `backend/scripts/generar_candidata_sin_vinculos.py`. No se modificó ningún archivo de producción existente.
+
+**La fase 2 sigue sin implementar** y requiere autorización explícita. Si se autoriza, el paquete a aplicar es el de la **candidata 2**: aplicar el de la 1 dejaría el aviso de vínculos y una migración reversible por la primera fila nueva.
+
+Detalle: `docs/EXTERNAL_LINKS_REMOVAL.md`.
+
+#### Pruebas de esta sesión (2026-08-25)
+
+**Suite completa de backend: 1.087 aprobadas / 0 fallidas / 0 errores / 2 omitidas.** Es la cifra que faltaba desde el checkpoint del 2026-08-24, donde la corrida se canceló sin resumen. Ejecutada contra las copias LOCALES hash-verificadas de `temp/suite_local/` (procedimiento de `PLAN_PRUEBAS.md` §32) y **en 7 lotes secuenciales**: cinco intentos de corridas largas se cortaron solos en este equipo, sin patrón de duración, y por lotes cada resultado queda guardado antes de pasar al siguiente.
+
+**Los 28 fallos y 7 errores de la línea base contra HEAD están resueltos, sin tocar una sola línea de código de producción.** Seis causas raíz, todas de infraestructura de pruebas que se quedó atrás cuando la aplicación avanzó:
+
+1. **Cinco fixtures anteriores a la barrera de dispositivos (2026-08-13) que nunca la declararon** — `history_client`, `ad_client`, `image_client` y los dos logins reales de `test_remote_security`: todo respondía 403. La de imágenes es la más instructiva: funcionaba *por casualidad*, porque `dependency_overrides` es GLOBAL y bastaba con que cualquier archivo anterior del mismo proceso hubiera usado la fixture `client` (que la deja puesta y no la retira). Al ejecutar por lotes ese archivo anterior ya no existía y las 10 pruebas fallaban. Ahora ninguna depende del orden.
+2. **Un `NameError` real** en el teardown de `history_client` (`previous_device` nunca se definía), más un `else` que retiraba la dependencia equivocada.
+3. **Dos guardas de seguridad con listas desactualizadas** (`test_api.py`). No se aflojaron: `PATCH /api/devices/{id}` se declara como excepción **por ruta y método** (escribe solo en SQLite auxiliar, exige `require_device_admin`), y los 2 POST de migración global se añadieron con su justificación. La garantía dura sigue en otro sitio: `test_no_existe_ningun_endpoint_que_reemplace_produccion`.
+4. **Dos guardas que contaban archivos Excel en la raíz** en vez de nombrarlos. Hay 3 desde el 2026-08-19 (`ZK_ORDENAMIENTO_LOCAL_INVALIDO_20260819.xlsx`, evidencia conservada a propósito). Ahora se comparan por NOMBRE contra una lista compartida en `conftest.py`: más estricto, porque detecta un archivo nuevo aunque otro desaparezca.
+5. **Una ruta relativa** (`Path("ZK_ORDENAMIENTO.xlsx")`) que hacía depender 4 pruebas del directorio de trabajo: desde la raíz pasaban 29/29, desde `backend/` fallaban 4 con `ERROR_FUENTE`. Ahora es absoluta, derivada de `__file__`.
+
+**Playwright: PARCIAL, con el diagnóstico hecho.** No hay corrida completa; la última se cortó junto con el backend de pruebas. **Verificado en verde:** `dashboard` + `search` + `product-routing` (10 aprobadas, 0 fallos) y `history` aislado. **Falta confirmar:** los 3 specs de `global-migration.spec.ts` y todo el proyecto `mobile-390`.
+
+El síntoma que registraba el checkpoint anterior — «17 specs abortan en `loginFast`» — **no apuntaba a ninguna de sus causas**. Eran seis defectos encadenados, todos preexistentes:
+
+| # | Defecto | Origen |
+|---|---|---|
+| 1 | `globalSetup`/`globalTeardown` borraban el usuario E2E sin respetar la clave foránea de `devices` | dispositivos, 2026-08-13 |
+| 2 | `catch {}` mudo en el teardown, que ocultó el #1 y acumuló **17 dispositivos huérfanos** | ídem |
+| 3 | `loginFast` y `login()` hacían login de UN paso, imposible desde 2026-08-13 | ídem |
+| 4 | 4 selectores `getByRole('textbox')` sobre un `<input type="search">`, cuyo rol ARIA es `searchbox` | deriva de la UI |
+| 5 | 4 clics a un botón «Buscar» que desapareció al pasar la búsqueda a **filtrado en vivo** | fase de mejora de UX |
+| 6 | Indicador del dashboard renombrado a «Errores Campo/Valor», y censo `7571` congelado (hoy 7.622) | unificación 2026-08-13 |
+
+Corregidos los seis. El login E2E es ahora de dos pasos —crear la solicitud, aprobarla en la base auxiliar local, repetir el login—, el mismo flujo real que el backend cubre con `login_con_dispositivo_autorizado`; **no se omite autenticación**, y la barrera de dispositivo conserva sus pruebas dedicadas. El censo del dashboard se lee del backend en vez de congelarse, igual que hizo la fixture `total_productos`. Nota para el futuro: el total se renderiza con `toLocaleString('es')`, que hasta 9.999 no pone separador; pasado ese umbral la comparación deberá usar el mismo formato.
+
+**Para retomar Playwright** hace falta: ventana de mantenimiento (bajar el backend de 8000, levantar uno apuntando a `temp/suite_local/`), y ejecutar **spec por spec** por los cortes del entorno. Restaurar con `INICIAR_GTG_BIDATA_REMOTO.cmd`.
+
+**Archivos tocados en esta sesión** — código nuevo: `backend/app/services/external_links_service.py`, `backend/tests/test_external_links_service.py`, `backend/scripts/generar_candidata_sin_vinculos.py`, `frontend/e2e/limpiar-usuario-e2e.ts`. Infraestructura de pruebas corregida: `backend/tests/conftest.py`, `test_actualizar_data_api.py`, `test_api.py`, `test_audit_api.py`, `test_save_api.py`, `test_remote_security.py`, `test_xlsm_xml_writer.py`, `test_products_image_api.py`, `frontend/e2e/{global-setup,global-teardown,helpers,dashboard.spec,search.spec,product-routing.spec}.ts`. **Ningún archivo de producción modificado.**
+
+
+---
+
+### CHECKPOINT DE CIERRE — 2026-08-24 18:0x (apagado de DESKTOP-QSRKNNO)
+
+Estado congelado para retomar. **Producción NO fue modificada en ninguna parte de esta sesión.**
+
+| Concepto | Valor |
+|---|---|
+| `operation_id` principal | `8ae16752a9394df2aec88aa5e1c75007` |
+| **Estado actual** | **`READY_FOR_MANUAL_VALIDATION`** (inicio `17:31:36`, fin `17:33:00`) |
+| Operación secundaria | `a829fba5ed884a1a8baccb6a592d95f3` — `PLAN_CREATED`, corrida `--audit-only`, sin copia. Se conserva como evidencia; no requiere acción. |
+| Productos / cambian / sin cambio / bloqueadas | 7.622 / 7.559 / 63 / **0** |
+| **Ruta exacta de la copia candidata** | `C:\Users\Intel\Documents\BD_MEJORADA\temp\migracion_cjckcl\GTG_BIDATA_CJ_CK_CL_MIGRADO_VALIDACION_20260824_173207.xlsm` |
+| **SHA-256 de la copia** | `CE92488527EA1FCE1F9BED9BAFFCC1501F3139AA3415951DA15CBC7FB8DBE506` (3.521.341 B, mtime `2026-08-24 17:32:17`) |
+| **Hash vigente del XLSM productivo** | `17720BECB3CC270DDE1F6CACA96DFBD143229ED6F64256A5476992D0D12A7299` (3.624.655 B, mtime `2026-08-24 15:22:52` — **anterior a esta sesión**) |
+| **Hash vigente de ZK** | `3AECCC5C5B8FEBCD831F3DDA71403C2D7560E4D79280B4F9EB0CE21E2C436776` (1.734.005 B, mtime `2026-08-22 13:32:57`) |
+
+**Producción intacta, verificado por hash al cerrar:** ambos hashes coinciden exactamente con los del inicio de la sesión. Cero reemplazos, cero commits productivos, cero escrituras sobre el XLSM o ZK. La migración productiva de CJ:CL **no se ejecutó** y no existe código capaz de ejecutarla.
+
+**Pruebas FINALIZADAS:**
+- Backend, pruebas nuevas de esta fase: **43/43 en verde** (`test_global_migration_service.py` 31 + `test_global_migration_api.py` 12).
+- Frontend Vitest, suite completa: **299/299 en verde** (segunda corrida limpia; una corrida previa tuvo 1 fallo *flaky* en `LoginFlow.test.tsx`, ajeno a esta fase — pasa aislado y pasó en la corrida completa siguiente).
+- `tsc --noEmit`: limpio. `npm run lint`: **0 errores** (7 advertencias `react-refresh` preexistentes, ninguna en archivos nuevos).
+- Validación del backend contra la copia candidata con `Settings` aislada: 7.622 productos, encabezados idénticos al origen, SKU 24928 → `8100B-S/24`, Modelos con `/` resuelven, **CJ/CK/CL leídas == recalculadas en las 7.622 filas**, `data_only` True==False.
+
+**Pruebas PENDIENTES (no ejecutadas o sin resultado):**
+- **Suite completa de backend: SIN RESULTADO.** Se lanzó (`pytest -q`) y se **canceló** en este checkpoint tras ~50 min con la salida buffereada, sin llegar a producir el resumen. Queda pendiente reejecutarla y separar regresiones nuevas de los fallos preexistentes documentados contra HEAD (991 aprobadas / 28 fallidas / 7 errores / 2 omitidas). **No se debe afirmar que la suite completa esté verde.**
+- **Playwright: 17 specs fallaron, ninguno por una aserción propia.** Todos abortan en `loginFast` (`helpers.ts:54`), que no pudo obtener la sesión compartida de E2E. Se ejecutaron concurrentemente con la suite de pytest; la causa probable es contención o un `globalSetup` que no completó, no la interfaz. Falta diagnosticar y reejecutar en limpio.
+
+**VALIDACIÓN MANUAL EN MICROSOFT EXCEL: PENDIENTE.** Es el paso que desbloquea autorizar la fase 2. Instrucciones y filas concretas a revisar en `docs/GLOBAL_CJ_CK_CL_MANUAL_VALIDATION.md`.
+
+**Higiene del entorno al cerrar:**
+- Proceso de `pytest` detenido; **ningún proceso `python` en ejecución**.
+- **Nada escuchando en los puertos 8000 ni 5173**: los servidores que Playwright levantó (uvicorn + Vite) ya no están. No se detuvo ningún otro servicio.
+- **Sin locks activos de esta fase.** `lock_service.read_lock()` sobre el XLSM productivo devuelve `NINGUNO`; `check_blockers()` devuelve vacío. En `locks/` solo queda `1bffa90737e1d12c21c9a28e.stale.20260805_200617_192368.json`, evidencia preexistente del 2026-08-05. Correcto por diseño: `create_candidate` nunca adquiere el lock, porque no reemplaza nada.
+- **Tailscale Funnel: APAGADO.** `tailscale funnel status` y `serve status` muestran únicamente `https://desktop-qsrknno.tail7a3fb3.ts.net:5443 → http://localhost:5000`, marcado **`(tailnet only)`** — es un `serve` interno, no Funnel, y apunta al puerto 5000, que **no es GTG.BIDATA** (usa el 8000). No se tocó: pertenece a otro servicio.
+- **Evidencias conservadas, nada borrado**: la copia candidata, los dos directorios de reportes (`reports/global_calculated_columns_migration/8ae16752…` con sus 13 archivos y `…/a829fba5…`), manifiestos y el historial en SQLite quedan intactos.
+
+---
+
+**Migración global CJ/CK/CL — 2026-08-24, fase 1 de 2 (no consume número de Etapa).**
+
+Se implementó la conversión de AVANCE, VIGENTE y FT. WEB de fórmula heredada a valor calculado por GTG.BIDATA, para las 7.622 filas, y se generó una **copia candidata verificada**. **Producción no fue modificada:** el hash del XLSM al terminar es idéntico al del inicio (`17720BECB3CC…`), igual que el de ZK (`3AECCC5C5B8F…`). Operación `8ae16752a9394df2aec88aa5e1c75007`, estado final `READY_FOR_MANUAL_VALIDATION`.
+
+**Qué se encontró.** 22.555 fórmulas, **todas dentro de CJ:CL** — cero `<f>` en cualquier otra columna. 262 grupos de fórmula compartida, todos contenidos en una sola columna, ninguno cruzando la frontera del rango, ninguno huérfano. Los **7.622 Modelos resuelven en ZK** (7.422 VIGENTE + 200 DESCONTINUADO): cero no encontrados, cero ambiguos. **Cero filas bloqueadas.** La estructura real del libro es **una sola hoja** (`BD_PRODUCTOS`), no 9 — la migración a hoja única se cerró el 2026-08-07; tabla `data` `A1:CL7623`, 90 columnas, 21 entradas ZIP, `calcChain` ausente.
+
+**Qué cambia y por qué.** 2.818 celdas, ninguna por defecto del sistema: **2.785** de CJ son la misma sustancia con la redacción de la regla aprobada (`"Falta medidas, "` → `"Faltan medidas."`), **15** de CJ son productos que la fórmula legacy daba por completos porque solo miraba `Campo1`/`Valor1` mientras la regla revisa las 31 parejas, **15** de CL son la consecuencia directa de esas 15, y **3** de CK son valores cacheados que quedaron atrás respecto de ZK (`DESCONTINUADO` → `VIGENTE` en `TY817`, `JBA-M829`, `TAT11004`). Hallazgo lateral: **26 celdas de CJ ya eran valor puro pero con el texto legacy** — "ya migrada a valor" no implicaba "ya migrada a la regla nueva".
+
+**La copia candidata.** `GTG_BIDATA_CJ_CK_CL_MIGRADO_VALIDACION_20260824_173207.xlsm`, 3.521.341 bytes, SHA-256 `CE92488527EA1FCE1F9BED9BAFFCC1501F3139AA3415951DA15CBC7FB8DBE506`, en `temp/migracion_cjckcl/` (carpeta **local**, nunca la productiva). Se escribieron 22.861 celdas en 7.621 filas y se eliminaron las 22.555 fórmulas: el inventario posterior da `formulas_totales: 0` en **toda la hoja**. De las 21 entradas del paquete, **20 quedaron idénticas por CRC32** — solo cambió `xl/worksheets/sheet1.xml`. VBA, sharedStrings, estilos, la tabla, los externalLinks, printerSettings y customXml intactos. Comparación celda por celda contra el origen: **cero diferencias fuera de `CJ2:CL7623`**; `Nº ORDEN` idéntica en las 7.622 filas más el encabezado.
+
+**Verificación.** Automática: `passed=True`, 0 fallos (cero fórmulas en el rango, `calcChain` ausente sin referencias huérfanas, forma OPC válida, `data_only=True` == `data_only=False`, valores iguales al plan fila por fila). Del backend, con `Settings` aislada apuntando a la copia: 7.622 productos, encabezados idénticos al origen, SKU 24928 → `8100B-S/24`, Modelos con `/` resuelven, y **las CJ/CK/CL leídas coinciden con lo que recalculan los servicios en las 7.622 filas**. El dashboard lo confirma desde otro ángulo: en el origen lo almacenado y lo calculado divergen en 15 productos (`ft_web_actual_si` 4.870 vs `ft_web_propuesto_si` 4.855); en la candidata **coinciden exactamente**.
+
+**Defecto real corregido durante el desarrollo:** el inventario de fórmulas atravesaba las celdas autocontenidas — un patrón que salta de `<c …>` al siguiente `<f` no se detiene en una celda `<c r="CJ9" s="10"/>`, que no tiene `</c>`, y atribuía la fórmula de CK9 a CJ. Lo detectó `test_inventario_de_formulas_antes_de_migrar`. Es el mismo tropiezo que ya documentaba `calc_chain.iter_cells`. Corregido recorriendo celda por celda.
+
+**Rendimiento** (libro real sobre SMB): auditoría 9,6 s (15-17 s con ZK en frío), escritura + verificación 66 s. Reportes 7,2 MB, de los cuales 7,0 MB son `audit_rows.json` (una entrada por producto).
+
+**Pendiente: validación manual en Microsoft Excel** — pasos en `docs/GLOBAL_CJ_CK_CL_MANUAL_VALIDATION.md`. La fase 2 (aplicar sobre producción) **no está implementada**: no existe endpoint, botón ni script capaz de reemplazar el archivo productivo, y una prueba lo verifica enumerando el esquema OpenAPI. Requiere autorización explícita.
+
+Detalle: `docs/GLOBAL_CALCULATED_COLUMNS_MIGRATION.md`, `docs/GLOBAL_CJ_CK_CL_AUDIT.md`, `docs/EXCEL_EXPORT_IMPORT_FUTURO.md`.
+
+---
+
 **Estabilización previa al Dashboard — 2026-08-19 (no consume número de Etapa).** Fase corta con tres resultados, todos verificados.
 
 **1. Defecto real corregido: la migración `admin` → `JOLARTE` se reejecutaba en cada apertura de la base.** `history_db.connect()` llamaba `migrate_admin_username(conn)` de forma incondicional. El esquema puede reejecutarse así porque es `CREATE TABLE IF NOT EXISTS`, idempotente por construcción; una migración de **datos** no: dejaba de ser un renombrado histórico y se convertía en una regla permanente que nadie decidió — *"en esta base nunca puede existir un usuario `admin`"* —, renombrando en silencio cualquier `admin` creado después. Inofensivo en la base productiva (donde `admin` ya no existe y la migración era no-op), pero rompía cuatro pruebas legítimas. **Corrección: migración versionada y registrada** — tabla `schema_migrations (nombre, aplicada_at)` dentro del propio `SCHEMA`, y `aplicar_migraciones_pendientes(conn)`, que ejecuta cada migración de datos una sola vez y deja constancia. Se conserva su ubicación en `connect()` a propósito: es el único punto por el que pasan todas las aperturas (aplicación, scripts y pruebas), así que ninguna vía de entrada puede saltársela. Se descartó un arranque controlado aparte (habría dejado sin migrar a scripts y CLI) y un framework de migraciones (desproporcionado: el proyecto usa `sqlite3` estándar sin ORM por decisión de la Etapa 5). `migrate_admin_username` conserva lógica y firma intactas. Detalle y tabla de comportamiento en `docs/DEVICE_AUTHORIZATION.md` sección 3.1.
@@ -1319,3 +1927,378 @@ El usuario reportó un hallazgo real: `\\192.168.2.30\Productos SAFARI - Informa
 **Archivos modificados:** `backend/app/services/production_path_guard.py`, `backend/app/services/production_readiness_service.py`, `backend/app/models/production_readiness.py`, `backend/app/core/config.py`, `scripts/production_readiness_check.py`, `.env.example`, `backend/tests/test_production_path_guard.py`, `backend/tests/test_production_readiness_service.py`, `CLAUDE.md`, `ESTADO_PROYECTO.md`. Ningún archivo de frontend, Excel, `.env` real, ni script `.cmd` se tocó.
 
 **Archivos modificados:** `frontend/src/components/grid/ProductExcelGrid.test.tsx`. **Archivos creados:** `docs/AG_GRID_EDIT_DIAGNOSTIC.md`, esta sección. Ver el reporte de cierre de esta fase para el detalle completo de las 4 hipótesis de corrección probadas y descartadas antes de la solución final.
+
+## Fase 2026-08-24 — Prevención, diagnóstico y conciliación de errores de guardado desde la interfaz
+
+**Origen:** incidente real del 2026-08-24 10:51. Un guardado sobre el XLSM productivo recorrió el pipeline COMPLETO (`PREVIEW_CREATED` → `TEMP_VERIFIED` → `READY_TO_REPLACE`) y falló solo en `os.replace()` con `[WinError 5] Acceso denegado`; el rollback falló igual (`[Errno 13] Permission denied`) y la operación `650a52b352cf4d0f8bae1665b237ca25` quedó en `UNCERTAIN_REQUIRES_RECONCILIATION`, bloqueando los guardados posteriores (`8890c5c8…` a las 11:00 y `b306f4be…` a las 11:07).
+
+**Causa confirmada por evidencia, no por hipótesis:** el libro estaba abierto en Microsoft Excel. Excel comparte la LECTURA, así que todo el pipeline (que hasta el reemplazo solo lee) avanzó sin señales; y un renombrado sobre un destino abierto devuelve `ACCESS_DENIED` (5), no `SHARING_VIOLATION` (32), por lo que el mensaje apuntaba a permisos NTFS que no eran el problema.
+
+### Diagnóstico forense (solo lectura, cero escrituras sobre producción)
+
+| Evidencia | SHA-256 | Veredicto |
+|---|---|---|
+| `source_hash_before` registrado | `1BC7E1A1…3522` | referencia |
+| Respaldo `…_backup_20260824_105119_147924.xlsm` | `1BC7E1A1…3522` | **idéntico al estado previo** |
+| `…_DEFECTUOSO_20260824_105153_879586.xlsm` (instantánea tomada tras el fallo) | `1BC7E1A1…3522` | **idéntico → `os.replace()` nunca tocó el destino** |
+| Temporal (resultado esperado) | `4AE55699…A63F` | válido, conservado |
+| XLSM productivo actual | `49A927A0…FBCA` | ≠ todos los anteriores |
+| ZK productivo | `3AECCC5C…6776` | **coincide con `zk_hash`: sin cambios** |
+
+Celda objetivo `BY4060` (TS526043 / SKU 24208, `Valor.1`): esperada `"Regletas - Disco de 40 T"`, **encontrada `"Regletas"`** — el valor anterior. El cambio **no se aplicó**.
+
+El archivo productivo sí cambió, pero por otra vía: `mtime` 11:00:04 (9 minutos DESPUÉS del fallo), aparición de `xl/calcChain.xml` (470 KB, que el escritor de GTG nunca produce), `vbaProject.bin` re-serializado con el mismo tamaño y CRC distinto, `sharedStrings.xml` crecido, y 59 diferencias de valor — **ninguna con fórmula, ninguna dentro del alcance de la operación** (que tocaba 1 sola celda). Firma inequívoca de un guardado desde el propio Excel.
+
+**Clasificación: `NOT_APPLIED_SOURCE_INTACT`, confianza ALTA, acción recomendada `CERRAR_COMO_NO_APLICADA`. Diagnóstico dejado disponible en la interfaz; NO se resolvió.**
+
+### Implementado
+
+- **`file_availability_service.py`** — precheck no destructivo (sonda `O_RDWR` sin escribir un byte). Distingue `AVAILABLE` / `OPEN_IN_EXCEL` / `LOCKED_BY_OTHER_PROCESS` / `PERMISSION_DENIED` / `SOURCE_UNAVAILABLE` / `NETWORK_PATH_UNAVAILABLE` / `INDETERMINATE`. Integrado en `safe_save_service.execute()` en **tres** puntos (inicio, antes del respaldo, antes del reemplazo) → estado nuevo `FILE_IN_USE`, que aborta **sin consumir preview, sin respaldo, sin temporal y sin nada que reconciliar**.
+- **`save_error_catalog.py`** — 19 códigos estables con mensaje al usuario, **qué NO ocurrió**, severidad, si se puede reintentar, si exige conciliación, si el archivo pudo cambiar y la acción recomendada. Fuente ÚNICA: el frontend la consume traducida, nunca la duplica.
+- **`reconciliation_service.py`** — `diagnose()` (solo lectura, idempotente) y `resolve()` (única escritura, solo en la base auxiliar, **nunca en un Excel**). Clasificador determinista de reglas ordenadas sobre hashes y celdas reales; sin heurística ni inferencia probabilística.
+- **`/api/admin/reconciliation/*`** (pending, diagnose, reauthenticate, resolve) y **`/api/save/check-availability`**.
+- **Centro de conciliación responsive** en `/administracion/conciliacion` con asistente de cinco pasos, banner global, y detalle de operación reescrito sin rutas UNC ni excepciones de Python.
+- Tablas nuevas `reconciliations` y `reconciliation_tokens` (`IF NOT EXISTS`, sin tocar ninguna existente).
+
+### Endurecimiento de seguridad
+
+`POST /api/save/reconciliar` **RETIRADO**. Cerraba una conciliación con una sola llamada: sin diagnóstico, sin verificar contraseña, sin token de un solo uso, sin confirmación escrita, sin comprobar la clasificación y firmando el historial con el nombre que viniera en el CUERPO de la petición. Mientras existiera, todas las barreras nuevas eran opcionales. `safe_save_service.mark_reconciled()` sigue existiendo como función de servicio para scripts locales; lo retirado es su exposición HTTP.
+
+Conciliar exige ahora: sesión ADMINISTRADOR + contraseña actual verificada + token de un solo uso (5 min, atado a operación y usuario, consumido con `UPDATE … WHERE used_at IS NULL`) + palabra exacta `CONCILIAR` + motivo + acción compatible con la clasificación + revalidación del diagnóstico completo antes de aplicar. `INDETERMINATE` no admite ninguna acción, y no existe endpoint ni botón de forzar/ignorar/desbloquear.
+
+### Estado de seguridad (registrado, NO modificado)
+
+`WRITE_ENABLED=true`, `ALLOW_ORIGINAL_REPLACEMENT=true`, `DRY_RUN=false`, `ENFORCE_PRODUCTION_PATH_GUARD=true`, `PRECHECK_ALLOW_WRITE_PROBE=false`, `AUTH_ENABLED=true`, `API_DOCS_ENABLED` = default `true`, `VITE_ENABLE_REAL_SAVE=true` (build de producción). Ninguno se tocó.
+
+### Pruebas
+
+65 pruebas backend nuevas (17 precheck + 34 conciliación + 14 API) y 15 Vitest nuevas; 10 specs Playwright (5 escenarios × 2 viewports) creados y validados por `--list`. Vitest completo: **290/290**. Type-check y build: limpios. Lint: 0 errores.
+
+### Documentación
+
+Creados: `docs/ADMINISTRATIVE_RECONCILIATION.md`, `docs/FILE_LOCK_PRECHECK.md`, `docs/SMART_ERROR_HANDLING.md`, `docs/RECONCILIATION_USER_GUIDE.md`, `docs/RECONCILIATION_INCIDENT_RUNBOOK.md`. Actualizados: `CLAUDE.md`, `README.md`, `backend/README.md`, `frontend/README.md`, `docs/SAFE_SAVE_PIPELINE.md`, `docs/EXTERNAL_AUDIT_LOG.md`, `docs/AUTHENTICATION.md`, `docs/USER_GUIDE.md`, `docs/PLAN_PRUEBAS.md`, `docs/REMOTE_INCIDENT_RESPONSE.md`, este archivo.
+
+### Pendiente para el usuario
+
+La operación `650a52b3…` queda **diagnosticada y NO resuelta**, a propósito. La acción final la ejecuta el usuario desde GTG.BIDATA (celular incluido): `/administracion/conciliacion` → *Revisar y resolver operación* → paso 5 → **CERRAR COMO NO APLICADA**. Después, el cambio de `BY4060` requiere una **auditoría nueva** (el archivo cambió; la anterior ya no corresponde).
+
+## Fase 2026-08-24 (continuación) — Saneamiento de calcChain: corrección permanente + aplicación real autorizada
+
+**Origen:** durante la investigación del incidente anterior, el usuario reportó al abrir el XLSM productivo con Excel: *"Excel pudo abrir el archivo reparando o quitando el contenido que no se podía leer… Registros quitados: Fórmula de /xl/calcChain.xml parte"*.
+
+**Diagnóstico forense (solo lectura):** clasificación `CALCCHAIN_OBSOLETO_CON_DATOS_INTACTOS`. De 22.558 entradas de `xl/calcChain.xml`: 22.555 válidas, **3 inválidas** — `CJ4060`/`CK4060`/`CL4060`, las tres por `CELDA_SIN_FORMULA`. Corresponden exactamente a la única fila (4060) tocada por el commit `EDIT` completado a las 12:39-12:40 (`BY4060: Regletas → Regletas - Disco de 40T`). Cero duplicados, XML bien formado, sin daño estructural adicional (el log de Excel reportó una única parte reparada). Datos, VBA, tabla `data`, estilos, sharedStrings, externalLinks y tema íntegros en las tres comparaciones.
+
+**Causa raíz, línea exacta:** `backend/app/services/xlsm_xml_writer.py`, función `write_plan` — `removals.add("xl/calcChain.xml")` vivía dentro de `if appended_rows_xml:`, así que solo se aplicaba en ADD/MIXED. Todo `EDIT` que toca una fila reemplaza CJ/CK/CL (fórmula → valor) vía `_recompute_calculated_cells_for_row`, pero no entraba en esa condición: la cadena se copiaba intacta mientras las fórmulas desaparecían debajo. El defecto no se había manifestado antes porque, hasta el propio 2026-08-24 a las 11:00, el archivo productivo **nunca había tenido** `calcChain.xml` — la introdujo Excel al guardar localmente ese mismo día.
+
+**Corrección permanente aplicada:**
+- `xlsm_xml_writer.py`: eliminación de `calcChain.xml` ahora **incondicional** al modo de la operación (se aplica siempre que la parte exista en el origen).
+- `app/utils/calc_chain.py` nuevo: auditoría de coherencia de la cadena contra las hojas reales (herencia del atributo `i`, celdas autocontenidas, referencias huérfanas).
+- `temp_verification_service.verify_temp`: nuevo paso F que audita la cadena del temporal antes de aprobarlo — inconsistente ⇒ `TEMP_VERIFICATION_FAILED`, nunca reemplaza.
+- **23 pruebas nuevas** (16 unitarias de la auditoría + 7 de integración contra el libro real), todas verdes.
+
+**Bloqueo administrativo nuevo — mantenimiento:** `safe_save_service.lock_for_maintenance`/`check_maintenance_lock`/`release_maintenance`, estados `MAINTENANCE_LOCK`/`MAINTENANCE_RELEASED`/`BLOCKED_FOR_MAINTENANCE`. Deliberadamente **distinto** del bloqueo por reconciliación (ese es para estado incierto; este es para una corrección conocida en curso). No toca `WRITE_ENABLED` ni `ALLOW_ORIGINAL_REPLACEMENT`.
+
+**Procedimiento controlado ejecutado, con autorización explícita en cada punto de control:**
+1. `MAINTENANCE_LOCK` activado (`b3782bc2a4634a13a18166cefb136a84`, 13:34:46) — guardados normales bloqueados, lectura/búsqueda/dashboard/historial disponibles.
+2. Copia saneada generada en `temp/evidencias/` mediante `xlsx_package.build_package_with_replacements(removals={"xl/calcChain.xml"})` — **nunca `openpyxl.save()`**.
+3. Validación automática exhaustiva: **26/26 comprobaciones aprobadas** (única diferencia con el productivo: las 3 partes permitidas; VBA/tabla/estilos/sharedStrings/externalLinks/tema byte a byte idénticos; `BY4060` y CJ/CK/CL correctos; 7.622 productos; abre con openpyxl en ambos `data_only`).
+4. **Revisión manual del usuario en Microsoft Excel: confirmada, abre sin aviso de reparación.**
+5. Autorización explícita del usuario para el saneamiento productivo.
+6. `calcchain_sanitization_service.run()` — operación administrativa `CALCCHAIN_SANITIZATION` (modo separado de EDIT/ADD/HYBRID), con su propio pipeline: precheck → backup → saneamiento quirúrgico → verificación exhaustiva propia (lista blanca de 3 partes) → reemplazo atómico → verificación posterior → historial. Ejecutada sobre el **archivo productivo real**: `35a3153cb1f742e49dcf2ffe96d76041`, **COMPLETED**, sin necesidad de rollback.
+7. `MAINTENANCE_RELEASED` (`f3317060d99d4a5b97d6d731bf0eb722`, 15:23:37) — guardados normales habilitados de nuevo.
+
+**Resultado verificado sobre el archivo productivo real (no una copia):**
+
+| | |
+|---|---|
+| Hash antes | `43EFC5F529D25C3D7FC45D494C3EBCCFDCAACCAA25D5195E80325F866D91A0AA` |
+| **Hash productivo verificado actual** | `17720BECB3CC270DDE1F6CACA96DFBD143229ED6F64256A5476992D0D12A7299` |
+| Backup del estado previo | `Información de datos técnicos_backup_20260824_152249_732654.xlsm` |
+| `xl/calcChain.xml` | Ausente, sin referencias huérfanas |
+| `BY4060` | `"Regletas - Disco de 40T"` (conservado) |
+| CJ4060 / CK4060 / CL4060 | `""` / `"VIGENTE"` / `"SI"`, sin `<f>` |
+| Productos | 7.622 |
+| ZK | Sin cambios (`3AECCC5C…`, 2026-08-22) |
+
+**Validación funcional en GTG.BIDATA confirmada por el usuario.**
+
+**Estado de seguridad:** sin cambios — `WRITE_ENABLED`/`ALLOW_ORIGINAL_REPLACEMENT`/`VITE_ENABLE_REAL_SAVE` intactos durante todo el procedimiento.
+
+**Archivos creados:** `backend/app/utils/calc_chain.py`, `backend/app/services/calcchain_sanitization_service.py`, `backend/tests/test_calc_chain.py`, `backend/tests/test_xlsm_xml_writer_calcchain.py`, `docs/CALCCHAIN_SANITIZATION.md`, `docs/CALCCHAIN_INCIDENT_20260824.md`.
+
+**Archivos modificados:** `backend/app/services/xlsm_xml_writer.py`, `backend/app/services/temp_verification_service.py`, `backend/app/services/safe_save_service.py`, `backend/app/services/history_db.py`, `backend/app/services/save_error_catalog.py`, `backend/app/services/reconciliation_service.py`, `backend/app/models/safe_save.py`, `backend/app/models/reconciliation.py`, `frontend/src/components/layout/ReconciliationBanner.tsx`, `frontend/src/components/audit/CommitPanel.tsx`, `frontend/src/types/api.ts`, `CLAUDE.md`, `README.md`, `backend/README.md`, `docs/SAFE_SAVE_PIPELINE.md`, `docs/XML_WRITER_PROTOTYPE.md`, `docs/PLAN_PRUEBAS.md`, `docs/ADMINISTRATIVE_RECONCILIATION.md`, este archivo.
+
+**Archivo productivo real modificado UNA sola vez, con autorización explícita, backup verificado, verificación exhaustiva previa y sin necesidad de rollback.** El XLSM productivo NUNCA se abrió ni guardó desde Microsoft Excel durante este procedimiento; el saneamiento se hizo exclusivamente por manipulación quirúrgica del paquete ZIP.
+
+---
+
+## ACTUALIZAR DATA — Fase 4 (interfaz administrativa), 2026-08-27
+
+**Checkpoint de Fase 3 (auditoría + catálogo + plan inmutable) aceptado sin repetirse.** Antes de continuar se reconstruyó el estado por Git y se recalculó en vivo el hash de ambas fuentes: XLSM `D6ED5A48CE9F6D9CF385FEDC523D35FB84F8E48B7C9F3E45C679562A2905A6A4` y ZK `3AECCC5C5B8FEBCD831F3DDA71403C2D7560E4D79280B4F9EB0CE21E2C436776`, **idénticos** a la referencia documentada al cierre de Fase 3. Ningún `CAMBIO_EXTERNO_NO_REGISTRADO` nuevo que reconciliar; no se detuvo la fase. No se ejecutó commit productivo ni se tocó el XLSM/ZK en ningún momento de esta sesión.
+
+**Backend — extensión de `api/routes/actualizar_data.py` (nunca un router paralelo):**
+- `GET /{analisis_id}/modos`: conteo REAL y vigente de los tres modos (`SOLO_CAMBIOS_SUSTANTIVOS`, `SOLO_NORMALIZACIONES`, `CAMBIOS_Y_NORMALIZACIONES`), con la advertencia de conteo de normalizaciones recalculada, nunca codificada.
+- `GET /{analisis_id}/candidatas`: celdas seleccionables de un modo, paginadas y filtrables por clasificación, campo, marca/familia/subfamilia/línea de negocio, cambio sustantivo, normalización, destino vacío e incluido/excluido.
+- `GET /{analisis_id}/productos` ganó filtros de marca/familia/subfamilia/lnegocio/`ck_cambia`/`cl_cambia` sobre el `_filtrar` ya existente (CK/CL son proyecciones por producto, no candidatas por celda).
+- `POST /{analisis_id}/plan`: congela el plan inmutable. Se detectó y cerró un vacío de conexión: `update_data_plan_service.crear_plan` esperaba un `preview_id` real para que el plan fuera un preview genuino, pero nada lo generaba. El endpoint arma ahora las `filas` desde las candidatas incluidas, llama a `audit_service.preview_edit` + `preview_service.create_preview` (el mismo pipeline de `/preview`) y pasa ese `preview_id` a `crear_plan`, de modo que `plan_id === preview_id` y `DryRunPanel`/`CommitPanel` lo aceptan sin cambios.
+- `GET /plan/{plan_id}` y `POST /plan/{plan_id}/revalidar`: lectura del plan y su auditoría final de tres vías (procedencia, bloqueantes, aplicables, `puede_continuar`).
+- **17 pruebas nuevas** en `test_actualizar_data_api.py` (modos, filtros de candidatas, exclusión, creación/lectura de plan, revalidación, wiring `plan_id`→preview real, errores de dominio). Suite `actualizar_data` + `update_data_plan` + `update_data_fields`: 88 → 105 pruebas, todas verdes.
+
+**Frontend:**
+- Ruta movida de `/actualizar-data` a `/administracion/actualizar-data` (mismo patrón que conciliación y migración CJ/CK/CL: `ProtectedRoute` solo exige sesión; `require_admin` en el backend es la barrera real). `navItems.ts` actualizado.
+- `PlanPanel.tsx` nuevo: selector de modo con conteo en vivo, filtro por clasificación, incluir/excluir productos, creación del plan inmutable, ejecución de la auditoría final (con aviso explícito cuando la procedencia trae un tramo `CAMBIO_EXTERNO_NO_REGISTRADO`, nunca confundido con una operación `COMPLETED`) y, si `puede_continuar`, el `DryRunPanel`/`CommitPanel` ya existentes reutilizados con `plan.plan_id` como `previewId`. La página de selección manual campo a campo (Fase 1/2) se conserva intacta, sin una segunda vía de escritura.
+- **5 pruebas nuevas** en `PlanPanel.test.tsx`; `ActualizarDataPage.test.tsx` ajustado para mockear las cuatro funciones de API nuevas. `npm run typecheck`, `lint` y `vitest run` (26/26 en el directorio `actualizar-data`) verdes.
+
+**Pendiente, explícitamente diferido a la siguiente sesión:** chips removibles para duplicado/colisión/solo-en-ZK (reutilizan las secciones de `/productos` en vez de una vista nueva), panel de detalle por producto con navegación anterior/siguiente, tarjetas móviles dedicadas al asistente de planes, enlace directo desde Historial al detalle de un plan, Fase 5 (dry-run aislado ejecutado por separado en los tres modos) y Fase 6 completa (Playwright, los 4 documentos nuevos de `docs/UPDATE_DATA_*`, rendimiento con las 7.622 filas reales, reporte final de 56 puntos).
+
+**Archivos creados:** `frontend/src/features/actualizar-data/PlanPanel.tsx`, `frontend/src/features/actualizar-data/PlanPanel.test.tsx`.
+
+**Archivos modificados:** `backend/app/api/routes/actualizar_data.py`, `backend/app/models/actualizar_data.py`, `backend/tests/test_actualizar_data_api.py`, `frontend/src/api/actualizarData.ts`, `frontend/src/app/router.tsx`, `frontend/src/components/layout/navItems.ts`, `frontend/src/features/actualizar-data/ActualizarDataPage.tsx`, `frontend/src/features/actualizar-data/ActualizarDataPage.test.tsx`, `CLAUDE.md`, este archivo.
+
+---
+
+## ACTUALIZAR DATA — Fase 5 (dry-run aislado por modo), 2026-08-27
+
+**Checkpoint de Fase 4 aceptado sin repetirse** (endpoints de modos/candidatas/plan/revalidación, `plan_id` como `preview_id` real, `PlanPanel` integrado, 1.317 pruebas de backend en verde). No se ejecutó ningún reemplazo productivo ni se tocó `settings.EXCEL_PATH` en modo escritura en ningún momento de esta sesión.
+
+**`update_data_dryrun_service.py` (nuevo):** ensayo aislado de un plan, uno por modo. Copia el XLSM a un temporal descartable en `TEMP_DIR`, revalida con `update_data_plan_service.revalidar` (tres vías contra producción, solo lectura), construye un `XmlWritePlan` con las celdas aplicables y lo escribe con el MISMO `xlsm_xml_writer.write_plan` de todo guardado real — nunca sobre el productivo, nunca reutiliza una copia entre modos, sin lock ni respaldo sobre `settings.EXCEL_PATH` (no pasa por `safe_save_service.execute`). Borra copia y salida antes de responder.
+
+**Invariantes propias**, sobre lo que ya cubre `temp_verification_service.verify_temp`, reutilizando los analizadores de texto ya probados de la auditoría CJ/CK/CL (`resolve_layout`/`iter_raw_rows`/`formula_inventory` de `global_calculated_columns_migration_service` — ningún segundo parser de XML de hoja): Nº ORDEN y AVANCE idénticos en TODAS las filas, Modelo/Sku intactos, 90 columnas, cantidad de productos intacta, cero fórmulas, sin calcChain/externalLinks/connections, y ninguna diferencia fuera de las celdas del plan (permitiendo solo VIGENTE/FT. WEB en filas que el plan sí tocó, que es lo que el escritor recalcula).
+
+**Historial:** tabla `update_data_dryruns` (`history_db.py`) — un registro por ensayo con hashes de la copia (nunca de producción), procedencia, contadores por naturaleza, invariantes y resultado. Tres endpoints nuevos en `actualizar_data.py`: `POST /plan/{id}/dry-run`, `GET /plan/{id}/dry-runs`, `GET /dry-run/{id}`.
+
+**Pruebas:** `test_update_data_dryrun.py` (9 nuevas, con un libro sintético propio — `build_bd_con_tabla` — porque este es el primer flujo de ACTUALIZAR DATA que llega hasta `write_plan`, y ese exige una tabla `data` real que el fixture de Fase 3/4 no tenía): cada modo escribe solo lo suyo, partición exacta del modo combinado (unión sin intersección indebida), conflicto real bloquea sin escribir nada, producción ya en el valor propuesto no deja nada aplicable, aislamiento (copia propia por ejecución, sin temporales al terminar, hash de `settings.EXCEL_PATH` sin cambios), historial reconstruible, plan inexistente es error explícito. Más 6 pruebas de API (`test_actualizar_data_api.py`, fixture `ad_client_tabla`).
+
+**Regresión propia detectada y corregida:** el nuevo `POST /plan/{id}/dry-run` rompía `test_api.py::test_solo_los_post_no_destructivos_conocidos_existen` (lista blanca de todo POST del OpenAPI) — se agregó a la lista con la misma explicación de por qué es seguro (nunca toca el productivo) que ya llevan los demás.
+
+**Suite completa de backend: 1.328 aprobadas, 2 omitidas, 1 fallo — preexistente y ajeno a esta fase** (`test_dashboard_service.py::test_detalle_reporta_pareja_y_columnas_afectadas`, depende del contenido REAL de producción — "los datos reales tienen incidencias con pareja concreta" ya no se cumple —, no de código; ningún archivo de esta fase lo toca). Frontend: `PlanPanel.tsx` gana el botón "Ejecutar ensayo aislado" y su panel de resultado; `tsc --noEmit`, `eslint` y `vitest` (34 pruebas en `actualizar-data`+`api`) verdes.
+
+**Límite conocido, explícito:** las pruebas usan un libro sintético de 3 filas, no los 7.622 productos reales — el benchmark a escala real queda para la Fase 6.
+
+**Archivos creados:** `backend/app/services/update_data_dryrun_service.py`, `backend/tests/test_update_data_dryrun.py`, `docs/UPDATE_DATA_DRYRUN.md`.
+
+**Archivos modificados:** `backend/app/services/history_db.py`, `backend/app/api/routes/actualizar_data.py`, `backend/app/models/actualizar_data.py`, `backend/tests/test_actualizar_data_api.py`, `backend/tests/test_api.py`, `frontend/src/api/actualizarData.ts`, `frontend/src/features/actualizar-data/PlanPanel.tsx`, este archivo.
+
+---
+
+## ACTUALIZAR DATA — Fase 6 (cierre: filtros, Playwright, benchmark real, reporte final), 2026-08-27
+
+**Checkpoint de Fase 5 aceptado sin repetirse.** 1.328 pruebas de backend
+verdes, 1 fallo preexistente y ajeno (`test_dashboard_service.py`, depende de
+datos reales de producción, no de código de esta fase). Ningún reemplazo
+productivo en ningún momento de esta fase.
+
+**Filtros completados:** el chip "Errores de fuente" (`ERROR_DE_FUENTE`) ya
+existía en `_SECCIONES` y en el tipo de TypeScript pero faltaba como chip en
+`ActualizarDataPage` — se agregó. El chip "Solo en ZK" se investigó y se
+descartó a propósito: `analizar()` nunca crea un `ProductoComparado` para una
+clave que solo está en ZK (se cuenta para el resumen y se deja aparte para el
+flujo existente «Agregar productos»); agregar ese chip habría sido una vista
+nueva disfrazada de filtro, exactamente lo que la nota de Fase 4 pedía evitar.
+
+**Tarjetas de candidatas** en `PlanPanel` ganaron una tarjeta por producto con
+los campos afectados como etiquetas, en vez de una fila plana — funciona
+igual en escritorio y en el drawer móvil (mismo layout de lista, sin tabla).
+
+**Aviso de duración real** en "Ejecutar ensayo aislado": antes no decía
+cuánto podía tardar; ahora avisa explícitamente con la cifra medida (~8 min
+para 491 celdas) para que no se confunda con un botón colgado.
+
+**Benchmark real (7.622 productos, XLSM y ZK productivos, solo lectura salvo
+la copia descartable del ensayo):**
+
+| Paso | Resultado medido |
+|---|---|
+| `analizar()` | 6,64 s |
+| `crear_plan()` en aislado (SOLO_CAMBIOS_SUSTANTIVOS, 426 productos, 491 celdas) | 0,33 s |
+| `ejecutar()` (ensayo aislado) | **506,3 s (~8,4 min)**, `resultado=OK`, todas las invariantes en verde, ~396 MB de pico |
+
+El botón real "Crear plan inmutable" arma antes un preview completo
+(`build_rows_from_selection` → `preview_edit` → `create_preview`): ~9,7 s en
+Python puro, pero de punta a punta por el navegador varió entre 6,8 s y más
+de 90 s en corridas distintas sin cambios de código — la fuente en un
+recurso de red (`\\192.168.2.30\...`) tiene latencia variable, no es un
+defecto de esta fase (mismo patrón ya documentado en `edit-audit-dryrun.spec.ts`).
+
+Hash del XLSM real idéntico antes y después. **Hallazgo real, no un defecto
+de esta fase:** `xlsm_xml_writer.write_plan` reasigna la hoja completa
+(~14 MB) por cada celda (`sheet_xml = _set_cell_global(...)`, strings
+inmutables) y recalcula CJ/CK/CL por cada fila tocada — adecuado para el modo
+por defecto (cientos de celdas) pero impracticable, sin medir, para
+normalizaciones a escala (~14.143 celdas, del orden de horas por
+extrapolación). Detalle y recomendación en `docs/UPDATE_DATA_DRYRUN.md`.
+
+**Playwright, 12 escenarios reales** (`e2e/actualizar-data.spec.ts`), contra
+el backend real en `desktop-1440` y `mobile-390`: navegación por menú
+(drawer móvil), análisis con conteo cruzado contra la API, los tres modos con
+conteo real, filtrar/excluir candidatas, crear plan (hash SHA-256 real de 64
+caracteres), auditoría final, ensayo aislado real (nunca reclama un
+"COMPLETED", hash del XLSM sin cambios), repetirlo dispara una ejecución
+nueva, y la selección manual (Fase 1/2) sigue exigiendo al menos una celda.
+Encontrado y corregido en el camino: el backend en vivo del puerto 8000
+llevaba corriendo desde antes de esta sesión sin las rutas de Fase 4/5 (sin
+`--reload`) — se reinició con autorización explícita del usuario.
+
+**Suite completa de backend sin cambios de esta fase** (los ajustes fueron
+solo en `_SECCIONES` y en el frontend); vitest de `actualizar-data` + `api`:
+26 pruebas verdes con la tarjeta nueva.
+
+**Documentación:** cuarto documento nuevo de `docs/UPDATE_DATA_*`
+(`UPDATE_DATA_USER_GUIDE.md`, guía para el administrador) — completa el
+grupo (`_AUDIT`, `_FIELD_MAPPING`, `_DRYRUN`, `_USER_GUIDE`). Reporte final de
+56 puntos en `docs/UPDATE_DATA_REPORTE_FINAL.md`, cubriendo Fases 3 a 6.
+
+**Diferido explícitamente, con motivo documentado en el reporte final:**
+detalle de producto con navegación anterior/siguiente (no existe hoy ninguna
+vista de un solo producto en esta pantalla — sería una vista nueva, no
+completar una a medias) y el enlace Historial → plan (la página Historial
+lista `operations`/reemplazos reales; un plan o un ensayo de ACTUALIZAR DATA
+nunca crea una fila ahí por diseño, y hoy no existe ningún plan aplicado de
+verdad que enlazar — el backend ya expone `GET /plan/{id}`, `GET
+/dry-run/{id}` y `GET /plan/{id}/dry-runs` para cuando haga falta).
+
+**Archivos creados:** `frontend/e2e/actualizar-data.spec.ts`,
+`docs/UPDATE_DATA_USER_GUIDE.md`, `docs/UPDATE_DATA_REPORTE_FINAL.md`.
+
+**Archivos modificados:** `backend/app/api/routes/actualizar_data.py`,
+`frontend/src/api/actualizarData.ts`,
+`frontend/src/features/actualizar-data/ActualizarDataPage.tsx`,
+`frontend/src/features/actualizar-data/PlanPanel.tsx`,
+`docs/UPDATE_DATA_DRYRUN.md`, `CLAUDE.md`, este archivo.
+
+## FASE 2026-08-27 — ESCRITOR XML POR LOTE, PARTICIÓN DE MODOS Y CIERRE DE ADVERTENCIAS
+
+**Producción NO fue modificada.** XLSM y ZK con el mismo SHA-256 antes y
+después de toda la fase. Cero `replacement_performed`, cero commits
+productivos, cero migraciones. Todas las escrituras ocurrieron sobre copias
+descartables.
+
+### Estado inicial reconstruido (Fase A)
+
+| Qué | Valor |
+|---|---|
+| XLSM vivo | `EB62673A25BADC97BEA657A75B7867D527163FE9307EFA3452EF98A865302F1D` |
+| ZK vivo | `3AECCC5C5B8FEBCD831F3DDA71403C2D7560E4D79280B4F9EB0CE21E2C436776` (sin cambios) |
+| Última operación con reemplazo | `0c583c56…` HYBRID **COMPLETED**, 2026-08-27 15:11, usuario JOLARTE |
+| Conciliaciones pendientes | ninguna (la única, del 2026-08-24, está `RECONCILED`) |
+| Mantenimiento | `MAINTENANCE_RELEASED` |
+
+**La «contradicción de hashes» del encargo no era un conflicto de estado:**
+`EB62673A…D722C29F` empalma el prefijo del hash actual con el sufijo del cierre
+del 2026-08-25 (`B9C843FF…D722C29F`). `D6ED5A48…` era correcto en la Fase 4 y
+lo superó una operación legítima seis horas después.
+
+**Sí existe un tramo `CAMBIO_EXTERNO_NO_REGISTRADO`** entre `82BC23C3…`
+(25/08 17:33) y `EA1C4E7A…` (27/08 09:55): alguien guardó el libro fuera de
+GTG.BIDATA. El `E51DB86F…` que aparece en esa ventana **no es producción** —
+sale de una fixture de pytest; distinguirlo exige mirar `source_path` y
+`usuario`, no sólo el hash.
+
+**Suite huérfana detenida con autorización explícita del usuario:** la corrida
+de Playwright de la sesión anterior seguía viva (38 min, 5 ensayos, un plan
+creado a las 19:45) y era dueña del backend `:8000` y de Vite `:5173`. Sus
+resultados estaban superados y contaminaba toda medición (los ensayos habían
+pasado de 527 s a 1000 s por la carga concurrente).
+
+### El escritor por lote
+
+`xlsm_xml_writer.write_plan_batch`: carga la hoja una vez, la indexa por filas
+(`_BatchSheet`), aplica cada celda sobre el texto **local** de su fila (~2 KB) y
+serializa una vez. No cambia ninguna regla — reutiliza la construcción de
+celdas, la política de identificadores, la validación de columnas y
+avance/vigente/ft_web.
+
+| | `write_plan` | `write_plan_batch` |
+|---|---|---|
+| 491 celdas / 164 filas | **119,03 s** | **10,37 s** |
+| Segundos por fila | 0,726 | 0,063 |
+
+**11,5×**, con los dos paquetes byte a byte idénticos entrada por entrada.
+Cargar + indexar + serializar los 11,9 MB cuesta 0,2 s.
+
+`write_plan` se conserva **intacto**: sigue siendo el escritor de todo
+reemplazo productivo real y es el oráculo de las pruebas de equivalencia.
+
+### Los tres modos, completos y a escala real
+
+| Modo | Celdas / filas | Ensayo | Resultado |
+|---|---|---|---|
+| `SOLO_CAMBIOS_SUSTANTIVOS` | 491 / 426 | **76,5 s** (era 506,3 s, 6,6×) | OK |
+| `SOLO_NORMALIZACIONES` | 14.143 / 7.216 | **353,4 s** | OK |
+| `CAMBIOS_Y_NORMALIZACIONES` | 14.634 / 7.257 | **361,4 s** | OK |
+
+0 conflictos, 0 celdas omitidas, 0 invariantes rotas en los tres. Ya no hay
+ningún modo impracticable — era la advertencia principal que quedaba abierta.
+
+**Partición demostrada por identidad de celda** (clave, Modelo, SKU, fila,
+campo, valor anterior, valor propuesto, clasificación), no por conteos:
+intersección vacía y unión exacta. 491 + 14.143 = 14.634, también en las celdas
+realmente escritas.
+
+### Prueba de dashboard estabilizada
+
+`test_detalle_reporta_pareja_y_columnas_afectadas` estaba **en rojo en HEAD**,
+por dato limpio y no por regresión: exigía que producción *contuviera*
+incidencias con pareja concreta, y hoy quedan 7, todas
+`NO_TECHNICAL_SPECIFICATIONS` (código de PRODUCTO, sin número de pareja por
+definición). Se reemplazó por una fixture sintética que conserva la garantía
+real —el mapeo `numero_pareja=N → CampoN/ValorN`— sin depender del dato vivo.
+**La aserción no se relajó.**
+
+### Interfaz
+
+`DetalleProductoPlan`: detalle de un producto del plan con navegación
+anterior/siguiente, valor Actual vs Propuesto por campo, rotulado de valores
+invisibles e inclusión/exclusión desde el propio detalle. Era uno de los
+pendientes diferidos de la Fase 6. Apilado, sin tabla horizontal: legible en
+390 px.
+
+### Correcciones de documentación
+
+Varios documentos afirmaban que `WRITE_ENABLED`/`ALLOW_ORIGINAL_REPLACEMENT`
+estaban «ambos en `false`». **Es falso** desde el primer despliegue productivo
+del 2026-08-07: los dos están en `true`. Lo que impide aplicar un plan de
+ACTUALIZAR DATA a producción no son esos interruptores, sino que **no existe el
+endpoint**.
+
+### Archivos creados
+
+`backend/app/services/` (ninguno nuevo — el escritor por lote vive en
+`xlsm_xml_writer.py`), `backend/tests/test_xlsm_xml_writer_batch.py`,
+`backend/tests/test_update_data_particion_modos.py`,
+`backend/scripts/benchmark_escritores.py`,
+`backend/scripts/dryrun_tres_modos.py`,
+`frontend/src/features/actualizar-data/DetalleProductoPlan.tsx` (+ `.test.tsx`),
+`docs/UPDATE_DATA_BATCH_XML_WRITER.md`, `docs/UPDATE_DATA_PERFORMANCE.md`,
+`docs/UPDATE_DATA_ARCHITECTURE.md`, `docs/UPDATE_DATA_SECURITY.md`,
+`reports/benchmark_escritores_491.json`, `reports/dryrun_tres_modos.json`.
+
+### Archivos modificados
+
+`backend/app/services/xlsm_xml_writer.py`,
+`backend/app/services/update_data_dryrun_service.py`,
+`backend/tests/test_dashboard_service.py`,
+`frontend/src/features/actualizar-data/PlanPanel.tsx`,
+`frontend/e2e/actualizar-data.spec.ts`, `docs/UPDATE_DATA_DRYRUN.md`,
+`docs/UPDATE_DATA_USER_GUIDE.md`, `docs/UPDATE_DATA_REPORTE_FINAL.md`,
+`docs/XML_WRITER_PROTOTYPE.md`, `docs/SAFE_SAVE_PIPELINE.md`,
+`docs/PLAN_PRUEBAS.md`, `CLAUDE.md`, este archivo.
+
+### Verificación final de producción
+
+| | Inicio de la fase | Fin de la fase |
+|---|---|---|
+| XLSM | `EB62673A…65302F1D` | `EB62673A…65302F1D` |
+| ZK | `3AECCC5C…C436776` | `3AECCC5C…C436776` |
+
+`mtime` del XLSM sin cambios (2026-08-27 15:11:13). **0 operaciones con
+`replacement_performed=1`** durante la fase, 0 conciliaciones pendientes. Los
+seis ensayos (tres antes de la corrección del escritor, tres después) quedaron
+registrados en `update_data_dryruns` con `resultado=OK`.
+
+### Suites
+
+Backend **1.359 passed, 2 skipped, 0 failed** (79 archivos, seis particiones
+disjuntas — ver `reports/particiones_suite_backend.txt`; **no** fue una única
+corrida). Vitest **386 passed**. ESLint 0 errores. `tsc` limpio. `vite build`
+OK. Playwright **25 passed, 1 skipped, 0 failed** (13 escenarios × 2 viewports).

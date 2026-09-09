@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
 import { buildProductEditUrl } from '../../utils/productRoutes'
@@ -9,14 +9,25 @@ import { ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente } from '../../components/common/StatusBadge'
 import { useAuth } from '../auth/AuthContext'
 import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
+import { ProductResultActions } from '../../components/export/ProductResultActions'
+import type { ProductFilters } from '../../utils/productFilters'
 import {
+  agregarASeleccion,
+  alternarSeleccion,
   clearForNewSearch,
+  limpiarSeleccion,
   setScrollPosition,
   setSearchResults,
   setSelectedIndex,
   useSearchWorkspace,
 } from '../search/searchWorkspace'
 import type { TipoBusqueda } from '../../types/api'
+
+/** Búsqueda masiva pegada: no hay marca/familia/etc. que filtrar (es una
+ * lista libre de Modelos/SKU), así que `ProductResultActions` recibe un
+ * `ProductFilters` vacío -- solo sirve para que el tipo encaje; la vía real
+ * de "exportar todo" en esta pantalla es marcar todos los encontrados. */
+const SIN_FILTROS: ProductFilters = {}
 
 const ESTADO_LABEL: Record<string, string> = {
   ENCONTRADO_POR_MODELO: 'Encontrado por Modelo',
@@ -25,6 +36,17 @@ const ESTADO_LABEL: Record<string, string> = {
   DUPLICADO_EN_CONSULTA: 'Duplicado en la consulta',
   AMBIGUO: 'Ambiguo (Modelo y SKU de productos distintos)',
   ENTRADA_INVALIDA: 'Entrada inválida',
+}
+
+// ALTA DESDE ZK: mensaje corto por clasificación, para el badge de la fila de
+// búsqueda masiva. Solo SOLO_EN_ZK_COINCIDENCIA_UNICA permite crear.
+const ZK_ESTADO_LABEL: Record<string, string> = {
+  SOLO_EN_ZK_COINCIDENCIA_UNICA: 'Solo en ZK',
+  NO_EXISTE_EN_BD_NI_ZK: 'No encontrado (ni ZK)',
+  MODELO_AMBIGUO_EN_ZK: 'Modelo ambiguo en ZK',
+  SKU_AMBIGUO_EN_ZK: 'SKU ambiguo en ZK',
+  MODELO_Y_SKU_APUNTAN_A_REGISTROS_DISTINTOS: 'Conflicto en ZK',
+  ZK_NO_DISPONIBLE: 'ZK no disponible',
 }
 
 /** Mínimo de caracteres antes de consultar. El backend no impone ninguno
@@ -57,8 +79,19 @@ function IndividualSearch() {
   const items = query.data?.items ?? []
   const listaId = 'resultados-busqueda-individual'
 
+  // ALTA DESDE ZK (sección 2 del encargo): solo se consulta ZK cuando la
+  // búsqueda exacta en BD_PRODUCTOS ya llegó y no encontró nada -- nunca en
+  // paralelo ni antes de saber que faltó en BD.
+  const sinResultadosEnBd = habilitada && !query.isFetching && query.data !== undefined && items.length === 0
+  const zkQuery = useQuery({
+    queryKey: ['zk-identidad', tipo, termino],
+    queryFn: ({ signal }) =>
+      productsApi.zkIdentidad(tipo === 'modelo' ? { modelo: termino } : { sku: termino }, signal),
+    enabled: sinResultadosEnBd,
+  })
+
   return (
-    <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <div className="card-surface">
       <h2 className="font-semibold">Búsqueda individual</h2>
       <form
         className="mt-3 flex flex-col gap-2 sm:flex-row"
@@ -107,8 +140,47 @@ function IndividualSearch() {
       )}
 
       <div id={listaId}>
-        {habilitada && !query.isFetching && query.data && items.length === 0 && (
-          <EmptyState title="No se encontró ningún producto" description={`Búsqueda: "${termino}"`} />
+        {sinResultadosEnBd && (
+          <>
+            <EmptyState title="No se encontró en BD_PRODUCTOS" description={`Búsqueda: "${termino}"`} />
+            {zkQuery.isFetching && (
+              <p className="mt-2 text-sm text-[var(--color-text-muted)]">Consultando ZK_ORDENAMIENTO.xlsx…</p>
+            )}
+            {zkQuery.data?.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA' && (
+              <div className="mt-2 rounded-md border border-[var(--color-info)] bg-[var(--color-info-bg)] p-3 text-sm">
+                <p className="font-medium">Se encontró en ZK_ORDENAMIENTO.xlsx.</p>
+                <p className="text-[var(--color-text-muted)]">{zkQuery.data.datos?.descripcion}</p>
+                <Link
+                  to={`/productos/nuevo-desde-zk?${tipo}=${encodeURIComponent(termino)}`}
+                  className="mt-2 inline-block rounded-md bg-[var(--color-info)] px-3 py-1.5 font-medium text-white"
+                >
+                  Crear desde ZK
+                </Link>
+              </div>
+            )}
+            {zkQuery.data?.clasificacion === 'MODELO_AMBIGUO_EN_ZK' && (zkQuery.data.candidatos?.length ?? 0) > 0 && (
+              <div className="mt-2 rounded-md border border-[var(--color-warning)] bg-[var(--color-warning-bg)] p-3 text-sm">
+                <p className="font-medium text-[var(--color-warning)]">{zkQuery.data.mensaje}</p>
+                <ul className="mt-2 space-y-2">
+                  {zkQuery.data.candidatos!.map((c) => (
+                    <li key={c.sku}>
+                      <Link
+                        to={`/productos/nuevo-desde-zk?sku=${encodeURIComponent(c.sku ?? '')}`}
+                        className="inline-block rounded-md border border-[var(--color-info)] px-3 py-1.5 font-medium text-[var(--color-info)]"
+                      >
+                        SKU {c.sku ?? '—'} · {c.descripcion ?? '(sin descripción)'}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {zkQuery.data &&
+              zkQuery.data.clasificacion !== 'SOLO_EN_ZK_COINCIDENCIA_UNICA' &&
+              !(zkQuery.data.clasificacion === 'MODELO_AMBIGUO_EN_ZK' && (zkQuery.data.candidatos?.length ?? 0) > 0) && (
+                <p className="mt-2 text-sm text-[var(--color-warning)]">{zkQuery.data.mensaje}</p>
+              )}
+          </>
         )}
 
         {items.map((p) => (
@@ -160,7 +232,7 @@ function AccumulatedChangesPanel() {
   const totalEncontrados = workspace.resultados.filter((r) => r.producto).length
 
   return (
-    <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <div className="card-surface">
       <h2 className="font-semibold">Cambios acumulados de esta búsqueda</h2>
       <div className="mt-2 flex flex-wrap gap-3 text-sm">
         <span>
@@ -197,7 +269,10 @@ function AccumulatedChangesPanel() {
 }
 
 function BulkSearch() {
+  const navigate = useNavigate()
   const workspace = useSearchWorkspace()
+  const seleccionados = workspace.seleccion
+  const encontrados = workspace.resultados.filter((r) => r.producto)
   const [texto, setTexto] = useState(workspace.textoOriginal)
   const [tipo, setTipo] = useState<TipoBusqueda>(workspace.tipo)
   const mutation = useMutation({
@@ -225,7 +300,7 @@ function BulkSearch() {
   }, [])
 
   return (
-    <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <div className="card-surface">
       <h2 className="font-semibold">Búsqueda masiva por Modelo/SKU</h2>
       <p className="mt-1 text-sm text-[var(--color-text-muted)]">
         Pega una columna copiada desde Excel (una entrada por línea). Admite saltos de línea Windows/Unix y
@@ -297,12 +372,57 @@ function BulkSearch() {
               Inválidas:{' '}
               <strong>{workspace.resultados.filter((r) => r.estado === 'ENTRADA_INVALIDA').length}</strong>
             </span>
+            <span className="text-[var(--color-info)]">
+              Solo en ZK:{' '}
+              <strong>
+                {
+                  workspace.resultados.filter((r) => r.zk?.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA')
+                    .length
+                }
+              </strong>
+            </span>
           </div>
+
+          {encontrados.length > 0 && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+              <button
+                type="button"
+                onClick={() => agregarASeleccion(encontrados.map((r) => String(r.producto!.modelo)))}
+                className="min-h-11 rounded-md border border-[var(--color-border)] px-3"
+              >
+                Marcar los {encontrados.length} encontrados
+              </button>
+              <button
+                type="button"
+                disabled={seleccionados.length === 0}
+                onClick={() => limpiarSeleccion()}
+                className="min-h-11 rounded-md border border-[var(--color-border)] px-3 disabled:opacity-40"
+              >
+                Desmarcar todo
+              </button>
+              <span className="text-[var(--color-text-muted)]">
+                {seleccionados.length.toLocaleString('es')} marcado(s) · se conservan al abrir un producto y
+                volver
+              </span>
+            </div>
+          )}
+
+          <ProductResultActions
+            seleccionados={seleccionados}
+            totalEncontrado={0}
+            filtros={SIN_FILTROS}
+            workspaceId={workspace.workspaceId}
+            totalParaGrilla={encontrados.length}
+            onEditarEnGrilla={() => navigate('/productos-grilla?origen=workspace')}
+          />
 
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm">
               <thead>
                 <tr className="text-left text-[var(--color-text-muted)]">
+                  <th scope="col" className="pb-2 px-2">
+                    <span className="sr-only">Seleccionar</span>
+                  </th>
                   <th scope="col" className="pb-2">
                     #
                   </th>
@@ -320,8 +440,16 @@ function BulkSearch() {
               </thead>
               <tbody>
                 {workspace.resultados.map((r, indice) => {
-                  const modificado = r.producto ? String(r.producto.modelo) in workspace.cambiosLocales : false
-                  const revisado = r.producto ? workspace.revisados.includes(String(r.producto.modelo)) : false
+                  const modelo = r.producto ? String(r.producto.modelo) : null
+                  // ALTA DESDE ZK: un candidato "Solo en ZK" también se puede
+                  // marcar y exportar -- la MISMA exportación por Modelo lo
+                  // busca en ZK cuando no está en BD_PRODUCTOS (sección 6,
+                  // antes pendiente, de docs/ADD_FROM_ZK.md).
+                  const identificadorZk =
+                    r.zk?.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA' ? (r.zk.datos?.modelo ?? null) : null
+                  const identificador = modelo ?? identificadorZk
+                  const modificado = modelo ? modelo in workspace.cambiosLocales : false
+                  const revisado = modelo ? workspace.revisados.includes(modelo) : false
                   return (
                     <tr
                       key={r.posicion}
@@ -329,6 +457,16 @@ function BulkSearch() {
                         indice === workspace.indiceSeleccionado ? 'bg-[var(--color-info-bg)]' : ''
                       }`}
                     >
+                      <td className="py-1.5 px-2">
+                        {identificador && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Seleccionar ${identificador}`}
+                            checked={seleccionados.includes(identificador)}
+                            onChange={() => alternarSeleccion(identificador)}
+                          />
+                        )}
+                      </td>
                       <td className="py-1.5">{r.posicion}</td>
                       <td className="py-1.5 font-mono">{r.entrada_original}</td>
                       <td className="py-1.5">
@@ -344,16 +482,30 @@ function BulkSearch() {
                         />
                         {modificado && <StatusBadge label="Modificado" tone="warning" />}
                         {revisado && <StatusBadge label="Revisado" tone="success" />}
+                        {r.zk && (
+                          <StatusBadge
+                            label={ZK_ESTADO_LABEL[r.zk.clasificacion] ?? r.zk.clasificacion}
+                            tone={r.zk.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA' ? 'success' : 'warning'}
+                          />
+                        )}
                       </td>
-                      <td className="py-1.5">{r.producto ? String(r.producto.modelo) : '—'}</td>
+                      <td className="py-1.5">{modelo ?? r.zk?.datos?.modelo ?? '—'}</td>
                       <td className="py-1.5">
-                        {r.producto && (
+                        {modelo && (
                           <Link
-                            to={buildProductEditUrl(String(r.producto.modelo))}
+                            to={buildProductEditUrl(modelo)}
                             onClick={() => setSelectedIndex(indice)}
                             className="text-[var(--color-info)] underline"
                           >
                             Ver / editar
+                          </Link>
+                        )}
+                        {!modelo && r.zk?.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA' && r.zk.datos?.modelo && (
+                          <Link
+                            to={`/productos/nuevo-desde-zk?modelo=${encodeURIComponent(r.zk.datos.modelo)}`}
+                            className="text-[var(--color-info)] underline"
+                          >
+                            Crear desde ZK
                           </Link>
                         )}
                       </td>

@@ -15,16 +15,17 @@ test.describe('Búsqueda de productos', () => {
   })
 
   test('búsqueda individual por Modelo encuentra un producto real', async ({ page }) => {
-    await page.getByRole('textbox', { name: 'Valor a buscar' }).fill('241208')
-    await page.getByRole('button', { name: 'Buscar' }).click()
+    // La busqueda individual FILTRA EN VIVO mientras se escribe desde la fase
+    // de mejora de UX: el boton "Buscar" que este spec pulsaba ya no existe en
+    // la pagina. Basta con escribir el valor y esperar el resultado.
+    await page.getByRole('searchbox', { name: 'Valor a buscar' }).fill('241208')
     await expect(page.getByText('241208', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('SKU 10006')).toBeVisible()
   })
 
   test('búsqueda individual por SKU encuentra el mismo producto', async ({ page }) => {
     await page.getByLabel('Buscar por').selectOption('sku')
-    await page.getByRole('textbox', { name: 'Valor a buscar' }).fill('10006')
-    await page.getByRole('button', { name: 'Buscar' }).click()
+    await page.getByRole('searchbox', { name: 'Valor a buscar' }).fill('10006')
     await expect(page.getByText('241208', { exact: true }).first()).toBeVisible()
   })
 

@@ -1,0 +1,87 @@
+"""Notificaciones in-app + push real (fase 2026-09-04).
+
+`enviar()` es el único punto de entrada que deben usar los servicios que
+generan un evento notificable: escribe la fila in-app (siempre) y, si hay
+suscripciones push registradas, intenta empujarlas -- mejor esfuerzo, sin
+cola de reintentos, coherente con cómo el proyecto ya trata otros resultados
+inciertos (loguear y seguir, nunca reintentar solo). Una suscripción que
+responde 404/410 (expiró o el usuario revocó el permiso) se borra; cualquier
+otro error se loguea y no bloquea las demás.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from datetime import datetime
+from typing import Optional
+
+from pywebpush import WebPushException, webpush
+
+from app.core.config import Settings
+from app.core.logging import get_logger
+
+logger = get_logger()
+
+
+def _ahora() -> str:
+    return datetime.now().isoformat()
+
+
+def crear(conn: sqlite3.Connection, tipo: str, mensaje: str,
+          enlace: Optional[str] = None, referencia: Optional[str] = None) -> sqlite3.Row:
+    id_ = uuid.uuid4().hex
+    conn.execute(
+        "INSERT INTO notifications (id, tipo, mensaje, enlace, referencia, creado_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (id_, tipo, mensaje, enlace, referencia, _ahora()),
+    )
+    return conn.execute("SELECT * FROM notifications WHERE id = ?", (id_,)).fetchone()
+
+
+def listar(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT * FROM notifications ORDER BY creado_at DESC").fetchall()
+
+
+def marcar_leida(conn: sqlite3.Connection, id_: str, *, usuario: str) -> Optional[sqlite3.Row]:
+    conn.execute(
+        "UPDATE notifications SET leido_at = ?, leido_por = ? WHERE id = ? AND leido_at IS NULL",
+        (_ahora(), usuario, id_),
+    )
+    return conn.execute("SELECT * FROM notifications WHERE id = ?", (id_,)).fetchone()
+
+
+def guardar_suscripcion(conn: sqlite3.Connection, endpoint: str, p256dh: str, auth: str) -> None:
+    conn.execute(
+        "INSERT INTO web_push_subscriptions (endpoint, p256dh, auth, creado_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth",
+        (endpoint, p256dh, auth, _ahora()),
+    )
+
+
+def borrar_suscripcion(conn: sqlite3.Connection, endpoint: str) -> None:
+    conn.execute("DELETE FROM web_push_subscriptions WHERE endpoint = ?", (endpoint,))
+
+
+def enviar(settings: Settings, conn: sqlite3.Connection, tipo: str, mensaje: str,
+           enlace: Optional[str] = None, *, referencia: Optional[str] = None) -> sqlite3.Row:
+    fila = crear(conn, tipo, mensaje, enlace, referencia)
+    payload = json.dumps({"titulo": "GTG.BIDATA", "mensaje": mensaje, "enlace": enlace})
+    for sub in conn.execute("SELECT * FROM web_push_subscriptions").fetchall():
+        try:
+            webpush(
+                subscription_info={
+                    "endpoint": sub["endpoint"],
+                    "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
+                },
+                data=payload,
+                vapid_private_key=settings.VAPID_PRIVATE_KEY,
+                vapid_claims={"sub": "mailto:admin@gtg-bidata.local"},
+            )
+        except WebPushException as exc:
+            status = exc.status_code
+            if status in (404, 410):
+                borrar_suscripcion(conn, sub["endpoint"])
+            else:
+                logger.warning("Push a %s falló (%s): %s", sub["endpoint"], status, exc)
+    return fila

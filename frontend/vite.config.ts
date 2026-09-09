@@ -25,11 +25,13 @@ dns.setDefaultResultOrder('ipv4first')
 // en frontend/src/components/pwa/UpdatePrompt.tsx vía el hook
 // `virtual:pwa-register/react`) y decide cuándo actualizar.
 //
-// `runtimeCaching` fuerza NetworkOnly para toda ruta /api/* de forma
-// EXPLÍCITA (sección 11 del encargo) -- aunque generateSW no la
-// interceptaría de todas formas por no matchear ningún patrón de
-// precaché, declararlo aquí documenta la intención en código y la deja a
-// prueba de una futura regla mal escrita que matchee /api/* sin querer.
+// `strategies: 'injectManifest'` (fase de notificaciones, 2026-09-04,
+// reemplaza el `generateSW` original): generateSW no permite inyectar un
+// listener `push` propio -- injectManifest usa el service worker fuente de
+// `frontend/src/sw.ts`, que llama `precacheAndRoute` y registra la regla
+// NetworkOnly para /api/* EXPLÍCITAMENTE ahí (sección 11 del encargo,
+// preservada byte a byte: la única diferencia con el `workbox.runtimeCaching`
+// de antes es dónde vive la regla, no lo que hace).
 export default defineConfig({
   plugins: [
     react(),
@@ -37,6 +39,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       injectRegister: false,
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       devOptions: { enabled: false },
       includeAssets: ['favicon.svg'],
       manifest: {
@@ -56,16 +61,6 @@ export default defineConfig({
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-      },
-      workbox: {
-        cleanupOutdatedCaches: true,
-        navigateFallbackDenylist: [/^\/api\//],
-        runtimeCaching: [
-          {
-            urlPattern: /^\/api\//,
-            handler: 'NetworkOnly',
-          },
         ],
       },
     }),

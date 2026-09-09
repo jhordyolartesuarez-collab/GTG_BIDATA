@@ -83,3 +83,51 @@ Sin cambios de mecanismo. Sirviendo el frontend compilado y la API bajo el mismo
 ## Fase Tailscale Funnel (2026-08-06)
 
 `AUTH_COOKIE_SECURE` ya no es el único criterio: la cookie es `Secure` si esa variable es `true` **o** si la petición llegó por HTTPS (`request.url.scheme == "https"`, ver `app/api/routes/auth.py::_is_https`). En HTTP local, sin cambios. Bajo Tailscale Funnel, `Secure=true` se activa solo, sin tocar `.env` ni mantener dos configuraciones -- el detalle completo (incluida la cadena de confianza `X-Forwarded-Proto` -> uvicorn `--proxy-headers` -> `request.url.scheme`) está en `docs/TAILSCALE_FUNNEL_SECURITY.md`, que no se repite aquí. La conclusión sobre CSRF de esta sección (`SameSite=Lax` + un solo origen, sin token dedicado) se reevaluó explícitamente para Funnel y sigue siendo válida -- Funnel no introduce un segundo origen.
+
+---
+
+## Reautenticación para conciliar (fase 2026-08-24)
+
+Una conciliación administrativa es irreversible en el historial: libera el
+bloqueo de guardados e invalida el preview anterior. Por eso exige **volver a
+probar la identidad** aunque la sesión ya esté abierta.
+
+Flujo (`POST /api/admin/reconciliation/{operation_id}/reauthenticate`):
+
+1. Sesión de ADMINISTRADOR activa — el `username` sale de la **sesión**, nunca
+   del cuerpo de la petición.
+2. Se verifica la **contraseña actual** con `auth_service.verify_password`
+   (scrypt, mismo mecanismo que el login) contra la fila de `users`.
+3. Se emite un token de alta entropía (`secrets.token_urlsafe(32)`) y se
+   guarda **solo su hash** (SHA-256 con `SESSION_SECRET` como pepper) en
+   `reconciliation_tokens`, con vencimiento a 5 minutos.
+4. La contraseña se descarta: no se almacena, no se registra en ningún log y
+   no vuelve en la respuesta.
+
+Al resolver (`.../resolve`) el token se consume con
+`UPDATE ... SET used_at = ? WHERE token_hash = ? AND used_at IS NULL` y se
+comprueba el `rowcount`. Ese `UPDATE` condicional es la barrera atómica contra
+el doble clic y contra dos administradores resolviendo a la vez: solo una
+ejecución puede pasar de `NULL` a un valor.
+
+El token además está atado a `(operation_id, username)`: no sirve para otra
+operación ni para otro usuario.
+
+### Límites de tasa
+
+| Recurso | Límite |
+|---|---|
+| `reconciliation` (listar) | 60/min |
+| `reconciliation-diagnose` | 20/min |
+| `reconciliation-reauth` | **5/min** |
+| `reconciliation-resolve` | 10/min |
+| `check-availability` | 30/min |
+
+El de reautenticación es deliberadamente bajo: es un punto de verificación de
+credenciales, no un endpoint de uso normal.
+
+### Lo que se registra de cada conciliación
+
+Usuario, fecha, clasificación detectada, evidencia completa (JSON + su hash),
+decisión, acción, motivo, estado previo/final y contexto de red disponible.
+**Nunca la contraseña ni el token en claro.**

@@ -32,6 +32,36 @@ En "Buscar productos" tienes dos formas de buscar:
 - **Búsqueda individual:** escribe un Modelo o un SKU y presiona Buscar.
 - **Búsqueda masiva:** copia una columna de Modelos o SKU desde Excel y pégala en el cuadro de texto (una entrada por línea). Presiona Filtrar. Verás cuántos se encontraron, cuántos no, y si hay duplicados o resultados ambiguos.
 
+## Crear producto desde ZK (2026-08-29)
+
+Si buscas un Modelo o SKU y no aparece en BD_PRODUCTOS, la aplicación
+consulta automáticamente ZK_ORDENAMIENTO.xlsx. Si lo encuentra, con una única
+coincidencia, verás un aviso "Se encontró en ZK_ORDENAMIENTO.xlsx" con el
+botón **Crear desde ZK**.
+
+- Si el Modelo o el SKU son ambiguos en ZK (aparecen más de una vez), o si el
+  Modelo y el SKU indicados apuntan a productos distintos, la aplicación
+  **no** ofrece crear: bloquea y explica por qué. Resuélvelo revisando
+  ZK_ORDENAMIENTO.xlsx directamente -- la aplicación nunca elige por ti entre
+  varias coincidencias.
+- Al pulsar "Crear desde ZK" se abre un borrador con la etiqueta "Nuevo desde
+  ZK", precargado con Modelo, SKU, Descripción, Marca, Familia/Subfamilia
+  (con sus códigos), L. Negocio y Orden. Verás claramente qué se precargó y
+  qué falta completar.
+- Nº ORDEN, AVANCE, VIGENTE y FT. WEB **nunca** vienen de ZK: los calcula la
+  aplicación, igual que en cualquier alta.
+- Completa Aplicación, Recomendaciones, Observaciones y las especificaciones
+  técnicas que falten, en la misma grilla o en "Editar en ficha".
+- "Generar auditoría previa" vuelve a comprobar que el producto no se creó
+  mientras tanto y que la identidad sigue siendo válida en ZK, antes de
+  mostrar la auditoría. Si alguien ya lo creó, te lo dice y te ofrece ir a
+  editarlo en vez de crear un duplicado.
+- El dry-run y el guardado real son los mismos de cualquier alta: nunca se
+  registra nada en el Excel productivo solo por abrir el borrador.
+
+Búsqueda masiva: las entradas no encontradas en BD_PRODUCTOS que sí existen
+en ZK se marcan "Solo en ZK", con su propio enlace "Crear desde ZK".
+
 ## Editar en grilla (varios productos a la vez)
 
 Si necesitas editar varios productos al mismo tiempo, usa "Editar en grilla" en vez del editor de un solo producto: pega una lista de Modelos o SKU, presiona Filtrar, y edita los productos encontrados en una grilla tipo Excel (con navegación de teclado, copiar/pegar de rangos, deshacer, selector de columnas y filtros). Ver `docs/EXCEL_GRID_USER_GUIDE.md` para el manual completo. Esta vista no está disponible en celular -- en pantallas angostas usa el editor de un producto descrito abajo.
@@ -77,7 +107,11 @@ Puedes filtrar el detalle por categoría para revisar solo un tipo a la vez. Igu
 
 ## Vista previa de ficha técnica
 
-Desde Editar, Editar en grilla, Agregar, Modo híbrido y Auditoría previa puedes abrir una vista previa que reproduce visualmente la ficha técnica comercial del producto (actual o con tus ediciones en memoria), sin guardar nada. Ver `docs/TECHNICAL_SHEET_PREVIEW_USER_GUIDE.md` para la guía completa.
+Desde Editar, Editar en grilla, Agregar, Modo híbrido y Auditoría previa puedes abrir una vista previa que reproduce visualmente la ficha técnica comercial del producto (actual o con tus ediciones en memoria), sin guardar nada. Desde la fase 2026-08-29 puedes además **editar directamente sobre la ficha** ("Editar en ficha") en vez de solo mirarla. Ver `docs/TECHNICAL_SHEET_PREVIEW_USER_GUIDE.md` para la guía completa.
+
+Esa misma sección del editor incluye "Imagen del producto": analiza el fondo de la fotografía del SKU y, si hay un método confiable, genera una variante con fondo transparente que puedes comparar y aprobar antes de que se use en la ficha. Ver `docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md`.
+
+Cualquier listado de productos (búsqueda masiva, resultados filtrados) ofrece "Exportar seleccionados/todos" y "Editar resultados en grilla" -- este último abre la grilla tipo Excel directamente con esos resultados, sin repetir la búsqueda. Ver `docs/GRID_EXPORT_ACTIONS.md`.
 
 ## Auditoría previa
 
@@ -181,3 +215,102 @@ pegar los Modelos en `ZK_ORDENAMIENTO.xlsx!CONSULTA` y copiar de vuelta los dato
 El botón pide dos confirmaciones a propósito: marcar una casilla y escribir `GUARDAR`.
 Antes de escribir se crea un respaldo verificado, y si la comprobación posterior falla la
 operación se revierte sola. Aun así, **el cambio es real**: revisa la auditoría antes.
+
+---
+
+## Cuando un guardado no se puede completar (desde 2026-08-24)
+
+### "El archivo está abierto"
+
+Si alguien tiene el libro abierto en Microsoft Excel, GTG.BIDATA **no guarda y
+no modifica nada**: no crea respaldo, no crea archivo temporal, y tu auditoría
+sigue vigente. Cierra Excel en todas las computadoras y pulsa **Comprobar
+nuevamente**. Puedes pulsarlo las veces que quieras: no crea operaciones ni
+gasta la auditoría.
+
+### "Hay una operación pendiente de revisión"
+
+Aparece un aviso en todas las pantallas y los guardados nuevos quedan
+bloqueados. Todo lo demás sigue funcionando: dashboard, búsqueda, lectura e
+historial.
+
+Entra por **Conciliación** en el menú (o pulsa *Revisar operación* en el
+aviso). Un asistente de cinco pasos te muestra qué decía cada celda antes, qué
+debía decir y qué dice hoy en el archivo real, y concluye con un veredicto en
+lenguaje claro.
+
+Guía paso a paso, con los cinco veredictos posibles:
+`docs/RECONCILIATION_USER_GUIDE.md`.
+
+### Lo que la aplicación nunca hará
+
+Forzar un desbloqueo, ignorar un estado incierto, cerrar Excel por ti,
+restaurar sin verificar ni marcar una operación como completada sin evidencia.
+Cuando no puede demostrar qué pasó, lo dice y se mantiene bloqueada.
+
+## Migración de columnas calculadas (desde 2026-08-24)
+
+**Menú → 🧮 Migración CJ/CK/CL** (`/administracion/migracion-columnas-calculadas`).
+
+Las columnas **AVANCE**, **VIGENTE** y **FT. WEB** del Excel todavía tienen
+fórmulas viejas en la mayoría de los productos. Esta pantalla las convierte en
+valores calculados por GTG.BIDATA, que es lo que la aplicación ya escribe cada
+vez que guardas un producto.
+
+**Esta pantalla no modifica el archivo real.** Genera una **copia** para que la
+revises en Excel antes de decidir nada. No hay ningún botón que aplique la
+migración sobre producción.
+
+### 1. Ejecutar auditoría
+
+Pulsa **📋 Ejecutar auditoría**. Tarda unos 15 segundos: lee los 7.622
+productos y calcula qué debería decir cada una de las tres columnas. **No
+escribe nada.**
+
+Al terminar verás:
+
+- cuántos productos **cambiarán** y cuántos ya **coinciden**;
+- cuántos quedaron **bloqueados** (si hay alguno, no se puede generar la copia);
+- cuántas fórmulas se van a eliminar;
+- **por qué cambia cada celda**, que es lo importante:
+  - *misma sustancia, redacción normalizada* — dice lo mismo con otras
+    palabras (`"Falta medidas, "` → `"Faltan medidas."`);
+  - *la regla mejorada detecta un pendiente que la fórmula no veía* — la
+    fórmula solo miraba la primera pareja Campo/Valor;
+  - *el valor guardado quedó atrás respecto de la fuente* — VIGENTE mostraba un
+    dato viejo comparado con `ZK_ORDENAMIENTO.xlsx`;
+  - *cambia porque cambió el AVANCE* — FT. WEB sigue a AVANCE.
+
+Una diferencia **no es un error**. La mayoría son la regla mejorada haciendo su
+trabajo.
+
+### 2. Revisar productos
+
+Los filtros muestran solo lo que te interesa: **Cambiarán**, **Coinciden**,
+**Bloqueados**, **No están en ZK**, **Errores Campo/Valor**, **Ya migrados**,
+**Con advertencias**. También puedes buscar por Modelo, SKU o número de fila.
+
+En cada producto, **Ver detalle** muestra las tres columnas con su valor
+**actual** y su valor **propuesto**. Un AVANCE vacío aparece como
+*(vacío — sin pendientes)*: significa que el producto está completo, no que
+falte calcularlo.
+
+### 3. Generar la copia
+
+Si no hay bloqueados, pulsa **📄 Generar copia para validar**. Tarda alrededor
+de un minuto. Puedes cerrar la pantalla o perder la conexión: el servidor
+termina igual y al volver a entrar verás en qué quedó.
+
+Al terminar aparece **«Copia lista para validación manual»** con el nombre del
+archivo y los pasos para revisarlo en Excel. Ábrelo, comprueba que Excel no
+pide reparar nada y que al hacer clic en una celda de AVANCE, VIGENTE o FT. WEB
+la barra de fórmulas **no empieza con `=`**. Cierra sin guardar.
+
+Después avisa el resultado. Aplicar la migración sobre el archivo real es una
+autorización aparte, y todavía no está disponible.
+
+### Si aparece un aviso de bloqueo
+
+Si hay una conciliación pendiente o un mantenimiento en curso, la pantalla lo
+dice y **no deja generar la copia** — pero sí deja auditar, porque revisar el
+estado durante un problema es justamente lo útil.

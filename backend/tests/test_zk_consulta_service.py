@@ -107,6 +107,115 @@ def test_carga_indexa_ambas_hojas(zk_settings):
     assert "241208" in cache.sistemas
 
 
+def test_sku_index_resuelve_codigo_por_sku(zk_settings):
+    """ALTA DESDE ZK necesita buscar por SKU además de por Modelo -- CONSULTA
+    solo resuelve por CODIGO, así que esto es la única pieza que faltaba."""
+    cache = zk_consulta_service.get_consulta_cache(zk_settings)
+    assert [f.codigo_normalizado for f in cache.filas_por_sku_total_zk["10006"]] == ["241208"]
+    assert [f.codigo_normalizado for f in cache.filas_por_sku_total_zk["10009"]] == ["SOLO-EN-ZK"]
+    assert "no-existe-sku" not in cache.filas_por_sku_total_zk
+
+
+def test_sku_index_detecta_ambiguedad_entre_codigos_distintos(tmp_path):
+    zk = build_zk(
+        tmp_path / "zk.xlsx",
+        total_zk_rows=[
+            ["CODA", "MISMO-SKU", "A", "M", "F", "S", "OTROS", "01", "VIGENTE"],
+            ["CODB", "MISMO-SKU", "B", "M", "F", "S", "OTROS", "02", "VIGENTE"],
+        ],
+        sistemas_rows=[],
+    )
+    s = Settings(EXCEL_PATH=tmp_path / "x.xlsm", ZK_PATH=zk, META_DB_PATH=tmp_path / "m.sqlite3")
+    cache = zk_consulta_service.get_consulta_cache(s)
+    assert sorted(f.codigo_normalizado for f in cache.filas_por_sku_total_zk["MISMO-SKU"]) == ["CODA", "CODB"]
+
+
+def test_sku_index_no_pierde_el_sku_de_un_codigo_duplicado(tmp_path):
+    """Bug real (2026-08-31): un CODIGO duplicado por normalización (aquí, un
+    espacio de más al final) hacía que `_read_sheet` guardara solo la
+    PRIMERA fila por clave -- el SKU de la SEGUNDA fila desaparecía por
+    completo del índice, y buscarlo devolvía "no encontrado" en vez de
+    reflejar que el Modelo es ambiguo. Ahora se conservan las DOS filas
+    físicas, cada una resoluble por su propio SKU (ajuste 2026-08-31)."""
+    zk = build_zk(
+        tmp_path / "zk.xlsx",
+        total_zk_rows=[
+            ["BK-GS800Y-SP-001 ", "28040", "CEPILLO A", "SAFARI", "F", "S", "OTROS", "01", "VIGENTE"],
+            ["BK-GS800Y-SP-001", "28085", "CEPILLO B", "SAFARI", "F", "S", "OTROS", "02", "VIGENTE"],
+        ],
+        sistemas_rows=[],
+    )
+    s = Settings(EXCEL_PATH=tmp_path / "x.xlsm", ZK_PATH=zk, META_DB_PATH=tmp_path / "m.sqlite3")
+    cache = zk_consulta_service.get_consulta_cache(s)
+    assert cache.duplicados_total_zk["BK-GS800Y-SP-001"] == 2
+    assert [f.codigo_normalizado for f in cache.filas_por_sku_total_zk["28040"]] == ["BK-GS800Y-SP-001"]
+    assert [f.codigo_normalizado for f in cache.filas_por_sku_total_zk["28085"]] == ["BK-GS800Y-SP-001"]
+    assert cache.filas_por_sku_total_zk["28040"][0].valores["NOMBRE"] == "CEPILLO A"
+    assert cache.filas_por_sku_total_zk["28085"][0].valores["NOMBRE"] == "CEPILLO B"
+
+
+def test_lookup_fila_exacta_resuelve_la_fila_correcta_por_sku(tmp_path):
+    """Núcleo del ajuste 2026-08-31: dos filas comparten CODIGO normalizado
+    (mismo escenario real de BK-GS800Y-SP-001) pero cada SKU identifica su
+    propia fila sin ambigüedad -- `lookup_fila_exacta` debe traer los datos
+    de la fila que corresponde al SKU pedido, nunca la otra."""
+    zk = build_zk(
+        tmp_path / "zk.xlsx",
+        total_zk_rows=[
+            ["BK-GS800Y-SP-001 ", "28040", "CEPILLO A", "SAFARI", "F", "S", "OTROS", "01", "VIGENTE"],
+            ["BK-GS800Y-SP-001", "28085", "CEPILLO B", "SAFARI", "F", "S", "OTROS", "02", "VIGENTE"],
+        ],
+        sistemas_rows=[
+            ["BK-GS800Y-SP-001", "28040", "0228", "FAM", "35", "SUB", "nombre A", ""],
+            ["BK-GS800Y-SP-001", "28085", "0229", "FAM", "36", "SUB", "nombre B", ""],
+        ],
+    )
+    s = Settings(EXCEL_PATH=tmp_path / "x.xlsm", ZK_PATH=zk, META_DB_PATH=tmp_path / "m.sqlite3")
+    cache = zk_consulta_service.get_consulta_cache(s)
+
+    r40 = zk_consulta_service.lookup_fila_exacta(cache, codigo="BK-GS800Y-SP-001", sku="28040")
+    assert r40.campos["descripcion"].valor == "CEPILLO A"
+    assert r40.campos["codigo_familia"].valor == "0228"
+
+    r85 = zk_consulta_service.lookup_fila_exacta(cache, codigo="BK-GS800Y-SP-001", sku="28085")
+    assert r85.campos["descripcion"].valor == "CEPILLO B"
+    assert r85.campos["codigo_familia"].valor == "0229"
+
+
+def test_lookup_fila_exacta_sin_sku_que_desambigue_deja_el_campo_ausente(tmp_path):
+    zk = build_zk(
+        tmp_path / "zk.xlsx",
+        total_zk_rows=[
+            ["DUP", "1", "A", "M", "F", "S", "OTROS", "01", "VIGENTE"],
+            ["DUP", "2", "B", "M", "F", "S", "OTROS", "02", "VIGENTE"],
+        ],
+        sistemas_rows=[],
+    )
+    s = Settings(EXCEL_PATH=tmp_path / "x.xlsm", ZK_PATH=zk, META_DB_PATH=tmp_path / "m.sqlite3")
+    cache = zk_consulta_service.get_consulta_cache(s)
+    r = zk_consulta_service.lookup_fila_exacta(cache, codigo="DUP", sku=None)
+    assert r.campos["descripcion"].clave_ausente is True
+    assert r.campos["descripcion"].valor is None
+
+
+def test_candidatos_por_codigo_enumera_sku_y_descripcion_sin_elegir(tmp_path):
+    zk = build_zk(
+        tmp_path / "zk.xlsx",
+        total_zk_rows=[
+            ["BK-GS800Y-SP-001 ", "28040", "CEPILLO A", "SAFARI", "F", "S", "OTROS", "01", "VIGENTE"],
+            ["BK-GS800Y-SP-001", "28085", "CEPILLO B", "SAFARI", "F", "S", "OTROS", "02", "VIGENTE"],
+        ],
+        sistemas_rows=[],
+    )
+    s = Settings(EXCEL_PATH=tmp_path / "x.xlsm", ZK_PATH=zk, META_DB_PATH=tmp_path / "m.sqlite3")
+    cache = zk_consulta_service.get_consulta_cache(s)
+    candidatos = zk_consulta_service.candidatos_por_codigo(cache, "BK-GS800Y-SP-001")
+    assert sorted(candidatos, key=lambda c: c["sku"]) == [
+        {"sku": "28040", "descripcion": "CEPILLO A"},
+        {"sku": "28085", "descripcion": "CEPILLO B"},
+    ]
+
+
 def test_zk_inexistente_falla_explicito(tmp_path):
     s = Settings(EXCEL_PATH=tmp_path / "x.xlsm", ZK_PATH=tmp_path / "no-existe.xlsx",
                  META_DB_PATH=tmp_path / "m.sqlite3")

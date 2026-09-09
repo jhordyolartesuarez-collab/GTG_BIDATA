@@ -16,10 +16,22 @@ import { useSyncExternalStore } from 'react'
 import type { BulkSearchItemResult, BulkSearchResponse, TipoBusqueda } from '../../types/api'
 
 const STORAGE_KEY = 'bd_mejorada_search_workspace'
-const SCHEMA_VERSION = 1
+/** Exportada para que las pruebas comprueben la version SIN escribir el
+ * numero a mano: al subir de 1 a 2 (selección + workspaceId) dos pruebas
+ * fallaron solo por tener el literal `1` incrustado. */
+export const SCHEMA_VERSION = 2
 
 export interface SearchWorkspaceState {
   version: number
+  /** Identificador del CONJUNTO DE TRABAJO actual. Cambia con cada búsqueda
+   * nueva y al limpiar el workspace.
+   *
+   * Existe para que una exportación pueda pedirse por referencia
+   * (`workspace_id`) en vez de enviando al servidor la lista de productos que
+   * el navegador cree tener: el backend reconstruye por su cuenta el conjunto
+   * autorizado. Nunca es un secreto ni una credencial -- solo una etiqueta de
+   * sesión; la autorización real la sigue dando la cookie. */
+  workspaceId: string
   textoOriginal: string
   tipo: TipoBusqueda
   resultados: BulkSearchItemResult[]
@@ -29,12 +41,20 @@ export interface SearchWorkspaceState {
   cambiosLocales: Record<string, Record<string, string>>
   /** Modelos marcados manualmente como revisados por el usuario. */
   revisados: string[]
+  /** Modelos SELECCIONADOS (casillas), para acciones sobre un subconjunto.
+   *
+   * Se guarda aquí y no en el estado local de cada página porque la selección
+   * debe sobrevivir a abrir un producto y volver -- el mismo problema que
+   * este módulo resolvió para los resultados. Son Modelos, no filas
+   * completas: nunca se persiste el contenido de un producto. */
+  seleccion: string[]
   generadoEn: string
 }
 
 function emptyState(): SearchWorkspaceState {
   return {
     version: SCHEMA_VERSION,
+    workspaceId: nuevoWorkspaceId(),
     textoOriginal: '',
     tipo: 'auto',
     resultados: [],
@@ -42,7 +62,19 @@ function emptyState(): SearchWorkspaceState {
     scrollY: 0,
     cambiosLocales: {},
     revisados: [],
+    seleccion: [],
     generadoEn: '',
+  }
+}
+
+/** `crypto.randomUUID` no existe en contextos no seguros (HTTP sin
+ * localhost); el respaldo no necesita ser criptográfico porque esto no
+ * autoriza nada, solo etiqueta un conjunto de trabajo. */
+function nuevoWorkspaceId(): string {
+  try {
+    return crypto.randomUUID()
+  } catch {
+    return `ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
   }
 }
 
@@ -91,12 +123,17 @@ export function useSearchWorkspace(): SearchWorkspaceState {
 }
 
 export function setSearchResults(texto: string, tipo: TipoBusqueda, respuesta: BulkSearchResponse): void {
+  // Búsqueda nueva = conjunto de trabajo nuevo: id nuevo y selección vacía.
+  // Conservar la selección anterior dejaría marcados Modelos que ya no están
+  // en los resultados a la vista.
   commit({
+    workspaceId: nuevoWorkspaceId(),
     textoOriginal: texto,
     tipo,
     resultados: respuesta.resultados,
     indiceSeleccionado: null,
     scrollY: 0,
+    seleccion: [],
     generadoEn: new Date().toISOString(),
   })
 }
@@ -151,4 +188,40 @@ export function discardLocalChanges(modelo: string): void {
 export function markRevisado(modelo: string): void {
   if (state.revisados.includes(modelo)) return
   commit({ revisados: [...state.revisados, modelo] })
+}
+
+// ---------------------------------------------------------------------------
+// Selección
+//
+// Qué NO vive aquí, a propósito: los FILTROS, el ORDEN y la agrupación de
+// origen. Esos viven en la URL (ver utils/productFilters.ts), que ya da gratis
+// recarga, gesto Atrás y enlace compartible. Copiarlos también aquí crearía una
+// segunda fuente de verdad que habría que mantener sincronizada, que es
+// exactamente el defecto que esta fase corrigió en el dashboard.
+// ---------------------------------------------------------------------------
+
+export function estaSeleccionado(modelo: string): boolean {
+  return state.seleccion.includes(modelo)
+}
+
+export function alternarSeleccion(modelo: string): void {
+  const seleccion = state.seleccion.includes(modelo)
+    ? state.seleccion.filter((m) => m !== modelo)
+    : [...state.seleccion, modelo]
+  commit({ seleccion })
+}
+
+/** Añade sin duplicar y conservando lo ya seleccionado: "seleccionar todo" en
+ * una página no debe borrar lo marcado en otra. */
+export function agregarASeleccion(modelos: string[]): void {
+  commit({ seleccion: [...new Set([...state.seleccion, ...modelos])] })
+}
+
+export function quitarDeSeleccion(modelos: string[]): void {
+  const fuera = new Set(modelos)
+  commit({ seleccion: state.seleccion.filter((m) => !fuera.has(m)) })
+}
+
+export function limpiarSeleccion(): void {
+  commit({ seleccion: [] })
 }

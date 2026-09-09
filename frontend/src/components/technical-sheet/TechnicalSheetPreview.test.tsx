@@ -2,11 +2,24 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from './TechnicalSheetPreview'
+import {
+  TechnicalSheetPreview,
+  type TechnicalSheetFieldEditHandlers,
+  type TechnicalSheetPreviewProduct,
+} from './TechnicalSheetPreview'
 import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
 import * as imagesApi from '../../api/images'
 
 vi.mock('../../api/images')
+
+// Default global: ver el comentario equivalente en TechnicalSheetDocument.test.tsx.
+beforeEach(() => {
+  vi.mocked(imagesApi.obtenerEstadoFondo).mockResolvedValue({
+    sku: '', carpeta: null, clasificacion: 'INDETERMINATE', metodo: 'NINGUNO',
+    tiene_derivado: false, hash_original_corto: null, hash_derivado_corto: null,
+    estado_revision: null, creado_at: null, usuario: null, revisado_por: null, revisado_at: null,
+  })
+})
 
 function renderPreview(productos: TechnicalSheetPreviewProduct[], props: Partial<Parameters<typeof TechnicalSheetPreview>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -19,7 +32,15 @@ function renderPreview(productos: TechnicalSheetPreviewProduct[], props: Partial
   return { ...utils, onClose }
 }
 
-function makeProduct(id: string, sku: string, overrides: { actual?: Record<string, string>; propuesta?: Record<string, string> } = {}): TechnicalSheetPreviewProduct {
+function makeProduct(
+  id: string,
+  sku: string,
+  overrides: {
+    actual?: Record<string, string>
+    propuesta?: Record<string, string>
+    edicion?: TechnicalSheetFieldEditHandlers
+  } = {},
+): TechnicalSheetPreviewProduct {
   const actualRecord: Record<string, string> = { modelo: `MODELO-${id}`, sku, marca: 'TILER', ...overrides.actual }
   return {
     id,
@@ -28,6 +49,21 @@ function makeProduct(id: string, sku: string, overrides: { actual?: Record<strin
     propuesta: overrides.propuesta
       ? buildTechnicalSheetData((l) => ({ ...actualRecord, ...overrides.propuesta })[l])
       : undefined,
+    edicion: overrides.edicion,
+  }
+}
+
+function makeEdicion(overrides: Partial<TechnicalSheetFieldEditHandlers> = {}): TechnicalSheetFieldEditHandlers {
+  return {
+    onEditField: vi.fn(),
+    onRestoreField: vi.fn(),
+    onRestoreFields: vi.fn(),
+    onUndo: vi.fn(),
+    onRedo: vi.fn(),
+    canUndo: false,
+    canRedo: false,
+    cambiosPendientes: 0,
+    ...overrides,
   }
 }
 
@@ -446,5 +482,106 @@ describe('TechnicalSheetPreview — modo revisión / ficha limpia', () => {
     const boton = screen.getByRole('button', { name: /pestaña nueva/i })
     expect(boton).toBeDisabled()
     expect(boton).toHaveAttribute('title', expect.stringContaining('sin guardar'))
+  })
+})
+
+// ---------------------------------------------------------------------------
+// "Editar en ficha" (sección 3 del encargo): apagado por defecto, solo edita
+// PROPUESTA, escribe en el estado del LLAMADOR (aquí simulado con mocks) --
+// nunca un estado propio del componente.
+// ---------------------------------------------------------------------------
+describe('TechnicalSheetPreview — Editar en ficha', () => {
+  beforeEach(() => {
+    vi.mocked(imagesApi.obtenerEstadoImagen).mockResolvedValue({
+      sku: '24928', status: 'ENCONTRADA', content_type: 'image/png', size_bytes: 1000, advertencia: null,
+    })
+    vi.mocked(imagesApi.urlImagenProducto).mockReturnValue('http://127.0.0.1:8000/api/products/24928/image')
+  })
+
+  it('sin `edicion`, el botón "Editar en ficha" no se muestra (auditoría, historial, ficha pública)', () => {
+    renderPreview([makeProduct('1', '24928', { propuesta: { marca: 'OTRA' } })])
+    expect(screen.queryByRole('button', { name: /Editar en ficha/i })).not.toBeInTheDocument()
+  })
+
+  it('con `edicion`, el modo arranca apagado por defecto', () => {
+    const producto = makeProduct('1', '24928', { propuesta: {}, edicion: makeEdicion() })
+    renderPreview([producto])
+    expect(screen.getByRole('button', { name: 'Editar en ficha' })).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByLabelText('Marca')).not.toBeInTheDocument()
+  })
+
+  it('activarlo desde ACTUAL fuerza la vista a PROPUESTA (solo PROPUESTA es editable) y revela los campos', async () => {
+    const producto = makeProduct('1', '24928', { propuesta: {}, edicion: makeEdicion() })
+    renderPreview([producto], { vistaInicial: 'ACTUAL' })
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Editar en ficha' }))
+
+    expect(screen.getByRole('radio', { name: 'Propuesta' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByLabelText('Marca')).toBeInTheDocument()
+  })
+
+  it('editar un campo y salir de él (blur) llama a onEditField con el valor nuevo -- nunca por cada tecla', async () => {
+    const edicion = makeEdicion()
+    const producto = makeProduct('1', '24928', { propuesta: {}, edicion })
+    renderPreview([producto], { vistaInicial: 'PROPUESTA' })
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: 'Editar en ficha' }))
+    const campoMarca = screen.getByLabelText('Marca')
+    await user.clear(campoMarca)
+    await user.type(campoMarca, 'NUEVA MARCA')
+    expect(edicion.onEditField).not.toHaveBeenCalled() // todavía no comete: sigue enfocado
+    await user.tab()
+    expect(edicion.onEditField).toHaveBeenCalledWith('marca', 'NUEVA MARCA')
+  })
+
+  it('deshacer/rehacer del modo edición llaman a onUndo/onRedo del llamador', async () => {
+    const edicion = makeEdicion({ canUndo: true, canRedo: true })
+    const producto = makeProduct('1', '24928', { propuesta: { marca: 'X' }, edicion })
+    renderPreview([producto], { vistaInicial: 'PROPUESTA' })
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: 'Editar en ficha' }))
+    await user.click(screen.getByRole('button', { name: 'Deshacer' }))
+    await user.click(screen.getByRole('button', { name: 'Rehacer' }))
+
+    expect(edicion.onUndo).toHaveBeenCalledTimes(1)
+    expect(edicion.onRedo).toHaveBeenCalledTimes(1)
+  })
+
+  it('restaurar un campo modificado llama a onRestoreField con el nombre lógico correcto', async () => {
+    const edicion = makeEdicion()
+    const producto = makeProduct('1', '24928', {
+      actual: { marca: 'ORIGINAL' },
+      propuesta: { marca: 'MODIFICADA' },
+      edicion,
+    })
+    renderPreview([producto], { vistaInicial: 'PROPUESTA' })
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: 'Editar en ficha' }))
+    await user.click(screen.getByRole('button', { name: /Restaurar "Marca" a su valor actual/i }))
+
+    expect(edicion.onRestoreField).toHaveBeenCalledWith('marca')
+  })
+
+  it('muestra los cambios pendientes reportados por el llamador', async () => {
+    const producto = makeProduct('1', '24928', { propuesta: { marca: 'X' }, edicion: makeEdicion({ cambiosPendientes: 3 }) })
+    renderPreview([producto], { vistaInicial: 'PROPUESTA' })
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Editar en ficha' }))
+    expect(screen.getByText('3 cambio(s) pendiente(s)')).toBeInTheDocument()
+  })
+
+  it('ACTUAL nunca es editable, incluso con el modo edición activo (regla 1: solo PROPUESTA se edita)', async () => {
+    const producto = makeProduct('1', '24928', { propuesta: { marca: 'X' }, edicion: makeEdicion() })
+    renderPreview([producto], { vistaInicial: 'PROPUESTA' })
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: 'Editar en ficha' }))
+    expect(screen.getByLabelText('Marca')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'Actual' }))
+    expect(screen.queryByLabelText('Marca')).not.toBeInTheDocument()
+    expect(screen.getByText('TILER')).toBeInTheDocument() // ACTUAL de solo lectura, texto plano
   })
 })

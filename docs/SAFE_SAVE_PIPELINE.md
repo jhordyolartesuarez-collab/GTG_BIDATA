@@ -34,6 +34,17 @@ flowchart TB
     F --> P[history_db: operations/operation_events/product_changes]
 ```
 
+> **Nota (2026-08-27).** Este pipeline —el de todo reemplazo productivo real—
+> sigue usando `xlsm_xml_writer.write_plan`, **sin cambios**. El escritor por
+> lote `write_plan_batch` que se añadió en la fase 2026-08-27 lo usa
+> exclusivamente el ensayo aislado de ACTUALIZAR DATA
+> (`update_data_dryrun_service`), que escribe sobre una copia descartable y
+> nunca llega a `os.replace()`. Un guardado normal toca una sola fila y cuesta
+> ~1 s: no había nada que optimizar aquí, y cambiar el camino de escritura
+> productivo sin necesidad sólo habría añadido riesgo. Ver
+> `docs/UPDATE_DATA_BATCH_XML_WRITER.md`.
+
+
 ## 4. Estados de la operación
 
 `PREVIEW_CREATED → PREVIEW_VALID | PREVIEW_EXPIRED | VALIDATION_FAILED → WAITING_FOR_LOCK → LOCK_ACQUIRED → [SOURCE_CHANGED/CONCURRENT_SOURCE_CHANGE] → BACKUP_CREATED → TEMP_CREATED → XML_WRITTEN → TEMP_VERIFIED | TEMP_VERIFICATION_FAILED → READY_TO_REPLACE | REPLACE_DISABLED → REPLACED → POST_VALIDATION_PASSED → COMPLETED | ROLLED_BACK | FAILED`.
@@ -140,3 +151,153 @@ Ninguna de estas condiciones se cumple todavía; son requisito antes de poner `W
 4. Confirmar si `BD_MEJORADA` está bajo sincronización de OneDrive y, si es así, excluirla mientras dure el desarrollo (riesgo documentado en `ESTADO_PROYECTO.md` sección H).
 5. Prueba de reemplazo atómico y rollback sobre la ruta UNC de producción real (sección 20) — hoy solo probado en local.
 6. Autorización explícita del usuario para la primera escritura real, según `CLAUDE.md` ("Prohibición de modificar el Excel oficial sin autorización").
+
+---
+
+# Fase 2026-08-24 — Precheck de disponibilidad y conciliación desde la interfaz
+
+## Cambio en el pipeline
+
+`safe_save_service.execute()` incorpora **tres** comprobaciones de
+disponibilidad no destructivas, todas ellas antes de crear nada:
+
+```
+PREVIEW_VALID
+  → [precheck 1/3: antes de iniciar el guardado]
+WAITING_FOR_LOCK → LOCK_ACQUIRED
+  → [precheck 2/3: antes del respaldo]
+BACKUP_CREATED → TEMP_CREATED → XML_WRITTEN → TEMP_VERIFIED → READY_TO_REPLACE
+  → [precheck 3/3: antes del reemplazo]
+REPLACED → POST_VALIDATION_PASSED → COMPLETED
+```
+
+Si alguna falla, la operación termina en el estado nuevo **`FILE_IN_USE`**.
+Como el aborto ocurre antes de que exista `backup_result`, el manejador de
+excepciones no intenta rollback y **no queda nada que reconciliar**: sin
+preview consumido, sin respaldo, sin temporal, sin lock persistente.
+
+Los prechecks solo se aplican a un reemplazo real (`dry_run=False` y
+`allow_replace=True`): el destino del dry-run es una copia aislada del
+servidor que nadie tiene abierta.
+
+Detalle de la comprobación y por qué `WinError 5` no significaba lo que
+parecía: `docs/FILE_LOCK_PRECHECK.md`.
+
+## Endpoint nuevo: `POST /api/save/check-availability`
+
+Solo lectura. Recalcula disponibilidad y, si se le pasa un `preview_id`,
+además: si la fuente cambió respecto del hash que registró el preview, y si el
+preview sigue vigente. **No crea operaciones, no toma el lock, no consume el
+preview y no reanuda el guardado.**
+
+## Endpoint retirado: `POST /api/save/reconciliar`
+
+Sustituido por `/api/admin/reconciliation/{operation_id}/resolve`.
+
+Aquel endpoint desbloqueaba los guardados con una sola llamada: sin
+diagnóstico, sin verificar la contraseña, sin token de un solo uso, sin
+confirmación escrita, sin comprobar la clasificación y firmando el historial
+con el nombre que viniera en el CUERPO de la petición. Mientras existiera,
+todas las barreras nuevas eran opcionales — bastaba no usar la pantalla que
+las aplica.
+
+`safe_save_service.mark_reconciled()` **sigue existiendo** como función de
+servicio para scripts locales que corren en el servidor (donde el operador ya
+tiene acceso físico). Lo que se retira es su exposición por HTTP.
+
+## Estado `UNCERTAIN_REQUIRES_RECONCILIATION`
+
+Sin cambios en cómo se produce. Lo que cambia es cómo se sale de él: ya no
+hace falta SQLite ni CMD — ver `docs/ADMINISTRATIVE_RECONCILIATION.md` y
+`docs/RECONCILIATION_USER_GUIDE.md`.
+
+El bloqueo de commits nuevos sigue apoyándose en
+`get_latest_reconciliation_marker`, y la resolución sigue escribiendo una
+operación sintética `RECONCILED` sobre la misma ruta — se reutiliza el
+mecanismo ya probado en vez de abrir un segundo camino de desbloqueo que
+pudiera divergir de él.
+
+## Invalidación del preview al conciliar
+
+Resolver una operación consume su preview **siempre**, se cierre como aplicada
+o como no aplicada. Un lote ya intentado nunca se reaplica a ciegas: el
+reintento exige una auditoría nueva calculada sobre el contenido actual del
+archivo.
+
+---
+
+# Fase 2026-08-24 (continuación) — Saneamiento de calcChain y bloqueo de mantenimiento
+
+## Nuevo componente en la verificación del temporal
+
+`temp_verification_service.verify_temp` incorpora un paso F: audita
+`calc_chain.audit(temp_path)`. Si la cadena de cálculo del temporal resultara
+inconsistente (una entrada apuntando a una celda sin fórmula), el resultado es
+`TEMP_VERIFICATION_FAILED` -- nunca se reemplaza el destino con un temporal
+cuya cadena de cálculo quedaría obsoleta. Ver `docs/CALCCHAIN_SANITIZATION.md`.
+
+## Política del escritor sobre `calcChain.xml`
+
+`xlsm_xml_writer.write_plan` elimina `xl/calcChain.xml` (si existe en el
+origen) en **toda** operación, no solo al agregar filas -- corrección de un
+defecto real (`docs/CALCCHAIN_INCIDENT_20260824.md`) donde un `EDIT` dejaba la
+cadena intacta mientras las fórmulas de CJ/CK/CL desaparecían debajo.
+
+## Segundo candado: bloqueo de mantenimiento
+
+Independiente del bloqueo por reconciliación. `safe_save_service.execute`
+comprueba `check_maintenance_lock` ANTES que `check_pending_reconciliation` y
+aborta con el estado nuevo `BLOCKED_FOR_MAINTENANCE` sin crear ningún
+artefacto (ni preview consumido, ni respaldo, ni temporal). No toca
+`WRITE_ENABLED` ni `ALLOW_ORIGINAL_REPLACEMENT`. Detalle completo:
+`docs/CALCCHAIN_SANITIZATION.md`.
+
+## Operación administrativa `CALCCHAIN_SANITIZATION`
+
+Pipeline propio (`calcchain_sanitization_service.run`), registrado por
+separado de EDIT/ADD/HYBRID: backup verificado, precheck triple, saneamiento
+quirúrgico vía `xlsx_package.build_package_with_replacements` (nunca
+`openpyxl.save()`), verificación exhaustiva de que solo cambiaron
+`xl/calcChain.xml` + su relación + su Content-Type, reemplazo atómico,
+verificación posterior y rollback automático si algo falla. Aplicada al
+archivo productivo el 2026-08-24: ver `docs/CALCCHAIN_INCIDENT_20260824.md`
+para el resultado completo con hashes.
+
+---
+
+## Migración global CJ/CK/CL: por qué NO usa este pipeline (2026-08-24)
+
+La migración global (`docs/GLOBAL_CALCULATED_COLUMNS_MIGRATION.md`) es una
+**operación administrativa global**, no un lote de 7.622 ediciones. Pasarla por
+`safe_save_service` fila a fila habría producido 7.622 previews, 7.622
+respaldos, 7.622 operaciones en el historial y 7.622 estados parciales
+posibles: una sola de ellas fallando dejaría el archivo a medio migrar, que es
+justo el estado que este pipeline existe para evitar.
+
+En su lugar hace **una sola pasada atómica con granularidad de auditoría por
+fila y por celda**: una auditoría, un plan, un temporal, una verificación, un
+resultado. Si algo falla, no se publica nada.
+
+Lo que **sí** reutiliza sin duplicar:
+
+| Pieza | Uso |
+|---|---|
+| `file_availability_service.check_availability` | Precheck antes de copiar; misma sonda `O_RDWR`, mismos estados. |
+| `integrity_service.compute_sha256` | Hash de origen, ZK, copia base y candidata. |
+| `temp_verification_service.verify_temp` | Paquete, componentes protegidos, hojas, tabla, `data_only`, `calcChain`. |
+| `xlsx_package.build_package_with_replacements` | Ensamblado con preservación binaria y coherencia OPC. |
+| `worksheet_xml.build_value_cell_xml` | Construcción de cada celda de valor, idéntica a la del escritor de una fila. |
+| `calc_chain.audit` | Confirmación de coherencia de la cadena antes de entregar. |
+| `history_db` | Operación y eventos, en las mismas tablas. |
+| `safe_save_service.check_pending_reconciliation` / `check_maintenance_lock` | Los dos candados del proyecto, consultados antes de generar la copia. |
+
+**Los candados no bloquean la auditoría**, solo la generación de la copia:
+diagnosticar durante un incidente es precisamente lo que hace falta. Es el
+mismo criterio que ya aplica el Centro de conciliación (`diagnose()` siempre se
+puede ejecutar; `resolve()` no).
+
+**Esta fase no llega al reemplazo.** Termina en `READY_FOR_MANUAL_VALIDATION` y
+no existe código que la haga avanzar: ningún endpoint, ningún script, ninguna
+bandera. Cuando la fase 2 se autorice, el reemplazo debe entrar por **este**
+pipeline (lock → respaldo → `os.replace` → verificación posterior → rollback si
+corresponde), no por un segundo camino de escritura.

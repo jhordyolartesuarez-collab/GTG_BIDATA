@@ -16,7 +16,20 @@ Un selector en la parte superior alterna entre:
 - **Actual:** los valores que hoy están guardados en BD_PRODUCTOS.
 - **Propuesta:** los valores con tus ediciones en memoria (sin guardar). Se actualiza en tiempo real mientras editas -- no hace falta cerrar y volver a abrir la vista previa.
 
-Si no hay ediciones pendientes, "Propuesta" aparece deshabilitado. Si Actual y Propuesta son idénticos, se muestra el aviso "La ficha propuesta no tiene diferencias respecto a la actual" fuera del documento.
+Si no hay ediciones pendientes y la ficha no soporta "Editar en ficha" (ver abajo) para ese producto, "Propuesta" aparece deshabilitado. Si Actual y Propuesta son idénticos, se muestra el aviso "La ficha propuesta no tiene diferencias respecto a la actual" fuera del documento.
+
+## Editar en ficha (fase 2026-08-29)
+
+Disponible desde Editar un producto, Editar en grilla, Agregar e Híbrido -- **no** desde la Auditoría previa ni desde la ficha en su propia pestaña (`/ficha`), que siguen siendo de solo lectura.
+
+1. Cambia a la vista **Propuesta**.
+2. Pulsa **"Editar en ficha"** en la barra de herramientas (apagado por defecto). Actual pasa a estar oculto del selector mientras el modo está activo -- solo se puede editar la propuesta.
+3. Los campos editables (Aplicación, Recomendaciones, Observaciones, las 31 parejas Campo/Valor, Características, Marca, Modelo, SKU, Descripción) se muestran con un borde discontinuo sutil. Escribe y sal del campo (Tab, clic fuera, o Enter) para confirmar el cambio -- se refleja de inmediato en el formulario/grilla y en la auditoría.
+4. Un campo modificado muestra un botón "↺" para restaurarlo a su valor Actual. Las secciones (Especificaciones, Características) tienen su propio "Restaurar sección" cuando alguno de sus campos cambió.
+5. **Deshacer/Rehacer** en la barra de herramientas -- funcionan igual que en la grilla (una edición confirmada = una entrada).
+6. Vuelve a pulsar "Editar en ficha" para salir del modo en cualquier momento; tus cambios NO se pierden, siguen en el formulario/grilla como siempre.
+
+Nº ORDEN, AVANCE, VIGENTE y FT. WEB nunca son editables desde la ficha (son calculadas por el servidor, igual que en el resto de la aplicación).
 
 ## Navegar entre productos
 

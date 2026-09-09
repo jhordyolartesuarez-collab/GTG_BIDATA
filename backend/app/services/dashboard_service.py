@@ -11,7 +11,7 @@ import os
 import threading
 import time
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator, Optional
@@ -28,10 +28,14 @@ from app.models.dashboard import (
     DashboardMetadata,
     DashboardSummary,
     GroupBreakdown,
+    GroupPending,
+    PendingByGroup,
+    PendingFilterDef,
     ProductoConErroresCampoValor,
 )
 from app.models.preview import AvancePreview, FtWebPreview
 from app.models.product import Product
+from app.services import pending_flags
 from app.services.avance_service import calcular_avance_propuesto
 from app.services import excel_reader
 from app.services.excel_reader import get_bd_productos_cache
@@ -39,7 +43,6 @@ from app.services.ft_web_service import calcular_ft_web_propuesto
 from app.services.excel_reader import BDProductosCache
 from app.services.product_service import row_to_product
 from app.services.vigente_service import ZKCache, VigenteResult, consultar_vigente, get_zk_cache
-from app.utils.normalization import is_blank
 
 Evaluado = tuple[Product, AvancePreview, FtWebPreview, VigenteResult]
 
@@ -80,11 +83,10 @@ def _iter_evaluated_products(settings: Settings, fuentes: Optional[Fuentes] = No
         yield product, avance, ft_web, vigente
 
 
-def _valor_caracteristica(product: Product, numero: int):
-    for item in product.caracteristicas:
-        if item.numero == numero:
-            return item.valor
-    return None
+#: Se conserva el nombre porque lo importan pruebas existentes; la
+#: implementación vive ahora en `pending_flags`, junto al resto de la
+#: definición de las banderas, para no tener dos copias del mismo acceso.
+_valor_caracteristica = pending_flags.valor_carac
 
 
 def _build_breakdown(nombre: str, total: int, completos: int) -> GroupBreakdown:
@@ -151,6 +153,10 @@ class ConjuntoDashboard:
     """
     completo: DashboardComplete
     detalle: CampoValorDetalle
+    #: agrupación ("marca"/"familia"/"subfamilia"/"l_negocio") -> nombre del
+    #: grupo -> id de bandera -> cuántos productos del grupo la tienen. Sale
+    #: de la misma pasada; se sirve por `/api/dashboard/pendientes`.
+    pendientes_por_grupo: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
 
     def coherente(self) -> bool:
         """Invariantes que ligan resumen y detalle. Una caché que no las
@@ -168,7 +174,26 @@ class ConjuntoDashboard:
             return False
         # Un producto afectado aparece UNA sola vez.
         claves = [(p.modelo, p.sku, p.excel_row) for p in d.productos]
-        return len(set(claves)) == len(claves)
+        if len(set(claves)) != len(claves):
+            return False
+
+        # Los grupos de una agrupación PARTICIONAN el catálogo (cada producto
+        # cae en exactamente uno), así que la suma de una bandera sobre los
+        # grupos tiene que dar el mismo número que la cifra global. Es la
+        # garantía estructural de "el conteo de la tarjeta == el total del
+        # listado al pulsarla", comprobada aquí y no solo por una prueba.
+        for por_grupo in self.pendientes_por_grupo.values():
+            sumas: dict[str, int] = {}
+            for conteos in por_grupo.values():
+                for bandera, n in conteos.items():
+                    sumas[bandera] = sumas.get(bandera, 0) + n
+            if sumas.get("con_errores", 0) != s.productos_con_errores_campo_valor:
+                return False
+            if sumas.get("completo", 0) != s.productos_completos:
+                return False
+            if sumas.get("aplicacion", 0) != s.pendientes_aplicacion:
+                return False
+        return True
 
 
 def _calcular_conjunto_sin_cache(settings: Settings) -> ConjuntoDashboard:
@@ -199,6 +224,14 @@ def _calcular_conjunto_sin_cache(settings: Settings) -> ConjuntoDashboard:
     pendientes: dict[str, int] = defaultdict(int)
     grupos: dict[str, dict[str, dict[str, int]]] = {
         attr: defaultdict(lambda: {"total": 0, "completos": 0}) for attr in _AGRUPAR_ATRIBUTOS
+    }
+    # Pendientes DETALLADOS por grupo (sección 10 del encargo de 2026-08-25).
+    # Se acumulan en esta misma pasada, así que no cuestan un recorrido extra;
+    # no viajan en `/complete` (serían ~410 KB por los 687 grupos de
+    # subfamilia, y esa respuesta es justo la que se optimizó en 2026-08-06)
+    # sino en `/api/dashboard/pendientes`, que los sirve ya calculados.
+    banderas_por_grupo: dict[str, dict[str, dict[str, int]]] = {
+        attr: defaultdict(lambda: defaultdict(int)) for attr in _AGRUPAR_ATRIBUTOS
     }
     # Detalle Campo/Valor, construido en esta misma pasada.
     detalle_productos: list[ProductoConErroresCampoValor] = []
@@ -234,20 +267,14 @@ def _calcular_conjunto_sin_cache(settings: Settings) -> ConjuntoDashboard:
         else:
             no_determinado_n += 1
 
-        if is_blank(product.aplicacion):
-            pendientes["aplicacion"] += 1
-        if is_blank(product.recomendaciones):
-            pendientes["recomendaciones"] += 1
-        if is_blank(product.observaciones):
-            pendientes["observaciones"] += 1
-        if is_blank(_valor_caracteristica(product, 1)):
-            pendientes["accesorios"] += 1
-        if is_blank(_valor_caracteristica(product, 2)):
-            pendientes["medidas"] += 1
-        if is_blank(_valor_caracteristica(product, 3)):
-            pendientes["peso"] += 1
-        if is_blank(_valor_caracteristica(product, 4)):
-            pendientes["empaque"] += 1
+        # Las siete cifras de "Pendientes por sección" salían de siete `if`
+        # escritos aquí. Ahora salen del MISMO catálogo que filtra el listado
+        # (`pending_flags`), que es lo que garantiza que el número de una
+        # tarjeta y el total al pulsarla no puedan divergir: no hay dos
+        # definiciones que mantener sincronizadas, hay una.
+        banderas = pending_flags.evaluar(product, avance)
+        for bandera in banderas:
+            pendientes[bandera] += 1
 
         for attr in _AGRUPAR_ATRIBUTOS:
             nombre = getattr(product, attr) or "(sin especificar)"
@@ -255,6 +282,9 @@ def _calcular_conjunto_sin_cache(settings: Settings) -> ConjuntoDashboard:
             g["total"] += 1
             if not tiene_errores:
                 g["completos"] += 1
+            del_grupo = banderas_por_grupo[attr][nombre]
+            for bandera in banderas:
+                del_grupo[bandera] += 1
 
     summary = DashboardSummary(
         total_productos=total,
@@ -276,6 +306,10 @@ def _calcular_conjunto_sin_cache(settings: Settings) -> ConjuntoDashboard:
         pendientes_medidas=pendientes["medidas"],
         pendientes_peso=pendientes["peso"],
         pendientes_empaque=pendientes["empaque"],
+        # Orden estable del catálogo, y todas las banderas presentes aunque
+        # valgan 0: una bandera ausente y una bandera en cero no significan lo
+        # mismo para quien lee la respuesta.
+        pendientes={bandera: pendientes[bandera] for bandera in pending_flags.IDS_ORDENADOS},
     )
 
     def _to_breakdowns(attr: str) -> list[GroupBreakdown]:
@@ -313,7 +347,16 @@ def _calcular_conjunto_sin_cache(settings: Settings) -> ConjuntoDashboard:
         productos=detalle_productos,
         tipo_filtrado=None,
     )
-    return ConjuntoDashboard(completo=completo, detalle=detalle)
+    return ConjuntoDashboard(
+        completo=completo,
+        detalle=detalle,
+        # A `dict` normales: un `defaultdict` que se sigue expandiendo al
+        # LEERLO es una trampa en una estructura cacheada y compartida.
+        pendientes_por_grupo={
+            attr: {nombre: dict(conteos) for nombre, conteos in por_nombre.items()}
+            for attr, por_nombre in banderas_por_grupo.items()
+        },
+    )
 
 
 _complete_cache_by_path: dict[str, tuple[ConjuntoDashboard, tuple[str, str]]] = {}
@@ -348,8 +391,11 @@ def _path_key(settings: Settings) -> str:
 
 #: 4 (2026-08-19): el archivo pasa a contener también el detalle Campo/Valor,
 #: para que resumen y detalle se publiquen como una sola unidad coherente.
+#: 5 (2026-08-25): incorpora los pendientes detallados por grupo. Subirla
+#: invalida los archivos de versiones anteriores -- que es lo correcto: una
+#: caché v4 no tiene esos conteos y servirlos vacíos sería mentir.
 #: Subirla invalida los archivos de versiones anteriores.
-_CACHE_VERSION = 4
+_CACHE_VERSION = 5
 
 
 def _cache_file(settings: Settings) -> Path:
@@ -379,6 +425,7 @@ def _persist_cache(settings: Settings, conjunto: ConjuntoDashboard, content_key:
             "persisted_at": datetime.now(timezone.utc).isoformat(),
             "dashboard": conjunto.completo.model_dump(mode="json"),
             "detalle": conjunto.detalle.model_dump(mode="json"),
+            "pendientes_por_grupo": conjunto.pendientes_por_grupo,
         }
         tmp = destino.with_name(destino.name + f".tmp_{os.getpid()}")
         tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -406,6 +453,7 @@ def _load_persisted(settings: Settings) -> Optional[tuple[ConjuntoDashboard, tup
         conjunto = ConjuntoDashboard(
             completo=DashboardComplete.model_validate(payload["dashboard"]),
             detalle=CampoValorDetalle.model_validate(payload["detalle"]),
+            pendientes_por_grupo=payload["pendientes_por_grupo"],
         )
         if not conjunto.coherente():
             logger.warning("Caché persistente del dashboard descartada (resumen y detalle incoherentes)")
@@ -611,6 +659,61 @@ def calcular_completo_swr(settings: Settings, force_reload: bool = False) -> Das
     """
     conjunto, flags = _conjunto_y_flags(settings, force_reload=force_reload, swr=True)
     return _completo_con_flags(conjunto, flags)
+
+
+#: Nombre público de la agrupación -> atributo interno del producto. La
+#: interfaz nunca envía "l_negocio" en crudo ni necesita conocerlo.
+AGRUPACIONES: dict[str, str] = {
+    "marca": "marca", "familia": "familia", "subfamilia": "subfamilia", "linea": "l_negocio",
+}
+
+
+def catalogo_filtros() -> list[PendingFilterDef]:
+    """El catálogo tal cual lo define `pending_flags`. No se reordena ni se
+    reescribe aquí: este servicio solo lo expone."""
+    return [
+        PendingFilterDef(
+            id=f.id, etiqueta=f.etiqueta, tooltip=f.tooltip, severidad=f.severidad, grupo=f.grupo,
+            alias_de=pending_flags.ALIAS.get(f.id),
+        )
+        for f in pending_flags.CATALOGO
+    ]
+
+
+def pendientes_por_agrupacion(settings: Settings, agrupacion: str) -> PendingByGroup:
+    """Todos los pendientes de la sección 8, agrupados por marca / familia /
+    subfamilia / línea de negocio.
+
+    Sale de la MISMA pasada canónica cacheada que el resumen: aquí no se abre
+    ningún Excel ni se recorre ningún producto. Por eso los conteos no pueden
+    diferir de los del dashboard -- son literalmente los mismos números, no una
+    segunda agregación equivalente.
+
+    Se sirve aparte de `/complete` y no dentro porque los 687 grupos de
+    subfamilia por 20 contadores añadirían ~410 KB a la respuesta que la fase
+    de 2026-08-06 optimizó para el acceso remoto; quien no abre esta vista no
+    paga su peso.
+    """
+    atributo = AGRUPACIONES[agrupacion]
+    conjunto, flags = _conjunto_y_flags(settings, swr=True)
+
+    por_nombre = conjunto.pendientes_por_grupo.get(atributo, {})
+    totales = {
+        b.nombre: b.total
+        for b in getattr(conjunto.completo, f"por_{'linea_negocio' if atributo == 'l_negocio' else atributo}")
+    }
+
+    grupos = [
+        GroupPending(nombre=nombre, total=totales.get(nombre, 0), pendientes=dict(conteos))
+        for nombre, conteos in por_nombre.items()
+    ]
+    # Mismo orden que las agrupaciones de `/complete`: descendente por total.
+    grupos.sort(key=lambda g: (-g.total, g.nombre))
+
+    metadata = conjunto.completo.metadata.model_copy(deep=True)
+    for nombre, valor in flags.items():
+        setattr(metadata, nombre, valor)
+    return PendingByGroup(agrupacion=agrupacion, grupos=grupos, metadata=metadata)
 
 
 def detalle_campo_valor(

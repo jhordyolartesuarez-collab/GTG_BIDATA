@@ -5,3 +5,17 @@ pydantic-settings==2.14.2
 openpyxl==3.1.5
 pytest==9.1.1
 httpx==0.28.1
+Pillow==12.3.0
+selenium==4.27.1
+# Fase 2B.1: única librería de PDF del repo hoy -- se usa exclusivamente
+# para contar páginas de un manual sin alterarlo (lectura, nunca extracción
+# ni persistencia del contenido completo). No hay ninguna dependencia PDF
+# equivalente ya instalada (verificado en requirements.txt antes de agregar
+# esta).
+pypdf==6.16.2
+# Notificaciones push (fase 2026-09-04, ver docs/NOTIFICATIONS.md): Web Push
+# (RFC 8030) + firma VAPID (RFC 8292). Ninguna dependencia equivalente
+# instalada (verificado antes de agregar esta); trae py-vapid como
+# subdependencia real (no transitiva opcional), que config.py ya importa
+# directamente para generar/validar el par de claves.
+pywebpush==2.5.0

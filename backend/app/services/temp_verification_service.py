@@ -21,7 +21,7 @@ from typing import Optional
 import openpyxl
 
 from app.services import integrity_service
-from app.utils import xlsx_package
+from app.utils import calc_chain, xlsx_package
 from app.utils.column_mapping import build_column_map, IncompatibleHeadersError
 
 SHEET_NAME = "BD_PRODUCTOS"
@@ -176,6 +176,27 @@ def verify_temp(
             _check(result, f"lectura_data_only_{data_only}", True)
         except Exception as exc:  # noqa: BLE001
             _check(result, f"lectura_data_only_{data_only}", False, f"Fallo al abrir con data_only={data_only}: {exc}")
+
+    # F. Cadena de cálculo coherente (fase 2026-08-24) -----------------------
+    # Última barrera antes del reemplazo: un temporal cuya `calcChain.xml`
+    # apunte a celdas sin `<f>` haría que Excel abriera el libro PRODUCTIVO
+    # con aviso de reparación. El escritor ya elimina la cadena siempre que
+    # existe en el origen; esta comprobación garantiza que, si esa política
+    # fallara alguna vez, el resultado NO llegue a reemplazar nada
+    # (TEMP_VERIFICATION_FAILED en vez de un libro marcado como reparado).
+    try:
+        auditoria = calc_chain.audit(temp_path)
+    except Exception as exc:  # noqa: BLE001 -- no poder auditar es un FAIL, no una excepción propagada
+        _check(result, "calc_chain_coherente", False, f"No se pudo auditar la cadena de cálculo: {exc}")
+    else:
+        _check(
+            result, "calc_chain_coherente", auditoria.consistent,
+            "; ".join(auditoria.describe()) if not auditoria.consistent else None,
+        )
+        if auditoria.present:
+            result.warnings.append(
+                "El temporal conserva la cadena de cálculo; se esperaba que el escritor la eliminara."
+            )
 
     result.passed = len(result.critical_differences) == 0
     return result

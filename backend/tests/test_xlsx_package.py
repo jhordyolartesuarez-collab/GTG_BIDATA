@@ -383,3 +383,60 @@ def test_resolve_target_y_rels_part_for():
     assert pkg.resolve_target("xl/_rels/workbook.xml.rels", "../customXml/item1.xml") == "customXml/item1.xml"
     assert pkg.resolve_target("_rels/.rels", "docProps/app.xml") == "docProps/app.xml"
     assert pkg.resolve_target("xl/_rels/workbook.xml.rels", "/xl/styles.xml") == "xl/styles.xml"
+
+
+# --------------------------------------------------------------------------
+# Regresión (2026-08-25): partes SIN declaración XML.
+#
+# La declaración `<?xml ...?>` es opcional. `incompatibilidades_de_forma`
+# hacía `data[data.find(b"?>") + 2:]` sin comprobar que existiera: sin
+# declaración `find` devuelve -1 y el corte quedaba en `data[1:]`, que se
+# come el `<` inicial. El resultado era un fallo inventado contra un paquete
+# perfectamente válido ("la raiz debe empezar por <Relationships, empieza por
+# 'Relationships xmlns=...'"), y el escritor rechazaba su propia salida.
+#
+# openpyxl escribe los `.rels` y `[Content_Types].xml` sin declaración, así
+# que cualquier paquete generado con él lo disparaba.
+# --------------------------------------------------------------------------
+
+_CT_OK = (
+    '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+    '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+    "</Types>"
+)
+_RELS_OK = (
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Id="rId1" Type=".../worksheet" Target="worksheets/sheet1.xml"/>'
+    "</Relationships>"
+)
+
+
+def test_forma_valida_sin_declaracion_xml_no_es_una_incompatibilidad(tmp_path):
+    ruta = tmp_path / "sin_declaracion.xlsx"
+    _make_zip(ruta, {
+        "[Content_Types].xml": _CT_OK.encode("utf-8"),
+        "xl/_rels/workbook.xml.rels": _RELS_OK.encode("utf-8"),
+    })
+    assert pkg.incompatibilidades_de_forma(ruta) == []
+
+
+def test_con_declaracion_xml_sigue_dando_el_mismo_resultado(tmp_path):
+    declaracion = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+    ruta = tmp_path / "con_declaracion.xlsx"
+    _make_zip(ruta, {
+        "[Content_Types].xml": (declaracion + _CT_OK).encode("utf-8"),
+        "xl/_rels/workbook.xml.rels": (declaracion + _RELS_OK).encode("utf-8"),
+    })
+    assert pkg.incompatibilidades_de_forma(ruta) == []
+
+
+def test_la_raiz_con_prefijo_de_namespace_se_sigue_rechazando(tmp_path):
+    """El defecto real que esta comprobación existe para atrapar (Power Query
+    2026-08-19) debe seguir detectándose, con y sin declaración."""
+    con_prefijo = (
+        '<ct:Types xmlns:ct="http://schemas.openxmlformats.org/package/2006/content-types"/>'
+    )
+    ruta = tmp_path / "con_prefijo.xlsx"
+    _make_zip(ruta, {"[Content_Types].xml": con_prefijo.encode("utf-8")})
+    fallos = pkg.incompatibilidades_de_forma(ruta)
+    assert len(fallos) == 1 and "[Content_Types].xml" in fallos[0]

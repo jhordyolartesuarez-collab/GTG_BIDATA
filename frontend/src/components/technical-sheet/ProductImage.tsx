@@ -12,6 +12,17 @@ export function ProductImage({ sku, lNegocio }: { sku: string; lNegocio: string 
     enabled: trimmedSku !== '',
     staleTime: 60_000,
   })
+  // La ficha usa la variante APROBADA si existe (sección 7 del encargo: "la
+  // ficha debe utilizar únicamente una variante aprobada o el original") --
+  // nunca un candidato pendiente. El backend ya aplica esa regla en
+  // GET .../image?variant=derived (404 si no está aprobada); aquí solo se
+  // decide si vale la pena pedir esa variante en vez de la original.
+  const fondoQuery = useQuery({
+    queryKey: ['image-background', trimmedSku],
+    queryFn: ({ signal }) => imagesApi.obtenerEstadoFondo(trimmedSku, signal),
+    enabled: trimmedSku !== '',
+    staleTime: 60_000,
+  })
 
   if (trimmedSku === '') {
     return <ImagePlaceholder mensaje="Sin SKU: no se puede buscar una imagen." />
@@ -24,9 +35,11 @@ export function ProductImage({ sku, lNegocio }: { sku: string; lNegocio: string 
     return <ImagePlaceholder mensaje={`Imagen no disponible para el SKU ${trimmedSku}`} />
   }
 
+  const variant = fondoQuery.data?.estado_revision === 'APROBADA' ? 'derived' : 'original'
+
   return (
     <img
-      src={imagesApi.urlImagenProducto(trimmedSku, lNegocio || undefined)}
+      src={imagesApi.urlImagenProducto(trimmedSku, lNegocio || undefined, variant)}
       alt={`Fotografía del producto SKU ${trimmedSku}`}
       onError={(e) => {
         // Defensa adicional si el archivo cambia entre la consulta de estado

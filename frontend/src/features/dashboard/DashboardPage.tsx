@@ -4,7 +4,19 @@ import { Link } from 'react-router-dom'
 import * as dashboardApi from '../../api/dashboard'
 import { LoadingBlock, ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { buildProductEditUrl } from '../../utils/productRoutes'
-import type { GroupBreakdown } from '../../types/api'
+import {
+  ORIGEN_DASHBOARD,
+  buildProductsUrl,
+  type ProductFilters,
+} from '../../utils/productFilters'
+import type { GroupBreakdown, PendingFilterDef } from '../../types/api'
+
+/** Todo enlace de esta página al listado pasa por aquí: nunca se escribe un
+ * `/productos?...` a mano. Marca el origen para poder ofrecer "Volver al
+ * dashboard" aunque se llegue por recarga directa o enlace compartido. */
+function urlListado(filters: ProductFilters): string {
+  return buildProductsUrl(filters, ORIGEN_DASHBOARD)
+}
 
 function Card({
   label,
@@ -19,23 +31,21 @@ function Card({
 }) {
   const toneClass =
     tone === 'danger'
-      ? 'border-[var(--color-danger)] text-[var(--color-danger)]'
+      ? 'card-surface--error text-[var(--color-danger)]'
       : tone === 'warning'
-        ? 'border-[var(--color-warning)] text-[var(--color-warning)]'
+        ? 'card-surface--warning text-[var(--color-warning)]'
         : tone === 'success'
-          ? 'border-[var(--color-success)] text-[var(--color-success)]'
-          : 'border-[var(--color-border)] text-[var(--color-text)]'
+          ? 'card-surface--success text-[var(--color-success)]'
+          : 'text-[var(--color-text)]'
 
   const content = (
-    <div
-      className={`rounded-xl border bg-[var(--color-surface)] p-4 shadow-sm transition-shadow hover:shadow-md ${toneClass}`}
-    >
+    <div className={`card-surface ${to ? 'interactive-card' : ''} ${toneClass}`}>
       <p className="text-2xl font-semibold tracking-tight">{value}</p>
       <p className="mt-1 text-sm text-[var(--color-text-muted)]">{label}</p>
     </div>
   )
   return to ? (
-    <Link to={to} className="block transition-transform hover:-translate-y-0.5 motion-reduce:hover:translate-y-0">
+    <Link to={to} className="block focus-ring rounded-xl">
       {content}
     </Link>
   ) : (
@@ -43,10 +53,24 @@ function Card({
   )
 }
 
-function PendingRow({ label, value, to }: { label: string; value: number; to: string }) {
+function PendingRow({
+  label,
+  value,
+  pendiente,
+  tooltip,
+}: {
+  label: string
+  value: number
+  /** Id del catálogo. Es obligatorio: una fila de pendientes SIN filtro fue
+   * exactamente el defecto que esta fase corrige, así que el tipo ya no
+   * permite construir una. */
+  pendiente: string
+  tooltip?: string
+}) {
   return (
     <Link
-      to={to}
+      to={urlListado({ pendiente: [pendiente] })}
+      title={tooltip}
       className="flex items-center justify-between rounded-md px-3 py-2 text-sm hover:bg-[var(--color-neutral-bg)]"
     >
       <span>{label}</span>
@@ -55,11 +79,177 @@ function PendingRow({ label, value, to }: { label: string; value: number; to: st
   )
 }
 
+const AGRUPACIONES = [
+  { id: 'marca', label: 'Marca' },
+  { id: 'familia', label: 'Familia' },
+  { id: 'subfamilia', label: 'Subfamilia' },
+  { id: 'linea', label: 'Línea de negocio' },
+] as const
+
+/** Los atributos que cada agrupación aporta al filtro del listado, para que
+ * pulsar una celda abra "esta marca + este pendiente" y no solo el pendiente. */
+const CLAVE_FILTRO: Record<string, keyof ProductFilters> = {
+  marca: 'marca',
+  familia: 'familia',
+  subfamilia: 'subfamilia',
+  linea: 'l_negocio',
+}
+
+/**
+ * Objetivo B: TODOS los pendientes por agrupación, no solo los errores
+ * Campo/Valor que muestran las tablas de abajo.
+ *
+ * Se carga bajo demanda y en su propia petición: los 688 grupos de subfamilia
+ * por 20 contadores pesan ~410 KB, y meterlos en `/complete` desharía la
+ * optimización del acceso remoto de 2026-08-06. Quien no abre esta vista no
+ * paga su peso; el cálculo, en cambio, es gratis porque sale de la misma
+ * pasada canónica ya cacheada.
+ */
+function PendientesPorAgrupacion() {
+  const [abierto, setAbierto] = useState(false)
+  const [agrupacion, setAgrupacion] = useState<(typeof AGRUPACIONES)[number]['id']>('marca')
+
+  const catalogoQuery = useQuery({
+    queryKey: ['dashboard', 'filtros'],
+    queryFn: ({ signal }) => dashboardApi.catalogoFiltros(signal),
+    staleTime: Infinity,
+    enabled: abierto,
+  })
+  const datosQuery = useQuery({
+    queryKey: ['dashboard', 'pendientes', agrupacion],
+    queryFn: ({ signal }) => dashboardApi.pendientesPorAgrupacion(agrupacion, signal),
+    staleTime: 60_000,
+    enabled: abierto,
+  })
+
+  // Aquí sí entran los subtipos de Campo/Valor: esta tabla es el desglose por
+  // grupo que pide el objetivo B, no las tarjetas del dashboard. Se excluyen
+  // los estados (ya tienen tarjeta) y los sinónimos (misma cifra, otro nombre).
+  const columnas: PendingFilterDef[] = (catalogoQuery.data ?? []).filter(
+    (f) => f.grupo !== 'estado' && f.alias_de === null,
+  )
+
+  return (
+    <div className="card-surface">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Pendientes por agrupación</h2>
+        <button
+          type="button"
+          onClick={() => setAbierto((v) => !v)}
+          className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm font-medium"
+        >
+          {abierto ? 'Ocultar' : 'Ver pendientes por Marca, Familia, Subfamilia y Línea'}
+        </button>
+      </div>
+
+      {abierto && (
+        <>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {AGRUPACIONES.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                aria-pressed={agrupacion === a.id}
+                onClick={() => setAgrupacion(a.id)}
+                className={`min-h-11 rounded-md border px-3 text-sm ${
+                  agrupacion === a.id
+                    ? 'border-[var(--color-info)] bg-[var(--color-info-bg)] font-medium text-[var(--color-info)]'
+                    : 'border-[var(--color-border)]'
+                }`}
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+
+          {datosQuery.isLoading && <LoadingBlock label="Cargando pendientes…" />}
+          {datosQuery.isError && (
+            <ErrorBanner error={datosQuery.error} onRetry={() => void datosQuery.refetch()} />
+          )}
+
+          {datosQuery.data && datosQuery.data.grupos.length === 0 && (
+            <EmptyState title="Sin grupos" description="No hay productos para esta agrupación." />
+          )}
+
+          {datosQuery.data && datosQuery.data.grupos.length > 0 && columnas.length > 0 && (
+            <>
+              <div className="mt-3 max-h-96 overflow-auto">
+                <table className="table-sticky-header w-full min-w-[900px] text-sm">
+                  <thead>
+                    <tr className="text-left text-[var(--color-text-muted)]">
+                      <th scope="col" className="table-sticky-col px-2 py-2">
+                        Grupo
+                      </th>
+                      <th scope="col" className="px-2 py-2 text-right">
+                        Total
+                      </th>
+                      {columnas.map((c) => (
+                        <th key={c.id} scope="col" className="px-2 py-2 text-right" title={c.tooltip}>
+                          {c.etiqueta.replace(/^Pendientes de /, '')}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {datosQuery.data.grupos.slice(0, 50).map((g) => (
+                      <tr key={g.nombre} className="border-t border-[var(--color-border)]">
+                        <td className="table-sticky-col px-2 py-1.5 font-medium">{g.nombre}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">
+                          <Link
+                            className="underline"
+                            to={buildProductsUrl(
+                              { [CLAVE_FILTRO[agrupacion]]: g.nombre },
+                              ORIGEN_DASHBOARD,
+                            )}
+                          >
+                            {g.total.toLocaleString('es')}
+                          </Link>
+                        </td>
+                        {columnas.map((c) => {
+                          const n = g.pendientes[c.id] ?? 0
+                          return (
+                            <td key={c.id} className="px-2 py-1.5 text-right tabular-nums">
+                              {n === 0 ? (
+                                <span className="text-[var(--color-text-muted)]">—</span>
+                              ) : (
+                                <Link
+                                  className="underline"
+                                  title={`${g.nombre} · ${c.etiqueta}`}
+                                  to={buildProductsUrl(
+                                    { [CLAVE_FILTRO[agrupacion]]: g.nombre, pendiente: [c.id] },
+                                    ORIGEN_DASHBOARD,
+                                  )}
+                                >
+                                  {n.toLocaleString('es')}
+                                </Link>
+                              )}
+                            </td>
+                          )
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-2 text-xs text-[var(--color-text-muted)]">
+                {datosQuery.data.grupos.length > 50
+                  ? `Mostrando los 50 grupos más grandes de ${datosQuery.data.grupos.length.toLocaleString('es')}. `
+                  : ''}
+                Cada cifra abre el listado con ese grupo y ese pendiente aplicados a la vez.
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
 function GroupTable({ title, data }: { title: string; data: GroupBreakdown[] | undefined }) {
   if (!data) return <LoadingBlock label={`Cargando ${title}…`} />
   if (data.length === 0) return <EmptyState title={`Sin datos de ${title}`} />
   return (
-    <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <div className="card-surface">
       <h3 className="font-semibold">{title}</h3>
       <p className="mt-1 text-xs text-[var(--color-text-muted)]">
         Completo = sin ningún Error Campo/Valor. Pendiente = con al menos uno.
@@ -121,7 +311,7 @@ function CampoValorDetallePanel({ onClose }: { onClose: () => void }) {
   })
 
   return (
-    <div className="rounded-lg border border-[var(--color-danger)] bg-[var(--color-surface)] p-4">
+    <div className="card-surface card-surface--error section-enter">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-semibold">Desglose de errores Campo/Valor</h2>
         <button
@@ -225,6 +415,14 @@ export function DashboardPage() {
     refetchInterval: (query) => (query.state.data?.metadata.actualizando ? 3000 : false),
   })
 
+  // El catálogo es estático mientras el backend no cambie de versión: no
+  // depende del contenido del Excel, así que no caduca con el dashboard.
+  const catalogoQuery = useQuery({
+    queryKey: ['dashboard', 'filtros'],
+    queryFn: ({ signal }) => dashboardApi.catalogoFiltros(signal),
+    staleTime: Infinity,
+  })
+
   // `isLoading` (a diferencia de `isFetching`) solo es true antes de la
   // primera carga exitosa -- nunca vuelve a activarse en refetches
   // posteriores (Reintentar), así que no hace falta "resetear" el aviso.
@@ -252,6 +450,17 @@ export function DashboardPage() {
   const data = dashboardQuery.data!
   const s = data.summary
   const lastUpdated = new Date(data.metadata.generated_at).toLocaleTimeString('es')
+
+  // "Pendientes por sección" se pinta desde el catálogo del servidor, no desde
+  // una lista escrita aquí: así una bandera nueva aparece sola y ninguna puede
+  // quedarse sin enlace.
+  //
+  // Solo el grupo "seccion". Los subtipos de Campo/Valor NO vuelven aquí: la
+  // unificación del 2026-08-13 los retiró a propósito porque sumar
+  // "Sin especificaciones" junto a "Errores Campo/Valor" contaba dos veces el
+  // mismo producto. Su desglose sigue estando en su propio panel, y como
+  // FILTRO existen igual (chips, agrupaciones, URL).
+  const filasPendientes = (catalogoQuery.data ?? []).filter((f) => f.grupo === 'seccion')
 
   return (
     <div className="space-y-6">
@@ -291,35 +500,35 @@ export function DashboardPage() {
           productos únicos: absorbe los antiguos "Sin especificaciones", "Con
           huecos intermedios" y "Total errores", que eran subconjuntos o
           incidencias mostradas como si fueran magnitudes equiparables. */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        <Card label="Total de productos" value={s.total_productos.toLocaleString('es')} to="/productos" />
+      <div className="stagger-in grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        <Card label="Total de productos" value={s.total_productos.toLocaleString('es')} to={urlListado({})} />
         <Card
           label="Errores Campo/Valor (productos)"
           value={s.productos_con_errores_campo_valor.toLocaleString('es')}
           tone="danger"
-          to="/productos?con_errores=true"
+          to={urlListado({ con_errores: true })}
         />
         <Card
           label="FT.WEB actual = SI"
           value={s.ft_web_actual_si.toLocaleString('es')}
-          to="/productos?ft_web_actual=SI"
+          to={urlListado({ ft_web_actual: 'SI' })}
         />
         <Card
           label="FT.WEB actual = NO"
           value={s.ft_web_actual_no.toLocaleString('es')}
-          to="/productos?ft_web_actual=NO"
+          to={urlListado({ ft_web_actual: 'NO' })}
         />
         <Card
           label="VIGENTE"
           value={s.vigente.toLocaleString('es')}
           tone="success"
-          to="/productos?vigente_actual=VIGENTE"
+          to={urlListado({ vigente_actual: 'VIGENTE' })}
         />
         <Card
           label="DESCONTINUADO"
           value={s.descontinuado.toLocaleString('es')}
           tone="danger"
-          to="/productos?vigente_actual=DESCONTINUADO"
+          to={urlListado({ vigente_actual: 'DESCONTINUADO' })}
         />
       </div>
 
@@ -341,26 +550,33 @@ export function DashboardPage() {
 
       {verDetalle && <CampoValorDetallePanel onClose={() => setVerDetalle(false)} />}
 
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+      <div className="card-surface">
         <h2 className="font-semibold">Pendientes por sección</h2>
+        {catalogoQuery.isError && (
+          <ErrorBanner
+            error={catalogoQuery.error}
+            onRetry={() => void catalogoQuery.refetch()}
+          />
+        )}
         <div className="mt-2 grid grid-cols-1 sm:grid-cols-2">
-          <PendingRow label="Pendientes de Aplicación" value={s.pendientes_aplicacion} to="/productos" />
-          <PendingRow
-            label="Pendientes de Recomendaciones"
-            value={s.pendientes_recomendaciones}
-            to="/productos"
-          />
-          <PendingRow
-            label="Pendientes de Observaciones"
-            value={s.pendientes_observaciones}
-            to="/productos"
-          />
-          <PendingRow label="Pendientes de Accesorios" value={s.pendientes_accesorios} to="/productos" />
-          <PendingRow label="Pendientes de Medidas" value={s.pendientes_medidas} to="/productos" />
-          <PendingRow label="Pendientes de Peso" value={s.pendientes_peso} to="/productos" />
-          <PendingRow label="Pendientes de Empaque" value={s.pendientes_empaque} to="/productos" />
+          {filasPendientes.map((f) => (
+            <PendingRow
+              key={f.id}
+              pendiente={f.id}
+              value={s.pendientes?.[f.id] ?? 0}
+              label={f.etiqueta}
+              tooltip={f.tooltip}
+            />
+          ))}
         </div>
+        <p className="mt-2 px-3 text-xs text-[var(--color-text-muted)]">
+          Cada fila abre el listado ya filtrado por ese pendiente. La cifra y el filtro salen del
+          mismo cálculo, así que el total del listado coincide siempre con el número mostrado.
+        </p>
       </div>
+
+      <PendientesPorAgrupacion />
+
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <GroupTable title="Por marca" data={data.por_marca} />

@@ -9,6 +9,7 @@ import { ErrorBanner, LoadingBlock, EmptyState } from '../../components/feedback
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useAuth } from '../auth/AuthContext'
 import { ComparacionTabla, ComparacionTarjetas, type SeleccionState } from './ComparacionTabla'
+import { PlanPanel } from './PlanPanel'
 
 const SECCIONES: { id: SeccionActualizarData; label: string }[] = [
   { id: 'cambios', label: 'Cambios propuestos' },
@@ -17,6 +18,7 @@ const SECCIONES: { id: SeccionActualizarData; label: string }[] = [
   { id: 'duplicados', label: 'Duplicados' },
   { id: 'conflictos', label: 'Conflictos' },
   { id: 'incompletos', label: 'Datos incompletos' },
+  { id: 'errores', label: 'Errores de fuente' },
 ]
 
 const PAGE_SIZE = 100
@@ -197,7 +199,7 @@ export function ActualizarDataPage() {
 
       {analisis && (
         <>
-          <section className="grid grid-cols-1 gap-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:grid-cols-2">
+          <section className="grid grid-cols-1 gap-4 card-surface sm:grid-cols-2">
             <Fuente titulo="Información de datos técnicos" fuente={analisis.excel} />
             <Fuente titulo="ZK_ORDENAMIENTO" fuente={analisis.zk} />
             <p className="col-span-full text-xs text-[var(--color-text-muted)]">
@@ -241,9 +243,11 @@ export function ActualizarDataPage() {
             </details>
           </section>
 
+          <PlanPanel analisisId={analisis.analisis_id} usuario={user?.username ?? 'desconocido'} />
+
           <section aria-labelledby="cambios-titulo" className="space-y-3">
             <h2 id="cambios-titulo" className="font-semibold">
-              Comparación antes / después
+              Comparación antes / después (selección manual, campo por campo)
             </h2>
 
             <div className="flex flex-wrap gap-2" role="tablist" aria-label="Secciones">
@@ -370,7 +374,7 @@ export function ActualizarDataPage() {
             <h2 id="auditoria-titulo" className="font-semibold">
               Auditoría final
             </h2>
-            <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+            <div className="card-surface">
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
                 <dt className="text-[var(--color-text-muted)]">Usuario</dt>
                 <dd>{user?.username ?? '—'}</dd>

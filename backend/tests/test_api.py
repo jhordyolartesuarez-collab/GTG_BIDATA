@@ -156,10 +156,24 @@ def test_openapi_docs_disponible(client):
 
 
 def test_no_existen_endpoints_de_escritura(client):
+    """Ningún PUT/PATCH/DELETE, con una sola excepción declarada.
+
+    Actualizado en la fase de dispositivos (2026-08-13, registrado el
+    2026-08-25 al correr la suite completa): `PATCH /api/devices/{device_id}`
+    renombra un dispositivo. Escribe **solo en la base auxiliar SQLite**, exige
+    `require_device_admin` y no toca ningún Excel ni ninguna ruta del
+    servidor. Se declara aquí una a una, con su método, en vez de relajar la
+    regla: cualquier otro PUT/PATCH/DELETE que aparezca sigue haciendo fallar
+    esta prueba.
+    """
+    excepciones = {("/api/devices/{device_id}", "patch")}
     spec = client.get("/openapi.json").json()
     metodos_prohibidos = {"put", "patch", "delete"}
     for path, operaciones in spec["paths"].items():
-        encontrados = metodos_prohibidos & set(operaciones.keys())
+        encontrados = {
+            m for m in metodos_prohibidos & set(operaciones.keys())
+            if (path, m) not in excepciones
+        }
         assert not encontrados, f"{path} expone métodos de escritura no permitidos en esta etapa: {encontrados}"
 
 
@@ -195,14 +209,20 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
     escritura propio de ACTUALIZAR DATA: el dry-run y el commit siguen siendo
     los de /api/save, para no crear un segundo pipeline de escritura.
 
-    Actualizado en el primer despliegue productivo (2026-08-07): 1 POST nuevo,
-    /api/save/reconciliar -- cierre ADMINISTRATIVO de una operación que quedó
-    en UNCERTAIN_REQUIRES_RECONCILIATION; no modifica ningún Excel, solo agrega
-    una entrada de historial que desbloquea nuevos commits. En esa misma fase
+    Actualizado en el primer despliegue productivo (2026-08-07):
     /api/save/commit dejó de responder 503 incondicionalmente y quedó conectado
     al pipeline real, pero SIGUE protegido por el doble candado de
     configuración (WRITE_ENABLED + ALLOW_ORIGINAL_REPLACEMENT), ambos en false
-    por defecto -- ver test_save_api.py::test_commit_503_si_los_interruptores_estan_en_false."""
+    por defecto -- ver test_save_api.py::test_commit_503_si_los_interruptores_estan_en_false.
+
+    Actualizado en la fase de conciliación administrativa (2026-08-24):
+    /api/save/reconciliar fue RETIRADO -- desbloqueaba los guardados con una
+    sola llamada, sin diagnóstico, sin reautenticación y firmando el historial
+    con el nombre que viniera en el cuerpo. Lo sustituyen los endpoints de
+    /api/admin/reconciliation (diagnosticar -> reautenticar -> resolver), más
+    /api/save/check-availability, que es de solo lectura y no crea operaciones.
+    Ninguno acepta una ruta en la petición y no existe ningún endpoint
+    "forzar" ni "ignorar" (sección 30 del encargo)."""
     spec = client.get("/openapi.json").json()
     posts = {path for path, ops in spec["paths"].items() if "post" in ops}
     assert posts == {
@@ -216,8 +236,143 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/save/prepare",
         "/api/save/dry-run",
         "/api/save/commit",
-        "/api/save/reconciliar",
+        "/api/save/check-availability",
+        "/api/admin/reconciliation/{operation_id}/diagnose",
+        "/api/admin/reconciliation/{operation_id}/reauthenticate",
+        "/api/admin/reconciliation/{operation_id}/resolve",
         "/api/auth/login",
         "/api/auth/logout",
         "/api/auth/change-password",
+        # Autorización de dispositivos (2026-08-13): esta lista nunca se
+        # actualizó en aquella fase, así que llevaba desde entonces sin
+        # coincidir con el contrato real. Ninguno de estos escribe en el Excel.
+        "/api/auth/device-recovery",
+        "/api/devices/{device_id}/aprobar",
+        "/api/devices/{device_id}/rechazar",
+        "/api/devices/{device_id}/revocar",
+        # Migración global CJ/CK/CL (2026-08-24; esta lista se actualiza el
+        # 2026-08-25, al correr la suite completa). Los dos son POST porque son
+        # operaciones caras con efecto de caché, no consultas idempotentes.
+        # `/audit` es de SOLO LECTURA sobre el XLSM y ZK. `/candidate` escribe
+        # únicamente una copia en la carpeta LOCAL de evidencias y vuelve a
+        # comprobar el hash del origen al terminar: nunca reemplaza producción.
+        # Que no exista ninguna ruta capaz de reemplazarla lo garantiza
+        # test_global_migration_api.py::test_no_existe_ningun_endpoint_que_reemplace_produccion,
+        # que enumera el router y exige exactamente seis rutas sin commit,
+        # replace, reemplazar, aprobar, forzar ni publicar.
+        "/api/admin/global-migration/audit",
+        "/api/admin/global-migration/{operation_id}/candidate",
+        # Exportación XLSX (2026-08-25). Es POST y no GET porque el cuerpo
+        # lleva la selección (hasta 500 identificadores) y porque REGISTRA la
+        # exportación: no es idempotente. NO escribe en el Excel: genera un
+        # archivo nuevo en memoria y solo toca la base auxiliar
+        # (`exports`/`export_rows`). El archivo generado se verifica antes de
+        # entregarse -- cero fórmulas, cero macros, cero vínculos.
+        "/api/exports/products/xlsx",
+        # Reimportación XLSX (2026-08-26). Es el POST más inofensivo de la
+        # lista: no escribe NADA -- ni el XLSM, ni ZK, ni SQLite, ni siquiera
+        # marca la exportación como reimportada. Analiza el archivo en memoria
+        # y devuelve la comparación de tres vías. Aplicar el resultado es
+        # trabajo del pipeline de siempre (preview-hybrid -> save), que no se
+        # duplica: lo comprueba
+        # test_import_xlsx.py::test_las_filas_propuestas_entran_por_el_pipeline_comun.
+        "/api/exports/import/xlsx",
+        # ACTUALIZAR DATA -- modos y plan inmutable (2026-08-27, Fase 4). Los
+        # dos son POST porque escriben una operación con efecto de servidor,
+        # no consultas idempotentes. Crear el plan es el MISMO pipeline EDIT
+        # que /api/actualizar-data/preview (build_rows_from_selection ->
+        # audit_service.preview_edit -> preview_service.create_preview):
+        # persiste solo en la base auxiliar SQLite, nunca en el Excel.
+        # Revalidar es de SOLO LECTURA -- compara A/B/C otra vez y no escribe
+        # nada, ni siquiera en SQLite.
+        "/api/actualizar-data/{analisis_id}/plan",
+        "/api/actualizar-data/plan/{plan_id}/revalidar",
+        # ACTUALIZAR DATA -- dry-run AISLADO por modo (2026-08-27, Fase 5). Es
+        # POST porque escribe una operación con efecto de servidor (queda en
+        # `update_data_dryruns`), pero NUNCA toca `settings.EXCEL_PATH`: copia
+        # el archivo a un temporal descartable, escribe solo ahí con el MISMO
+        # `xlsm_xml_writer.write_plan` de todo guardado real, verifica
+        # invariantes y borra la copia y la salida antes de responder. No abre
+        # lock ni respaldo sobre el productivo (no pasa por
+        # `safe_save_service.execute`).
+        "/api/actualizar-data/plan/{plan_id}/dry-run",
+        # Procesamiento de fondo de imágenes (2026-08-29). `/analyze` clasifica
+        # el original vigente y, si hay un algoritmo local confiable, genera un
+        # derivado -- nunca escribe sobre el original ni lo aprueba solo. Es
+        # POST porque tiene efecto de servidor (registra una fila nueva o
+        # reutiliza la existente) y no es una consulta idempotente barata.
+        # `/decision` es la única vía para dejar un derivado APROBADA -- la que
+        # GET .../image?variant=derived llega a servir.
+        "/api/products/{sku}/image/background/analyze",
+        "/api/products/{sku}/image/background/decision",
+        # Ficha técnica TOGroup + Copilot (fase 2026-09-02, corte 1.1). Feature
+        # aislada, nunca toca BD_PRODUCTOS/XLSM/ZK -- solo su propia base
+        # auxiliar. Crea un lote (resuelve modelo/SKU contra ZK_ORDENAMIENTO.xlsx
+        # o filtra un packing NEW, según el modo) y arranca el scraping en un
+        # hilo de fondo; no es una consulta idempotente barata, por eso es POST.
+        "/api/admin/togroup-pipeline/batches",
+        # Cancelación cooperativa (corte 1.1): solo marca `cancel_requested`: el
+        # hilo vigilante de la etapa de scraping es quien de verdad termina el
+        # subprocess (terminate -> espera -> kill si hace falta).
+        "/api/admin/togroup-pipeline/batches/{batch_id}/cancel",
+        # Bridge Selenium de Copilot (fase 2B). Los tres responden rápido: el
+        # trabajo real de Selenium corre en un hilo de fondo, nunca sobre la
+        # petición HTTP. `/copilot/start` y `/audit-answer` no son idempotentes
+        # (arrancan un envío real a Copilot) -- por eso son POST, no GET.
+        "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/copilot/start",
+        "/api/admin/togroup-pipeline/batches/{batch_id}/audit-answer",
+        # Perfil dedicado de Chrome para Copilot: abrir/cerrar el WebDriver es
+        # un efecto de servidor real (lanza o mata un proceso Chrome), nunca
+        # una consulta idempotente -- por eso son POST y no GET.
+        "/api/admin/copilot/profile/open",
+        "/api/admin/copilot/profile/close",
+        # Reprocesamiento manual de una respuesta ya guardada (fase 2B.1).
+        # Ninguno de los dos abre Copilot ni envía nada. `-preview` es de
+        # solo lectura (no persiste); se declara POST porque recalcula sobre
+        # la respuesta cruda guardada (operación con costo, no una consulta
+        # idempotente barata). `-confirmar` sí persiste (estado LISTO/
+        # ESPERANDO_AUDITORIA/ERROR según el resultado reprocesado) y exige
+        # `confirmar: true` explícito en el cuerpo -- nunca incrementa
+        # `copilot_intentos` ni toca Selenium.
+        "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/reprocesar-preview",
+        "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/reprocesar-confirmar",
+        # Selección de plantilla POR ITEM (fase 2B.2). No abre Copilot, no
+        # envía nada y no habilita la cola: recalcula `fuentes_json` y fija
+        # `prompt_version` de UN item. POST porque persiste. Rechaza
+        # cualquier item con rastro de un envío previo -- por eso no puede
+        # reescribir lo que se le mandó a un item ya enviado (TAC0501).
+        "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/preparar",
+        # Catálogo cross-lote de ítems ya scrapeados (fase 2B.3): reutiliza sus
+        # fuentes ya guardadas sin repetir el scraping de TOGroup. POST porque
+        # crea un lote nuevo (persiste), no una consulta idempotente barata.
+        "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar",
+        # Encolar varios items ESPERANDO_COPILOT de una (fase 2026-09-09): solo
+        # habilita `copilot_queue_enabled` -- nunca cambia `estado`, nunca toca
+        # `_driver_lock` ni el candado interproceso. POST porque persiste; es
+        # el coordinador (`procesar_siguiente_de_cola`) quien los toma de a
+        # uno, no este endpoint.
+        "/api/admin/togroup-pipeline/batches/{batch_id}/copilot/encolar",
+        # Plantilla de prompt editable desde la interfaz (fase 2026-09-03,
+        # version="custom"). Cross-lote, como items-con-fuentes/reutilizar.
+        # POST porque persiste la fila única de togroup_prompt_custom_template
+        # -- nunca sobrescribe TEMPLATE_V1/V2/V3.
+        "/api/admin/togroup-pipeline/plantilla-personalizada",
+        # Ruta configurable del Excel de "packings" del pipeline TOGroup
+        # (fase 2026-09-07). POST porque persiste `config.json` del pipeline
+        # -- nunca toca `settings.EXCEL_PATH`/ZK ni ningún archivo productivo.
+        "/api/admin/togroup-pipeline/packing-source",
+        # Notificaciones in-app + push real (fase 2026-09-04). Los tres son
+        # POST porque escriben en la base auxiliar SQLite (nunca XLSM/ZK):
+        # `/leer` marca una notificación propia como leída; `/push-subscription`
+        # y `/push-unsubscribe` guardan/borran el endpoint+claves de una
+        # suscripción push del navegador -- ninguno es idempotente en el
+        # sentido de una consulta, y ninguno puede tocar la de otro usuario
+        # más allá de adivinar su endpoint (ver docs/NOTIFICATIONS.md).
+        "/api/notifications/{id}/leer",
+        "/api/notifications/push-subscription",
+        "/api/notifications/push-unsubscribe",
     }
+    assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
+    assert not any("force" in p or "forzar" in p for p in spec["paths"]), (
+        "no debe existir ningún endpoint de forzado (sección 30 del encargo)"
+    )

@@ -56,9 +56,37 @@ class ProductChangeEntry(BaseModel):
     timestamp: str
 
 
+class OperationDiagnostic(BaseModel):
+    """Traducción humana del desenlace de una operación (secciones 15, 17 y 28).
+
+    Se calcula en el backend a partir de `save_error_catalog` para que exista
+    UNA sola tabla de mensajes. Duplicarla en TypeScript garantizaría que un
+    día divergieran y la interfaz mostrara una recomendación que el servidor ya
+    no aplica.
+    """
+
+    codigo: str
+    titulo: str
+    mensaje: str
+    que_no_ocurrio: str
+    severidad: str
+    recuperable: bool
+    reintento_permitido: bool
+    requiere_conciliacion: bool
+    accion_recomendada: str
+    fuente_pudo_cambiar: bool
+    pasos: list[str] = []
+    referencia_soporte: str
+
+
 class OperationDetail(BaseModel):
     operacion: OperationSummary
     eventos: list[OperationEvent]
     cambios: list[ProductChangeEntry]
+    #: Mensajes técnicos crudos (incluyen rutas del servidor y textos de
+    #: excepción). La interfaz NO debe mostrarlos: existen para el reporte
+    #: técnico y para los logs. Ver `diagnostico` para lo que sí se muestra.
     errores: list[str]
     advertencias: list[str]
+    #: `None` cuando la operación no terminó en fallo (COMPLETED, RECONCILED…).
+    diagnostico: Optional[OperationDiagnostic] = None

@@ -165,6 +165,33 @@ La prueba de round-trip (Etapa 3, `docs/ROUNDTRIP_XLSM.md`) demostró que `openp
 - **Transición controlada, no una migración completa:** por ahora solo se recalculan CJ:CL de las filas efectivamente editadas o agregadas; las demás filas conservan temporalmente su fórmula legacy actual. **La migración global de CJ:CL para todos los productos existentes será una etapa independiente, auditable y reversible** — no ejecutada todavía.
 - No se autoriza escritura sobre el Excel original; todas las pruebas de esta regla se ejecutaron exclusivamente sobre copias temporales.
 
+### 18.1 Migración global de CJ:CL (2026-08-24) — fase 1 ejecutada sobre una copia
+
+La etapa independiente que anunciaba el punto anterior está **implementada y
+auditada**, y se detuvo antes de tocar producción. Reglas confirmadas al
+ejecutarla:
+
+- **La fórmula legacy no se replica.** Solo revisaba `Campo1`/`Valor1`;
+  `avance_service` revisa las 31 parejas. Los 15 productos que eso reclasifica
+  son una **mejora intencional de regla**, no un error del libro.
+- **Una diferencia no es un error por defecto.** La auditoría clasifica cada una
+  por su naturaleza: mejora de redacción (2.785 celdas), mejora de regla más
+  estricta (15), dato desactualizado respecto de ZK (3), consecuencia del nuevo
+  AVANCE (15).
+- **`DESCONTINUADO` sigue sin forzar `FT. WEB = NO`**, confirmado sobre los 200
+  productos descontinuados reales.
+- **Nunca se inventa un valor.** Modelo ausente de ZK, ambiguo o fuente caída →
+  fila `BLOCKED_BY_ZK` y **no se genera copia candidata**. En el libro real:
+  0 bloqueadas, los 7.622 Modelos resuelven.
+- **CI (`Nº ORDEN`) no se toca**, y se verifica celda por celda antes y después.
+- **`READY_FOR_MANUAL_VALIDATION` es el final de la fase.** No existe endpoint,
+  botón ni script capaz de reemplazar producción; una prueba lo verifica
+  enumerando el esquema OpenAPI. Aplicarla sobre el archivo productivo requiere
+  autorización explícita aparte.
+
+Cifras y evidencia: `docs/GLOBAL_CJ_CK_CL_AUDIT.md`. Mecánica:
+`docs/GLOBAL_CALCULATED_COLUMNS_MIGRATION.md`.
+
 ## 19. Regla confirmada (2026-08-04): arquitectura objetivo final — Excel reducido a únicamente BD_PRODUCTOS
 
 El objetivo final de BD_MEJORADA es que el Excel conserve **exclusivamente la hoja BD_PRODUCTOS**; toda la lógica de las demás 8 hojas se ejecuta en el backend/frontend. Detalle completo (equivalencias hoja→componente, condiciones de entrada, checklist de verificación) en `docs/ARQUITECTURA_PROPUESTA.md` sección 21. Resumen de la regla:

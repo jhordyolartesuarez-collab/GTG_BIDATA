@@ -121,6 +121,343 @@
   }
 }
 
+/* ==========================================================================
+   Sistema de fluidez y movimiento (fase "optimización visual", ver
+   docs/GTG_BIDATA_MOTION_SYSTEM.md). Fuente única de duraciones, curvas,
+   desplazamientos y clases reutilizables -- ningún componente vuelve a
+   escribir un valor de animación a mano. Reglas del encargo: animaciones
+   breves y consistentes, CSS nativo antes que dependencias, nunca blur ni
+   transform sobre AG Grid o la ficha técnica, nunca animación masiva de
+   filas, prefers-reduced-motion siempre respetado. */
+:root {
+  /* Duraciones -- por escala de superficie, sección "SISTEMA VISUAL" del
+     encargo (microinteracción 100-160ms .. modal 220-320ms). */
+  --motion-duration-micro: 120ms;
+  --motion-duration-control: 160ms;
+  --motion-duration-card: 200ms;
+  --motion-duration-page: 260ms;
+  --motion-duration-modal: 280ms;
+
+  /* Curvas: decelerate para entradas (llega y frena), accelerate para
+     salidas (arranca y se va), standard para hover/estado. Ninguna rebota
+     -- "profesional", no decorativa. */
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-decelerate: cubic-bezier(0, 0, 0, 1);
+  --motion-ease-accelerate: cubic-bezier(0.3, 0, 1, 1);
+
+  /* Desplazamientos y escalas -- siempre pequeños, nunca "salto". */
+  --motion-shift-sm: 4px;
+  --motion-shift-md: 8px;
+  --motion-scale-sm: 0.98;
+
+  /* Sombras de tarjeta (card-surface / interactive-card más abajo). */
+  --card-shadow-rest: 0 1px 2px rgba(42, 40, 35, 0.06);
+  --card-shadow-hover: 0 6px 20px rgba(42, 40, 35, 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --card-shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --card-shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.4);
+  }
+}
+
+/* Fluidez global -- transición base en TODO elemento interactivo nativo, para
+   no tener que tocar cada botón/input de cada página uno por uno. Solo
+   propiedades visuales (color, borde, sombra, transform), nunca layout, así
+   que no hay coste de reflow. Excluida explícitamente de AG Grid más abajo
+   (regla "No aplicar ... transform ni animation al contenedor general de AG
+   Grid"): la grilla define sus propios estados de celda en ProductExcelGrid.css. */
+button,
+a,
+input,
+select,
+textarea,
+[role='button'] {
+  transition:
+    background-color var(--motion-duration-control) var(--motion-ease-standard),
+    border-color var(--motion-duration-control) var(--motion-ease-standard),
+    color var(--motion-duration-control) var(--motion-ease-standard),
+    box-shadow var(--motion-duration-control) var(--motion-ease-standard),
+    transform var(--motion-duration-control) var(--motion-ease-standard);
+}
+
+.ag-root-wrapper button,
+.ag-root-wrapper a,
+.ag-root-wrapper input,
+.ag-root-wrapper select,
+.ag-root-wrapper textarea,
+.ag-root-wrapper [role='button'] {
+  transition: none;
+}
+
+/* -------------------------------------------------------------------------
+   Entradas por escala de superficie. Todas usan solo opacity/transform
+   (nunca width/height/top/left -- no disparan layout) y quedan neutralizadas
+   por el bloque prefers-reduced-motion al final de este archivo. */
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-shift-md));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* Entrada de página completa (AppShell, con key={pathname} -- solo en
+   navegación real, nunca por cambios de query string/filtros/paginación). */
+.page-enter {
+  animation: page-enter var(--motion-duration-page) var(--motion-ease-decelerate);
+}
+
+@keyframes section-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-shift-sm));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* Entrada de un bloque dentro de una página ya montada (panel de
+   resultados, panel de errores de auditoría, tarjeta de estado): una sola
+   vez al aparecer, nunca repetida por cada fila que contiene. */
+.section-enter {
+  animation: section-enter var(--motion-duration-card) var(--motion-ease-decelerate);
+}
+
+@keyframes modal-enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-shift-md)) scale(var(--motion-scale-sm));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+/* Modales y vista previa de ficha técnica (el contenedor "dialog", nunca el
+   documento A4 ni sus campos). */
+.modal-enter {
+  animation: modal-enter var(--motion-duration-modal) var(--motion-ease-decelerate);
+}
+
+@keyframes overlay-enter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* Fondo oscurecido detrás de un modal o drawer -- fundido puro, nunca blur
+   sobre pantalla completa en móvil (regla "RESPONSIVE"). */
+.overlay-enter {
+  animation: overlay-enter var(--motion-duration-modal) var(--motion-ease-standard);
+}
+
+@keyframes drawer-enter {
+  from {
+    opacity: 0;
+    transform: translateX(calc(-1 * var(--motion-shift-md) * 3));
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+/* Drawer móvil (AppShell). */
+.drawer-enter {
+  animation: drawer-enter var(--motion-duration-modal) var(--motion-ease-decelerate);
+}
+
+@keyframes dropdown-enter {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--motion-shift-sm))) scale(var(--motion-scale-sm));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+/* Popovers pequeños (selector de columnas de la grilla, menús). */
+.dropdown-enter {
+  animation: dropdown-enter var(--motion-duration-control) var(--motion-ease-decelerate);
+  transform-origin: top right;
+}
+
+/* -------------------------------------------------------------------------
+   Tarjetas: clase central, sustituye el Tailwind repetido
+   "rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]
+   p-4" que aparecía copiado en 18 archivos. */
+.card-surface {
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  padding: 1rem;
+  box-shadow: var(--card-shadow-rest);
+  transition:
+    box-shadow var(--motion-duration-card) var(--motion-ease-standard),
+    border-color var(--motion-duration-card) var(--motion-ease-standard),
+    transform var(--motion-duration-card) var(--motion-ease-standard);
+}
+
+/* Variante interactiva: la tarjeta ES el control (enlace/botón). Elevación
+   sutil al hover/focus, nunca en tarjetas puramente informativas. */
+.interactive-card {
+  cursor: pointer;
+}
+.interactive-card:hover,
+.interactive-card:focus-visible {
+  box-shadow: var(--card-shadow-hover);
+  transform: translateY(calc(-1 * var(--motion-shift-sm) / 2));
+}
+.interactive-card:active {
+  transform: translateY(0);
+  box-shadow: var(--card-shadow-rest);
+}
+
+.card-surface--selected {
+  border-color: var(--color-info);
+  box-shadow: 0 0 0 2px var(--color-info-bg);
+}
+.card-surface--error {
+  border-color: var(--color-danger);
+}
+.card-surface--success {
+  border-color: var(--color-success);
+}
+.card-surface--warning {
+  border-color: var(--color-warning);
+}
+
+/* Entrada escalonada MUY acotada (dashboard: unas pocas tarjetas de estado,
+   nunca cientos de filas -- regla "no escalonar más de 8 elementos"). Se usa
+   con la clase .stagger-in en el contenedor; cada hijo directo hasta el 8º
+   recibe un pequeño retraso creciente, puramente vía CSS, sin JS ni claves
+   inestables. */
+.stagger-in > * {
+  animation: section-enter var(--motion-duration-card) var(--motion-ease-decelerate) both;
+}
+.stagger-in > *:nth-child(1) {
+  animation-delay: calc(var(--motion-duration-micro) * 0);
+}
+.stagger-in > *:nth-child(2) {
+  animation-delay: calc(var(--motion-duration-micro) * 1);
+}
+.stagger-in > *:nth-child(3) {
+  animation-delay: calc(var(--motion-duration-micro) * 2);
+}
+.stagger-in > *:nth-child(4) {
+  animation-delay: calc(var(--motion-duration-micro) * 3);
+}
+.stagger-in > *:nth-child(5) {
+  animation-delay: calc(var(--motion-duration-micro) * 4);
+}
+.stagger-in > *:nth-child(6) {
+  animation-delay: calc(var(--motion-duration-micro) * 5);
+}
+.stagger-in > *:nth-child(7) {
+  animation-delay: calc(var(--motion-duration-micro) * 6);
+}
+.stagger-in > *:nth-child(8) {
+  animation-delay: calc(var(--motion-duration-micro) * 7);
+}
+/* Del 9º en adelante: sin retraso individual, para no seguir escalonando
+   listas grandes -- entran junto con el 8º. */
+
+/* -------------------------------------------------------------------------
+   Retroalimentación de estado -- un solo destello breve, nunca una
+   animación continua (regla de accesibilidad "ausencia de animaciones
+   continuas"). Pensada para toasts y para el estado momentáneo de un
+   guardado/validación (formularios, paneles de auditoría). */
+@keyframes state-flash {
+  0% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+  30% {
+    box-shadow: 0 0 0 3px var(--flash-color, var(--color-info));
+  }
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+.success-feedback {
+  --flash-color: var(--color-success);
+  animation: state-flash var(--motion-duration-modal) var(--motion-ease-standard);
+}
+.warning-feedback {
+  --flash-color: var(--color-warning);
+  animation: state-flash var(--motion-duration-modal) var(--motion-ease-standard);
+}
+.error-feedback {
+  --flash-color: var(--color-danger);
+  animation: state-flash var(--motion-duration-modal) var(--motion-ease-standard);
+}
+
+/* -------------------------------------------------------------------------
+   Botón en curso: preserva el ancho (la etiqueta sigue en el DOM, solo se
+   oculta con opacity) y muestra un spinner discreto centrado -- nunca
+   cambia bruscamente el layout ni permite doble clic (eso lo hace
+   `disabled` en el propio botón, en React). */
+.button-loading {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.button-loading::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  color: var(--color-text-muted);
+  animation: button-spin 0.6s linear infinite;
+}
+@keyframes button-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* -------------------------------------------------------------------------
+   Skeleton de carga: mismo look en toda la app (ya lo usaba StateViews vía
+   Tailwind `animate-pulse`; se formaliza aquí para que tenga duración
+   consistente con el resto del sistema y para poder desactivarlo igual que
+   cualquier otra animación). Tamaño fijo desde el propio elemento -- nunca
+   causa layout shift al reemplazarse por el contenido real. */
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+.skeleton-loading {
+  animation: skeleton-pulse 1.4s ease-in-out infinite;
+  background-color: var(--color-neutral-bg);
+  border-radius: 0.375rem;
+}
+
+/* Foco visible reutilizable para elementos que no son controles nativos
+   (p. ej. una tarjeta interactiva o un div con role="button"). Los
+   controles nativos ya reciben el outline global :focus-visible de más
+   abajo -- esta clase es para cuando hace falta aplicarlo explícitamente. */
+.focus-ring:focus-visible {
+  outline: 2px solid var(--color-info);
+  outline-offset: 2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -129,6 +466,13 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+  /* Los cambios de ESTADO se conservan (regla de accesibilidad): solo se
+     quita el movimiento/la duración, nunca el resultado final -- por eso
+     ninguna regla de arriba se anula por completo, solo se acorta a ~0. */
+  .interactive-card:hover,
+  .interactive-card:focus-visible {
+    transform: none;
   }
 }
 

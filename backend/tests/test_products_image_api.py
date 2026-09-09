@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, verify_device
 from app.core.config import Settings, get_settings
 from app.main import app as fastapi_app
 from app.services import image_service
@@ -44,21 +44,32 @@ def image_client(image_api_settings):
     esta prueba, nunca a las reales configuradas en .env."""
     previous_settings = fastapi_app.dependency_overrides.get(get_settings)
     previous_user = fastapi_app.dependency_overrides.get(get_current_user)
+    previous_device = fastapi_app.dependency_overrides.get(verify_device)
     fastapi_app.dependency_overrides[get_settings] = lambda: image_api_settings
     fastapi_app.dependency_overrides[get_current_user] = lambda: {"username": "test-suite", "role": "ADMINISTRADOR"}
+    # Igual que la fixture `client` global: estas pruebas comprueban el
+    # servicio de IMAGENES, no el control de acceso por dispositivo. Antes no
+    # se declaraba y funcionaba solo por casualidad -- `dependency_overrides`
+    # es GLOBAL, y bastaba con que cualquier archivo anterior del mismo proceso
+    # hubiera usado la fixture `client` (que la deja puesta y no la retira).
+    # Al ejecutar la suite por lotes, ese archivo anterior podia no existir y
+    # las diez pruebas fallaban con 403. Declararlo aqui las vuelve
+    # independientes del orden.
+    fastapi_app.dependency_overrides[verify_device] = lambda: None
     image_service.invalidate_cache()
     tc = TestClient(fastapi_app, base_url="http://127.0.0.1")
     yield tc
     tc.close()
     image_service.invalidate_cache()
-    if previous_settings is not None:
-        fastapi_app.dependency_overrides[get_settings] = previous_settings
-    else:
-        fastapi_app.dependency_overrides.pop(get_settings, None)
-    if previous_user is not None:
-        fastapi_app.dependency_overrides[get_current_user] = previous_user
-    else:
-        fastapi_app.dependency_overrides.pop(get_current_user, None)
+    for dependencia, anterior in (
+        (get_settings, previous_settings),
+        (get_current_user, previous_user),
+        (verify_device, previous_device),
+    ):
+        if anterior is not None:
+            fastapi_app.dependency_overrides[dependencia] = anterior
+        else:
+            fastapi_app.dependency_overrides.pop(dependencia, None)
 
 
 @pytest.fixture

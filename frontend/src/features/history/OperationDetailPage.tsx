@@ -4,6 +4,18 @@ import * as historyApi from '../../api/history'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
 
+const TONO_SEVERIDAD: Record<string, string> = {
+  INFO: 'border-[var(--color-info)] bg-[var(--color-info-bg)] text-[var(--color-info)]',
+  WARNING: 'border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]',
+  ERROR: 'border-[var(--color-danger)] bg-[var(--color-danger-bg)] text-[var(--color-danger)]',
+  CRITICAL: 'border-[var(--color-danger)] bg-[var(--color-danger-bg)] text-[var(--color-danger)]',
+}
+
+function triEstado(valor: boolean, indeterminado: boolean) {
+  if (indeterminado) return '❓ Indeterminado'
+  return valor ? '✔️ Sí' : '✖️ No'
+}
+
 export function OperationDetailPage() {
   const { operationId } = useParams<{ operationId: string }>()
   const query = useQuery({
@@ -15,49 +27,102 @@ export function OperationDetailPage() {
   if (query.isError) return <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />
   if (!query.data) return null
 
-  const { operacion, eventos, cambios, errores, advertencias } = query.data
+  const { operacion, eventos, cambios, advertencias, diagnostico } = query.data
+  // Un desenlace incierto es el único caso donde "no hubo reemplazo" no puede
+  // afirmarse: la bandera vale 0 porque nunca se pudo confirmar, no porque se
+  // sepa que no ocurrió. Mostrarla como "No" sería mentir con precisión.
+  const incierto = operacion.estado === 'UNCERTAIN_REQUIRES_RECONCILIATION'
+  const requiereRevision = Boolean(diagnostico?.requiere_conciliacion)
 
   return (
     <div className="space-y-4">
       <Link to="/historial" className="text-sm text-[var(--color-info)] underline">
         ← Volver al historial
       </Link>
-      <h1 className="text-xl font-semibold">Operación {operacion.operation_id}</h1>
 
-      <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm sm:grid-cols-4">
-        <p>
-          Usuario: <strong>{operacion.usuario}</strong>
+      <header>
+        <h1 className="text-xl font-semibold">
+          {requiereRevision ? 'Operación requiere revisión' : 'Detalle de la operación'}
+        </h1>
+        <p className="font-mono text-xs text-[var(--color-text-muted)]">
+          {operacion.operation_id.slice(0, 12)}…
         </p>
-        <p>
-          Modo: <strong>{operacion.modo}</strong>
-        </p>
-        <p>
-          Estado: <StatusBadge label={operacion.estado} tone="info" />
-        </p>
-        <p>
-          Dry-run: <strong>{operacion.dry_run ? 'Sí' : 'No'}</strong>
-        </p>
-        <p>Altas: {operacion.altas}</p>
-        <p>Actualizaciones: {operacion.actualizaciones}</p>
-        <p>Bloqueados: {operacion.bloqueados}</p>
-        <p>Celdas modificadas: {operacion.celdas_modificadas}</p>
-        <p>Celdas borradas: {operacion.celdas_borradas}</p>
-        <p>
-          Reemplazo ejecutado: <strong>{operacion.replacement_performed ? 'SÍ' : 'NO'}</strong>
-        </p>
-        <p>
-          Rollback: <strong>{operacion.rollback_performed ? 'SÍ' : 'NO'}</strong>
-        </p>
-      </div>
+      </header>
 
-      {errores.length > 0 && (
-        <div className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger)]">
-          <p className="font-semibold">Errores</p>
-          {errores.map((e, i) => (
-            <p key={i}>{e}</p>
-          ))}
+      {diagnostico && (
+        <div className={`rounded-lg border-2 p-4 ${TONO_SEVERIDAD[diagnostico.severidad] ?? ''}`}>
+          <p className="font-semibold">{diagnostico.titulo}</p>
+          <p className="mt-2 text-sm">{diagnostico.mensaje}</p>
+          <p className="mt-2 text-sm">
+            <strong>Qué NO ocurrió: </strong>
+            {diagnostico.que_no_ocurrio}
+          </p>
+          {diagnostico.pasos.length > 0 && (
+            <ul className="mt-2 space-y-1 text-sm">
+              {diagnostico.pasos.map((p, i) => (
+                <li key={i}>• {p}</li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-2 text-xs">
+            Referencia para soporte: <strong>{diagnostico.referencia_soporte}</strong>
+          </p>
         </div>
       )}
+
+      {requiereRevision && (
+        <Link
+          to={`/administracion/conciliacion/${encodeURIComponent(operacion.operation_id)}`}
+          className="inline-flex min-h-[48px] w-full items-center justify-center rounded-md bg-[var(--color-danger)] px-4 py-3 font-medium text-white sm:w-auto"
+        >
+          Revisar y resolver operación
+        </Link>
+      )}
+
+      <dl className="grid grid-cols-2 gap-3 card-surface text-sm sm:grid-cols-4">
+        <div>
+          <dt className="text-xs text-[var(--color-text-muted)]">Estado</dt>
+          <dd>
+            <StatusBadge label={operacion.estado} tone={requiereRevision ? 'danger' : 'info'} />
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[var(--color-text-muted)]">Fecha</dt>
+          <dd>{operacion.inicio ? new Date(operacion.inicio).toLocaleString('es-PE') : '—'}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[var(--color-text-muted)]">Usuario</dt>
+          <dd className="font-medium">{operacion.usuario}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[var(--color-text-muted)]">Modo</dt>
+          <dd className="font-medium">{operacion.modo}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[var(--color-text-muted)]">Cambios previstos</dt>
+          <dd>
+            {operacion.celdas_modificadas} celdas · {operacion.altas} altas ·{' '}
+            {operacion.actualizaciones} actualizaciones
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[var(--color-text-muted)]">Reemplazo confirmado</dt>
+          <dd className="font-medium">
+            {triEstado(operacion.replacement_performed, incierto && !operacion.replacement_performed)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[var(--color-text-muted)]">Rollback confirmado</dt>
+          <dd className="font-medium">
+            {triEstado(operacion.rollback_performed, incierto && !operacion.rollback_performed)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-[var(--color-text-muted)]">Modo de prueba</dt>
+          <dd className="font-medium">{operacion.dry_run ? 'Sí' : 'No'}</dd>
+        </div>
+      </dl>
+
       {advertencias.length > 0 && (
         <div className="rounded-md bg-[var(--color-warning-bg)] p-3 text-sm text-[var(--color-warning)]">
           <p className="font-semibold">Advertencias</p>
@@ -67,54 +132,50 @@ export function OperationDetailPage() {
         </div>
       )}
 
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-        <h2 className="font-semibold">Transiciones</h2>
-        <ol className="mt-2 list-inside list-decimal text-sm">
+      {cambios.length > 0 && (
+        <section className="card-surface">
+          <h2 className="font-semibold">Cambios por producto</h2>
+          <ul className="mt-2 space-y-2">
+            {cambios.map((c, i) => (
+              <li key={i} className="rounded-md border border-[var(--color-border)] p-3 text-sm">
+                <p className="font-medium">
+                  {c.modelo} <span className="text-[var(--color-text-muted)]">· {c.encabezado}</span>
+                </p>
+                <p className="text-xs">
+                  <span className="text-[var(--color-text-muted)]">{c.valor_anterior || '(vacío)'}</span>
+                  {' → '}
+                  <strong>{c.valor_nuevo || '(vacío)'}</strong>
+                  <span className="ml-2 text-[var(--color-text-muted)]">{c.tipo_cambio}</span>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Sección técnica: transiciones y estados, nunca rutas del servidor ni
+          textos de excepción -- `errores` crudo se queda deliberadamente sin
+          renderizar (sección 17 del encargo). */}
+      <details className="card-surface">
+        <summary className="min-h-[44px] cursor-pointer py-2 font-semibold">
+          Ver información técnica
+        </summary>
+        <ol className="mt-2 space-y-1 text-sm">
           {eventos.map((e, i) => (
             <li key={i}>
-              <span className="font-mono text-xs">{e.timestamp}</span> — {e.estado}
+              <span className="font-mono text-xs">{new Date(e.timestamp).toLocaleString('es-PE')}</span>{' '}
+              — {e.estado}
             </li>
           ))}
         </ol>
-      </div>
-
-      {cambios.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-          <h2 className="font-semibold">Cambios por producto</h2>
-          <table className="mt-2 w-full min-w-[600px] text-sm">
-            <thead>
-              <tr className="text-left text-[var(--color-text-muted)]">
-                <th scope="col" className="py-1">
-                  Modelo
-                </th>
-                <th scope="col" className="py-1">
-                  Columna
-                </th>
-                <th scope="col" className="py-1">
-                  Anterior
-                </th>
-                <th scope="col" className="py-1">
-                  Nuevo
-                </th>
-                <th scope="col" className="py-1">
-                  Tipo
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {cambios.map((c, i) => (
-                <tr key={i} className="border-t border-[var(--color-border)]">
-                  <td className="py-1">{c.modelo}</td>
-                  <td className="py-1">{c.encabezado}</td>
-                  <td className="py-1 text-[var(--color-text-muted)]">{c.valor_anterior || '(vacío)'}</td>
-                  <td className="py-1">{c.valor_nuevo || '(vacío)'}</td>
-                  <td className="py-1">{c.tipo_cambio}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+        {diagnostico && (
+          <p className="mt-3 font-mono text-xs text-[var(--color-text-muted)]">
+            código={diagnostico.codigo} · severidad={diagnostico.severidad} · reintento=
+            {diagnostico.reintento_permitido ? 'sí' : 'no'} · conciliación=
+            {diagnostico.requiere_conciliacion ? 'sí' : 'no'}
+          </p>
+        )}
+      </details>
     </div>
   )
 }

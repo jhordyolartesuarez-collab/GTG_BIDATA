@@ -27,6 +27,10 @@ class ProductListItem(BaseModel):
     vigente_actual: Optional[str] = None
     ft_web_actual: Optional[str] = None
     tiene_errores_campo_valor: bool = False
+    #: Ids del catálogo de `pending_flags` que cumple este producto. Es lo que
+    #: permite a la interfaz explicar POR QUÉ una fila salió en un filtro de
+    #: pendientes, sin volver a evaluar la regla en TypeScript.
+    banderas: list[str] = []
 
 
 class PagedProductList(BaseModel):

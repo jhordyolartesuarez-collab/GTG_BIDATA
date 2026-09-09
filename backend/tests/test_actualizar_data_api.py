@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, verify_device
 from app.core.config import get_settings
 from app.main import app as fastapi_app
 from app.services import actualizar_data_service as ads
@@ -48,8 +48,14 @@ def ad_client(settings, tmp_path):
 
     prev_settings = fastapi_app.dependency_overrides.get(get_settings)
     prev_user = fastapi_app.dependency_overrides.get(get_current_user)
+    prev_device = fastapi_app.dependency_overrides.get(verify_device)
     fastapi_app.dependency_overrides[get_settings] = lambda: aislada
     fastapi_app.dependency_overrides[get_current_user] = lambda: {"username": "pytest", "role": "ADMINISTRADOR"}
+    # Igual que la fixture `client` de conftest: estas pruebas comprueban
+    # ACTUALIZAR DATA, no el control de acceso por dispositivo -- que tiene sus
+    # propias pruebas dedicadas. Sin esta sobreescritura, la barrera de
+    # dispositivos (añadida despues que este archivo) responde 403 a todo.
+    fastapi_app.dependency_overrides[verify_device] = lambda: None
     for mod in (excel_reader, vigente_service, zk_consulta_service):
         mod.invalidate_cache()
     ads.clear_analisis_cache()
@@ -64,12 +70,13 @@ def ad_client(settings, tmp_path):
     for mod in (excel_reader, vigente_service, zk_consulta_service):
         mod.invalidate_cache()
     ads.clear_analisis_cache()
-    fastapi_app.dependency_overrides.pop(get_settings, None)
-    fastapi_app.dependency_overrides.pop(get_current_user, None)
-    if prev_settings is not None:
-        fastapi_app.dependency_overrides[get_settings] = prev_settings
-    if prev_user is not None:
-        fastapi_app.dependency_overrides[get_current_user] = prev_user
+    for dependencia, anterior in (
+        (get_settings, prev_settings), (get_current_user, prev_user), (verify_device, prev_device),
+    ):
+        if anterior is not None:
+            fastapi_app.dependency_overrides[dependencia] = anterior
+        else:
+            fastapi_app.dependency_overrides.pop(dependencia, None)
 
 
 def _analizar(tc) -> str:
@@ -88,6 +95,14 @@ def _analizar(tc) -> str:
     ("get", "/api/actualizar-data/abc/seleccionables"),
     ("get", "/api/actualizar-data/abc/exportar"),
     ("post", "/api/actualizar-data/preview"),
+    ("get", "/api/actualizar-data/abc/modos"),
+    ("get", "/api/actualizar-data/abc/candidatas"),
+    ("post", "/api/actualizar-data/abc/plan"),
+    ("get", "/api/actualizar-data/plan/abc"),
+    ("post", "/api/actualizar-data/plan/abc/revalidar"),
+    ("post", "/api/actualizar-data/plan/abc/dry-run"),
+    ("get", "/api/actualizar-data/plan/abc/dry-runs"),
+    ("get", "/api/actualizar-data/dry-run/abc"),
 ])
 def test_todos_los_endpoints_requieren_sesion(real_client, metodo, ruta):
     r = real_client.post(ruta, json={}) if metodo == "post" else real_client.get(ruta)
@@ -295,3 +310,221 @@ def test_exportar_no_modifica_las_fuentes(ad_client):
     tc.get(f"/api/actualizar-data/{aid}/exportar")
     assert (hashlib.sha256(s.EXCEL_PATH.read_bytes()).hexdigest(),
             hashlib.sha256(s.ZK_PATH.read_bytes()).hexdigest()) == antes
+
+
+# --------------------------------------------------- modos, filtros y plan (Fase 4)
+
+def test_modos_da_el_conteo_real_de_cada_modo(ad_client):
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    modos = tc.get(f"/api/actualizar-data/{aid}/modos").json()["data"]
+    por_modo = {m["modo"]: m for m in modos}
+    assert set(por_modo) == {"SOLO_CAMBIOS_SUSTANTIVOS", "SOLO_NORMALIZACIONES", "CAMBIOS_Y_NORMALIZACIONES"}
+    assert por_modo["SOLO_CAMBIOS_SUSTANTIVOS"]["celdas"] == 1
+    assert por_modo["SOLO_CAMBIOS_SUSTANTIVOS"]["campos"] == ["descripcion"]
+    assert por_modo["SOLO_CAMBIOS_SUSTANTIVOS"]["advertencia"] is None
+    # Sin cambios de formato en esta fixture: NORMALIZACIONES queda vacío, y por
+    # eso no lleva advertencia (la advertencia solo tiene sentido con celdas).
+    assert por_modo["SOLO_NORMALIZACIONES"]["celdas"] == 0
+
+
+def test_candidatas_filtra_por_clasificacion_y_respeta_exclusion(ad_client):
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    todas = tc.get(f"/api/actualizar-data/{aid}/candidatas").json()["data"]
+    assert todas["total"] == 1 and todas["items"][0]["clave"] == "CAMBIA"
+
+    filtradas = tc.get(
+        f"/api/actualizar-data/{aid}/candidatas",
+        params={"clasificacion": "VALORES_EQUIVALENTES_NORMALIZADOS"},
+    ).json()["data"]
+    assert filtradas["total"] == 0
+
+    excluida = tc.get(
+        f"/api/actualizar-data/{aid}/candidatas", params={"excluidos": "CAMBIA"},
+    ).json()["data"]
+    assert excluida["items"][0]["incluida"] is False
+    assert "administrador" in excluida["items"][0]["motivo_exclusion"]
+
+
+def test_crear_plan_obtenerlo_y_revalidarlo(ad_client):
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    r = tc.post(f"/api/actualizar-data/{aid}/plan", json={"usuario": "pytest"})
+    assert r.status_code == 200, r.text
+    plan = r.json()["data"]
+    assert plan["modo"] == "SOLO_CAMBIOS_SUSTANTIVOS"
+    assert plan["productos"] == 1 and plan["celdas"] == 1
+    assert len(plan["plan_fingerprint"]) == 64
+
+    obtenido = tc.get(f"/api/actualizar-data/plan/{plan['plan_id']}").json()["data"]
+    assert obtenido == plan
+
+    revalidado = tc.post(f"/api/actualizar-data/plan/{plan['plan_id']}/revalidar").json()["data"]
+    assert revalidado["fuente_cambio"] is False and revalidado["zk_cambio"] is False
+    assert revalidado["puede_continuar"] is True
+    assert revalidado["aplicables"] == 1 and revalidado["bloqueantes"] == 0
+
+
+def test_plan_id_es_un_preview_real_utilizable_por_dry_run_y_commit(ad_client):
+    """El plan ES un preview (sección 4): su plan_id debe resolver como
+    preview_id real en la tabla que leen `/api/save/dry-run` y
+    `/api/save/commit`, para que DryRunPanel/CommitPanel puedan usarlo tal
+    cual sin una segunda vía de escritura."""
+    from app.services import preview_service
+
+    tc, s = ad_client
+    aid = _analizar(tc)
+    plan = tc.post(f"/api/actualizar-data/{aid}/plan", json={"usuario": "pytest"}).json()["data"]
+
+    with preview_service.history_db.session(s.META_DB_PATH) as conn:
+        preview = preview_service.history_db.get_preview(conn, plan["plan_id"])
+    assert preview is not None
+    assert preview["usuario"] == "pytest"
+
+
+def test_crear_plan_con_modo_sin_celdas_es_error_de_dominio(ad_client):
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    r = tc.post(f"/api/actualizar-data/{aid}/plan", json={"usuario": "pytest", "modo": "SOLO_NORMALIZACIONES"})
+    assert r.status_code == 400
+    assert "no deja ninguna celda" in r.json()["errors"][0]["mensaje"]
+
+
+def test_productos_filtra_por_familia_y_por_cl_cambia(ad_client):
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    por_familia = tc.get(f"/api/actualizar-data/{aid}/productos", params={"familia": "F"}).json()["data"]
+    assert {p["clave"] for p in por_familia["items"]} == {"IGUAL", "CAMBIA", "SOLOBD"}
+
+    sin_familia = tc.get(f"/api/actualizar-data/{aid}/productos", params={"familia": "NO_EXISTE"}).json()["data"]
+    assert sin_familia["total"] == 0
+
+    # Ningun L.NEGOCIO cambia en esta fixture (nadie sincroniza `lnegocio`
+    # entre BD y ZK para estos productos): cl_cambia=True no debe traer nada.
+    cl_cambia = tc.get(f"/api/actualizar-data/{aid}/productos", params={"cl_cambia": "true"}).json()["data"]
+    assert cl_cambia["total"] == 0
+    cl_no_cambia = tc.get(f"/api/actualizar-data/{aid}/productos", params={"cl_cambia": "false"}).json()["data"]
+    assert cl_no_cambia["total"] == 3
+
+
+def test_productos_filtra_por_seccion_errores(ad_client):
+    """Fase 6: `errores` (ERROR_DE_FUENTE) ya existia en `_SECCIONES` y en el
+    tipo de TypeScript, pero faltaba como chip en `ActualizarDataPage` -- se
+    agrega el chip, no una vista nueva.
+
+    `solo-en-zk` NO se agrega como chip: `analizar()` nunca crea un
+    `ProductoComparado` para una clave que solo esta en ZK (se cuenta para el
+    resumen y se listan aparte a proposito, para el flujo existente «Agregar
+    productos» -- ver el comentario en `actualizar_data_service.analizar`).
+    Un chip que filtra sobre una clasificacion que ningun producto tiene nunca
+    seria una seccion vacia disfrazada de funcionalidad."""
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    errores = tc.get(f"/api/actualizar-data/{aid}/productos", params={"seccion": "errores"}).json()["data"]
+    assert errores["total"] == 0  # sin duplicados en esta fixture, nadie cae en ERROR_DE_FUENTE
+
+
+def test_candidatas_filtra_por_marca(ad_client):
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    con_marca = tc.get(f"/api/actualizar-data/{aid}/candidatas", params={"marca": "M"}).json()["data"]
+    assert con_marca["total"] == 1
+    sin_marca = tc.get(f"/api/actualizar-data/{aid}/candidatas", params={"marca": "OTRA_MARCA"}).json()["data"]
+    assert sin_marca["total"] == 0
+
+
+def test_obtener_plan_inexistente_es_error_de_dominio(ad_client):
+    tc, _ = ad_client
+    r = tc.get("/api/actualizar-data/plan/no-existe")
+    assert r.status_code == 400
+    assert "No existe el plan" in r.json()["errors"][0]["mensaje"]
+
+
+# --------------------------------------------------- dry-run aislado (Fase 5)
+#
+# `ad_client` usa `build_bd` (sin tabla `data` real): suficiente para
+# analisis/plan/revalidar, que nunca llegan a `xlsm_xml_writer.write_plan`.
+# El dry-run SI llega -- necesita el fixture CON tabla de
+# `test_update_data_dryrun.py` para no fallar por una carencia del fixture,
+# no del endpoint.
+
+@pytest.fixture
+def ad_client_tabla(settings, tmp_path):
+    """Igual que `ad_client`, pero con una tabla `data` real (Table de
+    openpyxl) -- la que exige `xlsm_xml_writer.write_plan`."""
+    from fastapi.testclient import TestClient
+
+    from tests.test_update_data_dryrun import build_bd_con_tabla
+
+    bd = build_bd_con_tabla(tmp_path / "bd.xlsm", [
+        dict(modelo="SUSTANTIVO", sku="1", descripcion="VIEJA", marca="M", codigo_familia="0001",
+             familia="F", codigo_subfamilia="01", subfamilia="S", lnegocio="MAQUINARIA", orden="01"),
+        dict(modelo="IGUAL", sku="3", descripcion="C", marca="M", codigo_familia="0003",
+             familia="F", codigo_subfamilia="03", subfamilia="S", lnegocio="OTROS", orden="03"),
+    ])
+    zk = build_zk(tmp_path / "zk.xlsx", [
+        ["SUSTANTIVO", "1", "NUEVA", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"],
+        ["IGUAL", "3", "C", "M", "F", "S", "OTROS", "03", "VIGENTE"],
+    ], [
+        ["SUSTANTIVO", "1", "0001", "F", "01", "S", "A", ""],
+        ["IGUAL", "3", "0003", "F", "03", "S", "C", ""],
+    ])
+    aislada = settings.model_copy(update={
+        "EXCEL_PATH": bd, "ZK_PATH": zk, "META_DB_PATH": tmp_path / "meta.sqlite3",
+        "BACKUP_DIR": tmp_path / "backups", "TEMP_DIR": tmp_path / "temp",
+        "LOCK_DIR": tmp_path / "locks", "PRODUCTION_ROOT": None, "LEGACY_EXCEL_PATH": None,
+        "ENFORCE_PRODUCTION_PATH_GUARD": False,
+    })
+
+    prev_settings = fastapi_app.dependency_overrides.get(get_settings)
+    prev_user = fastapi_app.dependency_overrides.get(get_current_user)
+    prev_device = fastapi_app.dependency_overrides.get(verify_device)
+    fastapi_app.dependency_overrides[get_settings] = lambda: aislada
+    fastapi_app.dependency_overrides[get_current_user] = lambda: {"username": "pytest", "role": "ADMINISTRADOR"}
+    fastapi_app.dependency_overrides[verify_device] = lambda: None
+    for mod in (excel_reader, vigente_service, zk_consulta_service):
+        mod.invalidate_cache()
+    ads.clear_analisis_cache()
+    rate_limit.reset_all()
+
+    tc = TestClient(fastapi_app, base_url="http://127.0.0.1")
+    yield tc, aislada
+    tc.close()
+    for mod in (excel_reader, vigente_service, zk_consulta_service):
+        mod.invalidate_cache()
+    ads.clear_analisis_cache()
+    for dependencia, anterior in (
+        (get_settings, prev_settings), (get_current_user, prev_user), (verify_device, prev_device),
+    ):
+        if anterior is not None:
+            fastapi_app.dependency_overrides[dependencia] = anterior
+        else:
+            fastapi_app.dependency_overrides.pop(dependencia, None)
+
+
+def test_dry_run_ejecuta_lista_y_se_puede_consultar_por_id(ad_client_tabla):
+    tc, _ = ad_client_tabla
+    aid = _analizar(tc)
+    plan = tc.post(f"/api/actualizar-data/{aid}/plan", json={"usuario": "pytest"}).json()["data"]
+
+    r = tc.post(f"/api/actualizar-data/plan/{plan['plan_id']}/dry-run", json={"usuario": "pytest"})
+    assert r.status_code == 200, r.text
+    resultado = r.json()["data"]
+    assert resultado["resultado"] == "OK", resultado["invariantes_fallos"]
+    assert resultado["plan_id"] == plan["plan_id"]
+    assert resultado["celdas_escritas"] == 1
+    assert resultado["invariantes_fallos"] == []
+
+    listado = tc.get(f"/api/actualizar-data/plan/{plan['plan_id']}/dry-runs").json()["data"]
+    assert len(listado) == 1 and listado[0]["operation_id"] == resultado["operation_id"]
+
+    detalle = tc.get(f"/api/actualizar-data/dry-run/{resultado['operation_id']}").json()["data"]
+    assert detalle["resultado"] == "OK"
+
+
+def test_dry_run_de_un_operation_id_inexistente_es_error_de_dominio(ad_client_tabla):
+    tc, _ = ad_client_tabla
+    r = tc.get("/api/actualizar-data/dry-run/no-existe")
+    assert r.status_code == 400
+    assert "No existe el dry-run" in r.json()["errors"][0]["mensaje"]

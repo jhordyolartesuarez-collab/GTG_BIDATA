@@ -1,0 +1,1145 @@
+"""Ficha técnica TOGroup + Copilot (fase 2026-09-02): resolución modelo/SKU
+contra ZK_ORDENAMIENTO.xlsx y mezcla de medida/peso.
+
+Reutiliza el mismo helper sintético `build_zk` que el resto de la suite de
+ZK -- ninguna prueba de este archivo toca el ZK real. La corrida real de
+Selenium (login, búsqueda, medida/peso reales) se verificó manualmente
+contra `bot_togroup.py` real (ver el plan de la fase); aquí solo se
+sustituye el subprocess por un doble para probar el manejo del log.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import threading
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from openpyxl import Workbook
+
+from app.core.exceptions import TogroupPlantillaInvalidaError
+from app.services import history_db, togroup_pipeline_service as pipeline
+from app.services import togroup_prompt_templates, zk_consulta_service
+from tests.test_zk_consulta_service import build_zk
+
+
+def _insertar_batch_activo(conn, batch_id, *, estado, instance_token, heartbeat_at, backend_pid=1):
+    ahora = datetime.now().isoformat()
+    history_db.create_togroup_batch(
+        conn, batch_id=batch_id, usuario="qa", creado_at=ahora, codigos_json="[]",
+        workers_copilot=1, estado=estado, paso_actual="corriendo", error=None,
+        instance_token=instance_token, backend_pid=backend_pid, heartbeat_at=heartbeat_at,
+        actualizado_at=ahora,
+    )
+
+
+def _cache_sintetico(tmp_path, settings):
+    zk = build_zk(
+        tmp_path / "zk.xlsx",
+        total_zk_rows=[
+            ["241208", "10006", "AMOLADORA", "LACELA", "SM01", "01AMOLADORAS", "MAQUINARIA", "04", "VIGENTE"],
+            # Mismo CODIGO normalizado dos veces -> ambiguo por modelo.
+            ["AMBIG", "601", "A", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"],
+            ["ambig", "602", "B", "M", "F", "S", "MAQUINARIA", "02", "VIGENTE"],
+        ],
+        sistemas_rows=[],
+    )
+    settings_zk = settings.model_copy(update={"ZK_PATH": zk})
+    zk_consulta_service.invalidate_cache()
+    return zk_consulta_service.get_consulta_cache(settings_zk)
+
+
+def test_resuelve_por_modelo_directo(settings, tmp_path):
+    cache = _cache_sintetico(tmp_path, settings)
+    modelo, estado, obs = pipeline.resolver_codigo(cache, "241208")
+    assert modelo == "241208"
+    assert estado == "PENDIENTE"
+    assert obs is None
+
+
+def test_resuelve_por_sku(settings, tmp_path):
+    cache = _cache_sintetico(tmp_path, settings)
+    modelo, estado, obs = pipeline.resolver_codigo(cache, "10006")
+    assert modelo == "241208"
+    assert estado == "PENDIENTE"
+    assert obs is None
+
+
+def test_modelo_ambiguo_no_encontrado(settings, tmp_path):
+    cache = _cache_sintetico(tmp_path, settings)
+    modelo, estado, obs = pipeline.resolver_codigo(cache, "AMBIG")
+    assert modelo is None
+    assert estado == "NO_ENCONTRADO"
+    assert "ambiguo" in obs
+
+
+def test_codigo_inexistente_no_encontrado(settings, tmp_path):
+    cache = _cache_sintetico(tmp_path, settings)
+    modelo, estado, obs = pipeline.resolver_codigo(cache, "NOEXISTE")
+    assert modelo is None
+    assert estado == "NO_ENCONTRADO"
+    assert "NOEXISTE" in obs
+
+
+def test_cargar_medida_peso_convierte_punto_a_coma(tmp_path):
+    ruta = tmp_path / "modelos_salida_lineas.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Modelo", "Datos", "Medida", "Peso"])
+    ws.append(["241208", "Primera especificación", "45.5x30.2x20 cm", "12.3 kg"])
+    ws.append(["241208", "Segunda especificación", "", ""])
+    wb.save(ruta)
+
+    resultado = pipeline._cargar_medida_peso(ruta)
+
+    assert resultado["241208"] == ("45,5x30,2x20 cm", "12,3 kg")
+
+
+def test_ejecutar_lote_guarda_el_log_crudo_completo(settings, tmp_path):
+    """Encontrado en la validación real 2026-09-02: solo se guardaban las
+    líneas STAGE/STATUS/PROGRESS; el resto (login, diagnóstico propio de
+    bot_togroup.py) se perdía -- imposible diagnosticar un fallo silencioso
+    (rc=0 sin haber terminado de verdad) sin el log crudo completo."""
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(
+        json.dumps({"paths": {"excel_input": str(tmp_path / "modelos.xlsx")}}), encoding="utf-8",
+    )
+    log_dir = tmp_path / "logs"
+    s = settings.model_copy(update={
+        "META_DB_PATH": tmp_path / "meta.sqlite3",
+        "TOGROUP_PIPELINE_DIR": pipeline_dir,
+        "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
+        "LOG_DIR": log_dir,
+        "TOGROUP_SPECS_LINEAS_XLSX": None,
+    })
+
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id="batch1", usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="RESOLVIENDO", paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, "batch1", [{
+            "codigo_ingresado": "241208", "modelo_resuelto": "241208",
+            "estado": "PENDIENTE", "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+
+    lineas = [
+        "Iniciando Chrome...\n",
+        "241208: no se encontro tarjeta exacta.\n",  # línea SIN prefijo reconocido
+        "STAGE scraper\n",
+        "PROGRESS 1/1\n",
+        "",  # fin de stdout
+    ]
+
+    class _FakeStdout:
+        def __init__(self):
+            self._it = iter(lineas)
+
+        def readline(self):
+            return next(self._it, "")
+
+    class _FakeProceso:
+        stdout = _FakeStdout()
+        pid = 4242
+
+        def wait(self):
+            return 0
+
+    with patch.object(pipeline, "_start_bot_process", return_value=_FakeProceso()):
+        pipeline._ejecutar_lote(s, "batch1")
+
+    log_path = log_dir / "togroup_batch_batch1.log"
+    assert log_path.is_file()
+    contenido = log_path.read_text(encoding="utf-8")
+    assert "Iniciando Chrome..." in contenido
+    assert "241208: no se encontro tarjeta exacta." in contenido
+    assert "STAGE scraper" in contenido
+
+
+# --------------------------------------------------------------------------
+# Corte 1.1: recuperación de lotes huérfanos
+# --------------------------------------------------------------------------
+
+def test_1_lote_activo_con_heartbeat_reciente_no_se_toca(settings, tmp_path):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        _insertar_batch_activo(conn, "b1", estado="SCRAPEANDO", instance_token=pipeline.INSTANCE_TOKEN, heartbeat_at=ahora)
+
+    recuperados = pipeline.recuperar_lotes_huerfanos(s)
+
+    assert recuperados == []
+    with history_db.session(s.META_DB_PATH) as conn:
+        assert history_db.get_togroup_batch(conn, "b1")["estado"] == "SCRAPEANDO"
+
+
+def test_2_lote_activo_con_heartbeat_vencido_se_recupera(settings, tmp_path):
+    s = settings.model_copy(update={
+        "META_DB_PATH": tmp_path / "meta.sqlite3", "TOGROUP_HEARTBEAT_STALE_SECONDS": 60,
+    })
+    vencido = (datetime.now() - timedelta(seconds=120)).isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        _insertar_batch_activo(conn, "b2", estado="SCRAPEANDO", instance_token=pipeline.INSTANCE_TOKEN, heartbeat_at=vencido)
+
+    recuperados = pipeline.recuperar_lotes_huerfanos(s)
+
+    assert recuperados == ["b2"]
+    with history_db.session(s.META_DB_PATH) as conn:
+        batch = history_db.get_togroup_batch(conn, "b2")
+    assert batch["estado"] == "INTERRUMPIDO"
+    assert batch["terminado_at"] is not None
+    assert "60" in batch["error"]  # el motivo real (umbral configurado), no un texto genérico
+
+
+def test_3_y_9_lote_de_instancia_anterior_se_recupera_sin_mirar_heartbeat(settings, tmp_path):
+    """Cubre a la vez el requisito 3 (instancia anterior) y el 9 (reinicio
+    simulado del backend): `INSTANCE_TOKEN` es distinto en cada corrida real
+    del proceso -- guardar un valor distinto al actual ES la simulación
+    correcta de "el backend se reinició", sin poder reiniciar el intérprete
+    de verdad dentro de la prueba."""
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    ahora = datetime.now().isoformat()  # heartbeat recién actualizado -- no importa, igual se recupera
+    with history_db.session(s.META_DB_PATH) as conn:
+        _insertar_batch_activo(conn, "b3", estado="SCRAPEANDO", instance_token="instancia-anterior-del-backend", heartbeat_at=ahora)
+
+    recuperados = pipeline.recuperar_lotes_huerfanos(s)
+
+    assert recuperados == ["b3"]
+
+
+def test_no_se_engana_por_pid_reutilizado(settings, tmp_path):
+    """Windows puede reutilizar un PID: el `backend_pid` guardado coincide
+    con `os.getpid()` actual, pero el `instance_token` es de una corrida
+    anterior -- debe recuperarse igual. La decisión NUNCA se basa en el PID."""
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        _insertar_batch_activo(
+            conn, "b_pid", estado="SCRAPEANDO", instance_token="instancia-anterior",
+            heartbeat_at=ahora, backend_pid=os.getpid(),
+        )
+
+    recuperados = pipeline.recuperar_lotes_huerfanos(s)
+
+    assert recuperados == ["b_pid"]
+
+
+def test_4_recuperacion_es_idempotente(settings, tmp_path):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        _insertar_batch_activo(conn, "b4", estado="SCRAPEANDO", instance_token="vieja", heartbeat_at=ahora)
+
+    primera = pipeline.recuperar_lotes_huerfanos(s)
+    segunda = pipeline.recuperar_lotes_huerfanos(s)
+
+    assert primera == ["b4"]
+    assert segunda == []
+    with history_db.session(s.META_DB_PATH) as conn:
+        assert history_db.get_togroup_batch(conn, "b4")["estado"] == "INTERRUMPIDO"
+
+
+def test_5_conserva_items_terminados_y_solo_interrumpe_los_activos(settings, tmp_path):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        _insertar_batch_activo(conn, "b5", estado="SCRAPEANDO", instance_token="vieja", heartbeat_at=ahora)
+        history_db.insert_togroup_batch_items(conn, "b5", [
+            {"codigo_ingresado": "A", "modelo_resuelto": "A", "estado": "ESPERANDO_COPILOT",
+             "observacion_resolucion": None, "actualizado_at": ahora},
+            {"codigo_ingresado": "B", "modelo_resuelto": "B", "estado": "PENDIENTE",
+             "observacion_resolucion": None, "actualizado_at": ahora},
+            {"codigo_ingresado": "C", "modelo_resuelto": "C", "estado": "SCRAPEANDO",
+             "observacion_resolucion": None, "actualizado_at": ahora},
+            {"codigo_ingresado": "D", "modelo_resuelto": None, "estado": "NO_ENCONTRADO",
+             "observacion_resolucion": "no está en ZK", "actualizado_at": ahora},
+        ])
+        history_db.update_togroup_batch_item(conn, "b5", "A", medida="10x10x10 cm", peso="1 kg")
+
+    pipeline.recuperar_lotes_huerfanos(s)
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        items = {it["codigo_ingresado"]: it for it in history_db.list_togroup_batch_items(conn, "b5")}
+    assert items["A"]["estado"] == "ESPERANDO_COPILOT"
+    assert items["A"]["medida"] == "10x10x10 cm"  # conservado tal cual, nunca tocado
+    assert items["B"]["estado"] == "INTERRUMPIDO"
+    assert items["C"]["estado"] == "INTERRUMPIDO"
+    assert items["D"]["estado"] == "NO_ENCONTRADO"  # ya estaba resuelto/bloqueado, se conserva
+
+
+def test_6_y_10_crear_lote_libera_el_candado_sin_update_manual(settings, tmp_path):
+    """Cubre el requisito 6 (liberación del bloqueo) y el 10 (sin UPDATE
+    manual): el propio `crear_lote()` -- exactamente lo que llama el
+    endpoint real -- recupera el huérfano solo y arranca el lote nuevo en la
+    misma llamada."""
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(
+        json.dumps({"paths": {"excel_input": str(tmp_path / "modelos.xlsx")}}), encoding="utf-8",
+    )
+    s = settings.model_copy(update={
+        "META_DB_PATH": tmp_path / "meta.sqlite3",
+        "TOGROUP_PIPELINE_DIR": pipeline_dir,
+        "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
+        "LOG_DIR": tmp_path / "logs",
+    })
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        _insertar_batch_activo(conn, "b6", estado="SCRAPEANDO", instance_token="vieja-instancia-muerta", heartbeat_at=ahora)
+        assert history_db.batch_en_curso_existe(conn) is True
+
+    # Ningún UPDATE manual entre medias -- solo la llamada pública real.
+    nuevo_batch_id = pipeline.crear_lote(s, usuario="qa", codigos=["NOEXISTE_XYZ_JAMAS_EN_ZK"])
+
+    assert nuevo_batch_id != "b6"
+    with history_db.session(s.META_DB_PATH) as conn:
+        viejo = history_db.get_togroup_batch(conn, "b6")
+    assert viejo["estado"] == "INTERRUMPIDO"
+
+
+# --------------------------------------------------------------------------
+# Corte 1.1: cancelación cooperativa
+# --------------------------------------------------------------------------
+
+class _ProcesoCooperativo:
+    """Termina apenas recibe terminate() -- nunca hace falta kill()."""
+
+    def __init__(self):
+        self.terminated = False
+        self.killed = False
+
+    def terminate(self):
+        self.terminated = True
+
+    def kill(self):
+        self.killed = True
+
+    def wait(self, timeout=None):
+        if self.terminated:
+            return 0
+        raise subprocess.TimeoutExpired(cmd="fake", timeout=timeout)
+
+
+class _ProcesoQueNoTermina:
+    """Ignora terminate() -- solo "muere" cuando lo matan con kill()."""
+
+    def __init__(self):
+        self.terminated = False
+        self.killed = False
+
+    def terminate(self):
+        self.terminated = True  # se registra, pero el proceso "no le hace caso"
+
+    def kill(self):
+        self.killed = True
+
+    def wait(self, timeout=None):
+        if self.killed:
+            return -9
+        raise subprocess.TimeoutExpired(cmd="fake", timeout=timeout)
+
+
+def test_7_cancelacion_con_subprocess_cooperativo():
+    proc = _ProcesoCooperativo()
+    hubo_kill = pipeline._terminar_proceso_cooperativo(proc, espera_s=0.2)
+    assert proc.terminated is True
+    assert proc.killed is False
+    assert hubo_kill is False
+
+
+def test_8_cancelacion_con_subprocess_que_no_termina():
+    proc = _ProcesoQueNoTermina()
+    hubo_kill = pipeline._terminar_proceso_cooperativo(proc, espera_s=0.2)
+    assert proc.terminated is True
+    assert proc.killed is True
+    assert hubo_kill is True
+
+
+# --------------------------------------------------------------------------
+# Corte 1.1: modo packing -- replica extraer_modelos_packing_new.py
+# --------------------------------------------------------------------------
+
+def test_resolver_modelos_packing_replica_el_filtro_original(tmp_path):
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {
+            "source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL",
+            "header_row": 4, "modelo_col": "CODIGO",
+        },
+    }), encoding="utf-8")
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    ws.append(["(fila libre 1)"])
+    ws.append(["(fila libre 2)"])
+    ws.append(["(fila libre 3)"])
+    ws.append(["Item", "CODIGO", "X", "Y", "Nª PCK", "Nª DESC PCK", "Descripcion", "NEW"])
+    ws.append([1, "MOD1", None, None, 55, "P2026-55-001", "desc1", "NEW"])
+    ws.append([2, "MOD2", None, None, 55, "P2026-55-002", "desc2", "NEW"])
+    ws.append([3, "MOD1", None, None, 55, "P2026-55-003", "desc1-dup", "NEW"])  # duplicado -> se ignora
+    ws.append([4, "MOD3", None, None, 55, "P2026-55-004", "desc3", "USADO"])  # no NEW -> se ignora
+    ws.append([5, "MOD4", None, None, 56, "P2026-56-001", "desc4", "NEW"])  # otro packing -> se ignora
+    ws.append([6, "MOD5", None, None, 55, "P2025-55-001", "desc5", "NEW"])  # otro prefijo -> se ignora
+    wb.save(tmp_path / "contenedores.xlsx")
+
+    modelos = pipeline.resolver_modelos_packing(pipeline_dir, "P2026", 55)
+
+    assert modelos == ["MOD1", "MOD2"]
+
+
+def test_resolver_modelos_packing_sin_coincidencias(tmp_path):
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {"source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL", "header_row": 4},
+    }), encoding="utf-8")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    for _ in range(3):
+        ws.append([])
+    ws.append(["Item", "CODIGO", "Nª PCK", "NEW"])
+    ws.append([1, "MOD1", 55, "USADO"])
+    wb.save(tmp_path / "contenedores.xlsx")
+
+    assert pipeline.resolver_modelos_packing(pipeline_dir, "P2026", 999) == []
+
+
+# --------------------------------------------------------------------------
+# Fase 2A: packing sin columna NEW -- el archivo real de hoy no la tiene.
+# --------------------------------------------------------------------------
+
+def test_packing_sin_columna_new_devuelve_codigo_especifico(tmp_path):
+    """Confirmado contra el archivo REAL: el propio extraer_modelos_packing_new.py
+    original falla igual (ValueError) cuando falta NEW -- no es un defecto de
+    esta réplica. No se inventa otra interpretación ni se seleccionan todos
+    los modelos: se corta con un código propio y reconocible."""
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {"source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL", "header_row": 4},
+    }), encoding="utf-8")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    for _ in range(3):
+        ws.append([])
+    # Encabezados reales de hoy: SIN columna NEW.
+    ws.append(["Item", "CODIGO", "Nª PCK", "Nª DESC PCK"])
+    ws.append([1, "MOD1", 55, "P2026-55-001"])
+    wb.save(tmp_path / "contenedores.xlsx")
+
+    with pytest.raises(pipeline.TogroupPackingSinColumnaNewError) as exc_info:
+        pipeline.resolver_modelos_packing(pipeline_dir, "P2026", 55)
+    assert exc_info.value.codigo == "TOGROUP_PACKING_SIN_COLUMNA_NEW"
+    # El archivo no se tocó.
+    assert (tmp_path / "contenedores.xlsx").stat().st_size > 0
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-07: ruta configurable del Excel de packings.
+# --------------------------------------------------------------------------
+
+def _settings_con_pipeline_dir(tmp_path, settings):
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "togroup": {"password": "no-debe-tocarse"},
+        "packings": {"source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL"},
+    }), encoding="utf-8")
+    (tmp_path / "contenedores.xlsx").write_bytes(b"contenido")
+    return settings.model_copy(update={
+        "TOGROUP_PIPELINE_DIR": pipeline_dir,
+        "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
+    }), pipeline_dir
+
+
+def test_obtener_ruta_packing_devuelve_la_configurada(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    info = pipeline.obtener_ruta_packing(s)
+    assert info["ruta"] == str(tmp_path / "contenedores.xlsx")
+    assert info["existe"] is True
+    assert info["actualizado_at"] is None
+
+
+def test_actualizar_ruta_packing_rechaza_vacia(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    with pytest.raises(pipeline.TogroupPackingInvalidoError):
+        pipeline.actualizar_ruta_packing(s, ruta="  ", usuario="qa")
+
+
+def test_actualizar_ruta_packing_rechaza_extension_invalida(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    otro = tmp_path / "otro.csv"
+    otro.write_text("x")
+    with pytest.raises(pipeline.TogroupPackingInvalidoError):
+        pipeline.actualizar_ruta_packing(s, ruta=str(otro), usuario="qa")
+
+
+def test_actualizar_ruta_packing_rechaza_inexistente(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    with pytest.raises(pipeline.TogroupPackingInvalidoError):
+        pipeline.actualizar_ruta_packing(s, ruta=str(tmp_path / "no_existe.xlsx"), usuario="qa")
+
+
+def test_actualizar_ruta_packing_rechaza_relativa(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    with pytest.raises(pipeline.TogroupPackingInvalidoError):
+        pipeline.actualizar_ruta_packing(s, ruta="relativo/contenedores.xlsx", usuario="qa")
+
+
+def test_actualizar_ruta_packing_guarda_y_preserva_el_resto_del_config(tmp_path, settings):
+    s, pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    nuevo = tmp_path / "nuevo_contenedores.xlsx"
+    nuevo.write_bytes(b"contenido nuevo")
+
+    resultado = pipeline.actualizar_ruta_packing(s, ruta=str(nuevo), usuario="jolarte")
+
+    assert resultado["ruta"] == str(nuevo)
+    assert resultado["existe"] is True
+    assert resultado["actualizado_por"] == "jolarte"
+    assert resultado["actualizado_at"] is not None
+
+    # Persiste de verdad, y no toca el resto del config.json (ni un secreto
+    # no relacionado con packings).
+    info = pipeline.obtener_ruta_packing(s)
+    assert info["ruta"] == str(nuevo)
+    datos = json.loads((pipeline_dir / "config.json").read_text(encoding="utf-8"))
+    assert datos["togroup"]["password"] == "no-debe-tocarse"
+
+
+def test_actualizar_ruta_packing_avisa_si_es_una_carpeta_temporal(tmp_path, settings, monkeypatch):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    temp_dir = tmp_path / "temp_simulado"
+    temp_dir.mkdir()
+    monkeypatch.setattr(pipeline.tempfile, "gettempdir", lambda: str(temp_dir))
+    archivo_temporal = temp_dir / "contenedores.xlsx"
+    archivo_temporal.write_bytes(b"contenido")
+
+    resultado = pipeline.actualizar_ruta_packing(s, ruta=str(archivo_temporal), usuario="qa")
+
+    assert resultado["advertencia"] is not None
+
+
+# --------------------------------------------------------------------------
+# Fase 2A: preparación de fuentes/prompt -- aislamiento, determinismo,
+# archivos faltantes, path traversal.
+# --------------------------------------------------------------------------
+
+def _settings_con_fuentes(tmp_path, settings, *, zk_rows):
+    pipeline_dir = tmp_path / "pipeline"
+    basura_ui = pipeline_dir / "BASURA_UI"
+    basura_ui.mkdir(parents=True)
+    (pipeline_dir / "config.json").write_text(
+        json.dumps({"paths": {"excel_input": str(tmp_path / "modelos.xlsx")}}), encoding="utf-8",
+    )
+
+    specs_path = tmp_path / "modelos_salida_lineas.xlsx"
+    zk_path = tmp_path / "zk.xlsx"
+    build_zk(zk_path, total_zk_rows=zk_rows, sistemas_rows=[])
+
+    return settings.model_copy(update={
+        "META_DB_PATH": tmp_path / "meta.sqlite3",
+        "TOGROUP_PIPELINE_DIR": pipeline_dir,
+        "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
+        "TOGROUP_SPECS_LINEAS_XLSX": specs_path,
+        "ZK_PATH": zk_path,
+        "LOG_DIR": tmp_path / "logs",
+    }), basura_ui, specs_path
+
+
+def _escribir_specs(ruta, filas):
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Modelo", "Datos", "Medida", "Peso"])
+    for fila in filas:
+        ws.append(list(fila))
+    wb.save(ruta)
+
+
+def test_construir_fuentes_no_mezcla_modelos(tmp_path, settings):
+    zk_rows = [
+        ["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"],
+        ["MOD2", "SKU2", "Descripcion dos", "M", "F", "S", "MAQUINARIA", "02", "VIGENTE"],
+    ]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [
+        ("MOD1", "Especificacion propia de MOD1", "10x10x10 cm", "1.5 kg"),
+        ("MOD2", "Especificacion propia de MOD2", "20x20x20 cm", "2.5 kg"),
+    ])
+    (basura_ui / "MOD1_ALLI").mkdir()
+    (basura_ui / "MOD1_ALLI" / "MOD1_A.jpg").write_bytes(b"img1")
+    (basura_ui / "MOD2_ALLI").mkdir()
+    (basura_ui / "MOD2_ALLI" / "MOD2_A.png").write_bytes(b"img2")
+
+    f1 = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+    f2 = pipeline.construir_fuentes(s, modelo="MOD2", codigo_ingresado="MOD2")
+
+    assert f1["descripcion"] == "Descripcion uno"
+    assert f2["descripcion"] == "Descripcion dos"
+    assert f1["especificaciones"] == ["Especificacion propia de MOD1"]
+    assert f2["especificaciones"] == ["Especificacion propia de MOD2"]
+    assert f1["medida"] == "10x10x10 cm" and f1["peso"] == "1,5 kg"
+    assert f2["medida"] == "20x20x20 cm" and f2["peso"] == "2,5 kg"
+    assert f1["imagen"]["nombre_archivo"] == "MOD1_A.jpg"
+    assert f2["imagen"]["nombre_archivo"] == "MOD2_A.png"
+    # Nada de MOD2 aparece en las fuentes de MOD1, ni al revés.
+    assert "MOD2" not in json.dumps(f1)
+    assert "MOD1" not in json.dumps(f2)
+
+
+def test_construir_fuentes_incluye_procedencia_detallada(tmp_path, settings):
+    """Corrección 3: cada fuente trae de dónde salió -- nunca una ruta
+    absoluta, siempre nombre de archivo / hoja / columna / regla."""
+    zk_rows = [["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion propia de MOD1", "10x10x10 cm", "1.5 kg")])
+    (basura_ui / "MOD1_ALLI").mkdir()
+    (basura_ui / "MOD1_ALLI" / "MOD1_A.jpg").write_bytes(b"contenido de imagen")
+    carpeta_manual = basura_ui / "MOD1_MAN"
+    carpeta_manual.mkdir()
+    from pypdf import PdfWriter
+    escritor = PdfWriter()
+    escritor.add_blank_page(width=72, height=72)
+    escritor.add_blank_page(width=72, height=72)
+    with open(carpeta_manual / "MOD1_UNIDO.pdf", "wb") as f:
+        escritor.write(f)
+
+    f1 = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+
+    assert f1["imagen"]["tipo"] == "jpg"
+    assert f1["imagen"]["tamano_bytes"] == len(b"contenido de imagen")
+    assert f1["imagen"]["regla_seleccion"] == "MODELO_A.*"
+    assert f1["manual"]["tipo"] == "pdf"
+    assert f1["manual"]["cantidad_paginas"] == 2
+    assert f1["manual"]["regla_seleccion"] == "MODELO_UNIDO.pdf"
+    assert f1["texto_tecnico"]["encontrado"] is True
+    assert f1["texto_tecnico"]["archivo_origen"] == specs_path.name
+    assert f1["texto_tecnico"]["cantidad_lineas"] == 1
+    assert f1["texto_tecnico"]["modelo_usado"] == "MOD1"
+    assert f1["descripcion_fuente"] == {
+        "encontrada": True, "origen": "ZK_ORDENAMIENTO.xlsx", "campo": "TOTAL_ZK.NOMBRE", "valor": "Descripcion uno",
+    }
+    assert f1["medida_fuente"] == {"archivo_origen": specs_path.name, "columna": "C", "valor": "10x10x10 cm"}
+    assert f1["peso_fuente"] == {"archivo_origen": specs_path.name, "columna": "D", "valor": "1,5 kg"}
+    # Nunca una ruta absoluta -- solo el nombre del archivo.
+    assert str(s.TOGROUP_PIPELINE_DIR) not in json.dumps(f1)
+
+
+def test_contar_paginas_pdf_corrupto_no_bloquea(tmp_path):
+    ruta = tmp_path / "corrupto.pdf"
+    ruta.write_bytes(b"esto no es un PDF valido")
+    assert pipeline._contar_paginas_pdf_best_effort(ruta) is None
+
+
+def test_preparar_fuentes_bloquea_por_imagen_conflictiva(tmp_path, settings):
+    """Corrección 3/4: una fuente con múltiples coincidencias nunca se elige
+    arbitrariamente -- el item queda ERROR_REQUIERE_REVISION, no
+    ESPERANDO_COPILOT disponible para enviar."""
+    zk_rows = [["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion propia de MOD1", "10x10x10 cm", "1.5 kg")])
+    carpeta = basura_ui / "MOD1_ALLI"
+    carpeta.mkdir()
+    (carpeta / "MOD1_A.jpg").write_bytes(b"img1")
+    (carpeta / "MOD1_A.png").write_bytes(b"img2")  # dos imágenes MODELO_A -> conflicto
+
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id="b1", usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, "b1", [{
+            "codigo_ingresado": "MOD1", "modelo_resuelto": "MOD1", "estado": "ESPERANDO_COPILOT",
+            "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+
+    pipeline.preparar_fuentes_y_prompt(s, "b1", "MOD1")
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        item = history_db.get_togroup_batch_item(conn, "b1", "MOD1")
+    assert item["estado"] == "ERROR_REQUIERE_REVISION"
+    assert item["prompt_preparado"] == 1  # las fuentes SÍ se pudieron construir, solo quedan bloqueadas
+    assert "múltiples coincidencias" in item["observacion_resolucion"]
+
+
+def test_construir_prompt_determinista_misma_entrada_mismo_resultado(tmp_path, settings):
+    zk_rows = [["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion A", "10x10x10 cm", "1.5 kg")])
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+    prompt_1 = pipeline.construir_prompt_determinista(s, fuentes)
+    prompt_2 = pipeline.construir_prompt_determinista(s, fuentes)
+
+    assert prompt_1 == prompt_2
+    assert "MOD1" in prompt_1
+    assert "Especificacion A" in prompt_1
+    # Medida/peso NUNCA entran al contenido generado del prompt.
+    assert "10x10x10" not in prompt_1
+    assert "1,5 kg" not in prompt_1
+
+
+def test_construir_fuentes_manual_faltante(tmp_path, settings):
+    zk_rows = [["MOD1", "SKU1", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion A", "", "")])
+    # Ni siquiera se crea la carpeta MOD1_MAN -- caso real observado (TAC0501).
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+
+    assert fuentes["manual"]["encontrada"] is False
+    assert fuentes["manual"]["observacion"] == "Carpeta de manual no encontrada"
+    assert any("Manual" in o for o in fuentes["observaciones"])
+
+
+def test_construir_fuentes_imagen_faltante(tmp_path, settings):
+    zk_rows = [["MOD1", "SKU1", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion A", "", "")])
+    (basura_ui / "MOD1_ALLI").mkdir()  # carpeta existe pero sin MOD1_A.*
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+
+    assert fuentes["imagen"]["encontrada"] is False
+    assert fuentes["imagen"]["observacion"] == "Imagen exacta MODELO_A no encontrada"
+
+
+def test_construir_fuentes_sku_ingresado_distinto_del_modelo(tmp_path, settings):
+    zk_rows = [["MOD1", "SKU1", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion A", "", "")])
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="SKU1")
+    assert fuentes["sku_ingresado"] == "SKU1"
+
+    # Ingresado por Modelo (no por SKU): el SKU debe salir igual, resuelto
+    # desde TOTAL_ZK -- no debe quedar vacío solo porque el usuario no lo
+    # tipeó (causa raíz del SKU ausente en la tabla de Fichas TOGroup).
+    fuentes_directo = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+    assert fuentes_directo["sku_ingresado"] == "SKU1"
+
+
+@pytest.mark.parametrize("valor_celda_sku", ["", None], ids=["vacio", "nulo"])
+def test_construir_fuentes_sin_sku_en_zk_no_inventa_valor(tmp_path, settings, valor_celda_sku):
+    """SKU vacío ("") y SKU nulo (None) en TOTAL_ZK.SKU son indistinguibles
+    tras `_cell_to_text` (zk_consulta_service.py) -- ambos colapsan a
+    `sku_ingresado=None`. Nunca se inventa un valor en ninguno de los dos
+    casos."""
+    zk_rows = [["MOD1", valor_celda_sku, "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion A", "", "")])
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+    assert fuentes["sku_ingresado"] is None
+
+
+# --------------------------------------------------------------------------
+# Cierre 2026-09-07: SKU de extremo a extremo (ZK -> resolver_codigo ->
+# construir_fuentes -> togroup_batch_items.fuentes_json -> get_estado, el
+# mismo servicio que alimenta el GET que consume la tabla) + duplicados +
+# fuentes reutilizadas + contrato Pydantic. Todo sobre bases/ZK sintéticos en
+# tmp_path -- nunca produccion. Ver tambien test_togroup_pipeline_api.py
+# (contrato API completo) y TogroupPipelinePage.test.tsx (render).
+# --------------------------------------------------------------------------
+
+def _batch_de_un_item(settings, batch_id, codigo, modelo, fuentes, *, prompt_version="custom"):
+    """Crea un lote de UN item con `fuentes_json` ya preparado -- mismo shape
+    que deja `preparar_fuentes_y_prompt` real, sin pasar por scraping ni
+    Copilot."""
+    ahora = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id=batch_id, usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, batch_id, [{
+            "codigo_ingresado": codigo, "modelo_resuelto": modelo, "estado": "ESPERANDO_COPILOT",
+            "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo, fuentes_json=json.dumps(fuentes, ensure_ascii=False),
+            prompt_version=prompt_version, prompt_preparado=1, actualizado_at=ahora,
+        )
+
+
+def test_flujo_completo_sku_desde_zk_hasta_get_estado(tmp_path, settings):
+    """TG10911576 -> SKU 24679 (caso real confirmado contra ZK_ORDENAMIENTO.xlsx
+    productivo, solo lectura, 2026-09-07), extremo a extremo. `prompt_version=
+    "v1"` a propósito: prueba también que un item HISTÓRICO (plantilla vieja)
+    sigue mostrando su SKU sin cambios -- `_sku_y_descripcion_de_fuentes` lee
+    únicamente `fuentes_json`, nunca `prompt_version`."""
+    zk_rows = [[
+        "TG10911576", "24679", "AMOLADORA ANGULAR 4.5\" 115MM M14 960W INDUSTRIAL",
+        "M", "F", "S", "MAQUINARIA", "01", "VIGENTE",
+    ]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("TG10911576", "Especificacion A", "", "")])
+
+    cache = zk_consulta_service.get_consulta_cache(s)
+    modelo, estado_resolucion, obs = pipeline.resolver_codigo(cache, "TG10911576")
+    assert (modelo, estado_resolucion, obs) == ("TG10911576", "PENDIENTE", None)
+
+    fuentes = pipeline.construir_fuentes(s, modelo=modelo, codigo_ingresado="TG10911576")
+    assert fuentes["sku_ingresado"] == "24679"
+
+    _batch_de_un_item(s, "b-e2e-sku", "TG10911576", "TG10911576", fuentes, prompt_version="v1")
+
+    # Mismo servicio que expone GET /batches/{batch_id} (routes/togroup_pipeline.py:estado).
+    estado_lote = pipeline.get_estado(s, "b-e2e-sku")
+    item = estado_lote["items"][0]
+    assert item["sku_ingresado"] == "24679"
+    assert item["modelo_resuelto"] == "TG10911576"
+    assert item["prompt_version"] == "v1"  # historico: sigue legible, sin perder el SKU.
+
+    # Contrato: el dict que sirve el GET valida sin drift contra el modelo
+    # Pydantic real (mismo nombre de campo, ni "sku" ni "SKU" ni "codigo_sku").
+    from app.models.togroup_pipeline import TogroupBatchItemVista
+    validado = TogroupBatchItemVista.model_validate(item)
+    assert validado.sku_ingresado == "24679"
+
+
+def test_modelo_duplicado_dos_skus_no_autoselecciona_y_no_se_cruzan(tmp_path, settings):
+    """BK-GS800Y-SP-001 con dos filas físicas (SKU 28085 y 28040 -- mismos
+    códigos que documenta CLAUDE.md para esta identidad). Buscar por el
+    MODELO solo es ambiguo y NO autoselecciona ninguna fila (mismo criterio
+    que `add_from_zk_service`). Buscar por cada SKU sí resuelve la fila
+    EXACTA, y cada una conserva su propio SKU -- nunca el de la otra."""
+    zk_rows = [
+        ["BK-GS800Y-SP-001", "28085", "Desc A", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"],
+        ["BK-GS800Y-SP-001", "28040", "Desc B", "M", "F", "S", "MAQUINARIA", "02", "VIGENTE"],
+    ]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("BK-GS800Y-SP-001", "Especificacion A", "", "")])
+    cache = zk_consulta_service.get_consulta_cache(s)
+
+    modelo, estado_resolucion, obs = pipeline.resolver_codigo(cache, "BK-GS800Y-SP-001")
+    assert modelo is None
+    assert estado_resolucion == "NO_ENCONTRADO"
+    assert "ambiguo" in obs
+
+    modelo_1, estado_1, _ = pipeline.resolver_codigo(cache, "28085")
+    assert (modelo_1, estado_1) == ("BK-GS800Y-SP-001", "PENDIENTE")
+    fuentes_1 = pipeline.construir_fuentes(s, modelo=modelo_1, codigo_ingresado="28085")
+    assert fuentes_1["sku_ingresado"] == "28085"
+
+    modelo_2, estado_2, _ = pipeline.resolver_codigo(cache, "28040")
+    assert (modelo_2, estado_2) == ("BK-GS800Y-SP-001", "PENDIENTE")
+    fuentes_2 = pipeline.construir_fuentes(s, modelo=modelo_2, codigo_ingresado="28040")
+    assert fuentes_2["sku_ingresado"] == "28040"
+
+    # Dos filas/items reales con el mismo modelo_resuelto, SKU distinto cada
+    # una -- ninguna se pisa ni se "hereda" de la otra en get_estado.
+    _batch_de_un_item(s, "b-dup-1", "28085", modelo_1, fuentes_1)
+    _batch_de_un_item(s, "b-dup-2", "28040", modelo_2, fuentes_2)
+    item_1 = pipeline.get_estado(s, "b-dup-1")["items"][0]
+    item_2 = pipeline.get_estado(s, "b-dup-2")["items"][0]
+    assert item_1["modelo_resuelto"] == item_2["modelo_resuelto"] == "BK-GS800Y-SP-001"
+    assert item_1["sku_ingresado"] == "28085"
+    assert item_2["sku_ingresado"] == "28040"
+
+
+def test_reutilizar_fuentes_conserva_sku(tmp_path, settings):
+    """`reutilizar_fuentes` copia `fuentes_json` verbatim (nunca recalcula):
+    el SKU del item nuevo debe ser EXACTAMENTE el del item de origen."""
+    zk_rows = [["TG10911576", "24679", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("TG10911576", "Especificacion A", "", "")])
+    fuentes = pipeline.construir_fuentes(s, modelo="TG10911576", codigo_ingresado="TG10911576")
+    assert fuentes["sku_ingresado"] == "24679"
+    _batch_de_un_item(s, "origen-reutilizar", "TG10911576", "TG10911576", fuentes)
+
+    nuevo_batch_id = pipeline.reutilizar_fuentes(
+        s, usuario="qa", batch_id_origen="origen-reutilizar", codigo_origen="TG10911576",
+    )
+
+    item_nuevo = pipeline.get_estado(s, nuevo_batch_id)["items"][0]
+    assert item_nuevo["sku_ingresado"] == "24679"
+
+
+def test_encontrar_imagen_protege_contra_path_traversal(tmp_path):
+    base_dir = tmp_path / "BASURA_UI"
+    base_dir.mkdir()
+    afuera = tmp_path / "secreto.txt"
+    afuera.write_text("no debe leerse", encoding="utf-8")
+
+    ruta, obs = pipeline._encontrar_imagen(base_dir, "../secreto")
+    assert ruta is None
+    assert "no permitidos" in obs
+
+    ruta2, obs2 = pipeline._encontrar_manual(base_dir, "..\\..\\windows")
+    assert ruta2 is None
+    assert "no permitidos" in obs2
+
+
+def test_template_v1_trata_sufijo_xy_como_familia_variable():
+    assert "xy" in pipeline.togroup_prompt_templates.TEMPLATE_V1
+    assert "familia" in pipeline.togroup_prompt_templates.TEMPLATE_V1.lower()
+
+
+# --------------------------------------------------------------------------
+# Fase 2A: heartbeat independiente de stdout.
+# --------------------------------------------------------------------------
+
+def test_tick_heartbeat_actualiza_periodicamente(settings, tmp_path):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id="hb1", usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="SCRAPEANDO", paso_actual="x", error=None,
+            instance_token=pipeline.INSTANCE_TOKEN, backend_pid=1, heartbeat_at=ahora, actualizado_at=ahora,
+        )
+
+    detener = threading.Event()
+    hilo = threading.Thread(target=pipeline._tick_heartbeat, args=(s, "hb1", detener, 0.03))
+    hilo.start()
+    time.sleep(0.15)
+    detener.set()
+    hilo.join(timeout=2)
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        batch = history_db.get_togroup_batch(conn, "hb1")
+    assert batch["heartbeat_at"] > ahora
+
+
+def test_ejecutar_lote_no_se_marca_huerfano_con_subprocess_silencioso(settings, tmp_path, monkeypatch):
+    """Requisito explícito: un subprocess real puede quedarse callado más
+    tiempo que un intervalo de heartbeat sin estar colgado de verdad (una
+    espera de Selenium, una descarga larga). El ticker independiente debe
+    mantener `heartbeat_at` fresco IGUAL, así que `recuperar_lotes_huerfanos`
+    no debe tocar el lote mientras el worker sigue vivo."""
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(
+        json.dumps({"paths": {"excel_input": str(tmp_path / "modelos.xlsx")}}), encoding="utf-8",
+    )
+    s = settings.model_copy(update={
+        "META_DB_PATH": tmp_path / "meta.sqlite3",
+        "TOGROUP_PIPELINE_DIR": pipeline_dir,
+        "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
+        "LOG_DIR": tmp_path / "logs",
+        "TOGROUP_SPECS_LINEAS_XLSX": None,
+        "TOGROUP_HEARTBEAT_STALE_SECONDS": 0.2,
+    })
+    monkeypatch.setattr(pipeline, "HEARTBEAT_TICK_SECONDS", 0.03)
+
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id="silencioso", usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="RESOLVIENDO", paso_actual=None, error=None,
+            instance_token=pipeline.INSTANCE_TOKEN, backend_pid=os.getpid(), heartbeat_at=ahora,
+            actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, "silencioso", [{
+            "codigo_ingresado": "241208", "modelo_resuelto": "241208",
+            "estado": "PENDIENTE", "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+
+    class _FakeStdoutSilencioso:
+        def __init__(self):
+            self._llamadas = 0
+
+        def readline(self):
+            self._llamadas += 1
+            if self._llamadas == 1:
+                # Silencio más largo que varios ticks de heartbeat Y que el
+                # umbral de huérfano de esta prueba -- sin el ticker
+                # independiente, esto se leería como colgado.
+                time.sleep(0.4)
+                return "STAGE scraper\n"
+            return ""
+
+    class _FakeProceso:
+        stdout = _FakeStdoutSilencioso()
+        pid = 9999
+
+        def wait(self):
+            return 0
+
+    hilo_lote = threading.Thread(target=pipeline._ejecutar_lote, args=(s, "silencioso"))
+    with patch.object(pipeline, "_start_bot_process", return_value=_FakeProceso()):
+        hilo_lote.start()
+        time.sleep(0.2)  # a mitad del silencio: varios ticks ya deberían haber pasado
+
+        recuperados = pipeline.recuperar_lotes_huerfanos(s)
+        assert recuperados == [], "no debe recuperarse un lote vivo solo porque el subprocess está callado"
+        with history_db.session(s.META_DB_PATH) as conn:
+            batch_a_mitad = history_db.get_togroup_batch(conn, "silencioso")
+        assert batch_a_mitad["estado"] == "SCRAPEANDO"
+
+        hilo_lote.join(timeout=5)
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        batch_final = history_db.get_togroup_batch(conn, "silencioso")
+    assert batch_final["estado"] != "INTERRUMPIDO"
+
+
+# --------------------------------------------------------------------------
+# Reprocesamiento manual de una respuesta ya guardada (fase 2B.1). Fixtures
+# SINTÉTICAS -- nunca se toca la fila real de TAC0501 en estas pruebas.
+# --------------------------------------------------------------------------
+
+def _preparar_item_en_error(settings, batch_id, codigo, modelo, respuesta_cruda):
+    ahora = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id=batch_id, usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, batch_id, [{
+            "codigo_ingresado": codigo, "modelo_resuelto": modelo, "estado": "ESPERANDO_COPILOT",
+            "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo, estado="ERROR", copilot_intentos=1,
+            respuesta_cruda_copilot=respuesta_cruda,
+            copilot_error="Texto extra antes de la primera etiqueta reconocida.",
+            copilot_respondido_en=ahora, actualizado_at=ahora,
+        )
+
+
+_RESPUESTA_CONTAMINADA = (
+    "Razonamiento completado en 1 paso\n"
+    "ESPECIFICACIONES:Tipo;Taladro;Voltaje;220V\n"
+    "APLICACION:Uso general.\n"
+    "RECOMENDACION:Usar con cuidado.\n"
+    "OBSERVACION:Ninguna.\n"
+    "ACCESORIOS:No incluye accesorios adicionales\n"
+    "EMPAQUE:No especificado"
+)
+
+
+def test_reprocesar_respuesta_guardada_es_solo_vista_previa(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    _preparar_item_en_error(s, "b1", "SINT001", "SINT001", _RESPUESTA_CONTAMINADA)
+
+    preview = pipeline.reprocesar_respuesta_guardada(s, "b1", "SINT001")
+
+    assert preview["resultado_tipo"] == "FICHA"
+    assert preview["normalizacion_aplicada"] is True
+    assert preview["ficha"]["especificaciones"] == "Tipo;Taladro;Voltaje;220V"
+    # Nunca persiste -- el item sigue exactamente en ERROR con copilot_intentos=1.
+    item = pipeline.get_estado(s, "b1")["items"][0]
+    assert item["estado"] == "ERROR"
+    assert item["copilot_intentos"] == 1
+
+
+def test_reprocesar_sin_respuesta_cruda_falla(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    ahora = datetime.now().isoformat()
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id="b1", usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, "b1", [{
+            "codigo_ingresado": "SINT002", "modelo_resuelto": "SINT002", "estado": "ESPERANDO_COPILOT",
+            "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+    with pytest.raises(pipeline.TogroupReprocesoInvalidoError):
+        pipeline.reprocesar_respuesta_guardada(s, "b1", "SINT002")
+
+
+def test_confirmar_reprocesamiento_persiste_y_registra_auditoria(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    _preparar_item_en_error(s, "b1", "SINT003", "SINT003", _RESPUESTA_CONTAMINADA)
+
+    resultado = pipeline.confirmar_reprocesamiento(s, "b1", "SINT003", usuario="qa-admin")
+
+    assert resultado["resultado_tipo"] == "FICHA"
+    item = pipeline.get_estado(s, "b1")["items"][0]
+    assert item["estado"] == "LISTO"
+    assert item["especificaciones"] == "Tipo;Taladro;Voltaje;220V"
+    assert item["copilot_intentos"] == 1  # nunca se incrementa por reprocesar
+    assert item["normalizacion_reasoning_aplicada"] is True
+    with history_db.session(s.META_DB_PATH) as conn:
+        log = history_db.list_togroup_reprocess_log(conn, "b1", "SINT003")
+    assert len(log) == 1
+    assert log[0]["usuario"] == "qa-admin"
+    assert log[0]["resultado_tipo"] == "CONFIRMADO"
+
+
+def test_confirmar_reprocesamiento_de_respuesta_invalida_conserva_error(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    _preparar_item_en_error(s, "b1", "SINT004", "SINT004", "texto sin ninguna etiqueta reconocida")
+
+    resultado = pipeline.confirmar_reprocesamiento(s, "b1", "SINT004", usuario="qa-admin")
+
+    assert resultado["resultado_tipo"] == "INVALIDA"
+    item = pipeline.get_estado(s, "b1")["items"][0]
+    assert item["estado"] == "ERROR"  # nunca se inventa una ficha
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-03: plantilla de prompt editable desde la interfaz
+# (version="custom"). Nunca sobrescribe TEMPLATE_V1/V2/V3.
+# --------------------------------------------------------------------------
+
+def test_plantilla_personalizada_arranca_de_v3_se_guarda_y_se_usa_con_version_custom(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+
+    inicial = pipeline.obtener_plantilla_personalizada(s)
+    assert inicial["personalizada"] is False
+    assert inicial["texto"] == togroup_prompt_templates.TEMPLATE_V3
+
+    editada = inicial["texto"].replace("Te encargas de generar", "Vos generás")
+    guardada = pipeline.guardar_plantilla_personalizada(s, texto=editada, usuario="qa-admin")
+    assert guardada["personalizada"] is True
+    assert guardada["actualizado_por"] == "qa-admin"
+    assert guardada["texto"] == editada
+
+    # Se relee igual (no un valor en memoria).
+    assert pipeline.obtener_plantilla_personalizada(s)["texto"] == editada
+
+    fuentes = {
+        "modelo": "ABC123", "descripcion": "Taladro percutor",
+        "especificaciones": ["Voltaje;220V"],
+        "manual": {"encontrada": False}, "imagen": {"encontrada": False},
+    }
+    prompt = pipeline.construir_prompt_determinista(s, fuentes, version="custom")
+    assert "Vos generás" in prompt
+    assert "ABC123" in prompt
+
+    # TEMPLATE_V3 sigue intacta -- nunca se sobrescribe.
+    assert togroup_prompt_templates.TEMPLATE_V3 != editada
+    assert "Vos generás" not in togroup_prompt_templates.get_template("v3")
+
+
+def test_guardar_plantilla_personalizada_rechaza_marcadores_faltantes(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+
+    with pytest.raises(TogroupPlantillaInvalidaError):
+        pipeline.guardar_plantilla_personalizada(s, texto="plantilla sin ningún marcador", usuario="qa-admin")
+
+    con_los_tres_originales_sin_manual_ni_imagen = (
+        'Modelo: "modelo" Descripcion: "descripcion" Specs: "especificaciones"'
+    )
+    with pytest.raises(TogroupPlantillaInvalidaError):
+        pipeline.guardar_plantilla_personalizada(
+            s, texto=con_los_tres_originales_sin_manual_ni_imagen, usuario="qa-admin",
+        )
+
+    # No quedó nada guardado tras los dos rechazos.
+    assert pipeline.obtener_plantilla_personalizada(s)["personalizada"] is False

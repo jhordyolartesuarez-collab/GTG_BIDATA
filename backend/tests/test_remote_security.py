@@ -18,6 +18,7 @@ from app.core.exceptions import DomainError
 from app.core.rate_limit import rate_limit, reset_all
 from app.core.response import error_response
 from app.main import app as fastapi_app, docs_kwargs
+from tests.conftest import login_con_dispositivo_autorizado
 from app.services import auth_service, history_db
 from fastapi.responses import JSONResponse
 
@@ -114,7 +115,14 @@ def test_login_real_sobre_https_pone_cookie_secure(isolated_auth_settings):
         auth_service.create_user(conn, username="admin", password="ClaveSegura123")
     try:
         client = TestClient(fastapi_app, base_url="https://127.0.0.1")
-        r = client.post("/api/auth/login", json={"username": "admin", "password": "ClaveSegura123"})
+        # Desde la fase de dispositivos (2026-08-13) un login desde un
+        # dispositivo desconocido responde 403 aunque las credenciales sean
+        # correctas -- por diseño. Lo que esta prueba verifica es la cookie
+        # Secure, no la barrera de dispositivo, así que usa el mismo ayudante
+        # de dos pasos que el resto de pruebas de semántica de sesión.
+        r = login_con_dispositivo_autorizado(
+            client, isolated_auth_settings, "admin", "ClaveSegura123"
+        )
         assert r.status_code == 200
         assert "secure" in r.headers.get("set-cookie", "").lower()
     finally:
@@ -183,7 +191,14 @@ def test_login_no_bloqueado_por_rate_limit_en_uso_normal(isolated_auth_settings)
         auth_service.create_user(conn, username="admin", password="ClaveSegura123")
     try:
         client = TestClient(fastapi_app, base_url="http://127.0.0.1")
-        for _ in range(5):
+        # El primer login autoriza el dispositivo (ver nota arriba); los cuatro
+        # siguientes son ya "trafico normal" del mismo administrador, que es lo
+        # que esta prueba mide: que el limitador no lo bloquee.
+        r = login_con_dispositivo_autorizado(
+            client, isolated_auth_settings, "admin", "ClaveSegura123"
+        )
+        assert r.status_code == 200
+        for _ in range(4):
             r = client.post("/api/auth/login", json={"username": "admin", "password": "ClaveSegura123"})
             assert r.status_code == 200
     finally:

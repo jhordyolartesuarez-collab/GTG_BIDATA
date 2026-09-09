@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as auditApi from '../../api/audit'
 import * as metadataApi from '../../api/metadata'
 import { useAuth } from '../auth/AuthContext'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { TsvPasteForm } from '../../components/audit/TsvPasteForm'
+import { ImportPanel } from '../../components/export/ImportPanel'
 import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
 import { DryRunPanel } from '../../components/audit/DryRunPanel'
 import { ProductExcelGrid, type ProductExcelGridHandle } from '../../components/grid/ProductExcelGrid'
@@ -43,13 +44,24 @@ export function HybridPage() {
 
   const baseRows = useMemo(() => parsedRows.map((r, i) => pastedRowToGridRow(r, i)), [parsedRows])
 
+  // Un solo camino para las filas: vengan de la grilla o de un XLSX
+  // reimportado, entran por el MISMO preview-hybrid. Si hubiera dos mutaciones
+  // acabarian divergiendo, que es justo lo que la seccion pide evitar.
   const gridPreviewMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (filas?: Record<string, string | null>[]) =>
       auditApi.previewHybrid({
-        filas: gridRef.current?.getPayloadRows() ?? [],
+        filas: filas ?? gridRef.current?.getPayloadRows() ?? [],
         usuario: user?.username ?? 'desconocido',
       }),
   })
+
+  // Las filas resueltas de la reimportacion se vuelcan en `parsedRows`, el
+  // MISMO estado que llena el texto pegado: a partir de aqui la grilla, la
+  // auditoria previa y el dry-run no distinguen de donde vino el lote.
+  function recibirFilasImportadas(filas: Record<string, string | null>[]) {
+    setParsedRows(filas)
+    gridPreviewMutation.mutate(filas)
+  }
 
   // Enriquece cada fila con su clasificación real (EXISTENTE/NUEVO/...) una
   // vez que el backend la calculó -- nunca se decide en el frontend
@@ -98,12 +110,23 @@ export function HybridPage() {
     return map
   }, [gridPreviewMutation.data, rows])
 
-  const [previewProductos, setPreviewProductos] = useState<TechnicalSheetPreviewProduct[] | null>(null)
-  const [previewIndiceInicial, setPreviewIndiceInicial] = useState(0)
+  // rowId en previsualización, o null si está cerrada. `previewProductos` se
+  // reconstruye en manejadores de evento (abrir / `onChangeSummary`), nunca
+  // en un efecto ni durante el render -- `gridRef.current` es un handle
+  // imperativo (react-hooks/refs, react-hooks/set-state-in-effect). Como
+  // `onChangeSummary` ya dispara en cada edición -- de la grilla o de la
+  // ficha, que escribe en el MISMO overlay vía `gridRef` -- ambas quedan
+  // sincronizadas en las dos direcciones (sección 3 del encargo).
+  const [previewRowId, setPreviewRowId] = useState<string | null>(null)
+  const [previewProductos, setPreviewProductos] = useState<TechnicalSheetPreviewProduct[]>([])
 
-  function abrirFichaTecnica(rowId: string) {
+  // useCallback: ver el comentario equivalente en EditGridPage.tsx -- una
+  // identidad nueva en cada render de `handleChangeSummary` reactivaba en
+  // bucle el efecto interno de ProductExcelGrid ("Maximum update depth
+  // exceeded", defecto real encontrado al probar en navegador).
+  const buildPreviewProductos = useCallback((): TechnicalSheetPreviewProduct[] => {
     const payloadRows = gridRef.current?.getPayloadRows() ?? []
-    const productos: TechnicalSheetPreviewProduct[] = rows.map((row, i) => {
+    return rows.map((row, i) => {
       const issues = issuesPorFila.get(row.rowId)
       const clasificacion = row.clasificacion ? ` (${row.clasificacion})` : ''
       return {
@@ -113,15 +136,40 @@ export function HybridPage() {
         propuesta: buildTechnicalSheetData((l) => payloadRows[i]?.[l]),
         errores: issues?.errores,
         advertencias: issues?.advertencias,
+        edicion: {
+          onEditField: (logical: string, value: string) => gridRef.current?.setCell(row.rowId, logical, value),
+          onRestoreField: (logical: string) => gridRef.current?.restoreCell(row.rowId, logical),
+          onRestoreFields: (logicals: string[]) => gridRef.current?.restoreCells(row.rowId, logicals),
+          onUndo: () => gridRef.current?.undo(),
+          onRedo: () => gridRef.current?.redo(),
+          canUndo: gridRef.current?.canUndo() ?? false,
+          canRedo: gridRef.current?.canRedo() ?? false,
+          cambiosPendientes: gridRef.current?.getRowChangeCount(row.rowId) ?? 0,
+        },
       }
     })
-    const indice = rows.findIndex((r) => r.rowId === rowId)
-    setPreviewIndiceInicial(indice >= 0 ? indice : 0)
-    setPreviewProductos(productos)
+  }, [rows, issuesPorFila])
+
+  const previewIndiceInicial = useMemo(() => {
+    const idx = rows.findIndex((r) => r.rowId === previewRowId)
+    return idx >= 0 ? idx : 0
+  }, [rows, previewRowId])
+
+  function abrirFichaTecnica(rowId: string) {
+    setPreviewRowId(rowId)
+    setPreviewProductos(buildPreviewProductos())
   }
 
+  const handleChangeSummary = useCallback(
+    (summary: { totalChangedCells: number; totalDirtyRows: number }) => {
+      setChangeSummary(summary)
+      if (previewRowId !== null) setPreviewProductos(buildPreviewProductos())
+    },
+    [previewRowId, buildPreviewProductos],
+  )
+
   function handlePreviewFocusField(productoId: string, numero: number) {
-    setPreviewProductos(null)
+    setPreviewRowId(null)
     gridRef.current?.focusCell(productoId, `campo${numero}`)
   }
 
@@ -132,6 +180,14 @@ export function HybridPage() {
         Pega una tabla que puede contener productos existentes, nuevos, conflictivos o duplicados dentro del
         mismo lote. No se podrá continuar si la operación queda bloqueada.
       </p>
+
+      <ImportPanel
+        onFilasResueltas={recibirFilasImportadas}
+        onIrACelda={(modelo, columna) => {
+          const fila = rows.find((r) => r.modelo === modelo)
+          if (fila) gridRef.current?.focusCell(fila.rowId, columna)
+        }}
+      />
 
       <TsvPasteForm
         title="Pegar tabla mixta"
@@ -207,7 +263,7 @@ export function HybridPage() {
                   columnHeaders={metadataQuery.data.encabezados}
                   storageKey="hibrido"
                   serverIssues={serverIssues}
-                  onChangeSummary={setChangeSummary}
+                  onChangeSummary={handleChangeSummary}
                   onOpenTechnicalSheet={abrirFichaTecnica}
                 />
               </div>
@@ -216,48 +272,53 @@ export function HybridPage() {
                 <button
                   type="button"
                   disabled={gridPreviewMutation.isPending}
-                  onClick={() => gridPreviewMutation.mutate()}
+                  onClick={() => gridPreviewMutation.mutate(undefined)}
                   className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
                 >
                   {gridPreviewMutation.isPending ? 'Generando auditoría…' : 'Generar auditoría previa desde la grilla'}
                 </button>
               </div>
 
-              {gridPreviewMutation.isError && <ErrorBanner error={gridPreviewMutation.error} />}
-
-              {gridPreviewMutation.data && (
-                <>
-                  <AuditPreviewPanel
-                    preview={gridPreviewMutation.data.data}
-                    onFocusChange={handleFocusChange}
-                    onViewTechnicalSheet={(detail) => {
-                      const row = rows[detail.indice_original - 1]
-                      if (row) abrirFichaTecnica(row.rowId)
-                    }}
-                  />
-                  <DryRunPanel
-                    previewId={gridPreviewMutation.data.previewId}
-                    puedeGuardarse={gridPreviewMutation.data.data.resumen.puede_guardarse}
-                    productos={gridPreviewMutation.data.data.resumen.total_recibidos}
-                    celdas={gridPreviewMutation.data.data.resumen.celdas_modificadas}
-                  />
-                </>
-              )}
             </>
           )}
         </div>
+      )}
+
+      {/* La auditoria del lote de filas vive FUERA del bloque de la grilla: un
+          lote reimportado desde el celular no tiene grilla y aun asi necesita
+          ver su auditoria previa y su dry-run. Antes colgaba de
+          `metadataQuery.data`, asi que en 390x844 no aparecia nunca. */}
+      {gridPreviewMutation.isError && <ErrorBanner error={gridPreviewMutation.error} />}
+
+      {gridPreviewMutation.data && (
+        <>
+          <AuditPreviewPanel
+            preview={gridPreviewMutation.data.data}
+            onFocusChange={handleFocusChange}
+            onViewTechnicalSheet={(detail) => {
+              const row = rows[detail.indice_original - 1]
+              if (row) abrirFichaTecnica(row.rowId)
+            }}
+          />
+          <DryRunPanel
+            previewId={gridPreviewMutation.data.previewId}
+            puedeGuardarse={gridPreviewMutation.data.data.resumen.puede_guardarse}
+            productos={gridPreviewMutation.data.data.resumen.total_recibidos}
+            celdas={gridPreviewMutation.data.data.resumen.celdas_modificadas}
+          />
+        </>
       )}
       <p className="text-xs text-[var(--color-text-muted)]">
         {changeSummary.totalChangedCells > 0 &&
           `${changeSummary.totalDirtyRows} fila(s) editadas en la grilla desde el pegado original.`}
       </p>
 
-      {previewProductos && (
+      {previewRowId !== null && previewProductos.length > 0 && (
         <TechnicalSheetPreview
           productos={previewProductos}
           indiceInicial={previewIndiceInicial}
           vistaInicial="PROPUESTA"
-          onClose={() => setPreviewProductos(null)}
+          onClose={() => setPreviewRowId(null)}
           onFocusField={handlePreviewFocusField}
         />
       )}

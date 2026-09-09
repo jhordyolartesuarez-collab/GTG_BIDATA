@@ -58,7 +58,7 @@ export function PreviewReviewOverlay({
 
   if (!hayAlgo) {
     return (
-      <div className="border-t border-[var(--color-border)] bg-[var(--color-success-bg)] px-3 py-2 text-sm text-[var(--color-success)]">
+      <div className="section-enter border-t border-[var(--color-border)] bg-[var(--color-success-bg)] px-3 py-2 text-sm text-[var(--color-success)]">
         Sin errores ni advertencias detectados en esta vista.
       </div>
     )
@@ -67,7 +67,7 @@ export function PreviewReviewOverlay({
   const hayEspecIssues = bloqueantes.length > 0
 
   return (
-    <div className="space-y-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm" role="region" aria-label="Panel de errores y advertencias">
+    <div className="section-enter space-y-2 border-t border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm" role="region" aria-label="Panel de errores y advertencias">
       {hayEspecIssues && onToggleRevision && (
         <label className="flex items-center justify-end gap-2 text-xs text-[var(--color-text-muted)]">
           <input

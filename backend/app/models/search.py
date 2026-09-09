@@ -4,6 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.models.add_from_zk import ZKIdentidadResultado
 from app.models.product import Product
 
 TipoBusqueda = Literal["modelo", "sku", "auto"]
@@ -55,6 +56,10 @@ class BulkSearchItemResult(BaseModel):
     tipo_coincidencia: Optional[TipoCoincidencia] = None
     producto: Optional[Product] = None
     mensaje: Optional[str] = None
+    #: Solo se rellena cuando `estado == "NO_ENCONTRADO"` (sección 5 del
+    #: encargo ALTA DESDE ZK): permite distinguir "no existe en ningún lado"
+    #: de "existe solo en ZK, se puede crear" sin inventar un estado nuevo.
+    zk: Optional[ZKIdentidadResultado] = None
 
 
 class BulkSearchResponse(BaseModel):

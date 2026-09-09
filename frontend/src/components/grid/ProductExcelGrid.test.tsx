@@ -261,3 +261,90 @@ describe('ProductExcelGrid', () => {
     expect(cell).toHaveTextContent('0099')
   })
 })
+
+// ---------------------------------------------------------------------------
+// Mecánicas de selección y restauración (fase 2026-08-25, secciones 15-18).
+// AG Grid Community NO trae selección de rango ni portapapeles (son de pago):
+// todo esto es propio y por eso necesita cobertura de integración.
+// ---------------------------------------------------------------------------
+
+describe('ProductExcelGrid — selección de rango', () => {
+  it('Ctrl+A selecciona todas las filas y columnas a la vista', async () => {
+    const { container } = renderGrid()
+    await screen.findByText('0099')
+
+    await userEvent.click(getCellByColId(container, 'modelo', 0))
+    await userEvent.keyboard('{Control>}a{/Control}')
+
+    // 2 filas x 4 columnas del fixture.
+    expect(await screen.findByText(/2 fila\(s\) × 4 columna\(s\)/)).toBeInTheDocument()
+    expect(screen.getByText(/8 celda\(s\)/)).toBeInTheDocument()
+  })
+
+  it('la segunda pulsación de Ctrl+A explica el alcance en vez de ampliarlo en silencio', async () => {
+    const { container } = renderGrid()
+    await screen.findByText('0099')
+
+    await userEvent.click(getCellByColId(container, 'modelo', 0))
+    await userEvent.keyboard('{Control>}a{/Control}')
+    await userEvent.keyboard('{Control>}a{/Control}')
+
+    // Se busca por texto y no por role="status": el indicador de rango
+    // tambien es un status (aria-live), asi que el rol es ambiguo a proposito.
+    expect(await screen.findByText(/Seleccionado todo|Quedan fuera/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Entendido' })).toBeInTheDocument()
+  })
+
+  it('Escape cancela la selección', async () => {
+    const { container } = renderGrid()
+    await screen.findByText('0099')
+
+    await userEvent.click(getCellByColId(container, 'modelo', 0))
+    await userEvent.keyboard('{Control>}a{/Control}')
+    await screen.findByText(/2 fila\(s\) × 4 columna\(s\)/)
+
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByText(/fila\(s\) × /)).not.toBeInTheDocument())
+  })
+
+  it('clic en el encabezado selecciona la columna completa', async () => {
+    renderGrid()
+    await screen.findByText('0099')
+
+    await userEvent.click(screen.getByRole('columnheader', { name: 'Marca' }))
+    expect(await screen.findByText(/2 fila\(s\) × 1 columna\(s\)/)).toBeInTheDocument()
+  })
+})
+
+describe('ProductExcelGrid — restaurar y aplicar valor', () => {
+  it('los botones de restaurar están deshabilitados mientras no haya cambios', async () => {
+    renderGrid()
+    await screen.findByText('0099')
+    expect(screen.getByRole('button', { name: 'Restaurar celda' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Restaurar fila' })).toBeDisabled()
+  })
+
+  it('"Aplicar valor a selección" solo se habilita con un rango de varias celdas', async () => {
+    const { container } = renderGrid()
+    await screen.findByText('0099')
+    const boton = screen.getByRole('button', { name: 'Aplicar valor a selección' })
+    expect(boton).toBeDisabled()
+
+    await userEvent.click(getCellByColId(container, 'modelo', 0))
+    expect(boton).toBeDisabled() // una sola celda no es un rango
+
+    await userEvent.keyboard('{Control>}a{/Control}')
+    await waitFor(() => expect(boton).toBeEnabled())
+  })
+
+  // NO hay prueba de integración de "restaurar celda devuelve el valor
+  // original". Se escribió, pasaba aislada y fallaba en la corrida completa:
+  // depende de `editCellWithRetry`, cuya inestabilidad en jsdom ya documenta
+  // este archivo (AG Grid necesita el ciclo completo de eventos reales). La
+  // lógica de `restoreCell`/`restoreRow` está cubierta de forma DETERMINISTA
+  // en useGridEditState.test.ts; repetirla aquí solo añadía una prueba
+  // intermitente sobre algo ya probado. Lo que sí es propio de esta capa --
+  // que los botones existan y se habiliten solo cuando hay algo que
+  // restaurar-- se comprueba arriba. El recorrido de punta a punta lo hará
+  // Playwright, en un navegador real.
+})

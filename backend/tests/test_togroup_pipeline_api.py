@@ -1,0 +1,544 @@
+"""API de Fichas TOGroup (fase 2A): superficie de fuentes/prompt y del error
+específico de packing sin columna NEW. La lógica de negocio la cubren
+`test_togroup_pipeline_service.py` y `test_togroup_prompt_parser.py`.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.deps import get_current_user, verify_device
+from app.core.config import Settings, get_settings
+from app.main import app as fastapi_app
+from app.services import history_db
+from tests.test_zk_consulta_service import build_zk
+
+
+@pytest.fixture
+def togroup_client(tmp_path):
+    """Cliente con administrador simulado y Settings AISLADOS (Excel/ZK
+    sintéticos, base auxiliar en tmp_path) -- nunca los archivos reales."""
+    excel = tmp_path / "excel.xlsm"
+    excel.write_bytes(b"sintetico")
+    zk = tmp_path / "zk.xlsx"
+    build_zk(zk, total_zk_rows=[], sistemas_rows=[])
+    aislado = Settings(
+        EXCEL_PATH=excel, ZK_PATH=zk, META_DB_PATH=tmp_path / "meta.sqlite3",
+        SESSION_SECRET="pytest",
+    )
+    previos = {
+        get_settings: fastapi_app.dependency_overrides.get(get_settings),
+        get_current_user: fastapi_app.dependency_overrides.get(get_current_user),
+        verify_device: fastapi_app.dependency_overrides.get(verify_device),
+    }
+    fastapi_app.dependency_overrides[get_settings] = lambda: aislado
+    fastapi_app.dependency_overrides[get_current_user] = lambda: {
+        "username": "test-admin", "role": "ADMINISTRADOR",
+    }
+    fastapi_app.dependency_overrides[verify_device] = lambda: None
+    tc = TestClient(fastapi_app, base_url="http://127.0.0.1")
+    yield tc, aislado
+    tc.close()
+    for dep, previo in previos.items():
+        if previo is not None:
+            fastapi_app.dependency_overrides[dep] = previo
+        else:
+            fastapi_app.dependency_overrides.pop(dep, None)
+
+
+def _crear_batch_directo(settings, batch_id: str, items: list[dict]) -> None:
+    from datetime import datetime
+    ahora = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id=batch_id, usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, batch_id, items)
+
+
+def test_fuentes_y_prompt_exigen_administrador(togroup_client):
+    tc, settings = togroup_client
+    _crear_batch_directo(settings, "b1", [{
+        "codigo_ingresado": "MOD1", "modelo_resuelto": "MOD1",
+        "estado": "ESPERANDO_COPILOT", "observacion_resolucion": None,
+        "actualizado_at": "2026-01-01T00:00:00",
+    }])
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None  # sin sesión
+
+    r1 = tc.get("/api/admin/togroup-pipeline/batches/b1/items/MOD1/fuentes")
+    assert r1.status_code == 401
+
+    r2 = tc.get("/api/admin/togroup-pipeline/batches/b1/items/MOD1/prompt")
+    assert r2.status_code == 401
+
+
+def test_fuentes_no_disponibles_si_no_se_preparo(togroup_client):
+    tc, settings = togroup_client
+    _crear_batch_directo(settings, "b2", [{
+        "codigo_ingresado": "MOD1", "modelo_resuelto": "MOD1",
+        "estado": "ESPERANDO_COPILOT", "observacion_resolucion": None,
+        "actualizado_at": "2026-01-01T00:00:00",
+    }])
+
+    r = tc.get("/api/admin/togroup-pipeline/batches/b2/items/MOD1/fuentes")
+    assert r.status_code == 404
+    cuerpo = r.json()
+    assert cuerpo["success"] is False
+    assert cuerpo["errors"][0]["codigo"] == "TOGROUP_FUENTES_NO_DISPONIBLES"
+
+
+def test_fuentes_disponibles_tras_preparar(togroup_client, tmp_path):
+    """Prepara fuentes/prompt de verdad (mismo camino que
+    `_finalizar_scraping`) y confirma que el endpoint las devuelve sin
+    contenido binario -- solo texto/metadatos/rutas relativas."""
+    from app.services import togroup_pipeline_service as pipeline
+    from openpyxl import Workbook
+
+    tc, settings = togroup_client
+    pipeline_dir = tmp_path / "pipeline"
+    basura_ui = pipeline_dir / "BASURA_UI"
+    basura_ui.mkdir(parents=True)
+    (pipeline_dir / "config.json").write_text(
+        json.dumps({"paths": {"excel_input": str(tmp_path / "modelos.xlsx")}}), encoding="utf-8",
+    )
+    specs_path = tmp_path / "specs.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.append(["Modelo", "Datos", "Medida", "Peso"])
+    ws.append(["MOD1", "Especificacion A", "10x10x10 cm", "1.5 kg"])
+    wb.save(specs_path)
+
+    s = settings.model_copy(update={
+        "TOGROUP_PIPELINE_DIR": pipeline_dir, "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv.exe",
+        "TOGROUP_SPECS_LINEAS_XLSX": specs_path,
+        "LOG_DIR": tmp_path / "logs",
+    })
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+
+    _crear_batch_directo(s, "b3", [{
+        "codigo_ingresado": "MOD1", "modelo_resuelto": "MOD1",
+        "estado": "ESPERANDO_COPILOT", "observacion_resolucion": None,
+        "actualizado_at": "2026-01-01T00:00:00",
+    }])
+    pipeline.preparar_fuentes_y_prompt(s, "b3", "MOD1")
+
+    r = tc.get("/api/admin/togroup-pipeline/batches/b3/items/MOD1/fuentes")
+    assert r.status_code == 200
+    datos = r.json()["data"]
+    assert datos["fuentes"]["modelo"] == "MOD1"
+    assert datos["fuentes"]["especificaciones"] == ["Especificacion A"]
+    assert datos["prompt_version"] == "v1"
+
+    r2 = tc.get("/api/admin/togroup-pipeline/batches/b3/items/MOD1/prompt")
+    assert r2.status_code == 200
+    prompt_datos = r2.json()["data"]
+    assert "MOD1" in prompt_datos["prompt"]
+    assert "10x10x10" not in prompt_datos["prompt"]
+
+
+def test_get_batch_devuelve_sku_ingresado_con_el_nombre_exacto(togroup_client, tmp_path):
+    """Cierre 2026-09-07: el MISMO GET que alimenta la tabla de "Fichas
+    técnicas TOGroup" (`estado()` en routes/togroup_pipeline.py) devuelve el
+    SKU resuelto -- TG10911576 -> 24679, con el nombre de campo exacto
+    `sku_ingresado` en el JSON (nunca `sku`/`SKU`/`codigo_sku`)."""
+    from app.services import togroup_pipeline_service as pipeline
+
+    tc, settings = togroup_client
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(
+        json.dumps({"paths": {"excel_input": str(tmp_path / "modelos.xlsx")}}), encoding="utf-8",
+    )
+    zk_con_sku = tmp_path / "zk_con_sku.xlsx"
+    build_zk(
+        zk_con_sku,
+        total_zk_rows=[
+            ["TG10911576", "24679", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"],
+        ],
+        sistemas_rows=[],
+    )
+    s = settings.model_copy(update={
+        "TOGROUP_PIPELINE_DIR": pipeline_dir, "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv.exe",
+        "ZK_PATH": zk_con_sku,
+    })
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    from app.services import zk_consulta_service
+    zk_consulta_service.invalidate_cache()
+
+    _crear_batch_directo(s, "b-sku-http", [{
+        "codigo_ingresado": "TG10911576", "modelo_resuelto": "TG10911576",
+        "estado": "ESPERANDO_COPILOT", "observacion_resolucion": None,
+        "actualizado_at": "2026-01-01T00:00:00",
+    }])
+    pipeline.preparar_fuentes_y_prompt(s, "b-sku-http", "TG10911576")
+
+    r = tc.get("/api/admin/togroup-pipeline/batches/b-sku-http")
+    assert r.status_code == 200
+    item = r.json()["data"]["items"][0]
+    assert item["sku_ingresado"] == "24679"
+    assert "sku" not in item  # nunca un alias corto sin normalizar, junto al real
+    assert "SKU" not in item
+    assert "codigo_sku" not in item
+
+
+def test_packing_sin_columna_new_via_http(togroup_client, tmp_path):
+    from openpyxl import Workbook
+
+    tc, settings = togroup_client
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    contenedores = tmp_path / "contenedores.xlsx"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    for _ in range(3):
+        ws.append([])
+    ws.append(["Item", "CODIGO", "Nª PCK", "Nª DESC PCK"])  # sin NEW
+    ws.append([1, "MOD1", 55, "P2026-55-001"])
+    wb.save(contenedores)
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "paths": {"excel_input": str(tmp_path / "modelos.xlsx")},
+        "packings": {"source_excel": str(contenedores), "sheet": "GNRL", "header_row": 4},
+    }), encoding="utf-8")
+
+    s = settings.model_copy(update={
+        "TOGROUP_PIPELINE_DIR": pipeline_dir, "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv.exe",
+    })
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+
+    r = tc.post("/api/admin/togroup-pipeline/batches", json={
+        "modo": "packing", "codigos": [], "packing_prefix": "P2026", "packing_numero": 55,
+    })
+    assert r.status_code == 422
+    cuerpo = r.json()
+    assert cuerpo["success"] is False
+    assert cuerpo["errors"][0]["codigo"] == "TOGROUP_PACKING_SIN_COLUMNA_NEW"
+    assert "columna NEW" in cuerpo["errors"][0]["mensaje"]
+    # No se creó ningún lote real.
+    with history_db.session(s.META_DB_PATH) as conn:
+        assert history_db.batch_en_curso_existe(conn) is False
+
+
+# --------------------------------------------------------------------------
+# Fase 2B.1: reprocesamiento manual de una respuesta ya guardada (fixtures
+# sintéticas -- nunca la fila real de TAC0501).
+# --------------------------------------------------------------------------
+
+_RESPUESTA_CONTAMINADA = (
+    "Razonamiento completado en 1 paso\n"
+    "ESPECIFICACIONES:Tipo;Taladro;Voltaje;220V\n"
+    "APLICACION:Uso general.\n"
+    "RECOMENDACION:Usar con cuidado.\n"
+    "OBSERVACION:Ninguna.\n"
+    "ACCESORIOS:No incluye accesorios adicionales\n"
+    "EMPAQUE:No especificado"
+)
+
+
+def _crear_item_en_error(settings, batch_id, codigo, modelo):
+    from datetime import datetime
+    _crear_batch_directo(settings, batch_id, [{
+        "codigo_ingresado": codigo, "modelo_resuelto": modelo, "estado": "ESPERANDO_COPILOT",
+        "observacion_resolucion": None, "actualizado_at": datetime.now().isoformat(),
+    }])
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo, estado="ERROR", copilot_intentos=1,
+            respuesta_cruda_copilot=_RESPUESTA_CONTAMINADA,
+            copilot_error="Texto extra antes de la primera etiqueta reconocida.",
+            actualizado_at=datetime.now().isoformat(),
+        )
+
+
+def test_reprocesar_preview_no_persiste(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_en_error(settings, "b1", "SINT001", "SINT001")
+
+    r = tc.post("/api/admin/togroup-pipeline/batches/b1/items/SINT001/reprocesar-preview")
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["resultado_tipo"] == "FICHA"
+    assert data["normalizacion_aplicada"] is True
+
+    # Nunca persistió -- el item sigue en ERROR.
+    r2 = tc.get("/api/admin/togroup-pipeline/batches/b1")
+    assert r2.json()["data"]["items"][0]["estado"] == "ERROR"
+
+
+def test_reprocesar_confirmar_exige_flag_explicito(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_en_error(settings, "b1", "SINT002", "SINT002")
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/batches/b1/items/SINT002/reprocesar-confirmar", json={"confirmar": False},
+    )
+    assert r.status_code == 409
+    r2 = tc.get("/api/admin/togroup-pipeline/batches/b1")
+    assert r2.json()["data"]["items"][0]["estado"] == "ERROR"
+
+
+def test_reprocesar_confirmar_persiste_con_flag(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_en_error(settings, "b1", "SINT003", "SINT003")
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/batches/b1/items/SINT003/reprocesar-confirmar", json={"confirmar": True},
+    )
+    assert r.status_code == 200
+    item = r.json()["data"]["items"][0]
+    assert item["estado"] == "LISTO"
+    assert item["especificaciones"] == "Tipo;Taladro;Voltaje;220V"
+
+
+# --------------------------------------------------------------------------
+# Fase 2B.2: selección de plantilla POR ITEM. Nunca abre Copilot, nunca envía,
+# nunca habilita la cola.
+# --------------------------------------------------------------------------
+
+def _crear_item_esperando(settings, batch_id, codigo, modelo, **campos):
+    from datetime import datetime
+    ahora = datetime.now().isoformat()
+    _crear_batch_directo(settings, batch_id, [{
+        "codigo_ingresado": codigo, "modelo_resuelto": modelo, "estado": "ESPERANDO_COPILOT",
+        "observacion_resolucion": None, "actualizado_at": ahora,
+    }])
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo, prompt_preparado=1, prompt_version="v1", preparado_en=ahora,
+            fuentes_json=json.dumps({
+                "modelo": modelo, "sku_ingresado": None, "descripcion": "d",
+                "especificaciones": ["Spec A"], "medida": "10x10", "peso": "1kg",
+                "imagen": {"encontrada": False}, "manual": {"encontrada": False},
+                "observaciones": [],
+            }),
+            actualizado_at=ahora, **campos,
+        )
+
+
+def test_preparar_fija_v2_sin_habilitar_la_cola(togroup_client, monkeypatch):
+    from app.services import togroup_pipeline_service as pipeline
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "21850", "PMST02B")
+    monkeypatch.setattr(
+        pipeline, "construir_fuentes",
+        lambda s, *, modelo, codigo_ingresado: {
+            "modelo": modelo, "sku_ingresado": codigo_ingresado, "descripcion": "d",
+            "especificaciones": ["Spec A"], "medida": "10x10", "peso": "1kg",
+            "imagen": {"encontrada": False}, "manual": {"encontrada": False},
+            "observaciones": [],
+        },
+    )
+
+    r = tc.post("/api/admin/togroup-pipeline/batches/b1/items/21850/preparar", json={"version": "v2"})
+
+    assert r.status_code == 200
+    assert r.json()["data"]["prompt_version"] == "v2"
+    assert "MANUAL NO DISPONIBLE" in r.json()["data"]["prompt"]
+    item = tc.get("/api/admin/togroup-pipeline/batches/b1").json()["data"]["items"][0]
+    assert item["prompt_version"] == "v2"
+    assert item["copilot_queue_enabled"] is False  # preparar NUNCA habilita la cola
+    assert item["copilot_intentos"] == 0
+    assert item["copilot_envio_registrado"] is False
+
+
+def test_preparar_rechaza_un_item_ya_enviado(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "TAC0501", "TAC0501", copilot_intentos=1)
+
+    r = tc.post("/api/admin/togroup-pipeline/batches/b1/items/TAC0501/preparar", json={"version": "v2"})
+
+    assert r.status_code == 409
+    assert r.json()["errors"][0]["codigo"] == "TOGROUP_PROMPT_VERSION_INVALIDA"
+    item = tc.get("/api/admin/togroup-pipeline/batches/b1").json()["data"]["items"][0]
+    assert item["prompt_version"] == "v1"  # intacto
+
+
+def test_preparar_rechaza_una_version_inexistente(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "21850", "PMST02B")
+
+    r = tc.post("/api/admin/togroup-pipeline/batches/b1/items/21850/preparar", json={"version": "v9"})
+
+    assert r.status_code == 409
+    assert tc.get("/api/admin/togroup-pipeline/batches/b1").json()["data"]["items"][0]["prompt_version"] == "v1"
+
+
+def test_preparar_exige_administrador(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "21850", "PMST02B")
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.post("/api/admin/togroup-pipeline/batches/b1/items/21850/preparar", json={"version": "v2"})
+    assert r.status_code == 401
+
+
+# --------------------------------------------------------------------------
+# Fase 2B.3: catálogo de fuentes reutilizables (sin repetir el scraping).
+# --------------------------------------------------------------------------
+
+def test_items_con_fuentes_lista_lo_ya_scrapeado(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "TAC0501", "TAC0501", copilot_intentos=1, estado="ERROR")
+
+    r = tc.get("/api/admin/togroup-pipeline/items-con-fuentes")
+
+    assert r.status_code == 200
+    items = r.json()["data"]
+    assert len(items) == 1
+    assert items[0]["codigo_ingresado"] == "TAC0501"
+    assert items[0]["copilot_intentos"] == 1
+
+
+def test_items_con_fuentes_no_exige_administrador_para_leer(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "TAC0501", "TAC0501")
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.get("/api/admin/togroup-pipeline/items-con-fuentes")
+    assert r.status_code == 401  # el router entero exige admin, ver docstring del módulo
+
+
+def test_reutilizar_fuentes_crea_lote_nuevo_elegible_para_enviar(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "TAC0501", "TAC0501", copilot_intentos=1, estado="ERROR")
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar",
+        json={"batch_id": "b1", "codigo_ingresado": "TAC0501"},
+    )
+    assert r.status_code == 200
+    nuevo_batch_id = r.json()["data"]["batch_id"]
+    assert nuevo_batch_id != "b1"
+
+    item = tc.get(f"/api/admin/togroup-pipeline/batches/{nuevo_batch_id}").json()["data"]["items"][0]
+    assert item["estado"] == "ESPERANDO_COPILOT"
+    assert item["copilot_intentos"] == 0
+    assert item["copilot_envio_registrado"] is False
+
+
+def test_reutilizar_fuentes_de_item_inexistente_da_404(togroup_client):
+    tc, settings = togroup_client
+    r = tc.post(
+        "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar",
+        json={"batch_id": "no-existe", "codigo_ingresado": "TAC0501"},
+    )
+    assert r.status_code == 404
+
+
+def test_reutilizar_fuentes_exige_administrador(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "TAC0501", "TAC0501")
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar",
+        json={"batch_id": "b1", "codigo_ingresado": "TAC0501"},
+    )
+    assert r.status_code == 401
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-03: plantilla de prompt editable desde la interfaz.
+# --------------------------------------------------------------------------
+
+def test_plantilla_personalizada_get_arranca_de_v3(togroup_client):
+    tc, settings = togroup_client
+    r = tc.get("/api/admin/togroup-pipeline/plantilla-personalizada")
+    assert r.status_code == 200
+    body = r.json()["data"]
+    assert body["personalizada"] is False
+    assert '"modelo"' in body["texto"]
+
+
+def test_plantilla_personalizada_post_guarda_y_rechaza_invalida(togroup_client):
+    tc, settings = togroup_client
+
+    editada = 'Modelo "modelo" Descripcion "descripcion" Specs "especificaciones" ' \
+        'Manual "manual_estado" Imagen "imagen_estado"'
+    r = tc.post("/api/admin/togroup-pipeline/plantilla-personalizada", json={"texto": editada})
+    assert r.status_code == 200
+    body = r.json()["data"]
+    assert body["personalizada"] is True
+    assert body["texto"] == editada
+    assert body["actualizado_por"] == "test-admin"
+
+    r_invalida = tc.post("/api/admin/togroup-pipeline/plantilla-personalizada", json={"texto": "sin marcadores"})
+    assert r_invalida.status_code == 422
+
+
+def test_plantilla_personalizada_exige_administrador(togroup_client):
+    tc, settings = togroup_client
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.get("/api/admin/togroup-pipeline/plantilla-personalizada")
+    assert r.status_code == 401
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-07: ruta configurable del Excel de packings.
+# --------------------------------------------------------------------------
+
+def _con_pipeline_dir(tc_settings, tmp_path):
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    contenedores = tmp_path / "contenedores.xlsx"
+    contenedores.write_bytes(b"contenido")
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {"source_excel": str(contenedores), "sheet": "GNRL"},
+    }), encoding="utf-8")
+    s = tc_settings.model_copy(update={
+        "TOGROUP_PIPELINE_DIR": pipeline_dir, "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv.exe",
+    })
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    return s, contenedores
+
+
+def test_packing_source_get_devuelve_la_ruta_configurada(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _s, contenedores = _con_pipeline_dir(settings, tmp_path)
+
+    r = tc.get("/api/admin/togroup-pipeline/packing-source")
+    assert r.status_code == 200
+    body = r.json()["data"]
+    assert body["ruta"] == str(contenedores)
+    assert body["existe"] is True
+
+
+def test_packing_source_post_guarda_ruta_nueva(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+    nuevo = tmp_path / "nuevo.xlsx"
+    nuevo.write_bytes(b"contenido")
+
+    r = tc.post("/api/admin/togroup-pipeline/packing-source", json={"ruta": str(nuevo)})
+    assert r.status_code == 200
+    body = r.json()["data"]
+    assert body["ruta"] == str(nuevo)
+    assert body["actualizado_por"] == "test-admin"
+
+    r2 = tc.get("/api/admin/togroup-pipeline/packing-source")
+    assert r2.json()["data"]["ruta"] == str(nuevo)
+
+
+def test_packing_source_post_rechaza_archivo_inexistente(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/packing-source",
+        json={"ruta": str(tmp_path / "no_existe.xlsx")},
+    )
+    assert r.status_code == 400
+    assert r.json()["success"] is False
+
+
+def test_packing_source_exige_administrador(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.get("/api/admin/togroup-pipeline/packing-source")
+    assert r.status_code == 401

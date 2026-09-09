@@ -19,6 +19,7 @@ from app.core.config import get_settings
 from app.services import excel_reader
 from app.services.product_service import row_to_product
 from app.utils.editable_columns import SINGLE_EDITABLE_LOGICAL_NAMES
+from tests.conftest import EXCEL_ESPERADOS_EN_LA_RAIZ
 
 FIELD_MAP = {"lnegocio": "l_negocio"}
 
@@ -147,9 +148,46 @@ def test_commit_no_acepta_una_ruta_destino_del_cuerpo(client_bloqueado, settings
     assert _sha256(settings.EXCEL_PATH) == hash_antes
 
 
-def test_reconciliar_exige_usuario_y_nota_suficiente(client):
-    assert client.post("/api/save/reconciliar", json={}).status_code == 422
-    assert client.post("/api/save/reconciliar", json={"usuario": "qa", "nota": "corta"}).status_code == 422
+def test_el_cierre_sin_reautenticacion_ya_no_existe(client):
+    """`/api/save/reconciliar` se retiró el 2026-08-24: desbloqueaba los
+    guardados sin diagnóstico, sin verificar la contraseña, sin token de un
+    solo uso y tomando el nombre del responsable del CUERPO de la petición.
+    Mientras existiera, todas las barreras del Centro de conciliación eran
+    opcionales -- bastaba no usar la pantalla que las aplica.
+
+    404 o 405 según qué llegue a resolver la ruta (el catch-all del frontend de
+    origen único responde 405 a un POST); lo que importa es que ya no ejecuta
+    nada. Que además desapareció del contrato lo comprueba
+    test_api.py::test_solo_los_post_no_destructivos_conocidos_existen."""
+    r = client.post("/api/save/reconciliar", json={"usuario": "qa", "nota": "x" * 20})
+    assert r.status_code in (404, 405)
+
+
+def test_check_availability_no_crea_operaciones_ni_consume_preview(client, settings):
+    """Sección 13: pulsar "Comprobar nuevamente" veinte veces debe dejar el
+    sistema exactamente igual que no pulsarlo."""
+    from app.services import history_db
+
+    def _contar():
+        with history_db.session(settings.META_DB_PATH) as conn:
+            return conn.execute("SELECT COUNT(*) FROM operations").fetchone()[0]
+
+    antes_ops, antes_hash = _contar(), _sha256(settings.EXCEL_PATH)
+    for _ in range(3):
+        r = client.post("/api/save/check-availability", json={})
+        assert r.status_code == 200
+        data = r.json()["data"]
+        assert data["archivo_alias"] == settings.EXCEL_PATH.name
+        # Nunca la ruta completa, solo el nombre del archivo.
+        assert str(settings.EXCEL_PATH.parent) not in r.text
+    assert _contar() == antes_ops
+    assert _sha256(settings.EXCEL_PATH) == antes_hash
+
+
+def test_check_availability_reporta_preview_inexistente(client):
+    r = client.post("/api/save/check-availability", json={"preview_id": "no-existe"})
+    assert r.status_code == 200
+    assert r.json()["data"]["preview_vigente"] is False
 
 
 def test_dry_run_rechaza_si_app_env_no_es_dev_o_test(client):
@@ -333,5 +371,5 @@ def test_no_existen_metodos_put_patch_delete_en_save(client):
 
 def test_no_aparece_xlsm_nuevo_fuera_de_temp_tras_endpoints_de_save(client, settings):
     root = settings.PROJECT_ROOT
-    xlsm_en_raiz = list(root.glob("*.xlsm")) + list(root.glob("*.xlsx"))
-    assert len(xlsm_en_raiz) == 2
+    en_raiz = {p.name for p in list(root.glob("*.xlsm")) + list(root.glob("*.xlsx"))}
+    assert en_raiz == EXCEL_ESPERADOS_EN_LA_RAIZ

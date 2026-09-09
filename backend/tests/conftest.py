@@ -13,6 +13,19 @@ from app.main import app as fastapi_app
 from app.models.product import CampoValorItem, CaracItem, Product
 
 
+EXCEL_ESPERADOS_EN_LA_RAIZ = {
+    # Los dos archivos de trabajo locales del proyecto...
+    "Información de datos técnicos.xlsm",
+    "ZK_ORDENAMIENTO.xlsx",
+    # ...y la evidencia conservada del incidente del 2026-08-19, renombrada a
+    # proposito para que nadie la confunda con la fuente buena. Esta aqui desde
+    # entonces; la comprobacion contaba "2" y llevaba desde el 2026-08-19 sin
+    # coincidir con la realidad. Se listan por NOMBRE, no por cantidad, para
+    # que cualquier .xlsm/.xlsx NUEVO en la raiz siga haciendo fallar la prueba.
+    "ZK_ORDENAMIENTO_LOCAL_INVALIDO_20260819.xlsx",
+}
+
+
 @pytest.fixture(autouse=True)
 def _limitador_de_tasa_limpio():
     """El limitador de tasa (`app/core/rate_limit.py`) guarda sus contadores en
@@ -204,21 +217,26 @@ def history_client(isolated_auth_settings):
     escriben) ni contaminarla con datos de prueba."""
     previous_settings = fastapi_app.dependency_overrides.get(get_settings)
     previous_user = fastapi_app.dependency_overrides.get(get_current_user)
+    previous_device = fastapi_app.dependency_overrides.get(verify_device)
     fastapi_app.dependency_overrides[get_settings] = lambda: isolated_auth_settings
     fastapi_app.dependency_overrides[get_current_user] = lambda: {"username": "test-suite", "role": "ADMINISTRADOR"}
+    # Igual que la fixture `client`: estas pruebas comprueban el HISTORIAL, no
+    # el control de acceso por dispositivo -- que tiene sus propias pruebas
+    # dedicadas. Sin esta sobreescritura, `verify_device` responde 403 y las
+    # siete pruebas del historial fallaban por una barrera que no es su objeto.
+    fastapi_app.dependency_overrides[verify_device] = lambda: None
     tc = TestClient(fastapi_app, base_url="http://127.0.0.1")
     yield tc, isolated_auth_settings
     tc.close()
-    if previous_settings is not None:
-        fastapi_app.dependency_overrides[get_settings] = previous_settings
-    else:
-        fastapi_app.dependency_overrides.pop(get_settings, None)
-    if previous_user is not None:
-        fastapi_app.dependency_overrides[get_current_user] = previous_user
-    if previous_device is not None:
-        fastapi_app.dependency_overrides[verify_device] = previous_device
-    else:
-        fastapi_app.dependency_overrides.pop(get_current_user, None)
+    for dependencia, anterior in (
+        (get_settings, previous_settings),
+        (get_current_user, previous_user),
+        (verify_device, previous_device),
+    ):
+        if anterior is not None:
+            fastapi_app.dependency_overrides[dependencia] = anterior
+        else:
+            fastapi_app.dependency_overrides.pop(dependencia, None)
 
 
 def _default_especificaciones() -> list[CampoValorItem]:
@@ -296,3 +314,45 @@ def product_to_full_row(product) -> dict:
         if item.valor_header:
             row[f"valorpunto{item.numero}"] = item.valor
     return row
+
+
+@pytest.fixture
+def export_client(settings, tmp_path):
+    """Cliente de exportación: Excel/ZK REALES (solo lectura) y base auxiliar
+    AISLADA en `tmp_path`.
+
+    Aislar la base no es cosmético: `POST /api/exports/products/xlsx` ESCRIBE
+    en `exports`/`export_rows`, y usar `data/bd_mejorada_meta.sqlite3` dejaría
+    exportaciones de prueba acumuladas en la base real del proyecto.
+
+    El secreto de firma es FIJO (no el efímero de development) para poder
+    comprobar de verdad que una firma verifica y que una manipulada no.
+    """
+    export_settings = Settings(
+        EXCEL_PATH=settings.EXCEL_PATH, ZK_PATH=settings.ZK_PATH,
+        META_DB_PATH=tmp_path / "meta.sqlite3", DATA_DIR=tmp_path,
+        EXPORT_SIGNING_SECRET="pytest-export-secret", APP_ENV="test",
+    )
+    # Se RESTAURA lo que hubiera, no se borra. `client` es de ámbito de sesión
+    # e instala `get_current_user`/`verify_device` una sola vez para toda la
+    # corrida: borrarlas aquí dejaba sin autenticación a todas las pruebas
+    # posteriores que las usan (62 fallos con 401 en la suite completa, según
+    # el orden alfabético de los archivos). Esto es lo que ya hacía
+    # `get_settings`; ahora lo hacen las tres.
+    anteriores = {
+        clave: fastapi_app.dependency_overrides.get(clave)
+        for clave in (get_settings, get_current_user, verify_device)
+    }
+    fastapi_app.dependency_overrides[get_settings] = lambda: export_settings
+    fastapi_app.dependency_overrides[get_current_user] = lambda: {
+        "username": "test-suite", "role": "ADMINISTRADOR",
+    }
+    fastapi_app.dependency_overrides[verify_device] = lambda: None
+    tc = TestClient(fastapi_app, base_url="http://127.0.0.1")
+    yield tc, export_settings
+    tc.close()
+    for clave, anterior in anteriores.items():
+        if anterior is not None:
+            fastapi_app.dependency_overrides[clave] = anterior
+        else:
+            fastapi_app.dependency_overrides.pop(clave, None)

@@ -1,27 +1,18 @@
-import { execFileSync } from 'node:child_process'
-import path from 'node:path'
 import { E2E_USERNAME } from './test-credentials'
+import { ejecutarEnBackend, sentenciasDeBorrado } from './limpiar-usuario-e2e'
 
-/** Borra el administrador desechable de la suite E2E y sus sesiones/intentos
- * de la base auxiliar local -- nunca deja credenciales de prueba residentes. */
+/** Borra el administrador desechable de la suite E2E y todo lo que cuelga de
+ * él en la base auxiliar local -- nunca deja credenciales de prueba
+ * residentes. */
 export default function globalTeardown() {
-  const backendDir = path.resolve(import.meta.dirname, '../../backend')
-  const python = path.join(backendDir, '.venv', 'Scripts', 'python.exe')
-  const script = `
-import sys
-sys.path.insert(0, ${JSON.stringify(backendDir)})
-from app.core.config import get_settings
-from app.services import history_db
-settings = get_settings()
-with history_db.session(settings.META_DB_PATH) as conn:
-    conn.execute("DELETE FROM sessions WHERE username=?", (${JSON.stringify(E2E_USERNAME)},))
-    conn.execute("DELETE FROM login_attempts WHERE username=?", (${JSON.stringify(E2E_USERNAME)},))
-    conn.execute("DELETE FROM users WHERE username=?", (${JSON.stringify(E2E_USERNAME)},))
-print("e2e admin removed")
-`
   try {
-    execFileSync(python, ['-c', script], { stdio: 'inherit' })
-  } catch {
-    // no bloquear la corrida por un teardown fallido (p.ej. backend ya detenido)
+    ejecutarEnBackend(`${sentenciasDeBorrado(E2E_USERNAME)}
+    print("e2e admin removed")`)
+  } catch (error) {
+    // No se bloquea la corrida por un teardown fallido (p.ej. backend ya
+    // detenido), pero TAMPOCO se silencia: un `catch` vacío mantuvo oculto
+    // durante semanas que este borrado fallaba siempre por una clave foránea,
+    // dejando un dispositivo huérfano por corrida.
+    console.error('[global-teardown] no se pudo borrar el usuario E2E:', error)
   }
 }

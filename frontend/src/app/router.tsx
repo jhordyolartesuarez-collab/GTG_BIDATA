@@ -12,6 +12,12 @@ import { DevicesPage } from '../features/devices/DevicesPage'
 import { ActualizarDataPage } from '../features/actualizar-data/ActualizarDataPage'
 import { HistoryPage } from '../features/history/HistoryPage'
 import { OperationDetailPage } from '../features/history/OperationDetailPage'
+import {
+  ReconciliationCenterPage,
+  ReconciliationWizardPage,
+} from '../features/reconciliation/ReconciliationPage'
+import { GlobalMigrationPage } from '../features/global-migration/GlobalMigrationPage'
+import { TogroupPipelinePage } from '../features/togroup-pipeline/TogroupPipelinePage'
 import { HelpPage } from '../features/help/HelpPage'
 import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
@@ -26,6 +32,9 @@ const AddProductsPage = lazy(() =>
   import('../features/add/AddProductsPage').then((m) => ({ default: m.AddProductsPage })),
 )
 const HybridPage = lazy(() => import('../features/hybrid/HybridPage').then((m) => ({ default: m.HybridPage })))
+const CreateFromZkPageLazy = lazy(() =>
+  import('../features/products/CreateFromZkPage').then((m) => ({ default: m.CreateFromZkPage })),
+)
 
 function LazyPage({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<LoadingBlock label="Cargando…" />}>{children}</Suspense>
@@ -62,6 +71,19 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <ProductEditPage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    // ALTA DESDE ZK: borrador prellenado desde ZK_ORDENAMIENTO.xlsx para un
+    // Modelo/SKU que no existe en BD_PRODUCTOS. Usa AG Grid (ProductExcelGrid
+    // modo ADD), así que carga diferida igual que /agregar.
+    path: '/productos/nuevo-desde-zk',
+    element: (
+      <ProtectedRoute>
+        <LazyPage>
+          <CreateFromZkPageLazy />
+        </LazyPage>
       </ProtectedRoute>
     ),
   },
@@ -119,16 +141,6 @@ const router = createBrowserRouter([
     ),
   },
   {
-    // No usa AG Grid (la comparación es una tabla simple ya paginada por el
-    // backend), así que no necesita carga diferida.
-    path: '/actualizar-data',
-    element: (
-      <ProtectedRoute>
-        <ActualizarDataPage />
-      </ProtectedRoute>
-    ),
-  },
-  {
     // Solo alcanzable de verdad desde el dispositivo principal: el backend
     // responde 403 al resto (require_device_admin).
     path: '/dispositivos',
@@ -151,6 +163,59 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <OperationDetailPage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    // ACTUALIZAR DATA. El backend exige ADMINISTRADOR en cada endpoint
+    // (`require_admin` al registrar el router); `ProtectedRoute` solo evita
+    // mostrar una pantalla vacía a quien no tiene sesión. No usa AG Grid (la
+    // comparación es una tabla simple ya paginada por el backend), así que no
+    // necesita carga diferida.
+    path: '/administracion/actualizar-data',
+    element: (
+      <ProtectedRoute>
+        <ActualizarDataPage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    // Centro de conciliación administrativa. El backend exige ADMINISTRADOR
+    // en cada endpoint; `ProtectedRoute` solo evita mostrar una pantalla vacía
+    // a quien no tiene sesión.
+    path: '/administracion/conciliacion',
+    element: (
+      <ProtectedRoute>
+        <ReconciliationCenterPage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/administracion/conciliacion/:operationId',
+    element: (
+      <ProtectedRoute>
+        <ReconciliationWizardPage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    // Migración global CJ/CK/CL. Solo ADMINISTRADOR, igual que la conciliación:
+    // la barrera real la aplica el backend en cada endpoint.
+    path: '/administracion/migracion-columnas-calculadas',
+    element: (
+      <ProtectedRoute>
+        <GlobalMigrationPage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    // Ficha técnica TOGroup + Copilot (fase 2026-09-02). Solo ADMINISTRADOR,
+    // mismo patrón que la migración global: la barrera real la aplica el
+    // backend en cada endpoint.
+    path: '/administracion/fichas-togroup',
+    element: (
+      <ProtectedRoute>
+        <TogroupPipelinePage />
       </ProtectedRoute>
     ),
   },

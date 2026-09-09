@@ -7,6 +7,17 @@ import * as imagesApi from '../../api/images'
 
 vi.mock('../../api/images')
 
+// Default global: ProductImage también consulta el estado de fondo (fase
+// 2026-08-29) para decidir si pide la variante aprobada. Sin este mock por
+// defecto, React Query se queja de una queryFn que resuelve `undefined`.
+beforeEach(() => {
+  vi.mocked(imagesApi.obtenerEstadoFondo).mockResolvedValue({
+    sku: '', carpeta: null, clasificacion: 'INDETERMINATE', metodo: 'NINGUNO',
+    tiene_derivado: false, hash_original_corto: null, hash_derivado_corto: null,
+    estado_revision: null, creado_at: null, usuario: null, revisado_por: null, revisado_at: null,
+  })
+})
+
 function renderDoc(data: TechnicalSheetData) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(

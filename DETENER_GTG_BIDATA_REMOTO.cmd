@@ -46,7 +46,7 @@ if errorlevel 1 (
 )
 taskkill /PID %TRACKED_PID% /T /F >nul 2>&1
 del "%PID_FILE%" >nul 2>&1
-echo Backend remoto (PID %TRACKED_PID%) detenido. Logs conservados en logs\backend_remote.log.
+echo Backend remoto (PID %TRACKED_PID%) detenido. Logs conservados en logs\backend_remote_v2.log.
 
 :fin
 set "PORT_PID="

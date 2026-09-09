@@ -42,6 +42,13 @@ BD_MEJORADA/
 
 ## Documentación
 
+- `docs/TECHNICAL_SHEET_INLINE_EDITING.md` — edición directa desde la ficha técnica (2026-08-29): solo PROPUESTA, sin estado duplicado.
+- `docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md` — clasificación y procesamiento local del fondo de imágenes de producto (2026-08-29).
+- `docs/GRID_EXPORT_ACTIONS.md` — exportar/editar-en-grilla reutilizable desde cualquier listado (2026-08-29).
+- `docs/UPDATE_DATA_ARCHITECTURE.md` — vista de conjunto de ACTUALIZAR DATA: capas, modos, plan inmutable, comparación de tres vías.
+- `docs/UPDATE_DATA_BATCH_XML_WRITER.md` — escritor XML por lote (`write_plan_batch`), su algoritmo y su equivalencia byte a byte con el escritor celda a celda.
+- `docs/UPDATE_DATA_PERFORMANCE.md` — mediciones reales: 11,5× en el escritor, los tres modos a escala real y qué NO se midió.
+- `docs/UPDATE_DATA_SECURITY.md` — barreras de ACTUALIZAR DATA: por qué no hay vía de escritura a producción.
 - `docs/DASHBOARD_REMOTE_OPTIMIZATION.md` — causa real de la lentitud del dashboard y el endpoint consolidado que la corrige, con mediciones.
 - `docs/TECHNICAL_SHEET_ERROR_REVIEW.md` — capa de revisión de errores Campo/Valor exactos dentro de la ficha propuesta.
 - `docs/SEARCH_EDIT_WORKSPACE.md` — workspace de búsqueda masiva + edición persistente en memoria de sesión.
@@ -146,3 +153,67 @@ Publica `http://127.0.0.1:8000` a través de una URL HTTPS pública de Tailscale
 ## Restricciones vigentes
 
 No modificar, guardar, mover, renombrar ni convertir los dos archivos Excel sin autorización explícita para esa acción concreta. No escribir en las rutas de red de producción. Ver `CLAUDE.md` para la lista completa.
+
+## Conciliación administrativa y precheck de guardado (2026-08-24)
+
+Si el XLSM productivo está abierto en Microsoft Excel, el guardado se detiene
+**antes** de crear respaldo o archivo temporal (`FILE_IN_USE`) y la interfaz
+ofrece **Comprobar nuevamente** — no queda nada que reconciliar.
+
+Cuando aun así una operación no puede confirmar en qué estado quedó el
+archivo, se resuelve desde `/administracion/conciliacion` (responsive, apta
+para celular): diagnóstico determinista sobre hashes y celdas reales →
+veredicto → reautenticación → confirmación escrita. Sin CMD, sin SQLite, sin
+acceso al servidor.
+
+- `docs/FILE_LOCK_PRECHECK.md` — la comprobación y por qué `WinError 5` no
+  significaba falta de permisos.
+- `docs/ADMINISTRATIVE_RECONCILIATION.md` — clasificador, evidencia y reglas.
+- `docs/SMART_ERROR_HANDLING.md` — taxonomía de errores y recomendaciones.
+- `docs/RECONCILIATION_USER_GUIDE.md` — guía para el administrador.
+- `docs/RECONCILIATION_INCIDENT_RUNBOOK.md` — runbook para `INDETERMINATE`.
+
+**No existe ningún botón ni endpoint de "forzar", "ignorar" o "desbloquear".**
+Un diagnóstico indeterminado permanece bloqueado hasta revisión técnica.
+
+## Migración global CJ/CK/CL (2026-08-24)
+
+AVANCE, VIGENTE y FT. WEB pasan de **fórmula heredada** a **valor calculado por
+GTG.BIDATA** en las 7.622 filas. Con eso, las tres columnas dejan de depender de
+`BUSCARV`, del vínculo externo a `ZK_ORDENAMIENTO.xlsx` y de que Excel
+recalcule: pasan a ser datos. `Nº ORDEN` no se toca.
+
+Se ejecuta desde `/administracion/migracion-columnas-calculadas` (responsive,
+apta para celular): auditar → revisar diferencias → generar una **copia** para
+validar en Excel. **Esta fase no modifica producción y no puede hacerlo**: no
+existe endpoint, botón ni script de reemplazo, y una prueba lo verifica
+enumerando el esquema OpenAPI.
+
+Las reglas no se redefinen: CJ sale de `avance_service`, CK de
+`vigente_service` y CL de `ft_web_service`, los mismos módulos que ya usa el
+guardado de una fila. La fórmula legacy **no se replica**: solo revisaba
+`Campo1`/`Valor1` y la regla aprobada revisa las 31 parejas. Las diferencias que
+eso produce se clasifican por su naturaleza (mejora de redacción, mejora de
+regla, dato desactualizado), nunca como errores indistintos.
+
+- `docs/GLOBAL_CALCULATED_COLUMNS_MIGRATION.md` — mecánica, garantías y API.
+- `docs/GLOBAL_CJ_CK_CL_AUDIT.md` — cifras reales de la auditoría del 2026-08-24.
+- `docs/GLOBAL_CJ_CK_CL_MANUAL_VALIDATION.md` — qué revisar en Excel.
+- `docs/EXCEL_EXPORT_IMPORT_FUTURO.md` — exportación XLSX y refresco desde ZK,
+  documentados y **no implementados**.
+
+## Saneamiento de calcChain (2026-08-24)
+
+Un guardado real correcto dejó tres entradas obsoletas en la caché de cálculo
+del XLSM productivo (`xl/calcChain.xml`), y Microsoft Excel lo reparó
+automáticamente al abrirlo -- sin pérdida de datos. Se corrigió el escritor
+(la eliminación de esa caché ya no depende del modo de la operación), se
+añadió una auditoría de coherencia como red de seguridad antes de cualquier
+reemplazo, y se saneó el archivo productivo tras validar una copia y
+confirmarla manualmente en Excel.
+
+- `docs/CALCCHAIN_INCIDENT_20260824.md` -- diagnóstico forense completo.
+- `docs/CALCCHAIN_SANITIZATION.md` -- el mecanismo y la corrección permanente.
+
+**Hash productivo verificado actual:**
+`17720BECB3CC270DDE1F6CACA96DFBD143229ED6F64256A5476992D0D12A7299`.

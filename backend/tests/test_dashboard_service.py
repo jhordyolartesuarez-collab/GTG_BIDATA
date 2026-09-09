@@ -373,17 +373,65 @@ def test_detalle_filtra_por_tipo_de_error(settings):
     assert filtrado.total_productos_afectados == completo.total_productos_afectados
 
 
-def test_detalle_reporta_pareja_y_columnas_afectadas(settings):
+def test_detalle_reporta_pareja_y_columnas_afectadas():
+    """La incidencia de una pareja concreta N debe reportar Campo{N}/Valor{N}.
+
+    Fixture SINTÉTICA a propósito (2026-08-27). Antes esta prueba leía el
+    XLSM productivo y exigía `assert con_pareja` -- es decir, exigía que
+    producción CONTUVIERA incidencias de pareja. Dejó de pasar cuando el
+    equipo terminó de limpiar los datos: hoy quedan 7 incidencias reales y
+    todas son NO_TECHNICAL_SPECIFICATIONS, un código de PRODUCTO que lleva
+    `numero_pareja=None` por definición, así que el filtro daba [].
+
+    Eso era un fallo por dato limpio, no por regresión. La garantía que la
+    prueba quería cubrir nunca fue "producción está sucia", sino el MAPEO
+    número de pareja -> nombre de columna en `_a_producto_con_errores`. Se
+    conserva esa garantía y se elimina la dependencia del dato productivo;
+    la aserción NO se relajó para acomodar el dato de hoy.
+    """
+    from app.services.audit_service import _build_synthetic_product
+    from app.services.dashboard_service import _a_producto_con_errores
+    from app.services.validation_service import validar_campo_valor
+
+    # Pareja 1 completa; 3 con campo sin valor; 5 con valor sin campo; 2 y 4
+    # quedan como huecos intermedios. Cubre los tres códigos que SÍ llevan
+    # número de pareja, no solo uno.
+    product = _build_synthetic_product({
+        "modelo": "MOD-SINTETICO", "sku": "SKU-SINTETICO",
+        "campo1": "Material", "valor1": "Acero",
+        "campo3": "Peso",
+        "valor5": "Rojo",
+    })
+    bloqueantes = [i for i in validar_campo_valor(product)[0] if i.bloqueante]
+    detalle = _a_producto_con_errores(product, bloqueantes)
+
+    con_pareja = [i for i in detalle.incidencias if i.numero_pareja is not None]
+    assert con_pareja, "la fixture debe generar incidencias con pareja concreta"
+    for i in con_pareja:
+        assert i.columna_campo == f"Campo{i.numero_pareja}"
+        assert i.columna_valor == f"Valor{i.numero_pareja}"
+
+    # Y el código de PRODUCTO sigue sin pareja: es la otra mitad del contrato.
+    sin_pareja = [i for i in detalle.incidencias if i.numero_pareja is None]
+    for i in sin_pareja:
+        assert i.columna_campo is None and i.columna_valor is None
+
+
+def test_detalle_productivo_respeta_el_mapeo_de_pareja(settings):
+    """Sobre el dato productivo REAL: no se exige que existan incidencias de
+    pareja (producción puede estar limpia, y hoy lo está), pero si existen,
+    el mapeo debe cumplirse. Invariante sobre el dato vivo que no se rompe
+    porque alguien corrija productos."""
     from app.services.dashboard_service import detalle_campo_valor
 
     detalle = detalle_campo_valor(settings)
-    con_pareja = [
-        i for p in detalle.productos for i in p.incidencias if i.numero_pareja is not None
-    ]
-    assert con_pareja, "los datos reales tienen incidencias con pareja concreta"
-    for i in con_pareja[:20]:
-        assert i.columna_campo == f"Campo{i.numero_pareja}"
-        assert i.columna_valor == f"Valor{i.numero_pareja}"
+    for p in detalle.productos:
+        for i in p.incidencias:
+            if i.numero_pareja is None:
+                assert i.columna_campo is None and i.columna_valor is None
+            else:
+                assert i.columna_campo == f"Campo{i.numero_pareja}"
+                assert i.columna_valor == f"Valor{i.numero_pareja}"
 
 
 def test_backend_y_definicion_de_pendiente_coinciden_con_el_listado(settings):
@@ -1422,7 +1470,20 @@ def test_sin_diferencia_numerica_con_la_implementacion_anterior(swr_settings):
     _calentar(swr_settings)
     legacy = _legacy_todos(swr_settings)
 
-    assert legacy["summary"].model_dump() == esperado_resumen
+    obtenido = legacy["summary"].model_dump()
+    # `pendientes` es un campo NUEVO (2026-08-25) que este oráculo no
+    # reimplementa. En vez de relajar la comparación, se saca y se comprueba
+    # aparte contra las MISMAS cifras que el oráculo sí calcula: así el resto
+    # del resumen se sigue comparando entero y el campo nuevo queda atado al
+    # mismo origen independiente.
+    pendientes = obtenido.pop("pendientes")
+    assert obtenido == esperado_resumen
+    for campo in ("aplicacion", "recomendaciones", "observaciones",
+                  "accesorios", "medidas", "peso", "empaque"):
+        assert pendientes[campo] == esperado_resumen[f"pendientes_{campo}"], campo
+    assert pendientes["con_errores"] == esperado_resumen["productos_con_errores_campo_valor"]
+    assert pendientes["completo"] == esperado_resumen["productos_completos"]
+    assert pendientes["incompleto"] == pendientes["con_errores"], "sinónimo exacto"
     for attr, clave in (("marca", "por_marca"), ("familia", "por_familia"),
                         ("subfamilia", "por_subfamilia"), ("l_negocio", "por_linea_negocio")):
         assert [g.model_dump() for g in legacy[clave]] == esperado_grupos[attr], clave

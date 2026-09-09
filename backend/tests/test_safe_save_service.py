@@ -15,8 +15,8 @@ import pytest
 
 from app.core.config import Settings
 from app.models.audit import AuditPreviewRequest
-from app.services import audit_service, excel_reader, integrity_service, lock_service, preview_service
-from app.services import safe_save_service, temp_verification_service, vigente_service
+from app.services import audit_service, excel_reader, history_db, integrity_service, lock_service
+from app.services import preview_service, safe_save_service, temp_verification_service, vigente_service
 from app.utils.editable_columns import SINGLE_EDITABLE_LOGICAL_NAMES
 
 FIELD_MAP = {"lnegocio": "l_negocio"}
@@ -328,6 +328,14 @@ def test_fallo_de_os_replace_marca_incierto_y_bloquea_nuevos_commits(isolated_se
     # archivo real nunca se tocó -- el rollback restaura desde un respaldo
     # idéntico al original, así que el resultado observable es "sin cambios".
     assert settings_con_escritura.EXCEL_PATH.read_bytes() == original_bytes
+
+    # Notificaciones (fase 2026-09-04): un resultado incierto debe crear una
+    # notificación in-app apuntando al centro de conciliación.
+    with history_db.session(settings_con_escritura.META_DB_PATH) as conn:
+        notis = conn.execute(
+            "SELECT * FROM notifications WHERE tipo = 'RECONCILIACION_PENDIENTE' ORDER BY creado_at DESC"
+        ).fetchall()
+    assert notis and notis[0]["enlace"] == "/administracion/conciliacion"
 
     # Un intento de commit NUEVO sobre el MISMO EXCEL_PATH debe bloquearse.
     row2 = _one_real_edit_row(isolated_settings, observaciones="Segundo intento -- debe bloquearse")

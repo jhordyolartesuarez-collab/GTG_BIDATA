@@ -7,21 +7,36 @@ from __future__ import annotations
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import Response
 
+from app.api.deps import require_admin
 from app.core.config import Settings, get_settings
-from app.core.exceptions import DomainError, ProductImageNotFoundError, ProductNotFoundError
+from app.core.exceptions import (
+    DomainError,
+    ProductImageNotFoundError,
+    ProductNotFoundError,
+    UnknownPendingFilterError,
+)
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.listing import OrdenListado
 from app.models.preview import ProductPreviewCalculations, VigentePreview
-from app.models.product_image import ProductImageStatus
+from app.models.product_image import (
+    ImageBackgroundDecisionRequest,
+    ImageBackgroundState,
+    ProductImageStatus,
+)
+from app.models.add_from_zk import ZKIdentidadResultado
 from app.models.search import BulkSearchRequest
 from app.services import (
+    add_from_zk_service,
     avance_service,
     ft_web_service,
+    history_db,
+    image_background_service,
     image_service,
     listing_service,
+    pending_flags,
     product_service,
     search_service,
     vigente_service,
@@ -41,6 +56,11 @@ def listar(
     ft_web_actual: Optional[str] = None,
     vigente_actual: Optional[str] = None,
     con_errores: Optional[bool] = None,
+    pendiente: Optional[list[str]] = Query(
+        None,
+        description="Filtro de pendientes, repetible. Ids de GET /api/dashboard/filtros. "
+                    "Varios valores = OR entre ellos; combinado con marca/familia/etc. = AND.",
+    ),
     q: Optional[str] = None,
     q_campo: Optional[Literal["modelo", "sku"]] = Query(
         None, description="Acota `q` a un solo campo (selector Modelo/SKU). Sin él busca en Modelo+SKU+Descripción."
@@ -48,10 +68,18 @@ def listar(
     orden: OrdenListado = "excel_row",
     settings: Settings = Depends(get_settings),
 ):
+    desconocidos = pending_flags.validar_ids(pendiente or [])
+    if desconocidos:
+        # `DomainError` y no `HTTPException`: así la respuesta sale con el
+        # mismo envoltorio success/errors/request_id que todo lo demás.
+        raise UnknownPendingFilterError(
+            f"Filtro de pendientes desconocido: {', '.join(desconocidos)}. "
+            "Consulta los disponibles en /api/dashboard/filtros."
+        )
     return success_response(listing_service.listar_productos(
         settings, page=page, page_size=page_size, marca=marca, familia=familia, subfamilia=subfamilia,
         l_negocio=l_negocio, ft_web_actual=ft_web_actual, vigente_actual=vigente_actual,
-        con_errores=con_errores, q=q, q_campo=q_campo, orden=orden,
+        con_errores=con_errores, pendiente=pendiente, q=q, q_campo=q_campo, orden=orden,
     ))
 
 
@@ -90,6 +118,21 @@ def by_model(modelo: str, settings: Settings = Depends(get_settings)):
 @router.get("/by-sku/{sku}")
 def by_sku(sku: str, settings: Settings = Depends(get_settings)):
     return success_response(search_service.buscar_por_sku(settings, sku))
+
+
+@router.get("/zk-identidad")
+def zk_identidad(
+    modelo: Optional[str] = Query(None, min_length=1),
+    sku: Optional[str] = Query(None, min_length=1),
+    settings: Settings = Depends(get_settings),
+):
+    """ALTA DESDE ZK: reconstruye la identidad SIEMPRE en el servidor (nunca se
+    acepta un dato de ZK que venga del navegador como autoridad). Se llama al
+    abrir el borrador y otra vez justo antes de auditarlo, con el Modelo y el
+    SKU vigentes en ese momento -- así se detectan tanto una creación
+    concurrente en BD_PRODUCTOS como un cambio de ZK entre medias."""
+    resultado: ZKIdentidadResultado = add_from_zk_service.resolver_identidad_zk(settings, modelo=modelo, sku=sku)
+    return success_response(resultado)
 
 
 @router.post("/search-bulk", dependencies=[Depends(rate_limit("search-bulk", limit=30, window_seconds=60))])
@@ -185,24 +228,124 @@ def image(
     sku: str,
     request: Request,
     l_negocio: Optional[str] = Query(None),
+    variant: Literal["original", "derived", "derived_preview"] = Query(
+        "original",
+        description="original (por defecto) | derived (derivado APROBADO -- 404 si no hay ninguno) | "
+        "derived_preview (último derivado exista o no aprobación; solo para el comparador de revisión).",
+    ),
     settings: Settings = Depends(get_settings),
 ):
-    """Sirve el binario de la imagen del producto. Nunca revela la ruta local,
-    la estructura de carpetas, el nombre de usuario Windows ni OneDrive --
-    responde únicamente bytes + Content-Type/Cache-Control/ETag, o 404
-    estructurado si no hay imagen servible (NO_ENCONTRADA/VACIA/ILEGIBLE)."""
+    """Sirve el binario de la imagen del producto -- extiende el endpoint
+    existente con `variant` (sección 8 del encargo) en vez de crear uno
+    nuevo. Nunca revela la ruta local, la estructura de carpetas, el nombre
+    de usuario Windows ni OneDrive -- responde únicamente bytes +
+    Content-Type/Cache-Control(/ETag para `original`), o 404 estructurado si
+    no hay imagen servible en la variante pedida."""
     resolved_l_negocio = _resolver_l_negocio(settings, sku, l_negocio)
-    result = image_service.resolve_image(settings, sku, resolved_l_negocio)
-    if result.path is None or result.content_type is None:
-        raise ProductImageNotFoundError(
-            f"No hay imagen disponible para el SKU '{sku}' (estado: {result.status})."
+
+    if variant == "original":
+        result = image_service.resolve_image(settings, sku, resolved_l_negocio)
+        if result.path is None or result.content_type is None:
+            raise ProductImageNotFoundError(
+                f"No hay imagen disponible para el SKU '{sku}' (estado: {result.status})."
+            )
+        etag = result.etag
+        if etag and request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers={"ETag": etag, "Cache-Control": f"private, max-age={settings.PRODUCT_IMAGE_CACHE_SECONDS}"})
+        headers = {"Cache-Control": f"private, max-age={settings.PRODUCT_IMAGE_CACHE_SECONDS}"}
+        if etag:
+            headers["ETag"] = etag
+        return Response(content=result.path.read_bytes(), media_type=result.content_type, headers=headers)
+
+    with history_db.session(settings.META_DB_PATH) as conn:
+        contenido, content_type = image_background_service.leer_variante(
+            settings, conn, sku, resolved_l_negocio, variant
         )
+    # Los derivados nunca cambian de contenido bajo el mismo SKU sin que
+    # cambie su hash (nombre de archivo), así que sí se puede cachear con
+    # normalidad -- pero un candidato pendiente/rechazado (derived_preview)
+    # se revisa activamente, así que se evita cachearlo en el navegador.
+    cache = f"private, max-age={settings.PRODUCT_IMAGE_CACHE_SECONDS}" if variant == "derived" else "no-store"
+    return Response(content=contenido, media_type=content_type, headers={"Cache-Control": cache})
 
-    etag = result.etag
-    if etag and request.headers.get("if-none-match") == etag:
-        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": f"private, max-age={settings.PRODUCT_IMAGE_CACHE_SECONDS}"})
 
-    headers = {"Cache-Control": f"private, max-age={settings.PRODUCT_IMAGE_CACHE_SECONDS}"}
-    if etag:
-        headers["ETag"] = etag
-    return FileResponse(path=result.path, media_type=result.content_type, headers=headers)
+@router.get("/{sku}/image/background", dependencies=[Depends(rate_limit("image", limit=120, window_seconds=60))])
+def image_background_status(sku: str, settings: Settings = Depends(get_settings)):
+    """Estado del último análisis/derivado de fondo para este SKU, sin
+    disparar ningún procesamiento -- equivalente de solo lectura de
+    `POST .../background/analyze`."""
+    sku = image_service.validar_sku(sku)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = image_background_service.estado_actual(conn, sku)
+    if fila is None:
+        return success_response(
+            ImageBackgroundState(sku=sku, clasificacion="INDETERMINATE", metodo="NINGUNO", tiene_derivado=False)
+        )
+    return success_response(_fila_a_estado(fila))
+
+
+@router.post(
+    "/{sku}/image/background/analyze",
+    dependencies=[Depends(rate_limit("image-background", limit=30, window_seconds=60))],
+)
+def image_background_analyze(
+    sku: str,
+    l_negocio: Optional[str] = Query(None),
+    force: bool = Query(False, description="Reprocesa aunque el original no haya cambiado (\"Regenerar\")."),
+    user=Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    """Clasifica el fondo del original vigente y, si hay un algoritmo local
+    confiable para esa clasificación, genera un derivado -- SIN aprobarlo
+    todavía (queda PENDIENTE_REVISION, ver POST .../background/decision).
+    Nunca escribe sobre el original; el derivado va a
+    `PRODUCT_IMAGE_DERIVED_DIR`, nunca a las carpetas de origen. Si el
+    original no cambió desde el último análisis, reutiliza el registro
+    existente en vez de reprocesar -- salvo `force=true`."""
+    resolved_l_negocio = _resolver_l_negocio(settings, sku, l_negocio)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = image_background_service.analizar_y_procesar(
+            settings, conn, sku, resolved_l_negocio, user["username"], force=force
+        )
+    return success_response(_fila_a_estado(fila))
+
+
+@router.post(
+    "/{sku}/image/background/decision",
+    dependencies=[Depends(rate_limit("image-background", limit=30, window_seconds=60))],
+)
+def image_background_decision(
+    sku: str,
+    body: ImageBackgroundDecisionRequest,
+    user=Depends(require_admin),
+    settings: Settings = Depends(get_settings),
+):
+    """Aprobar / rechazar / usar el original -- sobre el último análisis de
+    este SKU (sección 7 del encargo: comparador de imagen). Nunca convierte
+    automáticamente una variante imperfecta en la oficial: solo esta
+    decisión explícita puede dejar un derivado en estado APROBADA, que es lo
+    único que `GET .../image?variant=derived` llega a servir."""
+    sku = image_service.validar_sku(sku)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = image_background_service.registrar_decision(conn, sku, body.decision, user["username"])
+    return success_response(_fila_a_estado(fila))
+
+
+def _fila_a_estado(fila) -> ImageBackgroundState:
+    def _corta(h: Optional[str]) -> Optional[str]:
+        return h[:12].upper() if h else None
+
+    return ImageBackgroundState(
+        sku=fila["sku"],
+        carpeta=fila["carpeta"],
+        clasificacion=fila["clasificacion"],
+        metodo=fila["metodo"],
+        tiene_derivado=fila["derivado_rel_path"] is not None,
+        hash_original_corto=_corta(fila["hash_original"]),
+        hash_derivado_corto=_corta(fila["hash_derivado"]),
+        estado_revision=fila["estado_revision"],
+        creado_at=fila["creado_at"],
+        usuario=fila["usuario"],
+        revisado_por=fila["revisado_por"],
+        revisado_at=fila["revisado_at"],
+    )

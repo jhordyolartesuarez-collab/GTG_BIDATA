@@ -1,0 +1,928 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
+import { TogroupPipelinePage } from './TogroupPipelinePage'
+import * as api from '../../api/togroupPipeline'
+import * as productsApi from '../../api/products'
+import { ApiClientError } from '../../api/client'
+import { clearSearchWorkspace, getSearchWorkspace } from '../search/searchWorkspace'
+import type { TogroupBatchEstado, TogroupBatchItem, TogroupFuentes } from '../../types/api'
+
+// Regresión (validación controlada 2026-09-02): el botón "Iniciar lote" usaba
+// un token de color inexistente (--color-accent) y dejaba la clase
+// `button-loading` puesta SIEMPRE en vez de solo mientras crear.isPending --
+// esa clase pone `color: transparent !important` de forma incondicional
+// (ver styles/index.css), así que el texto del botón quedaba invisible desde
+// la carga inicial de la página, no solo mientras se envía.
+vi.mock('../../api/togroupPipeline')
+// Fase 2026-09-09: "Enviar a grilla" reusa productsApi.busquedaMasiva.
+vi.mock('../../api/products')
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <TogroupPipelinePage />
+      </QueryClientProvider>
+    </MemoryRouter>,
+  )
+}
+
+const BASE_ESTADO: TogroupBatchEstado = {
+  batch_id: 'abc', usuario: 'qa', estado: 'SCRAPEANDO', paso_actual: 'Preparando...',
+  modo: 'modelos', packing_prefix: null, packing_numero: null,
+  workers_copilot: 1, creado_at: '', actualizado_at: '', error: null, items: [],
+}
+
+describe('TogroupPipelinePage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    clearSearchWorkspace()
+  })
+
+  it('el botón "Iniciar lote" es visible (sin button-loading) antes de enviar', async () => {
+    renderPage()
+    const boton = await screen.findByRole('button', { name: 'Iniciar lote' })
+    expect(boton).not.toHaveClass('button-loading')
+  })
+
+  it('agrega button-loading solo mientras se está creando el lote', async () => {
+    let resolver: (v: { batch_id: string }) => void = () => {}
+    vi.mocked(api.crearLoteModelos).mockReturnValue(
+      new Promise((resolve) => {
+        resolver = resolve
+      }),
+    )
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+    const boton = screen.getByRole('button', { name: 'Iniciar lote' })
+    await user.click(boton)
+    expect(boton).toHaveClass('button-loading')
+    resolver({ batch_id: 'abc' })
+  })
+
+  // Regresión (misma validación 2026-09-02): react-query pausa
+  // `refetchInterval` por defecto en cuanto la pestaña pierde el foco
+  // (`refetchIntervalInBackground` es `false` por defecto). Un lote real
+  // termina en minutos y el requisito explícito es poder cambiar de pestaña
+  // mientras corre -- sin `refetchIntervalInBackground: true` la grilla se
+  // quedaba mostrando "Pendiente" para siempre aunque el lote ya hubiera
+  // terminado del lado del servidor.
+  it('sigue consultando el estado del lote aunque la pestaña quede oculta', async () => {
+    vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+    vi.mocked(api.estado).mockResolvedValue(BASE_ESTADO)
+
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+    await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+    await waitFor(() => expect(api.estado).toHaveBeenCalledTimes(1))
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    // refetchInterval real es 3000ms; refetchIntervalInBackground:true es lo
+    // único que permite que este segundo llamado ocurra con la pestaña oculta.
+    await waitFor(() => expect(api.estado).toHaveBeenCalledTimes(2), { timeout: 4000 })
+  }, 6000)
+
+  // Corte 1.1: modo packing debe existir y usar el endpoint de packing, no el
+  // de códigos sueltos -- pedido explícito de la Parte 2 del corte.
+  it('modo packing manda prefijo y número, no una lista de códigos', async () => {
+    vi.mocked(api.crearLotePacking).mockResolvedValue({ batch_id: 'pk1' })
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: 'Packing' }))
+    await user.type(screen.getByLabelText('Prefijo (ej. P2026)'), 'P2026')
+    await user.type(screen.getByLabelText('Número (ej. 55)'), '55')
+    await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+    expect(api.crearLotePacking).toHaveBeenCalledWith('P2026', 55)
+    expect(api.crearLoteModelos).not.toHaveBeenCalled()
+  })
+
+  // Corte 1.1 (auditoría de alcance): el selector de workers de Copilot se
+  // retiró de la interfaz -- prometía un paralelismo que todavía no existe.
+  it('no ofrece un selector de workers de Copilot', () => {
+    renderPage()
+    expect(screen.queryByText(/workers copilot/i)).not.toBeInTheDocument()
+  })
+
+  // Corte 1.1: botón para cancelar un lote activo, y no cuando no lo está.
+  it('muestra "Cancelar lote" solo mientras el lote está activo', async () => {
+    vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+    vi.mocked(api.estado).mockResolvedValue(BASE_ESTADO)
+
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+    await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+    expect(await screen.findByRole('button', { name: 'Cancelar lote' })).toBeInTheDocument()
+  })
+
+  it('muestra el estado INTERRUMPIDO de un item con su propio ícono', async () => {
+    vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+    vi.mocked(api.estado).mockResolvedValue({
+      ...BASE_ESTADO,
+      estado: 'INTERRUMPIDO',
+      items: [{
+        codigo_ingresado: 'TAC0501', modelo_resuelto: 'TAC0501', estado: 'INTERRUMPIDO',
+        estado_scraping: 'Interrumpido', estado_copilot: '—',
+        sku_ingresado: null, descripcion: null,
+        especificaciones: null, aplicacion: null, recomendacion: null, observacion: null,
+        accesorios: null, empaque: null, medida: null, peso: null,
+        pregunta_auditoria: null, observacion_resolucion: null,
+        prompt_preparado: false, prompt_version: null, preparado_en: null,
+        respuesta_cruda_copilot: null, perfil_copilot: null, copilot_chat_url: null,
+        copilot_intentos: 0, copilot_enviado_en: null, copilot_respondido_en: null,
+        copilot_error: null, normalizacion_reasoning_aplicada: false,
+        normalizacion_etiquetas_aplicada: false,
+        copilot_queue_enabled: false, copilot_queued_at: null,
+    copilot_envio_registrado: false, auditorias: [],
+      }],
+    })
+
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+    await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+    expect(await screen.findByText(/Interrumpido/)).toBeInTheDocument()
+  })
+
+  // Fase 2A: mensaje claro y específico cuando el archivo real no tiene NEW.
+  it('muestra el mensaje claro cuando el packing no tiene columna NEW', async () => {
+    vi.mocked(api.crearLotePacking).mockRejectedValue(
+      new ApiClientError(422, 'TOGROUP_PACKING_SIN_COLUMNA_NEW', 'mensaje crudo que no debe verse'),
+    )
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: 'Packing' }))
+    await user.type(screen.getByLabelText('Prefijo (ej. P2026)'), 'P2026')
+    await user.type(screen.getByLabelText('Número (ej. 55)'), '55')
+    await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+    expect(await screen.findByText(
+      'El archivo de contenedores no contiene la columna NEW requerida para filtrar este packing.',
+    )).toBeInTheDocument()
+  })
+
+  const ITEM_BASE: TogroupBatchItem = {
+    codigo_ingresado: 'TAC0501', modelo_resuelto: 'TAC0501', estado: 'ESPERANDO_COPILOT',
+    estado_scraping: 'Encontrado', estado_copilot: 'Esperando',
+    sku_ingresado: null, descripcion: null,
+    especificaciones: null, aplicacion: null, recomendacion: null, observacion: null,
+    accesorios: null, empaque: null, medida: '42x28x22 cm', peso: '1,64 kg',
+    pregunta_auditoria: null, observacion_resolucion: null,
+    prompt_preparado: true, prompt_version: 'v2', preparado_en: '2026-09-02T00:00:00',
+    respuesta_cruda_copilot: null, perfil_copilot: null, copilot_chat_url: null,
+    copilot_intentos: 0, copilot_enviado_en: null, copilot_respondido_en: null,
+    copilot_error: null, normalizacion_reasoning_aplicada: false,
+        normalizacion_etiquetas_aplicada: false,
+    copilot_queue_enabled: false, copilot_queued_at: null,
+    copilot_envio_registrado: false, auditorias: [],
+  }
+
+  const FUENTES_BASE: TogroupFuentes = {
+    modelo: 'TAC0501', sku_ingresado: null, descripcion: 'Descripcion real',
+    especificaciones: ['Especificacion 1'], medida: '42x28x22 cm', peso: '1,64 kg',
+    imagen: {
+      encontrada: true, nombre_archivo: 'TAC0501_A.png', ruta_relativa: 'TAC0501_ALLI/TAC0501_A.png',
+      observacion: 'OK', tipo: 'png', tamano_bytes: 12345, regla_seleccion: 'MODELO_A.*',
+    },
+    manual: {
+      encontrada: false, nombre_archivo: null, ruta_relativa: null,
+      observacion: 'Carpeta de manual no encontrada', tipo: null, tamano_bytes: null,
+      cantidad_paginas: null, regla_seleccion: 'MODELO_UNIDO.pdf',
+    },
+    observaciones: ['Manual: Carpeta de manual no encontrada'],
+  }
+
+  // Fase 2A: "Ver fuentes"/"Ver prompt" solo para items en ESPERANDO_COPILOT.
+  it('ofrece Ver fuentes/Ver prompt solo para items en ESPERANDO_COPILOT', async () => {
+    vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+    vi.mocked(api.estado).mockResolvedValue({
+      ...BASE_ESTADO,
+      estado: 'ESPERANDO_COPILOT',
+      items: [
+        ITEM_BASE,
+        {
+          ...ITEM_BASE, codigo_ingresado: 'PMST02B', modelo_resuelto: 'PMST02B', estado: 'SCRAPEANDO',
+          estado_scraping: 'Buscando', estado_copilot: '—',
+          prompt_preparado: false, prompt_version: null, preparado_en: null,
+        },
+      ],
+    })
+
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+    await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+    const botonesFuentes = await screen.findAllByRole('button', { name: 'Ver fuentes' })
+    expect(botonesFuentes).toHaveLength(1)
+  })
+
+  it('abre el panel, muestra el prompt y permite copiarlo', async () => {
+    vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+    vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+    vi.mocked(api.fuentesDeItem).mockResolvedValue({
+      fuentes: FUENTES_BASE, prompt_version: 'v1', preparado_en: '2026-09-02T00:00:00',
+    })
+    vi.mocked(api.promptDeItem).mockResolvedValue({
+      prompt: 'ESPECIFICACIONES:\nEspecificacion 1\n...',
+      prompt_version: 'v1', preparado_en: '2026-09-02T00:00:00', fuentes: FUENTES_BASE,
+    })
+
+    renderPage()
+    const user = userEvent.setup()
+    // userEvent.setup() instala su propio stub de navigator.clipboard --
+    // el mock propio debe pisarlo DESPUÉS, nunca antes.
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+    await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+    await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+    await user.click(await screen.findByRole('button', { name: 'Ver prompt' }))
+    const dialogo = within(screen.getByRole('dialog'))
+    expect(await dialogo.findByText(/ESPECIFICACIONES:/)).toBeInTheDocument()
+    // Medida/peso nunca se muestran como si fueran contenido generado del prompt.
+    expect(dialogo.queryByText(/42x28x22/)).not.toBeInTheDocument()
+
+    await user.click(dialogo.getByRole('button', { name: 'Copiar prompt' }))
+    expect(writeText).toHaveBeenCalledWith('ESPECIFICACIONES:\nEspecificacion 1\n...')
+    expect(await dialogo.findByText('Copiado ✓')).toBeInTheDocument()
+  })
+
+  it('muestra alertas de archivos faltantes en el panel de fuentes', async () => {
+    vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+    vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+    vi.mocked(api.fuentesDeItem).mockResolvedValue({
+      fuentes: FUENTES_BASE, prompt_version: 'v1', preparado_en: '2026-09-02T00:00:00',
+    })
+
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+    await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+    await user.click(await screen.findByRole('button', { name: 'Ver fuentes' }))
+    const alertas = await screen.findAllByText(/Carpeta de manual no encontrada/)
+    expect(alertas.length).toBeGreaterThan(0)
+  })
+
+  // Fase 2B: bridge Selenium de Copilot.
+  describe('bridge de Copilot', () => {
+    beforeEach(() => {
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
+        estado_item_activo: null, ultimo_error: null,
+        coordinador_habilitado: false, coordinador_corriendo: false,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
+        cola_prompt_version_autorizada: 'v2',
+        candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
+      })
+    })
+
+    it('pide confirmación explícita antes del primer envío a Copilot', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await user.click(await screen.findByRole('button', { name: 'Enviar a Copilot' }))
+
+      expect(confirmSpy).toHaveBeenCalled()
+      expect(api.copilotIniciarEnvio).not.toHaveBeenCalled() // el usuario canceló el confirm
+    })
+
+    it('envía a Copilot tras confirmar', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+      vi.mocked(api.copilotIniciarEnvio).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [{ ...ITEM_BASE, estado: 'ENVIANDO_COPILOT', estado_copilot: 'Enviando' }],
+      })
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await user.click(await screen.findByRole('button', { name: 'Enviar a Copilot' }))
+
+      expect(api.copilotIniciarEnvio).toHaveBeenCalledWith('abc', 'TAC0501')
+      expect(await screen.findByText(/Enviando/)).toBeInTheDocument()
+    })
+
+    it('deshabilita "Enviar a Copilot" si ya hay una ejecución activa en otro item', async () => {
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: true, navegador_abierto: true, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: true, batch_id_activo: 'abc', modelo_activo: 'PMST02B',
+        estado_item_activo: 'PROCESANDO_COPILOT', ultimo_error: null,
+        coordinador_habilitado: false, coordinador_corriendo: false,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
+        cola_prompt_version_autorizada: 'v2',
+        candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
+      })
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      expect(await screen.findByRole('button', { name: 'Enviar a Copilot' })).toBeDisabled()
+    })
+
+    it('encola varios items seleccionados con un solo confirm, sin dispararlos', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [ITEM_BASE, { ...ITEM_BASE, codigo_ingresado: 'PMST02B', modelo_resuelto: 'PMST02B' }],
+      })
+      vi.mocked(api.copilotEncolar).mockResolvedValue({
+        resultados: [
+          { codigo_ingresado: 'TAC0501', encolado: true, motivo: null },
+          { codigo_ingresado: 'PMST02B', encolado: true, motivo: null },
+        ],
+      })
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await screen.findAllByRole('button', { name: 'Enviar a Copilot' })
+
+      await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los elegibles' }))
+      const boton = screen.getByRole('button', { name: 'Encolar 2 seleccionado(s) a Copilot' })
+      await user.click(boton)
+
+      expect(confirmSpy).toHaveBeenCalledTimes(1) // un solo confirm, no uno por item
+      expect(api.copilotEncolar).toHaveBeenCalledWith('abc', ['TAC0501', 'PMST02B'])
+      expect(api.copilotIniciarEnvio).not.toHaveBeenCalled() // encolar nunca dispara el envío
+      expect(await screen.findByText(/2 de 2 item\(s\) encolados/)).toBeInTheDocument()
+    })
+
+    it('muestra la pregunta de auditoría con un formulario de respuesta', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      const itemAuditoria: TogroupBatchItem = {
+        ...ITEM_BASE, estado: 'ESPERANDO_AUDITORIA', estado_copilot: 'Auditoría pendiente',
+        pregunta_auditoria: '¿110V o 220V?',
+        auditorias: [{ id: 1, pregunta: '¿110V o 220V?', respuesta: null, preguntado_en: '', respondido_en: null, estado: 'PENDIENTE' }],
+      }
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemAuditoria] })
+      vi.mocked(api.copilotResponderAuditoria).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [{ ...ITEM_BASE, estado: 'LISTO', estado_copilot: 'Listo' }],
+      })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      expect(await screen.findByText(/¿110V o 220V\?/)).toBeInTheDocument()
+      const campo = screen.getByLabelText('Respuesta a la auditoría de TAC0501')
+      await user.type(campo, '220V')
+      await user.click(screen.getByRole('button', { name: 'Enviar respuesta' }))
+
+      expect(api.copilotResponderAuditoria).toHaveBeenCalledWith('abc', 'TAC0501', '220V')
+    })
+
+    it('muestra el error resumido de un item ERROR_REQUIERE_REVISION sin ofrecer reenvío', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      const itemError: TogroupBatchItem = {
+        ...ITEM_BASE, estado: 'ERROR_REQUIERE_REVISION', estado_copilot: 'Requiere revisión',
+        copilot_error: 'Resultado incierto tras enviar/procesar: timeout',
+        respuesta_cruda_copilot: null,
+      }
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemError] })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      expect(await screen.findByText(/Resultado incierto tras enviar\/procesar/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Enviar a Copilot' })).not.toBeInTheDocument()
+    })
+  })
+
+  // Fase 2026-09-09: precarga en /productos-grilla los campos que Copilot
+  // completó para items LISTO, vía el mismo workspace real que "Editar
+  // resultados en grilla" (ProductsListPage) -- nunca guarda nada por sí sola.
+  describe('Enviar a grilla', () => {
+    function producto(modelo: string): import('../../types/api').Product {
+      return {
+        excel_row: 5, modelo, sku: '24679', descripcion: 'Descripción original', marca: 'TILER',
+        codigo_familia: null, familia: null, codigo_subfamilia: null, subfamilia: null,
+        l_negocio: 'MAQUINARIA', orden: '1', aplicacion: '', recomendaciones: '', observaciones: '',
+        especificaciones: [], caracteristicas: [], n_orden: '1', avance_actual: null,
+        vigente_actual: 'VIGENTE', ft_web_actual: 'SI', columnas_originales: {},
+      }
+    }
+
+    const ITEM_LISTO: TogroupBatchItem = {
+      ...ITEM_BASE, estado: 'LISTO', estado_copilot: 'Listo',
+      descripcion: 'AMOLADORA ANGULAR', aplicacion: 'Corte de metales',
+      recomendacion: 'Usar EPP', observacion: 'Ninguna',
+      especificaciones: 'Voltaje;220V;Potencia;1100W',
+      copilot_intentos: 1, copilot_envio_registrado: true,
+    }
+
+    it('un item LISTO ofrece "Enviar a grilla" y precarga sus campos antes de navegar', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_LISTO] })
+      vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
+        total_recibido: 1, total_validas: 1, total_encontrado: 1, total_no_encontrado: 0,
+        total_duplicado: 0, total_ambiguo: 0, total_invalida: 0, tiempo_procesamiento_ms: 1,
+        resultados: [{
+          posicion: 1, entrada_original: 'TAC0501', entrada_normalizada: 'TAC0501',
+          estado: 'ENCONTRADO_POR_MODELO', tipo_coincidencia: 'MODELO', producto: producto('TAC0501'), mensaje: null,
+        }],
+      })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await user.click(await screen.findByRole('button', { name: 'Enviar a grilla' }))
+
+      await waitFor(() => expect(productsApi.busquedaMasiva).toHaveBeenCalledWith(
+        { textoPegado: 'TAC0501', tipo: 'modelo' },
+      ))
+      await waitFor(() => {
+        const campos = getSearchWorkspace().cambiosLocales['TAC0501']
+        expect(campos).toEqual({
+          descripcion: 'AMOLADORA ANGULAR', aplicacion: 'Corte de metales',
+          recomendaciones: 'Usar EPP', observaciones: 'Ninguna',
+          campo1: 'Voltaje', valor1: '220V', campo2: 'Potencia', valor2: '1100W',
+        })
+      })
+    })
+
+    it('un modelo no encontrado en BD_PRODUCTOS avisa y no se agrega a cambiosLocales', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_LISTO] })
+      vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
+        total_recibido: 1, total_validas: 1, total_encontrado: 0, total_no_encontrado: 1,
+        total_duplicado: 0, total_ambiguo: 0, total_invalida: 0, tiempo_procesamiento_ms: 1,
+        resultados: [{
+          posicion: 1, entrada_original: 'TAC0501', entrada_normalizada: 'TAC0501',
+          estado: 'NO_ENCONTRADO', tipo_coincidencia: null, producto: null, mensaje: null,
+        }],
+      })
+      const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await user.click(await screen.findByRole('button', { name: 'Enviar a grilla' }))
+
+      await waitFor(() => expect(alertSpy).toHaveBeenCalled())
+      expect(alertSpy.mock.calls[0][0]).toContain('TAC0501')
+      expect(getSearchWorkspace().cambiosLocales['TAC0501']).toBeUndefined()
+    })
+
+    it('el botón en bloque envía TODOS los items LISTO del lote de una vez', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [ITEM_LISTO, { ...ITEM_LISTO, codigo_ingresado: 'PMST02B', modelo_resuelto: 'PMST02B' }],
+      })
+      vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
+        total_recibido: 2, total_validas: 2, total_encontrado: 2, total_no_encontrado: 0,
+        total_duplicado: 0, total_ambiguo: 0, total_invalida: 0, tiempo_procesamiento_ms: 1,
+        resultados: [
+          { posicion: 1, entrada_original: 'TAC0501', entrada_normalizada: 'TAC0501', estado: 'ENCONTRADO_POR_MODELO', tipo_coincidencia: 'MODELO', producto: producto('TAC0501'), mensaje: null },
+          { posicion: 2, entrada_original: 'PMST02B', entrada_normalizada: 'PMST02B', estado: 'ENCONTRADO_POR_MODELO', tipo_coincidencia: 'MODELO', producto: producto('PMST02B'), mensaje: null },
+        ],
+      })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501\nPMST02B')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await user.click(await screen.findByRole('button', { name: 'Enviar los 2 Listo a grilla' }))
+
+      await waitFor(() => expect(productsApi.busquedaMasiva).toHaveBeenCalledWith(
+        { textoPegado: 'TAC0501\nPMST02B', tipo: 'modelo' },
+      ))
+      await waitFor(() => {
+        expect(getSearchWorkspace().cambiosLocales['TAC0501']).toBeTruthy()
+        expect(getSearchWorkspace().cambiosLocales['PMST02B']).toBeTruthy()
+      })
+    })
+  })
+
+  // Fase 2B.2: la plantilla se elige POR ITEM y el envío exige la autorizada.
+  describe('plantilla por item', () => {
+    beforeEach(() => {
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
+        estado_item_activo: null, ultimo_error: null,
+        coordinador_habilitado: false, coordinador_corriendo: false,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
+        cola_prompt_version_autorizada: 'v2',
+        candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
+      })
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+    })
+
+    const abrirLote = async () => {
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      return user
+    }
+
+    it('un item con plantilla vieja no ofrece "Enviar a Copilot", sino prepararlo', async () => {
+      const itemV1: TogroupBatchItem = { ...ITEM_BASE, prompt_version: 'v1' }
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemV1] })
+
+      await abrirLote()
+
+      expect(await screen.findByRole('button', { name: 'Preparar con plantilla v2' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Enviar a Copilot' })).not.toBeInTheDocument()
+    })
+
+    it('preparar con la plantilla autorizada no envía nada a Copilot', async () => {
+      const itemV1: TogroupBatchItem = { ...ITEM_BASE, prompt_version: 'v1' }
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemV1] })
+      vi.mocked(api.prepararItemConVersion).mockResolvedValue({
+        prompt: 'INICIO DE FUENTES DEL MODELO…', prompt_version: 'v2',
+        preparado_en: '2026-09-03T00:00:00', fuentes: FUENTES_BASE,
+      })
+
+      const user = await abrirLote()
+      await user.click(await screen.findByRole('button', { name: 'Preparar con plantilla v2' }))
+
+      expect(api.prepararItemConVersion).toHaveBeenCalledWith('abc', 'TAC0501', 'v2')
+      expect(api.copilotIniciarEnvio).not.toHaveBeenCalled()
+    })
+
+    it('un item que ya salió a Copilot no ofrece prepararlo ni reenviarlo', async () => {
+      const itemEnviado: TogroupBatchItem = {
+        ...ITEM_BASE, prompt_version: 'v1', estado: 'ERROR_REQUIERE_REVISION',
+        estado_copilot: 'Requiere revisión', copilot_intentos: 1, copilot_envio_registrado: true,
+        copilot_error: 'Resultado incierto tras enviar/procesar: timeout',
+      }
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemEnviado] })
+
+      await abrirLote()
+
+      expect(await screen.findByText(/no se reenvía automáticamente/)).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Preparar con plantilla v2' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Enviar a Copilot' })).not.toBeInTheDocument()
+    })
+
+    it('el panel de fuentes muestra un prefijo del hash, nunca el hash completo', async () => {
+      const hashCompleto = 'a'.repeat(64)
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+      vi.mocked(api.fuentesDeItem).mockResolvedValue({
+        fuentes: { ...FUENTES_BASE, imagen: { ...FUENTES_BASE.imagen, sha256: hashCompleto } },
+        prompt_version: 'v2', preparado_en: '2026-09-03T00:00:00',
+      })
+
+      const user = await abrirLote()
+      await user.click(await screen.findByRole('button', { name: 'Ver fuentes' }))
+
+      expect(await screen.findByText(/sha256 aaaaaaaaaaaa…/)).toBeInTheDocument()
+      expect(screen.queryByText(new RegExp(hashCompleto))).not.toBeInTheDocument()
+    })
+
+    it('el estado del bridge declara qué plantilla acepta la cola', async () => {
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+
+      renderPage()
+
+      expect(await screen.findByText(/solo plantilla v2/)).toBeInTheDocument()
+    })
+  })
+
+  // Fase 2026-09-07: indicadores de guardado/restaurar de la plantilla.
+  describe('plantilla personalizada -- guardado', () => {
+    beforeEach(() => {
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: false, navegador_abierto: false, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
+        estado_item_activo: null, ultimo_error: null,
+        coordinador_habilitado: false, coordinador_corriendo: false,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
+        cola_prompt_version_autorizada: 'custom',
+        candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
+      })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [] })
+      vi.mocked(api.plantillaPersonalizada).mockResolvedValue({
+        texto: 'plantilla guardada "modelo" "descripcion" "especificaciones"',
+        actualizado_at: '2026-09-05T10:00:00', actualizado_por: 'qa', personalizada: true,
+      })
+    })
+
+    it('el botón "Guardar plantilla" arranca deshabilitado sin cambios, y aparece "Guardado"', async () => {
+      renderPage()
+      expect(await screen.findByText('Guardado')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Guardar plantilla' })).toBeDisabled()
+      expect(screen.queryByRole('button', { name: 'Restaurar cambios no guardados' })).not.toBeInTheDocument()
+    })
+
+    it('editar habilita "Guardar plantilla" y muestra "Cambios sin guardar"', async () => {
+      renderPage()
+      const user = userEvent.setup()
+      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      await user.type(editor, ' extra')
+
+      expect(await screen.findByText('Cambios sin guardar')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Guardar plantilla' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Restaurar cambios no guardados' })).toBeInTheDocument()
+    })
+
+    it('"Restaurar cambios no guardados" vuelve al texto persistido sin llamar al backend', async () => {
+      renderPage()
+      const user = userEvent.setup()
+      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      await user.type(editor, ' extra')
+      await user.click(await screen.findByRole('button', { name: 'Restaurar cambios no guardados' }))
+
+      expect(await screen.findByText('Guardado')).toBeInTheDocument()
+      expect(editor).toHaveValue('plantilla guardada "modelo" "descripcion" "especificaciones"')
+      expect(api.guardarPlantillaPersonalizada).not.toHaveBeenCalled()
+    })
+
+    it('no permite guardar una plantilla vacía', async () => {
+      renderPage()
+      const user = userEvent.setup()
+      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      await user.clear(editor)
+
+      expect(screen.getByRole('button', { name: 'Guardar plantilla' })).toBeDisabled()
+      expect(api.guardarPlantillaPersonalizada).not.toHaveBeenCalled()
+    })
+
+    it('guardar limpia los cambios sin guardar y muestra "Error al guardar" si el backend rechaza', async () => {
+      vi.mocked(api.guardarPlantillaPersonalizada).mockRejectedValue(new Error('marcador faltante'))
+      renderPage()
+      const user = userEvent.setup()
+      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      await user.type(editor, ' extra')
+      await user.click(screen.getByRole('button', { name: 'Guardar plantilla' }))
+
+      expect(await screen.findByText('Error al guardar')).toBeInTheDocument()
+    })
+  })
+
+  // Fase 2C: visibilidad del candado interproceso en el panel de Copilot.
+  describe('panel de estado de Copilot', () => {
+    it('muestra el candado interproceso ocupado sin iniciar ninguna acción', async () => {
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: true, navegador_abierto: true, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: true, batch_id_activo: 'abc', modelo_activo: 'TAC0501',
+        estado_item_activo: 'PROCESANDO_COPILOT', ultimo_error: null,
+        coordinador_habilitado: true, coordinador_corriendo: true,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 1,
+        cola_prompt_version_autorizada: 'custom',
+        candado_interproceso_ocupado: true, candado_interproceso_proposito: 'coordinador',
+      })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [] })
+
+      renderPage()
+
+      expect(await screen.findByText(/Candado interproceso ocupado \(coordinador\)/)).toBeInTheDocument()
+      expect(api.copilotAbrirPerfil).not.toHaveBeenCalled()
+      expect(api.copilotCerrarPerfil).not.toHaveBeenCalled()
+      expect(api.copilotIniciarEnvio).not.toHaveBeenCalled()
+    })
+
+    it('el botón "Actualizar estado" solo vuelve a consultar, no dispara ninguna acción', async () => {
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
+        estado_item_activo: null, ultimo_error: null,
+        coordinador_habilitado: false, coordinador_corriendo: false,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
+        cola_prompt_version_autorizada: 'custom',
+        candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
+      })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [] })
+
+      renderPage()
+      const user = userEvent.setup()
+      expect(await screen.findByText(/Candado interproceso libre/)).toBeInTheDocument()
+      const llamadasPrevias = vi.mocked(api.copilotEstado).mock.calls.length
+
+      await user.click(await screen.findByRole('button', { name: 'Actualizar estado' }))
+
+      await waitFor(() => {
+        expect(vi.mocked(api.copilotEstado).mock.calls.length).toBeGreaterThan(llamadasPrevias)
+      })
+      expect(api.copilotAbrirPerfil).not.toHaveBeenCalled()
+      expect(api.copilotCerrarPerfil).not.toHaveBeenCalled()
+    })
+  })
+
+  // Fase 2026-09-07: ruta configurable del Excel de packings.
+  describe('ruta de Packing', () => {
+    beforeEach(() => {
+      vi.mocked(api.packingSource).mockResolvedValue({
+        ruta: 'C:/Users/Intel/Documents/TOTAL_JADEVER_UI/DESCARGA CONTENEDORES.xlsx',
+        existe: true, advertencia: null, actualizado_at: null, actualizado_por: null,
+      })
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: false, navegador_abierto: false, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
+        estado_item_activo: null, ultimo_error: null,
+        coordinador_habilitado: false, coordinador_corriendo: false,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
+        cola_prompt_version_autorizada: 'custom',
+        candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
+      })
+      vi.mocked(api.plantillaPersonalizada).mockResolvedValue({
+        texto: '"modelo" "descripcion" "especificaciones"',
+        actualizado_at: null, actualizado_por: null, personalizada: false,
+      })
+      vi.mocked(api.itemsConFuentes).mockResolvedValue([])
+    })
+
+    it('el control de ruta está oculto en modo "Lista de modelos" y aparece con "Packing"', async () => {
+      renderPage()
+      expect(screen.queryByText('Archivo de packings')).not.toBeInTheDocument()
+
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('radio', { name: 'Packing' }))
+
+      expect(await screen.findByText('Archivo de packings')).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Cambiar ruta' })).toBeInTheDocument()
+    })
+
+    it('guarda una ruta nueva y la sigue mostrando tras "Cambiar ruta" de nuevo', async () => {
+      vi.mocked(api.guardarPackingSource).mockResolvedValue({
+        ruta: 'D:/contenedores/nuevo.xlsx', existe: true,
+        advertencia: null, actualizado_at: '2026-09-07T10:00:00', actualizado_por: 'jolarte',
+      })
+      renderPage()
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('radio', { name: 'Packing' }))
+      await user.click(await screen.findByRole('button', { name: 'Cambiar ruta' }))
+      const input = screen.getByLabelText('Ruta nueva (archivo .xlsx, local o UNC)')
+      await user.clear(input)
+      await user.type(input, 'D:/contenedores/nuevo.xlsx')
+      await user.click(screen.getByRole('button', { name: 'Guardar ruta' }))
+
+      expect(api.guardarPackingSource).toHaveBeenCalledWith('D:/contenedores/nuevo.xlsx')
+      expect(await screen.findByText(/D:\/contenedores\/nuevo\.xlsx/)).toBeInTheDocument()
+    })
+
+    it('"Cancelar" conserva la ruta anterior sin llamar al backend', async () => {
+      renderPage()
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('radio', { name: 'Packing' }))
+      await user.click(await screen.findByRole('button', { name: 'Cambiar ruta' }))
+      const input = screen.getByLabelText('Ruta nueva (archivo .xlsx, local o UNC)')
+      await user.clear(input)
+      await user.type(input, 'D:/otra-ruta.xlsx')
+      await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+      expect(api.guardarPackingSource).not.toHaveBeenCalled()
+      expect(await screen.findByText('C:/Users/Intel/Documents/TOTAL_JADEVER_UI/DESCARGA CONTENEDORES.xlsx')).toBeInTheDocument()
+    })
+
+    it('una ruta inválida no reemplaza la vigente', async () => {
+      vi.mocked(api.guardarPackingSource).mockRejectedValue(new Error('No existe el archivo indicado'))
+      renderPage()
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('radio', { name: 'Packing' }))
+      await user.click(await screen.findByRole('button', { name: 'Cambiar ruta' }))
+      const input = screen.getByLabelText('Ruta nueva (archivo .xlsx, local o UNC)')
+      await user.clear(input)
+      await user.type(input, 'D:/no_existe.xlsx')
+      await user.click(screen.getByRole('button', { name: 'Guardar ruta' }))
+
+      expect(await screen.findByText('No existe el archivo indicado')).toBeInTheDocument()
+      // La ruta vigente en caché sigue siendo la original -- no se pisó con
+      // la inválida que el backend rechazó.
+      await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+      expect(await screen.findByText('C:/Users/Intel/Documents/TOTAL_JADEVER_UI/DESCARGA CONTENEDORES.xlsx')).toBeInTheDocument()
+    })
+
+    it('seleccionar Packing no dispara ningún envío a Copilot', async () => {
+      renderPage()
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('radio', { name: 'Packing' }))
+      await screen.findByText('Archivo de packings')
+
+      expect(api.copilotIniciarEnvio).not.toHaveBeenCalled()
+      expect(api.guardarPackingSource).not.toHaveBeenCalled()
+    })
+  })
+
+  // Cierre 2026-09-07: SKU de extremo a extremo, hasta la celda renderizada.
+  describe('SKU en la tabla', () => {
+    it('SKU real presente: se renderiza el valor resuelto, no el modelo, sin alterar otras columnas', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({
+        ...BASE_ESTADO,
+        estado: 'ESPERANDO_COPILOT',
+        items: [{
+          ...ITEM_BASE, codigo_ingresado: 'TG10911576', modelo_resuelto: 'TG10911576',
+          sku_ingresado: '24679', descripcion: 'AMOLADORA ANGULAR 4.5" 115MM M14 960W INDUSTRIAL',
+        }],
+      })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TG10911576')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      const filas = await screen.findAllByRole('row')
+      const fila = filas.find((f) => within(f).queryAllByText('AMOLADORA ANGULAR 4.5" 115MM M14 960W INDUSTRIAL').length > 0)
+      expect(fila).toBeTruthy()
+      const celdas = within(fila as HTMLElement).getAllByRole('cell')
+      // Orden real de columnas (TogroupPipelinePage.tsx): checkbox, Código ingresado, SKU, Modelo, Descripción, ...
+      expect(celdas[1]).toHaveTextContent('TG10911576') // Código ingresado
+      expect(celdas[2]).toHaveTextContent('24679') // SKU: el valor resuelto
+      expect(celdas[2]).not.toHaveTextContent('TG10911576') // nunca el modelo como sustituto
+      expect(celdas[2]).not.toHaveTextContent('—')
+      expect(celdas[3]).toHaveTextContent('TG10911576') // Modelo: sin alterar
+      expect(celdas[4]).toHaveTextContent('AMOLADORA ANGULAR') // Descripción: sin alterar
+    })
+
+    it('SKU nulo se muestra como "—", nunca vacío ni sustituido por el modelo', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [{ ...ITEM_BASE, codigo_ingresado: 'TAC0501', modelo_resuelto: 'TAC0501', sku_ingresado: null }],
+      })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      const filas = await screen.findAllByRole('row')
+      const fila = filas.find((f) => within(f).queryAllByText('TAC0501').length > 0)
+      const celdas = within(fila as HTMLElement).getAllByRole('cell')
+      expect(celdas[2]).toHaveTextContent('—')
+    })
+
+    it('dos filas con el mismo modelo y SKU diferentes no se cruzan (BK-GS800Y-SP-001: 28085 y 28040)', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [
+          { ...ITEM_BASE, codigo_ingresado: '28085', modelo_resuelto: 'BK-GS800Y-SP-001', sku_ingresado: '28085' },
+          { ...ITEM_BASE, codigo_ingresado: '28040', modelo_resuelto: 'BK-GS800Y-SP-001', sku_ingresado: '28040' },
+        ],
+      })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), '28085\n28040')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      const filas = await screen.findAllByRole('row')
+      const fila1 = filas.find((f) => within(f).queryAllByText('28085').length > 0)
+      const fila2 = filas.find((f) => within(f).queryAllByText('28040').length > 0)
+      expect(fila1).toBeTruthy()
+      expect(fila2).toBeTruthy()
+      const celdas1 = within(fila1 as HTMLElement).getAllByRole('cell')
+      const celdas2 = within(fila2 as HTMLElement).getAllByRole('cell')
+      expect(celdas1[2]).toHaveTextContent('28085')
+      expect(celdas2[2]).toHaveTextContent('28040')
+      expect(celdas1[3]).toHaveTextContent('BK-GS800Y-SP-001')
+      expect(celdas2[3]).toHaveTextContent('BK-GS800Y-SP-001')
+    })
+  })
+
+  // Regresión: confirma que estas dos piezas retiradas en sesiones previas
+  // (no en este cierre) siguen sin reintroducirse.
+  describe('regresión -- piezas que deben seguir ausentes', () => {
+    it('no existe "Reanudar lote existente" en la interfaz', () => {
+      renderPage()
+      expect(screen.queryByText('Reanudar lote existente')).not.toBeInTheDocument()
+    })
+
+    it('V1/V2/V3 no son seleccionables para items nuevos (ni radio, ni option, ni botón)', () => {
+      renderPage()
+      expect(screen.queryByRole('radio', { name: /v1|v2|v3/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: /v1|v2|v3/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^v1$/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^v2$/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^v3$/i })).not.toBeInTheDocument()
+    })
+  })
+})

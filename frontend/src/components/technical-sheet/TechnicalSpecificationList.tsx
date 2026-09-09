@@ -11,6 +11,7 @@ import type {
   CampoValorIssueDePareja,
   TechnicalSheetSpecItem,
 } from '../../utils/technicalSheetMapping'
+import { InlineEditableField } from './InlineEditableField'
 import './ReviewLayer.css'
 
 // Códigos idénticos a los del backend (validation_service.py) desde la fase
@@ -29,13 +30,92 @@ export function TechnicalSpecificationList({
   issues = [],
   revisionActiva = false,
   highlightNumero = null,
+  editable = false,
+  original,
+  onEditField,
+  onRestoreField,
+  onRestoreSection,
 }: {
   especificaciones: TechnicalSheetSpecItem[]
   issues?: CampoValorIssueDePareja[]
   revisionActiva?: boolean
   highlightNumero?: number | null
+  /** Modo "Editar en ficha" (sección 3/4 del encargo) -- muestra las 31
+   * parejas SIEMPRE (incluidas las vacías, para poder rellenarlas), cada una
+   * con Campo/Valor editables. Nunca activo en la vista ACTUAL (lo decide el
+   * llamador, TechnicalSheetPreview). */
+  editable?: boolean
+  original?: TechnicalSheetSpecItem[]
+  onEditField?: (logical: string, value: string) => void
+  onRestoreField?: (logical: string) => void
+  onRestoreSection?: (logicals: string[]) => void
 }) {
   const completas = especificaciones.filter((e) => e.campo.trim() !== '' && e.valor.trim() !== '')
+
+  if (editable) {
+    const originalByNumero = new Map((original ?? []).map((e) => [e.numero, e]))
+    const issueByNumero = new Map(issues.map((i) => [i.numero, i]))
+    const algunaModificada = especificaciones.some((item) => {
+      const orig = originalByNumero.get(item.numero)
+      return (orig?.campo ?? '') !== item.campo || (orig?.valor ?? '') !== item.valor
+    })
+    return (
+      <div className="ts-espec-list">
+        <div className="ts-espec-row" style={{ borderBottom: 'none', justifyContent: 'flex-end' }}>
+          {algunaModificada && onRestoreSection && (
+            <button
+              type="button"
+              className="ts-editable-section-restore"
+              onClick={() =>
+                onRestoreSection(especificaciones.flatMap((e) => [`campo${e.numero}`, `valor${e.numero}`]))
+              }
+            >
+              Restaurar sección Especificaciones
+            </button>
+          )}
+        </div>
+        {especificaciones.map((item) => {
+          const orig = originalByNumero.get(item.numero)
+          const campoDirty = orig !== undefined && orig.campo !== item.campo
+          const valorDirty = orig !== undefined && orig.valor !== item.valor
+          const issue = issueByNumero.get(item.numero)
+          return (
+            <div
+              className={`ts-espec-row ${highlightNumero === item.numero ? 'ts-espec-row--flash' : ''}`}
+              id={`ts-espec-row-${item.numero}`}
+              key={item.numero}
+            >
+              {issue && (
+                <span
+                  className={`ts-review-icon ${issue.bloqueante ? '' : 'ts-review-icon--warning'}`}
+                  role="img"
+                  aria-label={ISSUE_ARIA_LABEL[issue.codigo]}
+                >
+                  {issue.bloqueante ? '!' : '~'}
+                </span>
+              )}
+              <InlineEditableField
+                value={item.campo}
+                ariaLabel={`Campo${item.numero}`}
+                placeholder={`Campo${item.numero}`}
+                dirty={campoDirty}
+                onCommit={(v) => onEditField?.(`campo${item.numero}`, v)}
+                onRestore={() => onRestoreField?.(`campo${item.numero}`)}
+              />
+              <InlineEditableField
+                value={item.valor}
+                ariaLabel={`Valor${item.numero}`}
+                placeholder={`Valor${item.numero}`}
+                dirty={valorDirty}
+                onCommit={(v) => onEditField?.(`valor${item.numero}`, v)}
+                onRestore={() => onRestoreField?.(`valor${item.numero}`)}
+              />
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
 
   if (!revisionActiva) {
     if (completas.length === 0) {

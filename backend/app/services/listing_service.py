@@ -11,9 +11,10 @@ from typing import Optional
 
 from app.core.config import Settings
 from app.models.listing import FacetOptions, OrdenListado, PagedProductList, ProductListItem
+from app.services import pending_flags
+from app.services.avance_service import calcular_avance_propuesto
 from app.services.excel_reader import BDProductosCache, get_bd_productos_cache
 from app.services.product_service import row_to_product
-from app.services.validation_service import validar_campo_valor
 from app.utils.normalization import is_blank
 
 # ponytail: cachea los ~7,571 ProductListItem ya evaluados (incluye
@@ -35,7 +36,14 @@ def _all_items(cache: BDProductosCache) -> list[ProductListItem]:
     items: list[ProductListItem] = []
     for row in cache.rows:
         product = row_to_product(row, cache.column_map)
-        issues, _completos = validar_campo_valor(product)
+        # `calcular_avance_propuesto` ya llama por dentro a
+        # `validar_campo_valor` y devuelve sus errores bloqueantes, así que
+        # sustituye a la llamada que había aquí en vez de sumarse a ella: una
+        # sola validación por producto, igual que antes, y de paso queda
+        # disponible la comparación con el AVANCE almacenado que necesita la
+        # bandera `avance_pendiente`.
+        avance = calcular_avance_propuesto(product)
+        banderas = pending_flags.evaluar(product, avance)
         items.append(ProductListItem(
             excel_row=row.excel_row,
             modelo=str(product.modelo) if product.modelo is not None else "",
@@ -49,7 +57,8 @@ def _all_items(cache: BDProductosCache) -> list[ProductListItem]:
             avance_actual=product.avance_actual,
             vigente_actual=product.vigente_actual,
             ft_web_actual=product.ft_web_actual,
-            tiene_errores_campo_valor=any(i.bloqueante for i in issues),
+            tiene_errores_campo_valor=bool(avance.errores_bloqueantes),
+            banderas=sorted(banderas),
         ))
     _items_cache = (id(cache), items)
     return items
@@ -77,13 +86,24 @@ def listar_productos(
     page: int = 1, page_size: int = 50,
     marca: Optional[str] = None, familia: Optional[str] = None, subfamilia: Optional[str] = None,
     l_negocio: Optional[str] = None, ft_web_actual: Optional[str] = None, vigente_actual: Optional[str] = None,
-    con_errores: Optional[bool] = None, q: Optional[str] = None, q_campo: Optional[str] = None,
+    con_errores: Optional[bool] = None, pendiente: Optional[list[str]] = None,
+    q: Optional[str] = None, q_campo: Optional[str] = None,
     orden: OrdenListado = "excel_row",
 ) -> PagedProductList:
+    """`pendiente` acepta varios ids del catálogo de `pending_flags`.
+
+    Semántica (sección 12 del encargo de 2026-08-25): **OR dentro del grupo**
+    -- un producto entra si tiene AL MENOS UNA de las banderas pedidas -- y
+    **AND entre grupos distintos**: `marca=TILER&pendiente=medidas` devuelve
+    los TILER a los que además les faltan medidas.
+    """
     cache = get_bd_productos_cache(settings)
     items: list[ProductListItem] = []
+    pedidas = set(pendiente or ())
 
     for item in _all_items(cache):
+        if pedidas and pedidas.isdisjoint(item.banderas):
+            continue
         if marca and (item.marca or "").strip().upper() != marca.strip().upper():
             continue
         if familia and (item.familia or "").strip().upper() != familia.strip().upper():

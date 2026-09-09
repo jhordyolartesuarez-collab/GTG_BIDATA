@@ -260,32 +260,6 @@
   gap: 10pt;
 }
 
-/* Pantallas muy angostas donde el documento se renderiza a tamaño natural
-   (fuera del envoltorio de zoom de TechnicalSheetPreview, que ya ajusta por
-   `transform: scale()`): las dos columnas se apilan en el ORDEN del DOM
-   -- descripción, SKU, MODELO, ESPECIFICACIONES y después la imagen -- así
-   nunca hay superposición ni desplazamiento horizontal. */
-@media (max-width: 480px) {
-  .ts-body {
-    flex-direction: column;
-  }
-
-  .ts-col-left,
-  .ts-col-right {
-    width: 100%;
-    flex: 0 0 auto;
-  }
-
-  .ts-image-frame {
-    width: 100%;
-    max-width: var(--ts-image-size);
-    height: auto;
-    aspect-ratio: 1 / 1;
-    margin-left: auto;
-    margin-right: auto;
-  }
-}
-
 @media print {
   /* Se imprime SOLO el documento reproducido: la ficha es un entregable
      comercial, nunca lleva la interfaz de GTG.BIDATA alrededor. */

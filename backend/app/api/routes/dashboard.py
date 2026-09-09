@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, Query
 
@@ -26,6 +26,33 @@ def complete(
     y el recálculo ocurre en segundo plano. `refresh=true` fuerza el cálculo
     síncrono, para el botón Reintentar."""
     return success_response(dashboard_service.calcular_completo_swr(settings, force_reload=refresh))
+
+
+@router.get("/filtros")
+def filtros():
+    """Catálogo de filtros de pendientes: id, etiqueta, definición y severidad.
+
+    El backend es la fuente de verdad de la regla; la interfaz pinta los chips
+    y los tooltips desde aquí en vez de escribir su propia lista, que es lo que
+    permitiría que una etiqueta describiera algo distinto de lo que el filtro
+    hace de verdad."""
+    return success_response(dashboard_service.catalogo_filtros())
+
+
+@router.get("/pendientes")
+def pendientes(
+    agrupacion: Literal["marca", "familia", "subfamilia", "linea"] = Query(
+        "marca", description="Cómo agrupar los pendientes."
+    ),
+    settings: Settings = Depends(get_settings),
+):
+    """Todos los pendientes (no solo Campo/Valor) agrupados por marca,
+    familia, subfamilia o línea de negocio.
+
+    Deriva de la misma pasada canónica cacheada que `/complete`: no recorre
+    productos ni abre el Excel, y sus conteos son los mismos números que las
+    tarjetas del dashboard y que el total del listado al aplicar ese filtro."""
+    return success_response(dashboard_service.pendientes_por_agrupacion(settings, agrupacion))
 
 
 @router.get("/campo-valor-detalle")

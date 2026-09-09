@@ -108,3 +108,105 @@ Igual que el backend: nada en este frontend puede activar `WRITE_ENABLED`/`ALLOW
 - Capa de revisión de errores Campo/Valor exactos dentro de la ficha técnica propuesta -- ver `../docs/TECHNICAL_SHEET_ERROR_REVIEW.md`.
 - Glassmorphism moderado en login/AppShell (`--glass-*`, `.glass-surface`, `src/styles/index.css`) -- ver `../docs/GTG_BIDATA_VISUAL_SYSTEM.md`.
 - Nuevo `e2e/workspace.spec.ts`; `e2e/technical-sheet-preview.spec.ts` ampliado.
+
+## Migración de columnas calculadas (2026-08-24)
+
+- `features/global-migration/GlobalMigrationPage.tsx` —
+  `/administracion/migracion-columnas-calculadas`. Auditar → ver resumen y la
+  **naturaleza** de cada diferencia → filtrar (coinciden / cambiarán /
+  bloqueados / no están en ZK / errores Campo/Valor / ya migrados /
+  advertencias) → buscar por Modelo, SKU o fila → ver el antes y el después de
+  CJ, CK y CL por producto → generar la copia para validar.
+- `api/globalMigration.ts` — cliente de `/api/admin/global-migration/*`.
+
+Decisiones de la pantalla:
+
+- **No hay tabla de 90 columnas.** Una tarjeta por producto con «Ver detalle»:
+  a 390 px una tabla así sería ilegible y en escritorio tampoco aporta — lo que
+  importa son las tres columnas calculadas, antes y después.
+- Un AVANCE vacío se dice explícitamente («*(vacío — sin pendientes)*»). Dejar
+  el hueco en blanco se lee como «no se calculó», y vacío es el resultado
+  correcto de 4.822 productos.
+- Cada estado lleva **ícono + texto**, nunca solo color.
+- La pantalla declara «Producción no ha sido modificada» y, al terminar,
+  «Copia lista para validación manual» con los pasos para revisarla en Excel.
+- **No existe botón productivo.** Una prueba de Vitest y otra de Playwright
+  comprueban que ningún botón coincida con *migrar producción*, *reemplazar*,
+  *aplicar en producción*, *confirmar migración*, *commit* ni *forzar*.
+- Nunca se muestran rutas del servidor ni hashes completos; hay pruebas que
+  barren el DOM buscando `\\192.168…` y cadenas de 64 hex.
+
+## Centro de conciliación (2026-08-24)
+
+- `features/reconciliation/ReconciliationPage.tsx` — Centro
+  (`/administracion/conciliacion`) y asistente de cinco pasos
+  (`/administracion/conciliacion/:operationId`): Operación → Archivos →
+  Comparación → Conclusión → Conciliación.
+- `components/layout/ReconciliationBanner.tsx` — aviso global de bloqueo.
+  Informa, no bloquea la navegación; comparte `queryKey` con el Centro, así
+  que desaparece solo al resolver.
+- `api/reconciliation.ts` — cliente de `/api/admin/reconciliation/*` y del
+  botón **Comprobar nuevamente**.
+
+`OperationDetailPage` se reescribió (sección 17 del encargo): encabezado
+humano, **qué NO ocurrió**, reemplazo/rollback como *Sí/No/Indeterminado*, y
+el detalle técnico plegado. El campo `errores` del backend —que trae rutas del
+servidor y mensajes del sistema operativo— **ya no se renderiza**; la
+traducción viene del backend en `diagnostico` para que exista una sola tabla
+de mensajes.
+
+Diseño móvil (390 × 844): una sección por pantalla, botones de ≥44 px, barra
+de acciones fija al pie, tarjetas en vez de tablas anchas, sin scroll
+horizontal. Estados con **icono y texto**, nunca solo color. Foco devuelto al
+encabezado al cambiar de paso y `aria-live` durante el diagnóstico.
+
+Nunca se muestran rutas UNC, hashes completos por defecto, tokens ni trazas de
+Python — hay pruebas Vitest y Playwright que lo verifican.
+
+## Detalle de producto en Actualizar DATA (2026-08-27)
+
+`features/actualizar-data/DetalleProductoPlan.tsx`: abre un producto del plan y
+muestra, campo por campo, el valor **Actual** y el **Propuesto** con su
+clasificación, con navegación **Anterior/Siguiente** por los productos de la
+página e inclusión/exclusión desde el propio detalle.
+
+Deliberadamente **no** es una tabla de 90 columnas: sólo aparecen las celdas que
+el modo propone tocar, apiladas, de modo que en 390 px se lee sin desplazamiento
+horizontal.
+
+Los valores invisibles van rotulados —`(vacío)`, `(espacio)` y
+`(sin dato en ZK)` son tres cosas distintas—, misma convención que
+`ComparacionTabla`.
+
+## Edición en ficha, comparador de imagen y acciones de grilla (2026-08-29)
+
+- **"Editar en ficha"**: `TechnicalSheetPreview`/`TechnicalSheetDocument`
+  ganaron un modo de edición directa (apagado por defecto, solo PROPUESTA).
+  Ver `../docs/TECHNICAL_SHEET_INLINE_EDITING.md`.
+- **`components/images/ImageBackgroundComparator.tsx`**: revisión visual del
+  fondo de una imagen (Original/Procesada, fondo claro/cuadriculado,
+  Aprobar/Rechazar/Regenerar/Usar original), integrado en `ProductEditPage`.
+  Ver `../docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md`.
+- **`components/export/ProductResultActions.tsx`**: envuelve `ExportPanel`
+  con "Editar resultados en grilla", ahora también en `SearchPage`
+  (búsqueda masiva). `EditGridPage` acepta `?origen=workspace`. Ver
+  `../docs/GRID_EXPORT_ACTIONS.md`.
+
+El índice del detalle es **posicional sobre la página actual**, así que cambiar
+de modo, de filtro o de página lo cierra: mantenerlo abierto mostraría un
+producto distinto del que se eligió.
+
+## Sistema de movimiento y fluidez visual (2026-08-31)
+
+Tokens y clases reutilizables en `src/styles/index.css` (duraciones
+120–320ms, curvas de easing, `card-surface`/`interactive-card`,
+`page-enter`/`section-enter`/`modal-enter`/`drawer-enter`/`dropdown-enter`,
+`stagger-in`, `skeleton-loading`, `success/warning/error-feedback`,
+`button-loading`, `focus-ring`) -- CSS nativo, sin dependencia nueva, sobre
+los mismos tokens `--glass-*` de la identidad visual existente. Hook
+compartido `src/hooks/useFocusTrap.ts` (foco atrapado, Escape, restauración)
+usado por `TechnicalSheetPreview`, el drawer móvil de `AppShell` y
+`ColumnSelectorPanel`. AG Grid y la ficha técnica comercial quedan
+explícitamente fuera del blur/transform/animation del contenedor -- ver
+`../docs/GTG_BIDATA_MOTION_SYSTEM.md` para el detalle completo y las
+exclusiones deliberadas.

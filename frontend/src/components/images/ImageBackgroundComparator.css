@@ -1,0 +1,29 @@
+/* Marcos del comparador de imagen (sección 7 del encargo). El fondo
+   "cuadriculado" reutiliza el mismo patrón visual que .ts-image-frame en
+   TechnicalSheetDocument.css (transparencia clásica de editor de imágenes)
+   -- aquí es SOLO para comprobar visualmente si un derivado tiene
+   transparencia real, nunca decide nada por sí solo. */
+
+.img-comparator-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.img-comparator-frame img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.img-comparator-frame--claro {
+  background: #ffffff;
+}
+
+.img-comparator-frame--oscuro {
+  background: repeating-conic-gradient(#3a3a3a 0% 25%, #1e1e1e 0% 50%) 50% / 16px 16px;
+}

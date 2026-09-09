@@ -10,7 +10,7 @@ set "PORT=8000"
 set "PYEXE=%ROOT%\backend\.venv\Scripts\python.exe"
 set "HELPER=%ROOT%\scripts\tailscale_remote_helper.py"
 set "PID_FILE=%ROOT%\logs\backend_remote.pid"
-set "LOG_FILE=%ROOT%\logs\backend_remote.log"
+set "LOG_FILE=%ROOT%\logs\backend_remote_v2.log"
 
 echo === GTG.BIDATA - estado de PRUEBA REMOTA ===
 echo.

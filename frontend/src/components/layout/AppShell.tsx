@@ -1,9 +1,12 @@
-import { useState, type ReactNode } from 'react'
-import { NavLink } from 'react-router-dom'
+import { useRef, useState, type ReactNode } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../features/auth/AuthContext'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { NAV_ITEMS } from './navItems'
 import { InstallPwaButton } from '../pwa/InstallPwaButton'
+import { NotificationBell } from './NotificationBell'
+import { ReconciliationBanner } from './ReconciliationBanner'
 import { Logo } from '../brand/Logo'
 import * as statusApi from '../../api/status'
 
@@ -34,10 +37,10 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
           end={item.to === '/'}
           onClick={onNavigate}
           className={({ isActive }) =>
-            `flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-colors ${
+            `flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-all ${
               isActive
                 ? 'bg-[var(--color-info-bg)] text-[var(--color-info)]'
-                : 'text-[var(--color-text)] hover:bg-[var(--color-neutral-bg)]'
+                : 'text-[var(--color-text)] hover:translate-x-0.5 hover:bg-[var(--color-neutral-bg)] motion-reduce:hover:translate-x-0'
             }`
           }
         >
@@ -49,8 +52,49 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
+/** Componente propio (no JSX inline en AppShell) para que useFocusTrap se
+ * monte/desmonte junto con el drawer -- un hook con dependencias vacías solo
+ * corre en el montaje de quien lo llama, así que necesita ser un componente
+ * que en sí mismo aparece y desaparece del árbol. */
+function MobileDrawer({ onClose }: { onClose: () => void }) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(panelRef, onClose)
+  return (
+    <div className="fixed inset-0 z-30 md:hidden">
+      <button
+        type="button"
+        aria-label="Descartar panel de navegación"
+        className="overlay-enter absolute inset-0 bg-black/40"
+        onClick={onClose}
+      />
+      {/* Superficie opaca, no glass-surface: es un panel a toda la altura de
+          la pantalla en móvil -- desenfocar esa área completa es el costo
+          que la sección RESPONSIVE del encargo pide evitar. */}
+      <div
+        ref={panelRef}
+        className="drawer-enter absolute left-0 top-0 h-full w-72 border-r border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menú de navegación"
+      >
+        <div className="flex h-14 items-center justify-between border-b border-[var(--color-border)] px-4">
+          <span className="flex items-center gap-2 font-editorial font-semibold">
+            <Logo size={22} />
+            Menú
+          </span>
+          <button type="button" aria-label="Cerrar menú" className="text-xl" onClick={onClose}>
+            ×
+          </button>
+        </div>
+        <NavList onNavigate={onClose} />
+      </div>
+    </div>
+  )
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
+  const location = useLocation()
   const [drawerOpen, setDrawerOpen] = useState(false)
   const banner = useWriteModeBanner()
   const bannerToneClass =
@@ -83,6 +127,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <div className="flex items-center gap-3">
+          <NotificationBell />
           <InstallPwaButton />
           {user && (
             <span className="hidden text-sm text-[var(--color-text-muted)] sm:inline">{user.username}</span>
@@ -101,6 +146,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         {banner.text}
       </p>
 
+      <ReconciliationBanner />
+
       <div className="flex flex-1">
         <aside className="glass-surface sticky top-14 hidden h-[calc(100vh-3.5rem)] w-64 shrink-0 flex-col md:flex">
           <div className="flex-1 overflow-y-auto">
@@ -113,41 +160,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           </p>
         </aside>
 
-        {drawerOpen && (
-          <div className="fixed inset-0 z-30 md:hidden">
-            <button
-              type="button"
-              aria-label="Descartar panel de navegación"
-              className="absolute inset-0 bg-black/40"
-              onClick={() => setDrawerOpen(false)}
-            />
-            <div
-              className="glass-surface absolute left-0 top-0 h-full w-72 shadow-xl"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Menú de navegación"
-            >
-              <div className="flex h-14 items-center justify-between border-b border-[var(--color-border)] px-4">
-                <span className="flex items-center gap-2 font-editorial font-semibold">
-                  <Logo size={22} />
-                  Menú
-                </span>
-                <button
-                  type="button"
-                  aria-label="Cerrar menú"
-                  className="text-xl"
-                  onClick={() => setDrawerOpen(false)}
-                >
-                  ×
-                </button>
-              </div>
-              <NavList onNavigate={() => setDrawerOpen(false)} />
-            </div>
-          </div>
-        )}
+        {drawerOpen && <MobileDrawer onClose={() => setDrawerOpen(false)} />}
 
         <main id="contenido" className="min-w-0 flex-1 p-4 sm:p-6">
-          {children}
+          <div key={location.pathname} className="page-enter">
+            {children}
+          </div>
         </main>
       </div>
     </div>

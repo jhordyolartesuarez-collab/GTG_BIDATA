@@ -27,7 +27,11 @@ test('el historial muestra la operación de dry-run recién ejecutada y su detal
   await expect(primeraFila).toContainText('Sí') // columna Dry-run
 
   await primeraFila.getByRole('link', { name: 'Ver detalle' }).click()
-  await expect(page.getByRole('heading', { name: /Operación/ })).toBeVisible()
-  await expect(page.getByText('Transiciones')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /[Oo]peración/ })).toBeVisible()
+
+  // Desde la fase de conciliación (2026-08-24) las transiciones viven dentro
+  // del panel técnico plegable: la pantalla empieza por el resumen humano
+  // (sección 17 del encargo) y el detalle técnico solo aparece si se pide.
+  await page.getByRole('group').filter({ hasText: 'Ver información técnica' }).click()
   await expect(page.getByText('PREVIEW_CREATED')).toBeVisible()
 })

@@ -81,6 +81,46 @@ export function useRangeSelection(colIds: string[], rowCount: number) {
     setFocus(cell ?? null)
   }, [])
 
+  /** Todas las filas MOSTRADAS por todas las columnas visibles.
+   *
+   * `filasMostradas` lo pasa quien llama porque con un filtro activo no
+   * coincide con `rowCount`: los índices del rango son posiciones en la lista
+   * mostrada, así que seleccionar más allá señalaría filas que no existen en
+   * pantalla. Nunca selecciona filas ocultas por el filtro -- borrar algo que
+   * no se ve no debe ser posible por accidente. */
+  const selectAll = useCallback(
+    (filasMostradas: number) => {
+      if (filasMostradas <= 0 || colIds.length === 0) return
+      setAnchor({ rowIndex: 0, colId: colIds[0] })
+      setFocus({ rowIndex: filasMostradas - 1, colId: colIds[colIds.length - 1] })
+    },
+    [colIds],
+  )
+
+  const selectColumn = useCallback(
+    (colId: string, filasMostradas: number) => {
+      if (filasMostradas <= 0 || colIndex(colId) < 0) return
+      setAnchor({ rowIndex: 0, colId })
+      setFocus({ rowIndex: filasMostradas - 1, colId })
+    },
+    [colIndex],
+  )
+
+  const selectRow = useCallback(
+    (rowIndex: number) => {
+      if (colIds.length === 0) return
+      setAnchor({ rowIndex, colId: colIds[0] })
+      setFocus({ rowIndex, colId: colIds[colIds.length - 1] })
+    },
+    [colIds],
+  )
+
+  /** Celdas del rango. 0 si no hay selección. */
+  const cellCount = useMemo(() => {
+    if (!range) return 0
+    return (range.endRow - range.startRow + 1) * (range.endCol - range.startCol + 1)
+  }, [range])
+
   const isInRange = useCallback(
     (rowIndex: number, colId: string) => {
       if (!range) return false
@@ -98,11 +138,15 @@ export function useRangeSelection(colIds: string[], rowCount: number) {
     range,
     isMultiCell,
     isInRange,
+    cellCount,
     beginDrag,
     dragOver,
     endDrag,
     extendWithKeyboard,
     clearSelection,
+    selectAll,
+    selectColumn,
+    selectRow,
     focusCell: focus,
   }
 }

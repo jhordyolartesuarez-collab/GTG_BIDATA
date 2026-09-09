@@ -1,0 +1,175 @@
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
+import * as notificationsApi from '../../api/notifications'
+import type { Notification, NotificationList } from '../../api/notifications'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { StatusBadge } from '../common/StatusBadge'
+
+function fecha(valor: string): string {
+  const d = new Date(valor)
+  return Number.isNaN(d.getTime()) ? valor : d.toLocaleString('es')
+}
+
+/** base64url (formato de `settings.VAPID_PUBLIC_KEY`) -> Uint8Array, el
+ * formato que exige `PushManager.subscribe({ applicationServerKey })`. */
+function base64UrlToUint8Array(base64Url: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64Url.length % 4)) % 4)
+  const base64 = (base64Url + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const raw = window.atob(base64)
+  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)))
+}
+
+const PUSH_SOPORTADO =
+  typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window
+
+/** Campana de notificaciones (fase 2026-09-04): sondeo in-app (mismo
+ * intervalo discreto que `DevicesPage`) + activación opcional de push real
+ * para cuando el navegador está cerrado. Un solo tap activa el permiso --
+ * nunca se pide `Notification.requestPermission()` sin que el usuario lo
+ * pida explícitamente. */
+export function NotificationBell() {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [abierto, setAbierto] = useState(false)
+  const [pushActivo, setPushActivo] = useState<boolean | null>(null)
+
+  const query = useQuery({
+    queryKey: ['notifications'],
+    queryFn: ({ signal }) => notificationsApi.listarNotificaciones(signal),
+    refetchInterval: 15_000,
+  })
+
+  useEffect(() => {
+    if (!PUSH_SOPORTADO) return
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => setPushActivo(!!sub))
+      .catch(() => setPushActivo(false))
+  }, [])
+
+  const marcarLeida = useMutation({
+    mutationFn: notificationsApi.marcarLeida,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  })
+
+  const activarPush = useMutation({
+    mutationFn: async () => {
+      const permiso = await Notification.requestPermission()
+      if (permiso !== 'granted') throw new Error('Permiso de notificaciones denegado.')
+      const registration = await navigator.serviceWorker.ready
+      const { public_key } = await notificationsApi.obtenerClavePublicaVapid()
+      const subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: base64UrlToUint8Array(public_key) as BufferSource,
+      })
+      await notificationsApi.guardarSuscripcionPush(subscription.toJSON())
+    },
+    onSuccess: () => setPushActivo(true),
+  })
+
+  if (query.isLoading || query.isError) return null
+
+  const datos = query.data!
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setAbierto((v) => !v)}
+        aria-label="Notificaciones"
+        aria-expanded={abierto}
+        className="relative rounded-md p-2 text-lg hover:bg-[var(--color-neutral-bg)]"
+      >
+        🔔
+        {datos.no_leidas > 0 && (
+          <span className="absolute -right-0.5 -top-0.5">
+            <StatusBadge label={String(datos.no_leidas)} tone="warning" />
+          </span>
+        )}
+      </button>
+
+      {abierto && (
+        <NotificationPanel
+          datos={datos}
+          pushActivo={pushActivo}
+          activarPush={activarPush}
+          onClose={() => setAbierto(false)}
+          onAbrirNotificacion={(id, enlace) => {
+            marcarLeida.mutate(id)
+            setAbierto(false)
+            if (enlace) navigate(enlace)
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function NotificationPanel({
+  datos,
+  pushActivo,
+  activarPush,
+  onClose,
+  onAbrirNotificacion,
+}: {
+  datos: NotificationList
+  pushActivo: boolean | null
+  activarPush: UseMutationResult<void, Error, void>
+  onClose: () => void
+  onAbrirNotificacion: (id: string, enlace: string | null) => void
+}) {
+  const panelRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(panelRef, onClose)
+
+  return (
+    <div
+      role="dialog"
+      aria-label="Notificaciones"
+      ref={panelRef}
+      className="dropdown-enter absolute right-0 top-full z-30 mt-1 max-h-[28rem] w-80 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-xl"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-semibold">Notificaciones</h3>
+        <button type="button" onClick={onClose} aria-label="Cerrar notificaciones" className="text-lg">
+          ×
+        </button>
+      </div>
+
+      {PUSH_SOPORTADO && pushActivo === false && (
+        <button
+          type="button"
+          onClick={() => activarPush.mutate()}
+          disabled={activarPush.isPending}
+          className="button-loading mt-2 w-full rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs font-medium hover:bg-[var(--color-neutral-bg)]"
+        >
+          {activarPush.isPending ? 'Activando…' : 'Activar notificaciones en este dispositivo'}
+        </button>
+      )}
+      {activarPush.isError && (
+        <p className="mt-1 text-xs text-[var(--color-danger)]">{activarPush.error?.message}</p>
+      )}
+
+      {datos.notificaciones.length === 0 ? (
+        <p className="mt-3 text-sm text-[var(--color-text-muted)]">Sin notificaciones.</p>
+      ) : (
+        <ul className="mt-2 space-y-1">
+          {datos.notificaciones.map((n: Notification) => (
+            <li key={n.id}>
+              <button
+                type="button"
+                onClick={() => onAbrirNotificacion(n.id, n.enlace)}
+                className={`w-full rounded-md p-2 text-left text-sm hover:bg-[var(--color-neutral-bg)] ${
+                  n.leido_at ? 'text-[var(--color-text-muted)]' : 'font-medium'
+                }`}
+              >
+                <span className="block">{n.mensaje}</span>
+                <span className="block text-xs text-[var(--color-text-muted)]">{fecha(n.creado_at)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

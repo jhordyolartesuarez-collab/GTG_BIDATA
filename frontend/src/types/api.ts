@@ -70,6 +70,38 @@ export interface Product {
 export type TipoBusqueda = 'modelo' | 'sku' | 'auto'
 export type TipoCoincidencia = 'MODELO' | 'SKU' | 'MODELO_Y_SKU'
 
+// ALTA DESDE ZK: espejo de backend/app/models/add_from_zk.py -- ver
+// backend/app/services/add_from_zk_service.py para las reglas de cada caso.
+export type ClasificacionIdentidadZK =
+  | 'EXISTE_EN_BD'
+  | 'SOLO_EN_ZK_COINCIDENCIA_UNICA'
+  | 'NO_EXISTE_EN_BD_NI_ZK'
+  | 'MODELO_AMBIGUO_EN_ZK'
+  | 'SKU_AMBIGUO_EN_ZK'
+  | 'MODELO_Y_SKU_APUNTAN_A_REGISTROS_DISTINTOS'
+  | 'IDENTIDAD_INCOMPLETA'
+  | 'ZK_NO_DISPONIBLE'
+
+export interface ZKCandidatoIdentidad {
+  sku: string | null
+  descripcion: string | null
+}
+
+export interface ZKIdentidadResultado {
+  clasificacion: ClasificacionIdentidadZK
+  mensaje: string
+  /** Los 9 campos confiables de ZK (modelo, sku, descripcion, marca,
+   * codigo_familia, familia, codigo_subfamilia, subfamilia, lnegocio, orden),
+   * solo presentes cuando `clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA'`. */
+  datos: Record<string, string | null> | null
+  total_coincidencias: number | null
+  /** Presente solo cuando `clasificacion === 'MODELO_AMBIGUO_EN_ZK'` y cada
+   * fila duplicada tiene su propio SKU distinguible: una entrada por
+   * coincidencia para ofrecer un selector -- elegir una repite la búsqueda
+   * por ese SKU, que el backend resuelve a su fila exacta. */
+  candidatos?: ZKCandidatoIdentidad[] | null
+}
+
 export interface SingleSearchResult {
   encontrado: boolean
   producto: Product | null
@@ -96,6 +128,9 @@ export interface BulkSearchItemResult {
   tipo_coincidencia: TipoCoincidencia | null
   producto: Product | null
   mensaje: string | null
+  /** Solo presente cuando `estado === 'NO_ENCONTRADO'`: distingue "no existe
+   * en ningún lado" de "existe solo en ZK, se puede crear desde ahí". */
+  zk?: ZKIdentidadResultado | null
 }
 
 export interface BulkSearchResponse {
@@ -124,6 +159,35 @@ export interface ProductListItem {
   vigente_actual: string | null
   ft_web_actual: string | null
   tiene_errores_campo_valor: boolean
+  /** Ids del catálogo de pendientes que cumple este producto (ver
+   * GET /api/dashboard/filtros). La regla vive en el backend; aquí solo se
+   * muestran. */
+  banderas: string[]
+}
+
+/** Una entrada del catálogo de filtros de pendientes. `tooltip` es la
+ * definición oficial de la regla: se muestra tal cual, nunca se reescribe. */
+export interface PendingFilterDef {
+  id: string
+  etiqueta: string
+  tooltip: string
+  severidad: 'error' | 'advertencia' | 'estado'
+  /** Dónde le toca salir: 'seccion' (Pendientes por sección), 'campo_valor'
+   * (ya tiene su desglose propio) o 'estado' (ya tiene su tarjeta). */
+  grupo: 'seccion' | 'campo_valor' | 'estado'
+  alias_de: string | null
+}
+
+export interface GroupPending {
+  nombre: string
+  total: number
+  pendientes: Record<string, number>
+}
+
+export interface PendingByGroup {
+  agrupacion: string
+  grupos: GroupPending[]
+  metadata: DashboardMetadata
 }
 
 export interface PagedProductList {
@@ -167,6 +231,10 @@ export interface DashboardSummary {
   pendientes_medidas: number
   pendientes_peso: number
   pendientes_empaque: number
+  /** Catálogo COMPLETO de banderas (id -> productos que la cumplen), el mismo
+   * que filtra el listado. Los siete campos de arriba son una copia de estas
+   * mismas cifras, no un segundo cálculo. */
+  pendientes: Record<string, number>
 }
 
 export interface GroupBreakdown {
@@ -328,6 +396,13 @@ export type OperationStatus =
   | 'COMPLETED'
   | 'ROLLED_BACK'
   | 'FAILED'
+  | 'FILE_IN_USE'
+  | 'MAINTENANCE_LOCK'
+  | 'MAINTENANCE_RELEASED'
+  | 'BLOCKED_FOR_MAINTENANCE'
+  | 'UNCERTAIN_REQUIRES_RECONCILIATION'
+  | 'BLOCKED_PENDING_RECONCILIATION'
+  | 'RECONCILED'
 
 export interface StateTransition {
   estado: OperationStatus
@@ -405,12 +480,30 @@ export interface ProductChangeEntry {
   timestamp: string
 }
 
+export interface OperationDiagnostic {
+  codigo: string
+  titulo: string
+  mensaje: string
+  que_no_ocurrio: string
+  severidad: 'INFO' | 'WARNING' | 'ERROR' | 'CRITICAL'
+  recuperable: boolean
+  reintento_permitido: boolean
+  requiere_conciliacion: boolean
+  accion_recomendada: string
+  fuente_pudo_cambiar: boolean
+  pasos: string[]
+  referencia_soporte: string
+}
+
 export interface OperationDetail {
   operacion: OperationSummary
   eventos: OperationEvent[]
   cambios: ProductChangeEntry[]
+  /** Mensajes técnicos crudos: incluyen rutas del servidor y textos de
+   * excepción. NO se renderizan en la interfaz -- usar `diagnostico`. */
   errores: string[]
   advertencias: string[]
+  diagnostico: OperationDiagnostic | null
 }
 
 export interface SourceStatus {
@@ -451,4 +544,708 @@ export interface TechnicalStatus {
   locks_activos: number
   ultima_operacion: string | null
   ultima_operacion_estado: string | null
+}
+
+// --- Centro de conciliación administrativa (fase 2026-08-24) --------------
+// Espejo de app/models/reconciliation.py. Ningún campo de estos tipos
+// contiene una ruta del servidor: el archivo viaja como `alias` (su nombre) y
+// los hashes vienen recortados a 12 caracteres desde el backend.
+
+export type Classification =
+  | 'APPLIED_AND_VERIFIED'
+  | 'NOT_APPLIED_SOURCE_INTACT'
+  | 'ROLLBACK_VERIFIED'
+  | 'APPLIED_WITH_POST_ERROR'
+  | 'INDETERMINATE'
+
+export type ResolutionAction =
+  | 'CERRAR_COMO_NO_APLICADA'
+  | 'CONCILIAR_COMO_APLICADA'
+  | 'CONFIRMAR_ROLLBACK'
+  | 'MANTENER_BLOQUEADA'
+
+export type TriState = 'SI' | 'NO' | 'INDETERMINADO'
+
+export interface FileEvidence {
+  alias: string
+  disponible: boolean
+  hash_corto: string | null
+  tamano_bytes: number | null
+  fecha_modificacion: string | null
+  paquete_valido: boolean | null
+  estado_disponibilidad: string | null
+  nota: string | null
+}
+
+export interface CellComparison {
+  modelo: string | null
+  sku: string | null
+  fila: number | null
+  columna: string | null
+  encabezado: string | null
+  valor_anterior: string | null
+  valor_esperado: string | null
+  valor_encontrado: string | null
+  resultado: 'APLICADA' | 'NO_APLICADA' | 'DIVERGENTE' | 'NO_VERIFICABLE'
+}
+
+export interface DiagnosisEvidence {
+  source_matches_before: boolean | null
+  source_matches_expected_after: boolean | null
+  source_matches_backup: boolean | null
+  source_matches_temp: boolean | null
+  expected_cells_match: boolean | null
+  unexpected_cells_found: boolean | null
+  package_valid: boolean | null
+  backup_valid: boolean | null
+  temp_valid: boolean | null
+  source_accessible: boolean
+  source_locked: boolean
+  source_modified_by_third_party: boolean | null
+  evidence_complete: boolean
+}
+
+export interface ReconciliationDiagnosis {
+  operation_id: string
+  operation_id_corto: string
+  referencia_soporte: string
+  batch_id: string | null
+  preview_id: string | null
+  usuario: string | null
+  modo: string | null
+  inicio: string | null
+  fin: string | null
+  estado_actual: string
+  ultima_transicion: string | null
+  transiciones: { estado: string; timestamp: string }[]
+  archivo_alias: string
+  reemplazo_registrado: TriState
+  rollback_registrado: TriState
+  fuente: FileEvidence
+  respaldo: FileEvidence | null
+  temporal: FileEvidence | null
+  evidencia_preservada: FileEvidence | null
+  zk: FileEvidence | null
+  celdas: CellComparison[]
+  celdas_esperadas: number
+  celdas_aplicadas: number
+  celdas_no_aplicadas: number
+  celdas_divergentes: number
+  clasificacion: Classification
+  confidence_level: 'ALTA' | 'MEDIA' | 'BAJA'
+  evidencia: DiagnosisEvidence
+  explicacion: string
+  riesgos: string[]
+  recommended_action: ResolutionAction
+  blocking_reasons: string[]
+  evidence_summary: string[]
+  ya_conciliada: boolean
+  diagnosticado_en: string
+}
+
+export interface PendingOperationCard {
+  operation_id: string
+  operation_id_corto: string
+  fecha: string | null
+  usuario: string | null
+  modo: string | null
+  estado: string
+  ultima_transicion: string | null
+  archivo_alias: string
+  reemplazo_registrado: TriState
+  rollback_registrado: TriState
+  respaldo_disponible: boolean
+  temporal_disponible: boolean
+  celdas_previstas: number
+  es_bloqueante: boolean
+  ya_conciliada: boolean
+}
+
+export interface PendingOperationsResponse {
+  pendientes: PendingOperationCard[]
+  conciliadas_recientes: PendingOperationCard[]
+  bloqueo_activo: boolean
+  operacion_bloqueante: string | null
+  archivo_alias: string
+  /** Bloqueo de MANTENIMIENTO, independiente del de reconciliación. */
+  mantenimiento_activo: boolean
+  mantenimiento_mensaje: string | null
+}
+
+export interface ReauthResponse {
+  token: string
+  expira_en_segundos: number
+  operation_id: string
+}
+
+export interface ResolveResponse {
+  reconciliation_id: string
+  operation_id: string
+  clasificacion_final: Classification
+  accion: ResolutionAction
+  bloqueo_liberado: boolean
+  preview_invalidado: boolean
+  requiere_nueva_auditoria: boolean
+  mensaje: string
+}
+
+export interface AvailabilityResponse {
+  disponible: boolean
+  estado: string
+  archivo_alias: string
+  codigo_error: string | null
+  titulo: string | null
+  mensaje: string | null
+  que_no_ocurrio: string | null
+  accion_recomendada: string | null
+  pasos: string[]
+  reconciliacion_requerida: boolean
+  fuente_sin_cambios: boolean | null
+  preview_vigente: boolean | null
+  bloqueo_pendiente: boolean
+}
+
+// --------------------------------------------------------------------------
+// Migración global de columnas calculadas CJ/CK/CL (fase 2026-08-24)
+// --------------------------------------------------------------------------
+
+/** Estado de una operación GLOBAL_CALCULATED_COLUMNS_MIGRATION. En esta fase
+ * el backend no expone ningún camino hacia READY_TO_COMMIT/REPLACED/COMPLETED:
+ * se declaran aquí solo para poder mostrarlos si un historial antiguo los
+ * trajera, nunca para ofrecerlos como acción. */
+export type GlobalMigrationState =
+  | 'AUDIT_STARTED'
+  | 'AUDIT_COMPLETED'
+  | 'PLAN_CREATED'
+  | 'BLOCKED'
+  | 'TEMP_CREATED'
+  | 'VALUES_WRITTEN'
+  | 'TEMP_VERIFIED'
+  | 'READY_FOR_MANUAL_VALIDATION'
+  | 'SOURCE_CHANGED'
+  | 'ZK_CHANGED'
+  | 'RECONCILIATION_REQUIRED'
+  | 'FAILED'
+
+export type GlobalMigrationFilter =
+  | 'todos'
+  | 'coinciden'
+  | 'cambiaran'
+  | 'bloqueados'
+  | 'no_encontrados_zk'
+  | 'errores_campo_valor'
+  | 'ya_migrados'
+  | 'advertencias'
+
+export interface GlobalMigrationCell {
+  tipo: string
+  clase: string
+  naturaleza: string
+  actual: string | null
+  propuesto: string | null
+}
+
+export interface GlobalMigrationRow {
+  fila: number
+  modelo: string | null
+  sku: string | null
+  n_orden: string | null
+  l_negocio: string | null
+  clasificacion: string
+  zk: string
+  celdas: Record<string, GlobalMigrationCell>
+  errores: string[]
+  advertencias: string[]
+}
+
+export interface GlobalMigrationRowsPage {
+  operation_id: string
+  filtro: string
+  total: number
+  pagina: number
+  por_pagina: number
+  filas: GlobalMigrationRow[]
+}
+
+export interface GlobalMigrationSummary {
+  total_productos?: number
+  rango_migrado?: string
+  columnas?: Record<string, string>
+  tabla?: { nombre: string; ref: string }
+  hojas?: string[]
+  columnas_totales?: number
+  tipos_actuales?: Record<string, Record<string, number>>
+  clasificacion_celdas?: Record<string, Record<string, number>>
+  naturaleza_diferencias?: Record<string, Record<string, number>>
+  valores_propuestos?: Record<string, Record<string, number>>
+  inventario_formulas_antes?: {
+    formulas_por_columna?: Record<string, number>
+    formulas_totales?: number
+    grupos_compartidos?: number
+    grupos_sin_maestra?: string[]
+  }
+  clasificacion_filas?: Record<string, number>
+  filas_aptas?: number
+  filas_bloqueadas?: number
+  filas_ya_migradas?: number
+  filas_que_cambiaran?: number
+  modelos_no_encontrados_en_zk?: number
+  modelos_ambiguos_en_zk?: number
+  lineas_de_negocio?: Record<string, number>
+  lineas_de_negocio_inesperadas?: Record<string, number>
+  productos_sin_especificaciones?: number
+  errores_campo_valor?: number
+  diferencias_por_regla_mejorada?: number
+  estructura_problemas?: string[]
+  grupos_compartidos_cruzados?: string[]
+  version_reglas?: string
+  rendimiento_ms?: Record<string, number>
+}
+
+export interface GlobalMigrationEvent {
+  timestamp: string
+  estado: string
+  detalle: Record<string, unknown> | null
+}
+
+export interface GlobalMigrationStatus {
+  operation_id: string
+  estado: GlobalMigrationState | string
+  modo: string
+  usuario: string | null
+  inicio: string | null
+  fin: string | null
+  /** Solo el NOMBRE del archivo -- el backend nunca envía la ruta del servidor. */
+  archivo_origen: string
+  archivo_candidato: string | null
+  hash_origen_corto: string | null
+  hash_zk_corto: string | null
+  hash_candidato_corto: string | null
+  produccion_modificada: boolean
+  commit_productivo_disponible: boolean
+  listo_para_validacion_manual: boolean
+  resumen: GlobalMigrationSummary
+  verificacion: {
+    passed: boolean | null
+    fallos: string[]
+    advertencias: string[]
+    comparacion_celdas: {
+      celdas_distintas_en_rango_migrado?: number
+      filas_afectadas?: number
+      total_celdas_distintas_fuera_del_rango?: number
+    }
+    comparacion_componentes: {
+      identicas?: number
+      modificadas?: string[]
+      eliminadas?: string[]
+      agregadas?: string[]
+    }
+  }
+  eventos: GlobalMigrationEvent[]
+  bloqueos: string[]
+  reportes: string[]
+}
+
+export interface GlobalMigrationListItem {
+  operation_id: string
+  usuario: string | null
+  inicio: string | null
+  fin: string | null
+  estado: string
+  productos: number
+  cambian: number
+  sin_cambio: number
+  bloqueadas: number
+  archivo_candidato: string | null
+}
+
+export interface GlobalMigrationList {
+  operaciones: GlobalMigrationListItem[]
+  bloqueos: string[]
+  commit_productivo_disponible: boolean
+  version_reglas: string
+  version_codigo: string
+}
+
+// --- Reimportación XLSX y comparación de tres vías (fase 2026-08-26) ------
+// Espejo de backend/app/models/import_xlsx.py. Las clasificaciones NO se
+// redefinen aquí con otra lógica: el backend clasifica y el frontend pinta.
+
+export type ClasificacionCelda =
+  | 'NO_CHANGE'
+  | 'USER_CHANGED_SOURCE_UNCHANGED'
+  | 'USER_CHANGED_SOURCE_CHANGED_SAME_VALUE'
+  | 'USER_CHANGED_SOURCE_CHANGED_DIFFERENT'
+  | 'USER_CLEARED_SOURCE_UNCHANGED'
+  | 'USER_CLEARED_SOURCE_CHANGED'
+  | 'SOURCE_CHANGED_USER_UNCHANGED'
+  | 'SOURCE_PRODUCT_MISSING'
+  | 'IDENTITY_CHANGED'
+  | 'ROW_MOVED'
+  | 'CALCULADAS_IGNORADAS'
+  | 'USER_CLEARED_SIN_EVIDENCIA'
+  | 'USER_CHANGED_SIN_EVIDENCIA'
+
+export type DecisionCelda =
+  | 'PENDIENTE'
+  | 'ACEPTAR_IMPORTADO'
+  | 'CONSERVAR_PRODUCTIVO'
+  | 'RESTAURAR_ORIGINAL'
+  | 'CONFIRMAR_BORRADO'
+  | 'CORREGIR'
+
+export type OrigenValor =
+  | 'IMPORTADO'
+  | 'PRODUCTIVO'
+  | 'ORIGINAL_EXPORTADO'
+  | 'CORRECCION_MANUAL'
+  | 'SIN_RESOLVER'
+
+export interface CeldaComparada {
+  columna: string
+  encabezado: string
+  /** A -- valor exportado originalmente. */
+  exportado_original: string | null
+  /** B -- valor productivo actual. */
+  productivo_actual: string | null
+  /** C -- valor importado. */
+  importado: string | null
+  propuesto_final: string | null
+  clasificacion: ClasificacionCelda
+  decision: DecisionCelda
+  origen: OrigenValor
+  requiere_decision: boolean
+  bloqueante: boolean
+  calculada: boolean
+  valor_confiable: string | null
+}
+
+export interface FilaComparada {
+  posicion: number
+  indice: number
+  modelo: string | null
+  sku: string | null
+  modelo_exportado: string | null
+  sku_exportado: string | null
+  excel_row: number | null
+  excel_row_exportada: number | null
+  clasificacion: string
+  celdas: CeldaComparada[]
+  celdas_sin_cambio: number
+  errores: string[]
+  advertencias: string[]
+  bloqueante: boolean
+  requiere_resolucion: 'IDENTIDAD' | 'PRODUCTO_AUSENTE' | null
+  fila_propuesta: Record<string, string | null>
+}
+
+export interface ManifiestoImportacion {
+  contexto: 'EXPORTACION_VERIFICADA' | 'EXPORTACION_REGISTRADA' | 'SIN_EXPORTACION'
+  estado_firma: 'VALIDA' | 'INVALIDA' | 'AUSENTE'
+  export_id: string | null
+  export_encontrado: boolean
+  export_estado: string | null
+  exportado_por: string | null
+  exportado_en: string | null
+  total_rows_declarado: number | null
+  rules_version: string | null
+  schema_version: string | null
+  metadata_discrepante: boolean
+  detalles_discrepancia: string[]
+  encabezados_coinciden: boolean
+  fuente_obsoleta: boolean
+  zk_cambiado: boolean
+  operaciones_desde_la_exportacion: {
+    operation_id: string
+    usuario: string | null
+    modo: string | null
+    fin: string | null
+    celdas_modificadas: number | null
+    celdas_borradas: number | null
+  }[]
+  procedencia_reconstruida: boolean
+}
+
+export interface ResumenImportacion {
+  filas_leidas: number
+  filas_vacias: number
+  productos_existentes: number
+  productos_nuevos: number
+  filas_bloqueantes: number
+  celdas_comparadas: number
+  celdas_sin_cambio: number
+  celdas_a_aplicar: number
+  celdas_borrado_propuesto: number
+  celdas_conflicto: number
+  celdas_pendientes: number
+  celdas_calculadas_ignoradas: number
+  encabezados_desconocidos: string[]
+  encabezados_faltantes: string[]
+  puede_continuar: boolean
+}
+
+export interface ImportAnalysis {
+  manifiesto: ManifiestoImportacion
+  resumen: ResumenImportacion
+  filas: FilaComparada[]
+  advertencias: string[]
+}
+
+// --- Ficha técnica TOGroup + Copilot (fase 2026-09-02) --------------------
+// Espejo de backend/app/models/togroup_pipeline.py. Feature aislada de
+// BD_PRODUCTOS/XLSM/ZK.
+
+export type TogroupBatchEstadoLote =
+  | 'CREANDO'
+  | 'RESOLVIENDO'
+  | 'SCRAPEANDO'
+  | 'ESPERANDO_COPILOT'
+  | 'COMPLETADO'
+  | 'ERROR'
+  | 'CANCELADO'
+  | 'INTERRUMPIDO'
+
+export type TogroupItemEstado =
+  | 'NO_ENCONTRADO'
+  | 'PENDIENTE'
+  | 'SCRAPEANDO'
+  | 'ESPERANDO_COPILOT'
+  | 'ENVIANDO_COPILOT'
+  | 'PROCESANDO_COPILOT'
+  | 'ESPERANDO_AUDITORIA'
+  | 'LISTA_PARA_REANUDAR'
+  | 'LISTO'
+  | 'ERROR'
+  | 'ERROR_REQUIERE_REVISION'
+  | 'INTERRUMPIDO'
+
+export type TogroupModoLote = 'modelos' | 'packing'
+
+export interface TogroupBatchItem {
+  codigo_ingresado: string
+  modelo_resuelto: string | null
+  estado: TogroupItemEstado
+  /** Fase 2B.1 -- derivados de `estado`, nunca ambiguos entre scraping y Copilot. */
+  estado_scraping: string
+  estado_copilot: string
+  sku_ingresado: string | null
+  descripcion: string | null
+  especificaciones: string | null
+  aplicacion: string | null
+  recomendacion: string | null
+  observacion: string | null
+  accesorios: string | null
+  empaque: string | null
+  medida: string | null
+  peso: string | null
+  pregunta_auditoria: string | null
+  observacion_resolucion: string | null
+  /** Fase 2A -- fuentes/prompt determinísticos ya construidos para este item. */
+  prompt_preparado: boolean
+  prompt_version: string | null
+  preparado_en: string | null
+  /** Fase 2B -- bridge Selenium de Copilot. */
+  respuesta_cruda_copilot: string | null
+  perfil_copilot: string | null
+  copilot_chat_url: string | null
+  copilot_intentos: number
+  copilot_enviado_en: string | null
+  copilot_respondido_en: string | null
+  copilot_error: string | null
+  /** Fase 2B.1. */
+  normalizacion_reasoning_aplicada: boolean
+  /** Fase 2B.3. */
+  normalizacion_etiquetas_aplicada: boolean
+  copilot_queue_enabled: boolean
+  copilot_queued_at: string | null
+  /** Fase 2B.2 -- PRESENCIA del token de ejecución, nunca su valor: si es
+   * true, este item ya salió a Copilot y no se puede reenviar ni re-preparar. */
+  copilot_envio_registrado: boolean
+  auditorias: TogroupItemAuditoria[]
+}
+
+export interface TogroupItemAuditoria {
+  id: number
+  pregunta: string
+  respuesta: string | null
+  preguntado_en: string
+  respondido_en: string | null
+  estado: 'PENDIENTE' | 'RESPONDIDA'
+}
+
+export interface TogroupFuenteArchivo {
+  encontrada: boolean
+  nombre_archivo: string | null
+  /** Relativa a BASURA_UI -- nunca una ruta absoluta del servidor. */
+  ruta_relativa: string | null
+  observacion: string
+  /** Fase 2B.1 -- procedencia visible en la grilla. */
+  tipo: string | null
+  tamano_bytes: number | null
+  /** Solo manual. */
+  cantidad_paginas?: number | null
+  regla_seleccion: string | null
+  /** Fase 2B.2 -- identidad verificable del archivo. La interfaz muestra
+   * SOLO un prefijo; nunca el hash completo por defecto. */
+  sha256?: string | null
+}
+
+export interface TogroupFuenteTexto {
+  encontrado: boolean
+  archivo_origen: string | null
+  hoja: string | null
+  modelo_usado: string
+  cantidad_lineas: number
+}
+
+export interface TogroupFuenteDescripcion {
+  encontrada: boolean
+  origen: string
+  campo: string
+  valor: string | null
+}
+
+export interface TogroupFuenteMedidaPeso {
+  archivo_origen: string | null
+  columna: string
+  valor: string | null
+}
+
+export interface TogroupFuentePrompt {
+  version: string
+  preparado_en: string
+}
+
+export interface TogroupFuentes {
+  modelo: string
+  sku_ingresado: string | null
+  descripcion: string | null
+  especificaciones: string[]
+  medida: string | null
+  peso: string | null
+  imagen: TogroupFuenteArchivo
+  manual: TogroupFuenteArchivo
+  observaciones: string[]
+  /** Fase 2B.1 -- procedencia detallada. */
+  texto_tecnico?: TogroupFuenteTexto
+  descripcion_fuente?: TogroupFuenteDescripcion
+  medida_fuente?: TogroupFuenteMedidaPeso
+  peso_fuente?: TogroupFuenteMedidaPeso
+  prompt?: TogroupFuentePrompt
+}
+
+export interface TogroupFuentesResponse {
+  fuentes: TogroupFuentes
+  prompt_version: string
+  preparado_en: string
+}
+
+export interface TogroupPromptResponse {
+  prompt: string
+  prompt_version: string
+  preparado_en: string
+  fuentes: TogroupFuentes
+}
+
+/** Fase 2026-09-03: plantilla de prompt editable desde la interfaz
+ * (version="custom"). Nunca sobrescribe TEMPLATE_V1/V2/V3. */
+export interface TogroupPlantillaPersonalizada {
+  texto: string
+  actualizado_at: string | null
+  actualizado_por: string | null
+  personalizada: boolean
+}
+
+/** Fase 2026-09-07: ruta configurable del Excel de packings
+ * (`packings.source_excel` de config.json). Nunca copia el archivo. */
+export interface TogroupPackingRuta {
+  ruta: string | null
+  existe: boolean
+  advertencia: string | null
+  actualizado_at: string | null
+  actualizado_por: string | null
+}
+
+/** Fase 2B.3: catálogo de ítems ya scrapeados (con fuentes guardadas) para
+ * reutilizarlos sin repetir el scraping de TOGroup. */
+export interface TogroupItemConFuentes {
+  batch_id: string
+  codigo_ingresado: string
+  modelo_resuelto: string | null
+  sku_ingresado: string | null
+  descripcion: string | null
+  estado: TogroupItemEstado
+  prompt_version: string | null
+  copilot_intentos: number
+  preparado_en: string | null
+}
+
+/** Fase 2026-09-09: resultado de encolar varios items de una para el
+ * coordinador de Copilot (sin dispararlos). */
+export interface TogroupEncolarResultadoItem {
+  codigo_ingresado: string
+  encolado: boolean
+  motivo: string | null
+}
+
+export interface TogroupEncolarResponse {
+  resultados: TogroupEncolarResultadoItem[]
+}
+
+export interface TogroupBatchEstado {
+  batch_id: string
+  usuario: string
+  estado: TogroupBatchEstadoLote
+  paso_actual: string | null
+  modo: TogroupModoLote
+  packing_prefix: string | null
+  packing_numero: number | null
+  workers_copilot: number
+  creado_at: string
+  actualizado_at: string
+  error: string | null
+  items: TogroupBatchItem[]
+}
+
+export interface CopilotStatus {
+  configurado: boolean
+  navegador_abierto: boolean
+  sesion_aparentemente_iniciada: boolean | null
+  ejecucion_activa: boolean
+  batch_id_activo: string | null
+  modelo_activo: string | null
+  estado_item_activo: string | null
+  ultimo_error: string | null
+  /** Fase 2B.1 -- visibilidad del coordinador, nunca rutas ni tokens. */
+  coordinador_habilitado: boolean
+  coordinador_corriendo: boolean
+  cola_lista_para_reanudar: number
+  cola_esperando_copilot: number
+  /** Fase 2B.2 -- única versión de plantilla que la cola acepta hoy. */
+  cola_prompt_version_autorizada: string | null
+  /** Fase 2C -- candado interproceso, leído en memoria (nunca toca el lock). */
+  candado_interproceso_ocupado: boolean
+  candado_interproceso_proposito: string | null
+}
+
+// --- Fase 2B.1: reprocesamiento manual de una respuesta ya guardada -------
+
+export interface TogroupReprocesarFicha {
+  especificaciones: string
+  aplicacion: string
+  recomendacion: string
+  observacion: string
+  accesorios: string
+  empaque: string
+}
+
+export interface TogroupReprocesarPreviewResponse {
+  codigo_ingresado: string
+  modelo_resuelto: string | null
+  resultado_tipo: 'FICHA' | 'AUDITORIA' | 'INVALIDA'
+  normalizacion_aplicada: boolean
+  normalizacion_etiquetas_aplicada: boolean
+  ficha: TogroupReprocesarFicha | null
+  pregunta_auditoria: string | null
+  motivo_invalido: string | null
 }

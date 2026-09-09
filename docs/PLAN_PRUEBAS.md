@@ -400,3 +400,596 @@ relaciones / `Override` / nombres definidos huérfanos, XML bien formado, apertu
 la invariante de un guardado pasó de «el libro tiene 9 hojas» a «el temporal tiene la misma
 composición de hojas que su origen» — la primera habría hecho fallar todos los commits tras
 la migración.
+
+---
+
+# Fase 2026-08-24 — Precheck y conciliación administrativa
+
+## Backend
+
+`tests/test_file_availability_service.py` (17 pruebas)
+: Traducción de cada `WinError` a su estado (32/33 → bloqueado, 5 → permisos,
+  2 → inexistente, 3/53/67 → red, desconocido → indeterminado). Que
+  `WinError 5` **no** se confunda con archivo abierto. Archivo disponible,
+  inexistente y carpeta ausente contra el sistema de archivos real. Que la
+  sonda **no modifica contenido ni `mtime`**. Bloqueo de escritura detectado
+  aunque la lectura funcione. Marcador `~$` de Office (afina el mensaje) y
+  marcador huérfano (no bloquea). `INDETERMINATE` no permite continuar.
+
+`tests/test_reconciliation_service.py` (34 pruebas)
+: **Clasificador aislado**: original intacto, fuente igual al respaldo,
+  aplicada y verificada, rollback con prioridad sobre no-aplicada, aplicada
+  con error posterior (con y sin respaldo válido), celdas divergentes,
+  aplicación parcial, sin celdas esperadas, fuente inaccesible, paquete
+  corrupto, modificado por tercero, y que la instantánea posterior al fallo
+  eleva la confianza. Que ninguna rama `INDETERMINATE` ofrece acción
+  ejecutable.
+  **Integración** sobre copia aislada del XLSM real: diagnóstico correcto,
+  idempotencia, cero escrituras, sin rutas en la salida, 404 de operación
+  inexistente.
+  **Resolución**: reautenticación correcta/incorrecta, contraseña nunca
+  guardada, `CONCILIAR` exacto, motivo obligatorio, acción incompatible,
+  clasificación cambiada entre pantalla y botón, token inválido/vencido/de
+  otro usuario/reutilizado, operación ya conciliada, indeterminada rechazada,
+  bloqueo liberado y preview invalidado.
+
+`tests/test_reconciliation_api.py` (14 pruebas)
+: Sin rutas del servidor ni trazas en las respuestas. 404 limpio. `CONCILIAR`
+  y motivo exigidos por contrato. Acción inventada rechazada por el modelo.
+  Ninguna ruta aceptada en el cuerpo. Los modelos no declaran campos de ruta
+  ni hashes completos. **No existe ningún endpoint de forzado.** Los cinco
+  endpoints exigen sesión (con `real_client`, sin el administrador simulado).
+
+`tests/test_save_api.py`
+: `/api/save/reconciliar` ya no ejecuta nada. `check-availability` no crea
+  operaciones ni consume preview por muchas veces que se llame, y no expone la
+  ruta.
+
+`tests/test_api.py`
+: El contrato de POST no incluye `/api/save/reconciliar` y no existe ninguna
+  ruta con `force`/`forzar`.
+
+## Frontend (Vitest)
+
+`ReconciliationPage.test.tsx` (15 pruebas)
+: Banner de bloqueo y listado; ausencia de bloqueo. Asistente de cinco pasos.
+  Título correcto para las cinco clasificaciones. **Ausencia de botón de
+  forzado.** `INDETERMINATE` sin ninguna acción ni formulario. Sin rutas UNC ni
+  `WinError` en el DOM. Secuencia contraseña → `CONCILIAR` → motivo, con el
+  botón deshabilitado hasta que los tres están. Error de contraseña. Operación
+  ya conciliada. `aria-live` durante el diagnóstico.
+
+`CommitPanel.test.tsx`
+: Actualizado para el router y el panel de archivo bloqueado.
+
+## Playwright (`e2e/reconciliation.spec.ts`)
+
+Flujo 1 — `FILE_IN_USE` y **Comprobar nuevamente** (primero bloqueado, luego
+liberado y sin cambios).
+Flujo 2 — cierre completo de una operación NO aplicada, verificando el cuerpo
+enviado a `/resolve`.
+Flujo 3 — estado indeterminado sin ninguna acción disponible.
+Flujo 4 — 390 × 844: recorrido de los cinco pasos, barra fija al pie y **cero
+scroll horizontal**.
+Más una prueba transversal de que ningún paso muestra rutas ni `WinError`.
+
+Las respuestas del backend se interceptan con `page.route()` **a propósito**:
+el encargo prohíbe usar el XLSM real para fabricar estados destructivos, y
+dejar de verdad una operación incierta sobre el archivo productivo bloquearía
+los guardados de todo el sistema. Las reglas del servidor las cubren las
+pruebas backend contra el pipeline real.
+
+---
+
+# Fase 2026-08-24 (continuación) — Saneamiento de calcChain
+
+## Backend
+
+`tests/test_calc_chain.py` (16 pruebas)
+: Auditoría de `xl/calcChain.xml` sobre paquetes sintéticos minúsculos (no el
+  libro real: la lógica que se prueba es la validación, no el volumen). Que
+  `iter_cells` no se trague la celda siguiente a una autocontenida (defecto
+  real cometido al escribir la auditoría). Cadena totalmente válida. Entrada a
+  celda sin fórmula -- el caso EXACTO del incidente. Entrada a celda
+  inexistente. Índice de hoja inexistente. Herencia del atributo `i` (y su
+  redefinición a mitad de cadena). Entradas duplicadas. XML mal formado.
+  Relación huérfana sin la parte. Content-Type huérfano sin la parte.
+  Fórmulas de la hoja ausentes de la cadena (señal, no error). `describe()` no
+  expone rutas. Parametrizado sobre `consistent`.
+
+`tests/test_xlsm_xml_writer_calcchain.py` (7 pasadas, 1 saltada)
+: Integración contra el libro real, con una fixture que garantiza una cadena
+  de cálculo coherente de partida (inyectada si el productivo, ya saneado, no
+  la trae -- así la prueba no deja de comprobar nada tras el saneamiento).
+  EDIT de la fila 4060 con CJ/CK/CL convertidas a valor: calcChain eliminada,
+  relación eliminada, Content-Type eliminado, celdas sin `<f>`, valores
+  correctos. CLEAR: misma eliminación. ADD y MIXED: comportamiento anterior
+  preservado. Solo cambian las partes esperadas (diff de CRC contra una lista
+  blanca). Apertura con openpyxl en ambos `data_only`. Fórmulas compartidas:
+  maestros no dañados, cero grupos huérfanos. Caso "origen sin calcChain" se
+  salta cuando el productivo real ya no la trae (lo cubre la fixture
+  preparada).
+
+## Aplicación real (2026-08-24, autorizada explícitamente)
+
+Antes del saneamiento productivo se generó y validó una copia saneada de
+forma exhaustiva (26/26 comprobaciones automáticas: paquete ZIP válido, solo
+las 3 diferencias permitidas, tabla `data` íntegra, 7.622 productos,
+`BY4060`/CJ/CK/CL correctos, VBA/estilos/sharedStrings/externalLinks/tema
+byte a byte idénticos, apertura con openpyxl en ambos modos). El usuario
+revisó esa copia manualmente en Microsoft Excel y confirmó que abre sin aviso
+de reparación -- solo entonces se autorizó el saneamiento sobre el archivo
+real (`35a3153cb1f742e49dcf2ffe96d76041`, COMPLETED, sin rollback).
+
+Ver `docs/CALCCHAIN_SANITIZATION.md` y `docs/CALCCHAIN_INCIDENT_20260824.md`
+para el detalle completo con hashes.
+
+---
+
+# Migración global CJ/CK/CL (2026-08-24)
+
+## Qué NO se vuelve a probar aquí
+
+Las **reglas** de las tres columnas ya están cubiertas por 65 pruebas sobre los
+mismos servicios que la migración invoca: `test_avance_service.py` (13),
+`test_ft_web_service.py` (11), `test_vigente_service.py` (17) y
+`test_validation_service.py` (24). Reescribirlas dentro de la migración crearía
+una **segunda definición de la regla** que podría divergir en silencio de la
+primera. Lo que se prueba aquí es lo específico de migrar.
+
+## Fixture: `tests/conftest_global_migration.py`
+
+Construye libros `.xlsm` sintéticos a mano (`zipfile` + XML de texto), no con
+openpyxl, porque las pruebas necesitan exactamente lo que openpyxl **no sabe
+escribir** y es lo que la migración debe resolver: fórmulas compartidas con
+maestra y seguidoras (con y sin caché), celdas ausentes, `calcChain.xml`
+coherente y un `vbaProject.bin` que debe salir intacto. El orden de los 90
+encabezados es el **real**, volcado del libro productivo: si la migración
+dependiera por accidente de una posición fija, la fixture no lo ocultaría.
+
+El libro de 10 productos cubre las seis formas de celda que existen hoy en el
+libro real: fórmula completa, maestra compartida, seguidora con caché,
+seguidora **sin** caché (la forma que hizo desaparecer 47 celdas CJ el
+2026-08-13), celda ausente, celda ya migrada a valor, y celda ya migrada pero
+con el **texto legacy**.
+
+## Backend — `test_global_migration_service.py` (31)
+
+**Layout** (2): todo resuelto por relación y encabezado — hoja, tabla, primera
+y última fila, letras de CJ/CK/CL/CI, rango migrado; y rechazo explícito de una
+tabla que no llega hasta FT. WEB.
+
+**Auditoría** (7): inventario de fórmulas y grupos compartidos; clasificación
+de cada una de las seis formas de celda por lo que realmente es; una fila ya
+migrada y coincidente no cambia; un valor con texto legacy **sí** cambia y se
+etiqueta `MEJORA_REDACCION`; una caché de CK atrasada se etiqueta
+`DATO_DESACTUALIZADO_VS_FUENTE`; `DESCONTINUADO` no fuerza `FT. WEB = NO`;
+MERCHANDISING incompleto sigue en `SI`; la auditoría es **idempotente** y **no
+modifica el origen** (hash antes == hash después).
+
+**Escritura** (9): cero fórmulas en la salida; estilo, referencia y **orden de
+celdas** conservados; nada cambia fuera del rango; `Nº ORDEN` idéntica
+(incluido el encabezado); una celda ausente se crea con el estilo predominante
+de su columna; un AVANCE vacío queda como celda presente sin valor y **no
+desaparece**; `calcChain` se elimina con su relación **y** su Content Type;
+`calcChain` **no reaparece** si el origen no la traía; VBA, tabla y estilos
+byte a byte idénticos; el origen no se modifica; no se sobrescribe una
+candidata existente.
+
+**Bloqueos y concurrencia** (5): un Modelo ausente de ZK bloquea su fila
+(`BLOCKED_BY_ZK`, CK `UNDETERMINED`, `valor_propuesto = None`) y **la
+migración entera**; un Modelo ambiguo también; si el origen cambia después de
+auditar → `SOURCE_CHANGED` sin copia; si ZK cambia → `ZK_CHANGED`; si el
+archivo está abierto en Excel → `OPEN_IN_EXCEL` sin copia.
+
+**Verificación** (3): aprueba una candidata correcta; **rechaza** una con una
+celda de `Nº ORDEN` alterada; **rechaza** una que conserva una fórmula.
+
+**Escala** (1): 100 filas completas, auditoría + copia + verificación.
+
+## Backend — `test_global_migration_api.py` (12)
+
+Listado vacío declara `commit_productivo_disponible: false`; la auditoría deja
+la operación en `PLAN_CREATED` con sus tres eventos; **la respuesta no expone
+rutas del servidor ni hashes completos** (se busca la ruta literal y cadenas de
+64 hex en el cuerpo crudo); filtros y paginación; un filtro desconocido se
+rechaza; solo se sirven reportes de la **lista blanca** (`../../../.env` y
+variantes rechazados); la candidata queda `READY_FOR_MANUAL_VALIDATION` con
+`produccion_modificada: false` y los hashes del origen y ZK intactos; no se
+puede generar dos veces desde la misma operación; una conciliación pendiente
+bloquea la copia **pero no la auditoría**; una operación inexistente responde
+error sin traza de Python; sin sesión no se puede auditar.
+
+**`test_no_existe_ningun_endpoint_que_reemplace_produccion`** enumera el
+esquema OpenAPI y exige que las rutas del router sean exactamente seis, ninguna
+conteniendo *commit*, *replace*, *reemplazar*, *aprobar*, *forzar* ni
+*publicar*. La garantía de esta fase no es una bandera apagada: es que la ruta
+no existe, y esta prueba falla si alguien la agrega.
+
+## Frontend — `GlobalMigrationPage.test.tsx` (9, Vitest)
+
+Declara desde el inicio que producción no se toca; el botón de generar copia
+está deshabilitado antes de auditar; el resumen y la naturaleza de las
+diferencias; el detalle de CJ/CK/CL de un producto, con el vacío dicho
+explícitamente; un bloqueo activo se anuncia **pero no impide auditar**; con la
+copia lista aparecen las instrucciones de validación en Excel; **ningún botón
+que migre producción**; no se muestran rutas ni hashes completos; los filtros
+piden al servidor el subconjunto correspondiente.
+
+## Playwright — `e2e/global-migration.spec.ts` (8 + 1 móvil)
+
+Las respuestas se interceptan con `page.route()` a propósito: ejecutar la
+auditoría real leería el XLSM **productivo** (~15 s) y generar la copia
+escribiría 3,5 MB en cada corrida y en cada uno de los dos viewports. El
+encargo prohíbe usar el libro productivo como destino de una prueba. Lo que
+estos specs verifican es la interfaz; el pipeline real lo cubren las 43 pruebas
+de backend.
+
+Cubren: la declaración inicial y el botón deshabilitado; el resumen con el
+rango real y el inventario; las cuatro naturalezas de diferencia; el detalle
+por producto; el filtro de bloqueados mostrando el motivo **sin inventar un
+valor**; la copia en `READY_FOR_MANUAL_VALIDATION` con sus instrucciones;
+**ausencia de botón productivo**; ausencia de rutas y hashes completos.
+
+El spec móvil (390 × 844) comprueba que la página **no desborda**
+(`scrollWidth - clientWidth <= 1`), que **no hay ninguna `<table>`**, que los
+contadores y filtros siguen alcanzables y que «Ver detalle» tiene un objetivo
+táctil de al menos 40 px.
+
+---
+
+## Vínculos externos del paquete (2026-08-25)
+
+Fase disparada por el rechazo de la candidata 1 en la validación manual: Excel
+mostró «Modificar vínculos → Error: no se ha encontrado el origen» pese a que la
+verificación automática daba `passed=True`. La verificación medía otra cosa —
+"cero fórmulas en CJ:CL" — y el aviso no depende de que una celda use el
+vínculo, sino de que el paquete lo declare. Detalle:
+[EXTERNAL_LINKS_REMOVAL.md](EXTERNAL_LINKS_REMOVAL.md).
+
+## Backend — `test_external_links_service.py` (25)
+
+Libros sintéticos mínimos pero coherentes en OPC (`build_libro`), con vínculos,
+tabla, nombre definido, validación de datos, `sharedStrings` y VBA.
+
+**Clasificación** (9): un vínculo usado por una **celda** con fórmula es
+`STILL_REQUIRED`; sin ningún uso, `OBSOLETE_AFTER_MIGRATION`; usado solo por la
+`<calculatedColumnFormula>` de la tabla, `PARTIALLY_REFERENCED` — el caso real
+de la candidata 1; un libro sin vínculos da 0 y ningún huérfano; con dos
+vínculos cada uno **conserva su índice** `[n]` y su clasificación propia; un
+nombre definido externo cuenta como uso; una **fórmula fuera de CJ:CL** que usa
+el vínculo también bloquea (la auditoría no se limita al rango migrado); una
+validación de datos cuenta como uso; y un `[2]` literal dentro de un texto de
+`sharedStrings` **no** es una referencia.
+
+**Huérfanos** (3): `Override` de una parte de vínculo inexistente; relación de
+tipo `externalLink` sin `<externalReference>` que la use; `<externalReference>`
+sin relación → `INDETERMINATE` con motivo.
+
+**Eliminación** (7): eliminación segura tras migrar; **las cuatro huellas que
+provocan el aviso desaparecen** (parte, `.rels`, `Override`, relación) más el
+`<externalReference>`; se **niega** a eliminar uno `STILL_REQUIRED`; se
+**niega** a eliminar uno `PARTIALLY_REFERENCED` y dice qué falta resolver; se
+preservan byte a byte los componentes no relacionados **y el otro vínculo**,
+que además conserva su índice; no se sobrescribe una candidata existente; el
+origen nunca se modifica.
+
+**Recortes que desbloquean** (4): quitar la `<calculatedColumnFormula>` vuelve
+obsoleto el vínculo (y la columna sigue existiendo); pedir una columna que no
+existe no cambia nada; quitar el nombre definido vuelve obsoleto el otro
+vínculo y permite eliminarlo; quitar un nombre inexistente falla.
+
+**La regla, sin puerta trasera** (2):
+
+- `test_no_existe_ninguna_forma_de_eliminar_un_vinculo_no_obsoleto` inspecciona
+  la **firma** y el **cuerpo** de `build_package_without_link` y exige que no
+  acepte ningún parámetro que amplíe las clasificaciones permitidas. Hubo una
+  versión con `permitir_parcial` que contradecía la regla documentada por el
+  propio módulo; se eliminó y esta prueba falla si vuelve.
+- `test_el_camino_para_eliminar_un_vinculo_en_uso_es_quitar_sus_referencias`
+  reproduce la candidata 2 de punta a punta: eliminar directamente está
+  prohibido para los dos vínculos → se quitan las referencias → **una nueva
+  auditoría** los declara obsoletos → se eliminan uno por uno → cero vínculos,
+  cero huérfanos, cero referencias colgantes, VBA intacto.
+
+## Verificación de la candidata 2 — `scripts/generar_candidata_sin_vinculos.py`
+
+48 comprobaciones sobre el archivo real (47 en verde + 1 roja esperada), reejecutables con
+`--solo-verificar <ruta>`. Reutiliza `temp_verification_service.verify_temp` y
+añade lo específico de esta fase (ver EXTERNAL_LINKS_REMOVAL.md §9).
+
+**Un `FAIL` es esperado y está demostrado:**
+`componentes_protegidos_preservados` protege `xl/externalLinks/` a propósito —
+un guardado normal jamás debe tirar un vínculo. Esa comprobación **no se
+debilitó**; el script exige, con `solo_fallo_esperado_de_verify_temp`, que la
+única diferencia crítica sean exactamente esas partes de vínculo.
+
+## Actualización 2026-08-27 — escritor por lote, partición de modos y estabilización del dashboard
+
+### Escritor por lote — `backend/tests/test_xlsm_xml_writer_batch.py` (18 pruebas)
+
+Equivalencia entre `write_plan` (oráculo, celda a celda) y `write_plan_batch`
+sobre el libro REAL. Criterio: mismo plan ⇒ misma lista de entradas del ZIP y
+**cada entrada byte a byte idéntica**, más los manifiestos campo a campo.
+
+No se compara el SHA-256 del `.xlsm` completo a propósito: el ZIP guarda marcas
+de tiempo por entrada, así que dos paquetes funcionalmente idénticos pueden
+tener hashes distintos sin que eso signifique nada.
+
+Cubre: una celda · varias celdas de una fila · varias filas y columnas · acentos
+y caracteres XML · ceros iniciales en columna identificadora · valores que
+empiezan por `=`, `+`, `-`, `@` (texto, nunca fórmula) · vacíos y `CLEAR` ·
+celda calculada ausente que debe crearse · plan combinado · orden físico de
+celdas no alfabético · ida y vuelta byte a byte de la hoja real de 11,9 MB ·
+rechazo de dos valores finales distintos para la misma celda · idempotencia de
+una celda repetida con el mismo valor · origen intacto · VBA intacto y
+`calcChain` eliminado · ninguna celda tocada fuera del plan.
+
+**Límite declarado:** la equivalencia se prueba a decenas de celdas en la suite
+y a 491 en `scripts/benchmark_escritores.py`. A 14.143 celdas **no** se compara
+contra `write_plan` (serían horas, que es justo lo que esta fase declara
+impracticable); a esa escala la garantía es de invariantes.
+
+### Partición de los tres modos — `backend/tests/test_update_data_particion_modos.py` (8 pruebas)
+
+Demuestra sobre el análisis REAL, **por identidad de celda** (clave, Modelo,
+SKU, fila, campo, valor anterior, valor propuesto, clasificación) y no por
+conteos:
+
+- `CAMBIOS_Y_NORMALIZACIONES = SOLO_CAMBIOS_SUSTANTIVOS ∪ SOLO_NORMALIZACIONES`
+- `SOLO_CAMBIOS_SUSTANTIVOS ∩ SOLO_NORMALIZACIONES = ∅`
+- sin duplicados en el combinado (ni por identidad ni por celda física)
+- ninguna normalización en el modo sustantivo y viceversa
+- un modo desconocido es error de dominio, nunca un filtro ignorado
+
+La suma de cardinales se comprueba **después** de la igualdad por identidad,
+nunca en su lugar.
+
+### `test_dashboard_service.py::test_detalle_reporta_pareja_y_columnas_afectadas`
+
+**Estaba en rojo en HEAD, por dato limpio y no por regresión.** Leía el XLSM
+productivo y exigía `assert con_pareja` — es decir, exigía que producción
+*contuviera* incidencias ligadas a una pareja concreta. Con la caché en frío
+contra el dato vivo quedan 7 incidencias y todas son
+`NO_TECHNICAL_SPECIFICATIONS`, un código de PRODUCTO que lleva
+`numero_pareja=None` por definición: el filtro daba `[]`.
+
+La garantía que la prueba quería cubrir nunca fue «producción está sucia», sino
+el mapeo `numero_pareja=N → CampoN/ValorN`. Se reemplazó por una **fixture
+sintética** que construye un producto con pareja 1 completa, 3 con campo sin
+valor, 5 con valor sin campo y huecos intermedios en 2 y 4 —los tres códigos
+que sí llevan número de pareja—, y comprueba el mapeo y su recíproco (los
+códigos de producto no llevan columnas). **La aserción no se relajó** para
+acomodar el dato de hoy.
+
+Se añadió además `test_detalle_productivo_respeta_el_mapeo_de_pareja`, que sobre
+el dato vivo no exige que existan incidencias de pareja pero comprueba el mapeo
+si las hay: una invariante que no se rompe porque alguien corrija productos.
+
+### Frontend — `DetalleProductoPlan.test.tsx` (7 pruebas)
+
+Detalle de producto del plan con navegación anterior/siguiente: posición,
+extremos deshabilitados, navegación en ambos sentidos, rotulado de valores
+invisibles (`(vacío)`, `(espacio)`, `(sin dato en ZK)`) e inclusión/exclusión.
+
+### Playwright — `e2e/actualizar-data.spec.ts`
+
+Escenario **7b** nuevo: abrir el detalle de un producto, comprobar
+`Actual`/`Propuesto`, que en el primero no hay «anterior», navegar
+adelante y atrás, y cerrar. 13 escenarios en total, en `desktop-1440` y
+`mobile-390`.
+
+### Resultados de la fase 2026-08-27 (código final)
+
+| Suite | Resultado |
+|---|---|
+| Backend (79 archivos, 6 particiones disjuntas) | **1.359 passed, 2 skipped, 0 failed** — 1.266,5 s |
+| Vitest (frontend completo) | **386 passed** (36 archivos) — 34,5 s |
+| ESLint | **0 errores**, 7 avisos preexistentes (`react-refresh/only-export-components`) |
+| `tsc --noEmit` | limpio |
+| `vite build` | OK (PWA generada) |
+| Playwright `actualizar-data.spec.ts` (13 escenarios × 2 viewports) | **25 passed, 1 skipped, 0 failed** — 4,4 min |
+
+**La suite backend NO fue una única corrida.** Se ejecutó en **seis** corridas
+disjuntas cuya unión es exactamente `tests/test_*.py` (79 archivos), porque una
+corrida única supera el límite de 10 minutos por comando del entorno. El
+manifiesto, con la lista de archivos por partición y la comprobación
+programática de que no hay solapamiento ni omisiones, está en
+`reports/particiones_suite_backend.txt`.
+
+Los 2 `skipped` del backend y el 1 de Playwright son guardas condicionales del
+propio código de prueba, no fallos.
+
+#### Dos defectos de las PRUEBAS corregidos en esta fase
+
+Ninguno era un defecto del producto; los dos los expuso esta fase:
+
+1. **Escenario 7b (nuevo), modo estricto.** `getByText('Actual')` casaba por
+   subcadena con la insignia `ACTUALIZAR_DESDE_ZK` además de con la etiqueta
+   `<dt>Actual</dt>`. Corregido con `{ exact: true }`.
+2. **Escenario 12, en móvil.** `ComparacionTabla` renderiza **dos** maquetas
+   —una tabla `hidden md:block` y unas tarjetas `md:hidden`—, así que en 390 px
+   `input[type="checkbox"]` `.first()` resolvía a una casilla de la tabla
+   **oculta** y `.check()` esperaba indefinidamente a un elemento invisible.
+   Corregido con `:visible`. Las dos maquetas tienen casilla, así que ahora la
+   prueba es significativa en los dos viewports.
+
+Además, el escenario 7b se saltaba en móvil porque el filtro de clasificación
+que deja puesto el escenario 6 podía vaciar la página de candidatas — es decir,
+**la navegación móvil no se estaba probando**. Ahora vuelve a «Todas» antes de
+comprobar, y corre en los dos viewports.
+
+## Edición en ficha, fondo de imágenes y acciones de grilla (2026-08-29)
+
+- **Backend — `test_image_background.py` (23):** núcleo `classify()`/`process()`
+  contra imágenes sintéticas (alfa real, fondo uniforme, cuadrícula, complejo,
+  bytes no decodificables) + API (original intacto, derivado fuera de las
+  carpetas de origen, reutilización sin reprocesar si el hash no cambió,
+  invalidación al cambiar el original, `force=true`, 404 en `variant=derived`
+  hasta aprobar, `derived_preview` sirve el candidato sin aprobar, decisión
+  desconocida rechazada con 422, sin exposición de ruta física, exige sesión
+  de administrador). Lista blanca de POST (`test_api.py`) actualizada con los
+  2 endpoints nuevos.
+- **Frontend — `TechnicalSheetPreview.test.tsx` (+8):** botón "Editar en
+  ficha" ausente sin `edicion`, apagado por defecto, forzar PROPUESTA al
+  activar, commit en blur (nunca por tecla), deshacer/rehacer, restaurar
+  campo, cambios pendientes, ACTUAL nunca editable con el modo activo.
+  `useGridEditState.test.ts` (+1): `restoreCells`.
+- **Frontend — `ImageBackgroundComparator.test.tsx` (9, archivo nuevo):**
+  estados sin/con análisis, sin variante candidata, las 4 acciones
+  (Analizar/Regenerar/Aprobar/Rechazar/Usar original), botón deshabilitado
+  tras aprobar, toggle de fondo claro/cuadriculado.
+- **Frontend — `ProductResultActions.test.tsx` (4, archivo nuevo):** botón de
+  grilla ausente sin callback, conteo y click, límite de 500, sin productos.
+- **Frontend — `SearchPage.test.tsx` (+4):** "Marcar los N encontrados",
+  marcar/desmarcar una fila, "Editar resultados en grilla" navega con el
+  conteo correcto, "Exportar todos" deshabilitado en búsqueda masiva.
+
+**Cierre (2026-08-29, segunda pasada):** los tres Playwright quedaron
+escritos y en verde -- `e2e/technical-sheet-inline-editing.spec.ts` (Flujo 3),
+`e2e/image-background.spec.ts` (Flujo 4, sobre SKU real 10006 -- UNIFORM_BACKGROUND,
+no CHECKERBOARD_EMBEDDED: no hay forma segura de fabricar un fixture real
+con cuadrícula sin escribir en el repositorio de imágenes ni mockear el
+backend), `e2e/grid-export-actions.spec.ts` (Flujos 1-2). **10/10 en los dos
+proyectos** (`desktop-1440` y `mobile-390`, 390×844 -- cubre también el
+Flujo 5). Modelo real 241208/SKU 10006 en los tres, ya usado en el resto de
+la suite.
+
+Hallazgo real durante esta pasada, **fuera del alcance de esta fase** (la
+exportación existe desde 2026-08-25): en el entorno de desarrollo (frontend
+5173 / backend 8000, orígenes distintos), `CORSMiddleware` en `app/main.py`
+no declara `expose_headers`, así que `X-GTG-Export-Rows`/`X-GTG-Export-Id`
+llegan como `null` a `fetch()` y el aviso de la interfaz dice "Se exportaron
+0 producto(s)" aunque el archivo real sí trae la fila (confirmado leyendo la
+cabecera cruda y el `export_id` de la metadata del archivo descargado). No
+ocurre en producción (origen único). No corregido -- no autorizado en este
+cierre.
+
+## Crear producto desde ZK (ADD_FROM_ZK, 2026-08-29)
+
+Ver `docs/ADD_FROM_ZK.md` para el flujo completo. Nada de lo probado aquí
+escribe en el XLSM ni en ZK: la resolución de identidad es de solo lectura y
+el alta real reutiliza el pipeline de ADD ya cubierto por `test_audit_api.py`
+y `test_save_api.py`.
+
+- **Backend — `test_zk_consulta_service.py` (+2):** `sku_index` resuelve
+  CODIGO por SKU; detecta SKU ambiguo entre dos CODIGO distintos.
+- **Backend — `test_add_from_zk_service.py` (13, archivo nuevo):**
+  `resolver_identidad_zk` -- existe en BD por Modelo/por SKU (nunca consulta
+  ZK), solo en ZK por Modelo, solo en ZK por SKU (índice inverso), no existe
+  en ningún lado, Modelo ambiguo, SKU ambiguo, Modelo y SKU a registros
+  distintos, Modelo+SKU del mismo registro no es conflicto, identidad
+  incompleta, ZK no disponible (mensaje sin ruta del servidor),
+  `resolver_identidad_zk_auto` prueba Modelo y luego SKU sin combinarlos
+  nunca en una sola llamada.
+- **Backend — `test_add_from_zk_api.py` (5, archivo nuevo):**
+  `GET /api/products/zk-identidad` (solo en ZK, existe en BD, ambiguo, sin
+  parámetros), `search-bulk` marca `zk` en las entradas `NO_ENCONTRADO` y lo
+  deja en `null` cuando ya se resolvió en BD.
+- **Backend — `test_api.py`:** ya en verde sin cambios (el endpoint nuevo es
+  GET, la lista blanca de POST no lo incluye; no expone PUT/PATCH/DELETE).
+- **Frontend — `SearchPage.test.tsx` (+3):** aviso "Crear desde ZK" en
+  búsqueda individual con coincidencia única, bloqueo sin botón cuando el
+  Modelo es ambiguo, badge + enlace "Crear desde ZK" en una fila `NO_ENCONTRADO`
+  de la búsqueda masiva con Modelo ya resuelto por el servidor.
+- **Frontend — `CreateFromZkPage.test.tsx` (4, archivo nuevo):** sin
+  Modelo/SKU en la URL, `EXISTE_EN_BD` bloquea y enlaza al producto existente,
+  `MODELO_AMBIGUO_EN_ZK` bloquea sin mostrar el borrador,
+  `NO_EXISTE_EN_BD_NI_ZK` bloquea. El camino feliz (grilla + ficha + preview +
+  dry-run) reutiliza componentes ya cubiertos por Playwright de Agregar/
+  Híbrido/Grilla -- esta base de código prueba las páginas con AG Grid por
+  Playwright, no Vitest (ver `AddProductsPage`/`EditGridPage`, sin pruebas
+  unitarias por el mismo motivo).
+
+**Verificado antes y después de la fase:** ZK idéntico al del encargo
+(`27B68670...871914`). El XLSM cambió de `30A214E4...D4EA9` a
+`F364A595...A77021` durante la sesión por dos guardados reales del usuario
+(EDIT y HYBRID, ambos `JOLARTE`, cadena de `operations` sin huecos) -- no por
+esta fase: cero operaciones `ADD_FROM_ZK` (ni dry-run ni guardado real) en el
+historial. Sin lock activo sobre el XLSM real, sin conciliación pendiente.
+
+Pendiente, con motivo (ver `docs/ADD_FROM_ZK.md` sección 6): alta múltiple
+desde ZK en un solo lote y exportar filas "Solo en ZK" con el exportador
+existente -- ninguno de los dos bloquea el flujo principal del encargo.
+
+**Hallazgo ajeno a esta fase:** `pytest` en un solo proceso sobre los 79
+archivos da 62 pruebas en rojo (`test_listing_api.py`,
+`test_pending_filters_api.py`, `test_reconciliation_api.py`,
+`test_save_api.py`, `test_status_api.py`), casi todas `401` donde se
+esperaba `200` -- contaminación de `dependency_overrides` entre archivos.
+Se reprodujo exactamente igual (62 failed, 706 passed) corriendo ese mismo
+rango SIN los dos archivos nuevos de esta fase: confirma que ya existía.
+Coincide con la fase 2026-08-27, que documentó correr la suite en seis
+particiones disjuntas por el mismo motivo. No se investigó la causa raíz
+aquí -- fuera del alcance de "crear producto desde ZK".
+
+## Sistema de movimiento y fluidez visual (2026-08-31)
+
+Solo frontend -- nada aquí toca reglas de negocio, XLSM, ZK, endpoints,
+autenticación, importación, exportación ni guardado productivo. Ver
+`docs/GTG_BIDATA_MOTION_SYSTEM.md` para el detalle del sistema.
+
+- **`frontend/src/styles/motionSystem.test.ts` (nuevo, 5 pruebas, Vitest):**
+  invariantes ESTÁTICAS del CSS -- `prefers-reduced-motion` sigue
+  neutralizando animación/transición, la transición genérica de
+  botón/input/enlace queda anulada dentro de `.ag-root-wrapper`,
+  `ProductExcelGrid.css` sin `blur`/`transform` en las clases de estado de
+  celda ni en `.bd-grid-container`, `TechnicalSheetDocument.css` sin
+  `blur`/`backdrop-filter`, `.card-surface` definida una única vez.
+- **`AppShell.test.tsx` (+1):** Escape cierra el drawer móvil y devuelve el
+  foco al botón hamburguesa (antes el drawer no tenía focus trap ni Escape).
+- **`ColumnSelectorPanel.test.tsx` (3, archivo nuevo):** clase
+  `dropdown-enter`, Escape llama a `onClose`, el foco inicial cae dentro del
+  panel.
+- **`ToastProvider.test.tsx` (1, archivo nuevo):** la notificación entra con
+  la clase de destello de su tipo (`success-feedback`) y, al cerrarse, se
+  marca "saliendo" (`opacity-0`) antes de desaparecer del DOM -- nunca de
+  golpe.
+- **`StateViews.test.tsx` (+2):** `Skeleton` conserva el tamaño fijo pasado
+  por `className` (nunca causa layout shift); `ErrorBanner` lleva
+  `error-feedback`.
+- **`LoginPage.test.tsx` (+1):** durante el envío el botón queda
+  deshabilitado con `button-loading`, y un segundo click no dispara un
+  segundo `authApi.login` (se compara el conteo antes/después del segundo
+  click, no un total absoluto -- el mock de `authApi.login` es compartido
+  por todo el archivo).
+- **`DashboardPage.test.tsx` (+2):** las tarjetas de estado son
+  `card-surface`/`interactive-card` dentro de `.stagger-in` (entrada
+  escalonada acotada a 8 elementos); el panel de desglose de errores
+  Campo/Valor es `card-surface--error` + `section-enter`.
+- **`frontend/e2e/general-motion-system.spec.ts` (nuevo, Playwright, 23
+  escenarios × 2 proyectos, SOLO LECTURA):** 44 pasaron, 2 se omiten a
+  propósito en `mobile-390` (el selector de columnas de la grilla no existe
+  ahí -- AG Grid no se ofrece bajo 768px, sin cambios de esta fase). Cubre
+  las 16 capturas mínimas del encargo (Login, Dashboard, Sidebar, Drawer
+  móvil, Búsqueda, Resultados, Editor, Grilla, Ficha PROPUESTA, Híbrido,
+  Crear desde ZK, Actualizar DATA, Historial, Modal, estado de carga —
+  interceptando la respuesta del dashboard para fotografiar el `Skeleton`
+  de forma determinista —, estado de error — forzando un 500 con
+  `page.route`), `prefers-reduced-motion` real (`page.emulateMedia`, no
+  `test.use({ reducedMotion })`: se confirmó con `matchMedia()` que la
+  opción de contexto no se reflejaba en este entorno, `emulateMedia` sí), y
+  un chequeo ligero de los 4 viewports adicionales del encargo (1024×768,
+  768×1024, 430×932, 320×568) sobre Login/Dashboard.
+- **`responsive.spec.ts` (preexistente, sin cambios):** sigue en verde tras
+  extraer el drawer móvil de `AppShell` a su propio componente
+  (`MobileDrawer`) -- confirma que el refactor no rompió la adaptación
+  sidebar/drawer.
+- **Deliberadamente NO ejecutado en esta fase:** el resto de la suite
+  Playwright (specs que guardan, importan o comprometen datos reales) -- el
+  backend de este entorno apunta al XLSM/ZK productivos vía UNC, y la fase
+  es de solo lectura por regla explícita del encargo.
+
+**Verificado antes y después de la fase:** XLSM (`F364A595...A77021`) y ZK
+(`67533C0D...67A34`) con hash idéntico al abrir y al cerrar -- ninguna
+operación de escritura durante toda la fase.
+
+**Resultado del resto de la suite (sin relación con esta fase):** Vitest
+437/437 (incluye las pruebas nuevas listadas arriba), `eslint` 0 errores (7
+advertencias preexistentes de `react-refresh/only-export-components`),
+`tsc -b --noEmit` limpio, `vite build` exitoso.
+
+Pendiente, con motivo: `button-loading` solo se conectó a los botones de
+mayor riesgo (login, comprobar/guardar de verdad en `CommitPanel`), no a
+cada botón de envío de la aplicación -- ver `docs/GTG_BIDATA_MOTION_SYSTEM.md`
+sección "Alcance NO cubierto" para el resto.

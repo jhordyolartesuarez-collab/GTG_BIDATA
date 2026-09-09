@@ -40,6 +40,16 @@ class ProductNotFoundError(DomainError):
     status_code = 404
 
 
+class UnknownPendingFilterError(DomainError):
+    """Filtro de pendientes que no existe en el catálogo. Es un 422 explícito
+    a propósito: ignorarlo devolvería el catálogo entero con aspecto de
+    subconjunto filtrado, y el usuario creería estar viendo los productos de
+    un pendiente."""
+
+    codigo = "FILTRO_PENDIENTE_DESCONOCIDO"
+    status_code = 422
+
+
 class BulkInputError(DomainError):
     codigo = "ENTRADA_MASIVA_INVALIDA"
     status_code = 400
@@ -161,17 +171,136 @@ class ProductImageNotFoundError(DomainError):
     status_code = 404
 
 
+# --- Procesamiento de fondo de imágenes (fase 2026-08-29) ---------------
+
+class ImageBackgroundDerivativeNotFoundError(DomainError):
+    """`GET .../image?variant=derived` cuando no existe ningún derivado
+    APROBADO para este SKU -- nunca sirve un candidato pendiente o rechazado
+    con la etiqueta oficial de la ficha (sección 7: "no convertir
+    automáticamente una variante imperfecta en la imagen oficial")."""
+    codigo = "IMAGEN_DERIVADA_NO_DISPONIBLE"
+    status_code = 404
+
+
 # --- Fase Tailscale Funnel: rate limiting (sección 18) ------------------
 
-class RateLimitExceededError(DomainError):
-    """Límite de solicitudes excedido para este recurso. `retry_after_seconds`
-    se traduce al header Retry-After en app/main.py."""
-    codigo = "LIMITE_DE_TASA_EXCEDIDO"
-    status_code = 429
+class TogroupBatchNotFoundError(DomainError):
+    codigo = "LOTE_TOGROUP_NO_ENCONTRADO"
+    status_code = 404
 
-    def __init__(self, mensaje: str, retry_after_seconds: int):
-        super().__init__(mensaje)
-        self.retry_after_seconds = retry_after_seconds
+
+class TogroupBatchEnCursoError(DomainError):
+    """Ya hay un lote en la etapa de scraping TOGroup -- un solo Chrome de
+    TOGroup posible a la vez en esta PC (ver plan de la fase 2026-09-02)."""
+    codigo = "LOTE_TOGROUP_EN_CURSO"
+    status_code = 409
+
+
+class TogroupPipelineNoConfiguradoError(DomainError):
+    """TOGROUP_PIPELINE_DIR/TOGROUP_PIPELINE_VENV_PYTHON no están configurados."""
+    codigo = "TOGROUP_PIPELINE_NO_CONFIGURADO"
+    status_code = 503
+
+
+class TogroupBatchNoActivoError(DomainError):
+    """Se pidió cancelar un lote que ya llegó a un estado final -- no hay
+    nada corriendo que cancelar (corte 1.1)."""
+    codigo = "LOTE_TOGROUP_NO_ACTIVO"
+    status_code = 409
+
+
+class TogroupPackingInvalidoError(DomainError):
+    """Modo packing sin prefijo/número, o sin coincidencias NEW para ese
+    packing en DESCARGA CONTENEDORES.xlsx (corte 1.1)."""
+    codigo = "PACKING_TOGROUP_INVALIDO"
+    status_code = 400
+
+
+class TogroupPackingSinColumnaNewError(DomainError):
+    """El archivo real de contenedores no tiene columna 'NEW' hoy (corte 1.1,
+    confirmado corriendo el propio extraer_modelos_packing_new.py original:
+    falla igual). Distinto del genérico PACKING_TOGROUP_INVALIDO para que el
+    frontend muestre un mensaje específico y no intente adivinar ni
+    seleccionar todos los modelos."""
+    codigo = "TOGROUP_PACKING_SIN_COLUMNA_NEW"
+    status_code = 422
+
+
+class TogroupFuentesNoDisponiblesError(DomainError):
+    """El item todavía no tiene fuentes/prompt preparados (fase 2A) -- por
+    ejemplo, no llegó a ESPERANDO_COPILOT, o la preparación falló."""
+    codigo = "TOGROUP_FUENTES_NO_DISPONIBLES"
+    status_code = 404
+
+
+# --- Bridge Selenium de Copilot (fase 2B) --------------------------------
+
+class TogroupCopilotNoConfiguradoError(DomainError):
+    """COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."""
+    codigo = "TOGROUP_COPILOT_NO_CONFIGURADO"
+    status_code = 503
+
+
+class TogroupCopilotSesionNoIniciadaError(DomainError):
+    """El perfil de Chrome dedicado no tiene una sesión de Copilot iniciada
+    todavía -- nunca se intenta iniciar sesión automáticamente (encargo
+    explícito): hay que abrir el perfil y loguearse a mano una vez."""
+    codigo = "COPILOT_SESION_NO_INICIADA"
+    status_code = 503
+
+
+class TogroupCopilotOcupadoError(DomainError):
+    """Ya hay un item en ENVIANDO_COPILOT/PROCESANDO_COPILOT -- un solo
+    navegador, un solo item activo a la vez en toda la app."""
+    codigo = "TOGROUP_COPILOT_OCUPADO"
+    status_code = 409
+
+
+class TogroupCopilotItemEstadoInvalidoError(DomainError):
+    """El item no está en el estado que la operación pedida exige (por
+    ejemplo, /start sobre un item que no está en ESPERANDO_COPILOT, o
+    /audit-answer sobre uno sin auditoría pendiente)."""
+    codigo = "TOGROUP_COPILOT_ITEM_ESTADO_INVALIDO"
+    status_code = 409
+
+
+class TogroupCopilotAuditoriaModeloInvalidoError(DomainError):
+    """La respuesta de auditoría llegó para un modelo distinto al que tiene
+    la pregunta pendiente -- nunca se aplica a otro item/lote por error."""
+    codigo = "TOGROUP_COPILOT_AUDITORIA_MODELO_INVALIDO"
+    status_code = 409
+
+
+class TogroupCopilotNavegadorNoAbiertoError(DomainError):
+    """Se pidió cerrar el perfil pero no hay ningún WebDriver abierto."""
+    codigo = "TOGROUP_COPILOT_NAVEGADOR_NO_ABIERTO"
+    status_code = 409
+
+
+# --- Fase 2B.1 -------------------------------------------------------------
+
+class TogroupCopilotUrlConversacionNoDisponibleError(DomainError):
+    """Tras enviar, la SPA no cambió a una URL específica de conversación
+    dentro del timeout -- no se puede garantizar la continuidad de la
+    conversación (ver `copilot_url_utils.es_url_conversacion_especifica`)."""
+    codigo = "TOGROUP_COPILOT_URL_CONVERSACION_NO_DISPONIBLE"
+    status_code = 409
+
+
+class TogroupCopilotAdjuntoInvalidoError(DomainError):
+    """Un adjunto (imagen/manual) no pasó la validación de seguridad:
+    traversal, extensión no permitida, archivo ausente, o no corresponde al
+    modelo del item -- nunca se sube a Selenium."""
+    codigo = "TOGROUP_COPILOT_ADJUNTO_INVALIDO"
+    status_code = 422
+
+
+class TogroupCopilotAdjuntoCargaFallidaError(DomainError):
+    """Un adjunto cambió entre el snapshot y el intento de subida (TOCTOU) --
+    no se hace clic en Enviar. Condición local y transitoria: es seguro
+    reintentar, el archivo se vuelve a leer del disco en el próximo intento."""
+    codigo = "TOGROUP_COPILOT_ADJUNTO_CARGA_FALLIDA"
+    status_code = 409
 
 
 class TogroupCopilotAdjuntoRechazadoError(DomainError):
@@ -208,3 +337,56 @@ class TogroupCopilotComposerEstructuraInvalidaError(DomainError):
     def __init__(self, mensaje: str, motivo: str):
         super().__init__(mensaje)
         self.motivo = motivo
+
+
+class TogroupCopilotFuenteConflictivaError(DomainError):
+    """Hay más de una coincidencia para una fuente (ej. varias imágenes
+    MODELO_A) -- nunca se elige una arbitrariamente."""
+    codigo = "TOGROUP_COPILOT_FUENTE_CONFLICTIVA"
+    status_code = 422
+
+
+class TogroupReprocesoInvalidoError(DomainError):
+    """El reprocesamiento manual de una respuesta guardada no se puede
+    ejecutar en el estado actual del item (ej. no está en ERROR, o no tiene
+    respuesta_cruda_copilot guardada)."""
+    codigo = "TOGROUP_REPROCESO_INVALIDO"
+    status_code = 409
+
+
+class TogroupPromptVersionInvalidaError(DomainError):
+    """No se puede fijar esa versión de plantilla en este item (fase 2B.2):
+    la versión no existe, el item no está en ESPERANDO_COPILOT, o ya tuvo un
+    envío real a Copilot -- en ese último caso cambiarle la plantilla
+    reescribiría la evidencia de qué se le mandó."""
+    codigo = "TOGROUP_PROMPT_VERSION_INVALIDA"
+    status_code = 409
+
+
+class TogroupPlantillaInvalidaError(DomainError):
+    """La plantilla personalizada editada desde la interfaz (fase 2026-09-03)
+    no conserva los marcadores obligatorios ("modelo", "descripcion",
+    "especificaciones", "manual_estado", "imagen_estado") -- nunca se guarda
+    una plantilla que rompería `construir_prompt_determinista`."""
+    codigo = "TOGROUP_PLANTILLA_INVALIDA"
+    status_code = 422
+
+
+class TogroupCopilotEnvioDuplicadoError(DomainError):
+    """El item ya tiene evidencia de un envío previo (intentos > 0, token de
+    ejecución, chat_url o respuesta cruda). NUNCA se reenvía automáticamente:
+    un segundo mensaje sobre el mismo producto es indistinguible de un
+    duplicado real para quien lo lea del otro lado."""
+    codigo = "TOGROUP_COPILOT_ENVIO_DUPLICADO"
+    status_code = 409
+
+
+class RateLimitExceededError(DomainError):
+    """Límite de solicitudes excedido para este recurso. `retry_after_seconds`
+    se traduce al header Retry-After en app/main.py."""
+    codigo = "LIMITE_DE_TASA_EXCEDIDO"
+    status_code = 429
+
+    def __init__(self, mensaje: str, retry_after_seconds: int):
+        super().__init__(mensaje)
+        self.retry_after_seconds = retry_after_seconds

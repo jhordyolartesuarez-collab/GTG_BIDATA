@@ -14,6 +14,11 @@ OperationStatus = Literal[
     "VALIDATION_FAILED",
     "WAITING_FOR_LOCK",
     "LOCK_ACQUIRED",
+    # Precheck de disponibilidad (fase 2026-08-24): el destino está abierto en
+    # Excel o bloqueado por otro proceso. Se detecta ANTES de consumir el
+    # preview, crear el respaldo o escribir el temporal -- ninguna de esas
+    # cosas llega a ocurrir, así que no hay nada que reconciliar después.
+    "FILE_IN_USE",
     "SOURCE_CHANGED",
     "CONCURRENT_SOURCE_CHANGE",
     "BACKUP_CREATED",
@@ -40,6 +45,15 @@ OperationStatus = Literal[
     # Marca administrativa: alguien revisó una operación UNCERTAIN_REQUIRES_RECONCILIATION
     # y confirmó el estado real del archivo -- desbloquea nuevos commits.
     "RECONCILED",
+    # Bloqueo de MANTENIMIENTO (fase 2026-08-24). Deliberadamente distinto de
+    # la reconciliación: ahí el estado del archivo es incierto y hay que
+    # investigarlo; aquí se sabe perfectamente qué pasa y se está corrigiendo.
+    # Usar el marcador de reconciliación para esto habría fabricado una
+    # "operación incierta" falsa en el Centro de conciliación, afirmando una
+    # duda sobre los datos que no existe.
+    "MAINTENANCE_LOCK",
+    "MAINTENANCE_RELEASED",
+    "BLOCKED_FOR_MAINTENANCE",
 ]
 
 
@@ -53,12 +67,20 @@ class SaveDryRunRequest(BaseModel):
     usuario: str = "sistema"
 
 
-class SaveReconcileRequest(BaseModel):
-    """Reconciliación administrativa de una operación que quedó incierta.
-    La nota es obligatoria: debe registrar qué se verificó a mano antes de
-    desbloquear (nunca se reintenta una operación incierta a ciegas)."""
-    usuario: str = Field(min_length=1, max_length=120)
-    nota: str = Field(min_length=10, max_length=2000)
+class SaveCheckAvailabilityRequest(BaseModel):
+    """Botón "Comprobar nuevamente" (sección 13). `preview_id` es opcional: sin
+    él solo se responde si el archivo está disponible; con él se comprueba
+    además si la auditoría preparada sigue sirviendo. NUNCA crea una operación
+    nueva ni consume el preview, por muchas veces que se pulse."""
+
+    preview_id: Optional[str] = None
+
+
+# `SaveReconcileRequest` se eliminó junto con `POST /api/save/reconciliar`
+# (fase 2026-08-24). La conciliación administrativa vive ahora en
+# `app/models/reconciliation.py`: `ReauthRequest` + `ResolveRequest`, que
+# exigen token de un solo uso, la palabra exacta CONCILIAR, un motivo y la
+# clasificación que el administrador vio en pantalla.
 
 
 class StateTransition(BaseModel):

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { GROUP_ORDER, type GridColumnMeta } from '../../utils/gridColumnMapping'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 interface ColumnSelectorPanelProps {
   columns: GridColumnMeta[]
@@ -25,6 +26,8 @@ export function ColumnSelectorPanel({
   onClose,
 }: ColumnSelectorPanelProps) {
   const [q, setQ] = useState('')
+  const panelRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(panelRef, onClose)
 
   const grouped = useMemo(() => {
     const byGroup = new Map<string, GridColumnMeta[]>()
@@ -44,7 +47,8 @@ export function ColumnSelectorPanel({
     <div
       role="dialog"
       aria-label="Selector de columnas"
-      className="absolute right-0 top-full z-30 mt-1 w-80 max-h-[28rem] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-xl"
+      ref={panelRef}
+      className="dropdown-enter absolute right-0 top-full z-30 mt-1 w-80 max-h-[28rem] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-xl"
     >
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-semibold">Columnas ({visibleCount}/{columns.length})</h3>

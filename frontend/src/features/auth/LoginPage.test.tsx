@@ -83,4 +83,34 @@ describe('LoginPage', () => {
     await user.click(screen.getByRole('button', { name: 'Ingresar' }))
     expect(await screen.findByText(/no se pudo conectar con el backend/i)).toBeInTheDocument()
   })
+
+  it('mientras envía: botón deshabilitado con spinner, y un segundo click no dispara un segundo login (sistema de movimiento: button-loading)', async () => {
+    let resolveLogin!: (v: { user: { username: string; role: 'ADMINISTRADOR' }; expires_minutes: number }) => void
+    vi.mocked(authApi.login).mockReturnValue(
+      new Promise((resolve) => {
+        resolveLogin = resolve
+      }),
+    )
+    renderLogin()
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Usuario'), 'admin')
+    await user.type(screen.getByLabelText('Contraseña'), 'ClaveSegura123')
+    const boton = screen.getByRole('button', { name: 'Ingresar' })
+    await user.click(boton)
+
+    const botonEnviando = screen.getByRole('button', { name: 'Ingresando…' })
+    expect(botonEnviando).toBeDisabled()
+    expect(botonEnviando).toHaveClass('button-loading')
+
+    // Un segundo click sobre el botón deshabilitado no dispara otra llamada
+    // (el mock de authApi.login es compartido por todo el archivo, así que
+    // se compara el conteo ANTES/DESPUÉS del segundo click, no un total
+    // absoluto -- pruebas previas en este archivo ya lo invocaron antes).
+    const llamadasTrasElPrimerClick = vi.mocked(authApi.login).mock.calls.length
+    await user.click(botonEnviando)
+    expect(authApi.login).toHaveBeenCalledTimes(llamadasTrasElPrimerClick)
+
+    resolveLogin({ user: { username: 'admin', role: 'ADMINISTRADOR' }, expires_minutes: 480 })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Ingresando…' })).not.toBeInTheDocument())
+  })
 })

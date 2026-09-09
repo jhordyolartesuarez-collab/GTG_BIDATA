@@ -20,6 +20,10 @@ vi.mock('../../api/actualizarData', async (importOriginal) => {
     obtenerProductos: vi.fn(),
     obtenerSeleccionables: vi.fn(),
     crearPreview: vi.fn(),
+    obtenerModos: vi.fn(),
+    obtenerCandidatas: vi.fn(),
+    crearPlan: vi.fn(),
+    revalidarPlan: vi.fn(),
   }
 })
 
@@ -182,6 +186,14 @@ describe('ActualizarDataPage', () => {
     vi.mocked(api.obtenerSeleccionables).mockResolvedValue([
       { clave: 'L100 RD', campos: ['descripcion'] },
     ])
+    vi.mocked(api.obtenerModos).mockResolvedValue([
+      { modo: 'SOLO_CAMBIOS_SUSTANTIVOS', productos: 0, celdas: 0, campos: [], advertencia: null },
+      { modo: 'SOLO_NORMALIZACIONES', productos: 0, celdas: 0, campos: [], advertencia: null },
+      { modo: 'CAMBIOS_Y_NORMALIZACIONES', productos: 0, celdas: 0, campos: [], advertencia: null },
+    ])
+    vi.mocked(api.obtenerCandidatas).mockResolvedValue({
+      analisis_id: 'a1', modo: 'SOLO_CAMBIOS_SUSTANTIVOS', total: 0, offset: 0, limit: 100, items: [],
+    })
   })
 
   it('advierte que analizar no modifica archivos, antes de analizar', () => {

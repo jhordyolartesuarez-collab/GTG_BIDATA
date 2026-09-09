@@ -62,10 +62,10 @@ curl -s -o nul -w "/docs local: %%{http_code}\n" http://127.0.0.1:%PORT%/docs 2>
 
 echo.
 echo -- 5) Logs recientes --
-if exist "%ROOT%\logs\backend_remote.log" (
-  "%PYEXE%" -c "import sys;sys.stdout.reconfigure(errors='replace');import pathlib;p=pathlib.Path(r'%ROOT%\logs\backend_remote.log');lines=p.read_text(encoding='utf-8',errors='replace').splitlines();print(chr(10).join(lines[-5:]))"
+if exist "%ROOT%\logs\backend_remote_v2.log" (
+  "%PYEXE%" -c "import sys;sys.stdout.reconfigure(errors='replace');import pathlib;p=pathlib.Path(r'%ROOT%\logs\backend_remote_v2.log');lines=p.read_text(encoding='utf-8',errors='replace').splitlines();print(chr(10).join(lines[-5:]))"
 ) else (
-  echo Sin logs\backend_remote.log todavia.
+  echo Sin logs\backend_remote_v2.log todavia.
 )
 
 echo.

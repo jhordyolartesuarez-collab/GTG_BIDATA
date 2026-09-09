@@ -25,6 +25,7 @@ import {
   type GridReadyEvent,
   type IRowNode,
   type ITooltipParams,
+  type ColumnHeaderClickedEvent,
 } from 'ag-grid-community'
 import { buildColumnMeta, type GridColumnMeta } from '../../utils/gridColumnMapping'
 import { evaluateCampoValorPairs } from './cellState'
@@ -67,6 +68,16 @@ export interface ProductExcelGridHandle {
    * original) lista para enviarse tal cual como un elemento de `filas` a
    * POST /api/audit/preview-edit|add|hybrid. */
   getPayloadRows: () => Record<string, string | null>[]
+  /** Edición directa desde la ficha técnica (sección 3 del encargo): escribe
+   * en el MISMO overlay que ya usa la grilla -- nunca un estado paralelo. */
+  setCell: (rowId: string, logical: string, value: string) => void
+  restoreCell: (rowId: string, logical: string) => void
+  restoreCells: (rowId: string, logicals: string[]) => void
+  undo: () => void
+  redo: () => void
+  canUndo: () => boolean
+  canRedo: () => boolean
+  getRowChangeCount: (rowId: string) => number
 }
 
 export interface ProductExcelGridProps {
@@ -123,9 +134,16 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
     const [selectorOpen, setSelectorOpen] = useState(false)
     const [requiredWarning, setRequiredWarning] = useState<string | null>(null)
     const [confirmClearOpen, setConfirmClearOpen] = useState(false)
+    // Aviso de alcance de Ctrl+A (2ª pulsación) -- nunca sustituye a la
+    // selección, solo explica qué queda fuera.
+    const [scopeNotice, setScopeNotice] = useState<string | null>(null)
+    const selectAllPressedRef = useRef(false)
     // Fila actualmente enfocada -- solo para "Ver ficha técnica" (sección 28
     // del encargo); nunca se envía al backend ni forma parte del payload.
     const [focusedRowId, setFocusedRowId] = useState<string | null>(null)
+    // Columna enfocada: hasta ahora solo se seguía la fila (para la ficha
+    // técnica). Restaurar UNA celda necesita las dos coordenadas.
+    const [focusedLogical, setFocusedLogical] = useState<string | null>(null)
 
     const columnMeta = useMemo(() => buildColumnMeta(columnHeaders), [columnHeaders])
 
@@ -473,6 +491,51 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
         const colId = event.column.getColId()
         const col = columnMeta.find((c) => c.logical === colId)
 
+        const ctrlOrCmd = native.ctrlKey || native.metaKey
+        const editando = (gridApiRef.current?.getEditingCells().length ?? 0) > 0
+
+        // Ctrl+A -- alcance EXPLÍCITO (sección 15 del encargo).
+        //
+        // 1ª pulsación: todas las filas MOSTRADAS por todas las columnas
+        // visibles. 2ª: el mismo alcance, más un aviso que dice cuántas filas
+        // y columnas quedan fuera. No amplía la selección a lo oculto a
+        // propósito: seleccionar filas que el filtro esconde permitiría
+        // borrarlas sin verlas. Para incluirlas hay que quitar el filtro.
+        if (ctrlOrCmd && (native.key === 'a' || native.key === 'A') && !editando) {
+          native.preventDefault()
+          const ocultasPorFiltro = rows.length - visibleCount
+          const columnasOcultas = columnMeta.length - displayedColumnIds.length
+          if (selectAllPressedRef.current) {
+            setScopeNotice(
+              ocultasPorFiltro > 0 || columnasOcultas > 0
+                ? `Seleccionadas las ${visibleCount} fila(s) y ${displayedColumnIds.length} columna(s) a la vista. ` +
+                  `Quedan fuera ${ocultasPorFiltro} fila(s) ocultas por el filtro y ${columnasOcultas} columna(s) ocultas; ` +
+                  'quítalos para incluirlas.'
+                : `Seleccionado todo: ${visibleCount} fila(s) × ${displayedColumnIds.length} columna(s). No hay nada oculto.`,
+            )
+          } else {
+            rangeSelection.selectAll(visibleCount)
+            selectAllPressedRef.current = true
+          }
+          return
+        }
+        // Los MODIFICADORES no cuentan como "otra tecla": pulsar Ctrl emite
+        // su propio keydown antes que el de la letra, así que resetear aquí sin
+        // filtrar hacía que la segunda pulsación de Ctrl+A nunca se detectara.
+        if (!['Control', 'Shift', 'Alt', 'Meta'].includes(native.key)) {
+          selectAllPressedRef.current = false
+        }
+
+        // Escape cancela la SELECCIÓN. Si hay una celda en edición, no se
+        // intercepta: AG Grid ya usa Escape para cancelar la edición, y
+        // robárselo dejaría sin salida al editor.
+        if (native.key === 'Escape' && !editando) {
+          native.preventDefault()
+          rangeSelection.clearSelection()
+          setScopeNotice(null)
+          return
+        }
+
         if (native.shiftKey && native.key.startsWith('Arrow')) {
           const delta =
             native.key === 'ArrowDown'
@@ -525,8 +588,69 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
           }
         }
       },
-      [columnMeta, rangeSelection, displayedColumnIds],
+      [columnMeta, rangeSelection, displayedColumnIds, rows.length, visibleCount],
     )
+
+    /** Clic en el encabezado -> selecciona la columna VISIBLE completa
+     * (sección 15). `columnHeaderClicked` es un evento público de AG Grid
+     * Community: no hace falta un headerComponent propio ni nada de
+     * Enterprise. Las columnas calculadas también pueden seleccionarse --
+     * para copiarlas--, pero la edición y el borrado las siguen ignorando. */
+    const onColumnHeaderClicked = useCallback(
+      // `column` puede ser una columna o un GRUPO de columnas (ag-grid 36).
+      // Un grupo no tiene `getColId`, asi que se comprueba antes de llamarlo.
+      (event: ColumnHeaderClickedEvent) => {
+        const columna = event.column
+        const colId = columna && 'getColId' in columna ? columna.getColId() : undefined
+        if (!colId) return
+        rangeSelection.selectColumn(colId, visibleCount)
+      },
+      [rangeSelection, visibleCount],
+    )
+
+    /** Copia el valor de la celda superior izquierda del rango al resto de la
+     * selección. NO es una fórmula ni un relleno de series: es "aplicar este
+     * valor a estas celdas", en UNA sola operación de deshacer.
+     * Las columnas calculadas y Modelo/SKU se saltan, igual que al borrar. */
+    const aplicarValorASeleccion = useCallback(() => {
+      const range = rangeSelection.range
+      const api = gridApiRef.current
+      if (!range || !api) return
+
+      const origenRow = api.getDisplayedRowAtIndex(range.startRow)?.data as GridRow | undefined
+      const origenLogical = displayedColumnIds[range.startCol]
+      if (!origenRow || !origenLogical) return
+      const valor = editStateRef.current.getEffectiveValue(origenRow.rowId, origenLogical)
+
+      const edits: { rowId: string; logical: string; value: string }[] = []
+      const bloqueadas: string[] = []
+      for (let r = range.startRow; r <= range.endRow; r++) {
+        const fila = api.getDisplayedRowAtIndex(r)?.data as GridRow | undefined
+        if (!fila) continue
+        for (let c = range.startCol; c <= range.endCol; c++) {
+          const logical = displayedColumnIds[c]
+          const meta = columnMeta.find((m) => m.logical === logical)
+          if (!meta || meta.calculated) continue
+          if (meta.requerido && !valor.trim()) {
+            bloqueadas.push(meta.header)
+            continue
+          }
+          edits.push({ rowId: fila.rowId, logical, value: valor })
+        }
+      }
+      editStateRef.current.setCells(edits)
+      setRequiredWarning(
+        bloqueadas.length > 0
+          ? `No se aplicó a: ${[...new Set(bloqueadas)].join(', ')} (Modelo/SKU no pueden quedar vacíos).`
+          : null,
+      )
+    }, [rangeSelection, displayedColumnIds, columnMeta])
+
+    // Habilitación de "Restaurar celda"/"Restaurar fila": solo tienen sentido
+    // sobre algo que de verdad se modificó localmente.
+    const celdaEnfocadaModificada =
+      !!focusedRowId && !!focusedLogical && !!editState.overlay.get(focusedRowId)?.has(focusedLogical)
+    const filaEnfocadaModificada = !!focusedRowId && editState.isRowDirty(focusedRowId)
 
     const togglePinnedColumn = useCallback((logical: string) => {
       setPrefs((prev) => {
@@ -569,6 +693,12 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
           api.ensureColumnVisible(logical)
           api.setFocusedCell(rowIndex, logical)
           rangeSelection.clearSelection({ rowIndex, colId: logical })
+          // Resaltado temporal al navegar hacia una celda (encargo, sección
+          // "AG GRID"): API nativa de AG Grid, un solo destello de fondo en
+          // la celda de destino -- nada de transform ni animación del
+          // contenedor. Nunca se reimplementa esto a mano.
+          const node = api.getDisplayedRowAtIndex(rowIndex)
+          if (node) api.flashCells({ rowNodes: [node], columns: [logical] })
         },
         getPayloadRows: () => {
           return rows.map((row) => {
@@ -580,6 +710,14 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
             return payload
           })
         },
+        setCell: (rowId, logical, value) => editStateRef.current.setCell(rowId, logical, value),
+        restoreCell: (rowId, logical) => editStateRef.current.restoreCell(rowId, logical),
+        restoreCells: (rowId, logicals) => editStateRef.current.restoreCells(rowId, logicals),
+        undo: () => editStateRef.current.undo(),
+        redo: () => editStateRef.current.redo(),
+        canUndo: () => editStateRef.current.canUndo,
+        canRedo: () => editStateRef.current.canRedo,
+        getRowChangeCount: (rowId) => editStateRef.current.overlay.get(rowId)?.size ?? 0,
       }),
       [rows, columnMeta, rangeSelection],
     )
@@ -595,6 +733,34 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
           </button>
           <button type="button" onClick={editState.redo} disabled={!editState.canRedo}>
             ↷ Rehacer
+          </button>
+          <button
+            type="button"
+            disabled={!celdaEnfocadaModificada}
+            onClick={() => {
+              if (focusedRowId && focusedLogical) editState.restoreCell(focusedRowId, focusedLogical)
+            }}
+            title="Devuelve esta celda a su valor original"
+          >
+            Restaurar celda
+          </button>
+          <button
+            type="button"
+            disabled={!filaEnfocadaModificada}
+            onClick={() => {
+              if (focusedRowId) editState.restoreRow(focusedRowId)
+            }}
+            title="Devuelve todas las celdas de esta fila a su valor original"
+          >
+            Restaurar fila
+          </button>
+          <button
+            type="button"
+            disabled={!rangeSelection.isMultiCell}
+            onClick={aplicarValorASeleccion}
+            title="Copia el valor de la celda superior izquierda al resto de la selección. No es una fórmula."
+          >
+            Aplicar valor a selección
           </button>
           <button
             type="button"
@@ -740,6 +906,26 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
           </span>
         </div>
 
+        {rangeSelection.range && (
+          <p className="text-xs text-[var(--color-text-muted)]" aria-live="polite">
+            Selección:{' '}
+            <strong>
+              {rangeSelection.range.endRow - rangeSelection.range.startRow + 1} fila(s) ×{' '}
+              {rangeSelection.range.endCol - rangeSelection.range.startCol + 1} columna(s)
+            </strong>{' '}
+            ({rangeSelection.cellCount.toLocaleString('es')} celda(s)) · Escape para cancelar
+          </p>
+        )}
+
+        {scopeNotice && (
+          <div className="rounded-md border border-[var(--color-info)] bg-[var(--color-info-bg)] p-2 text-sm" role="status">
+            {scopeNotice}
+            <button type="button" className="ml-2 underline" onClick={() => setScopeNotice(null)}>
+              Entendido
+            </button>
+          </div>
+        )}
+
         {requiredWarning && (
           <div role="alert" className="rounded-md bg-[var(--color-danger-bg)] p-2 text-sm text-[var(--color-danger)]">
             {requiredWarning}
@@ -778,6 +964,7 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
             getRowId={getRowId}
             loading={loading}
             onGridReady={onGridReady}
+            onColumnHeaderClicked={onColumnHeaderClicked}
             onCellMouseDown={onCellMouseDown}
             onCellMouseOver={onCellMouseOver}
             onCellKeyDown={onCellKeyDown}
@@ -799,6 +986,7 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
               const node = gridApiRef.current?.getDisplayedRowAtIndex(e.rowIndex)
               const rowId = (node?.data as GridRow | undefined)?.rowId
               if (rowId) setFocusedRowId(rowId)
+              setFocusedLogical(e.column.getColId())
             }}
           />
         </div>

@@ -24,10 +24,62 @@ export function obtenerEstadoImagen(sku: string, lNegocio?: string | null, signa
   })
 }
 
+export type ImageVariant = 'original' | 'derived' | 'derived_preview'
+
 /** URL directa para un <img src>, nunca una ruta local -- el backend resuelve
  * el SKU internamente (sección 15 del encargo). */
-export function urlImagenProducto(sku: string, lNegocio?: string | null): string {
+export function urlImagenProducto(sku: string, lNegocio?: string | null, variant?: ImageVariant): string {
   const url = new URL(`/api/products/${encodeURIComponent(sku)}/image`, BASE_URL)
   if (lNegocio) url.searchParams.set('l_negocio', lNegocio)
+  if (variant && variant !== 'original') url.searchParams.set('variant', variant)
   return url.toString()
+}
+
+// --- Procesamiento de fondo de imágenes (sección 6-8 del encargo) --------
+
+export type ImageBackgroundClassification =
+  | 'ALPHA_TRANSPARENCY_OK'
+  | 'CHECKERBOARD_EMBEDDED'
+  | 'UNIFORM_BACKGROUND'
+  | 'COMPLEX_BACKGROUND'
+  | 'ALREADY_PROCESSED'
+  | 'INDETERMINATE'
+
+export type ImageBackgroundMethod = 'NINGUNO' | 'FLOOD_FILL_UNIFORME' | 'CHECKERBOARD_TILE'
+export type ImageBackgroundReviewState = 'PENDIENTE_REVISION' | 'APROBADA' | 'RECHAZADA' | 'USAR_ORIGINAL'
+
+export interface ImageBackgroundState {
+  sku: string
+  carpeta: 'safari' | 'autopartes' | null
+  clasificacion: ImageBackgroundClassification
+  metodo: ImageBackgroundMethod
+  tiene_derivado: boolean
+  hash_original_corto: string | null
+  hash_derivado_corto: string | null
+  estado_revision: ImageBackgroundReviewState | null
+  creado_at: string | null
+  usuario: string | null
+  revisado_por: string | null
+  revisado_at: string | null
+}
+
+export function obtenerEstadoFondo(sku: string, signal?: AbortSignal) {
+  return apiRequest<ImageBackgroundState>(`/api/products/${encodeURIComponent(sku)}/image/background`, { signal })
+}
+
+export function analizarFondo(sku: string, opts: { lNegocio?: string | null; force?: boolean } = {}) {
+  return apiRequest<ImageBackgroundState>(`/api/products/${encodeURIComponent(sku)}/image/background/analyze`, {
+    method: 'POST',
+    query: {
+      ...(opts.lNegocio ? { l_negocio: opts.lNegocio } : {}),
+      ...(opts.force ? { force: true } : {}),
+    },
+  })
+}
+
+export function decidirFondo(sku: string, decision: 'APROBADA' | 'RECHAZADA' | 'USAR_ORIGINAL') {
+  return apiRequest<ImageBackgroundState>(`/api/products/${encodeURIComponent(sku)}/image/background/decision`, {
+    method: 'POST',
+    body: { decision },
+  })
 }

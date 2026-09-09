@@ -70,10 +70,11 @@ def copilot_client(tmp_path):
 def _preparar_item(settings, batch_id, codigo, modelo, estado="ESPERANDO_COPILOT"):
     ahora = datetime.now().isoformat()
     with history_db.session(settings.META_DB_PATH) as conn:
-        history_db.create_togroup_batch(
-            conn, batch_id=batch_id, usuario="qa", creado_at=ahora, codigos_json="[]",
-            workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
-        )
+        if history_db.get_togroup_batch(conn, batch_id) is None:
+            history_db.create_togroup_batch(
+                conn, batch_id=batch_id, usuario="qa", creado_at=ahora, codigos_json="[]",
+                workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
+            )
         history_db.insert_togroup_batch_items(conn, batch_id, [{
             "codigo_ingresado": codigo, "modelo_resuelto": modelo, "estado": estado,
             "observacion_resolucion": None, "actualizado_at": ahora,
@@ -156,6 +157,47 @@ def test_copilot_start_feliz_marca_listo(copilot_client, monkeypatch):
     item = r2.json()["data"]["items"][0]
     assert item["estado"] == "LISTO"
     assert item["medida"] == "10x10cm"
+
+
+def test_copilot_encolar_feliz_habilita_sin_disparar(copilot_client, monkeypatch):
+    tc, settings = copilot_client
+    _preparar_item(settings, "b1", "A1", "A1")
+    _preparar_item(settings, "b1", "A2", "A2")
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/batches/b1/copilot/encolar",
+        json={"codigos_ingresados": ["A1", "A2"]},
+    )
+    assert r.status_code == 200
+    resultados = {row["codigo_ingresado"]: row for row in r.json()["data"]["resultados"]}
+    assert resultados["A1"]["encolado"] is True
+    assert resultados["A2"]["encolado"] is True
+    assert not fake.enviados  # nada se disparó todavía
+
+    r2 = tc.get("/api/admin/togroup-pipeline/batches/b1")
+    for item in r2.json()["data"]["items"]:
+        assert item["copilot_queue_enabled"] is True
+        assert item["estado"] == "ESPERANDO_COPILOT"
+
+
+def test_copilot_encolar_lote_inexistente_da_404(copilot_client):
+    tc, _ = copilot_client
+    r = tc.post(
+        "/api/admin/togroup-pipeline/batches/no-existe/copilot/encolar",
+        json={"codigos_ingresados": ["A1"]},
+    )
+    assert r.status_code == 404
+
+
+def test_copilot_encolar_lista_vacia_es_422(copilot_client):
+    tc, _ = copilot_client
+    r = tc.post(
+        "/api/admin/togroup-pipeline/batches/b1/copilot/encolar",
+        json={"codigos_ingresados": []},
+    )
+    assert r.status_code == 422
 
 
 def test_copilot_start_item_ya_activo_da_409(copilot_client, monkeypatch):

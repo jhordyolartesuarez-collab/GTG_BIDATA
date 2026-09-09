@@ -5,6 +5,7 @@
 // dispara auditoría previa, dry-run, guardado ni PDF.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useFocusTrap } from '../../hooks/useFocusTrap'
 import * as imagesApi from '../../api/images'
 import {
   evaluateEspecificacionesIssues,
@@ -19,6 +20,22 @@ import { useZoom, SHEET_WIDTH_PX, SHEET_HEIGHT_PX } from './useZoom'
 import { useElementSize } from './useElementSize'
 import { buildTechnicalSheetUrl } from '../../utils/productRoutes'
 
+/** Handlers de "Editar en ficha" (sección 3 del encargo). El llamador
+ * (ProductEditPage/EditGridPage/HybridPage) los conecta a la MISMA fuente de
+ * verdad que ya usa su editor/grilla -- nunca un estado nuevo. Ausente en
+ * `TechnicalSheetPreviewProduct.edicion` = solo lectura (auditoría,
+ * historial, ficha pública), como hasta ahora. */
+export interface TechnicalSheetFieldEditHandlers {
+  onEditField: (logical: string, value: string) => void
+  onRestoreField: (logical: string) => void
+  onRestoreFields: (logicals: string[]) => void
+  onUndo?: () => void
+  onRedo?: () => void
+  canUndo?: boolean
+  canRedo?: boolean
+  cambiosPendientes: number
+}
+
 export interface TechnicalSheetPreviewProduct {
   id: string
   etiqueta: string
@@ -28,6 +45,7 @@ export interface TechnicalSheetPreviewProduct {
   propuesta?: TechnicalSheetData
   errores?: string[]
   advertencias?: string[]
+  edicion?: TechnicalSheetFieldEditHandlers
 }
 
 export interface TechnicalSheetPreviewProps {
@@ -41,51 +59,6 @@ export interface TechnicalSheetPreviewProps {
   /** Navegación "ir al campo" -- lo maneja el llamador (grilla/formulario),
    * este componente nunca conoce ProductExcelGrid ni el formulario. */
   onFocusField?: (productoId: string, numeroEspecificacion: number) => void
-}
-
-function useFocusTrap(containerRef: React.RefObject<HTMLElement | null>, onClose: () => void) {
-  useEffect(() => {
-    const container = containerRef.current
-    if (!container) return
-    const previouslyFocused = document.activeElement as HTMLElement | null
-
-    const focusables = () =>
-      Array.from(
-        container.querySelectorAll<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((el) => !el.hasAttribute('disabled'))
-
-    const initial = focusables()[0]
-    initial?.focus()
-
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-        return
-      }
-      if (e.key !== 'Tab') return
-      const items = focusables()
-      if (items.length === 0) return
-      const first = items[0]
-      const last = items[items.length - 1]
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault()
-        last.focus()
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault()
-        first.focus()
-      }
-    }
-
-    container.addEventListener('keydown', onKeyDown)
-    return () => {
-      container.removeEventListener('keydown', onKeyDown)
-      previouslyFocused?.focus()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
 }
 
 export function TechnicalSheetPreview({
@@ -102,11 +75,23 @@ export function TechnicalSheetPreview({
   const [modo, setModo] = useState<ModoPreview>(modoInicial)
   const [revisionActiva, setRevisionActiva] = useState(true)
   const [highlightNumero, setHighlightNumero] = useState<number | null>(null)
+  // "Editar en ficha" (sección 3 del encargo): apagado por defecto (regla 3),
+  // y solo puede editarse la PROPUESTA (regla 1) -- activarlo fuerza esa
+  // vista si hace falta.
+  const [modoEdicion, setModoEdicion] = useState(false)
   const pendingScrollRef = useRef<number | null>(null)
   const [focusToken, setFocusToken] = useState(0)
 
   const dialogRef = useRef<HTMLDivElement>(null)
-  useFocusTrap(dialogRef, onClose)
+  // Cerrar con un campo editable todavía enfocado (borrador sin comprometer,
+  // p. ej. Escape a mitad de escribir): se fuerza el blur primero para que el
+  // valor se confirme antes de cerrar -- nunca se pierde en silencio.
+  const handleClose = useCallback(() => {
+    const active = document.activeElement
+    if (active instanceof HTMLElement && dialogRef.current?.contains(active)) active.blur()
+    onClose()
+  }, [onClose])
+  useFocusTrap(dialogRef, handleClose)
 
   const producto = productos[indice]
   const tieneCambios = !!producto?.propuesta
@@ -156,6 +141,16 @@ export function TechnicalSheetPreview({
         ? 'El producto todavía no tiene Modelo, así que no puede abrirse por su cuenta.'
         : undefined
 
+  const handleToggleModoEdicion = useCallback(() => {
+    setModoEdicion((activo) => {
+      const next = !activo
+      if (next) setVista('PROPUESTA') // regla 1: solo PROPUESTA es editable
+      return next
+    })
+  }, [])
+
+  const editable = modoEdicion && vistaEfectiva === 'PROPUESTA' && !!producto?.edicion
+
   const abrirEnNuevaPestana = useCallback(() => {
     const modelo = data?.modelo?.trim()
     if (!modelo) return
@@ -202,7 +197,7 @@ export function TechnicalSheetPreview({
       aria-modal="true"
       aria-label={`Vista previa de ficha técnica -- ${producto.etiqueta}`}
       ref={dialogRef}
-      className={`fixed inset-0 z-40 flex flex-col bg-[var(--color-bg)] ${fullscreen ? '' : 'sm:inset-4 sm:rounded-lg sm:border sm:border-[var(--color-border)] sm:shadow-2xl'}`}
+      className={`modal-enter fixed inset-0 z-40 flex flex-col bg-[var(--color-bg)] ${fullscreen ? '' : 'sm:inset-4 sm:rounded-lg sm:border sm:border-[var(--color-border)] sm:shadow-2xl'}`}
     >
       {/* Tarjetas externas del encabezado: solo en modo revisión. En ficha
           limpia devuelven su altura al documento, sin dejar de existir. */}
@@ -238,18 +233,59 @@ export function TechnicalSheetPreview({
         onToggleFullscreen={() => setFullscreen((f) => !f)}
         onOpenInNewTab={abrirEnNuevaPestana}
         motivoNuevaPestanaDeshabilitada={motivoNuevaPestanaDeshabilitada}
-        onClose={onClose}
+        onClose={handleClose}
+        edicionDisponible={!!producto.edicion}
+        modoEdicion={modoEdicion}
+        onToggleModoEdicion={handleToggleModoEdicion}
+        cambiosPendientes={producto.edicion?.cambiosPendientes}
+        onUndo={producto.edicion?.onUndo}
+        onRedo={producto.edicion?.onRedo}
+        canUndo={producto.edicion?.canUndo}
+        canRedo={producto.edicion?.canRedo}
       />
 
+      {/* overflow-auto + pinch-zoom nativo (sin restricción de touch-action ni
+          user-scalable en index.html) ya dan las mecánicas de un visor de PDF
+          -- pan por arrastre y zoom por gesto -- sin reimplementarlas.
+          `transition` solo suaviza el zoom disparado por los botones. */}
       <div ref={viewportRef} className="flex-1 overflow-auto bg-[var(--color-neutral-bg)] p-4">
-        <div style={{ width: SHEET_WIDTH_PX * zoom, height: sheetSize.height * zoom }}>
-          <div style={{ transform: `scale(${zoom})`, transformOrigin: 'top left', width: SHEET_WIDTH_PX }}>
+        <div
+          style={{
+            width: SHEET_WIDTH_PX * zoom,
+            height: sheetSize.height * zoom,
+            transition: 'width 150ms ease, height 150ms ease',
+          }}
+        >
+          <div
+            style={{
+              transform: `scale(${zoom})`,
+              transformOrigin: 'top left',
+              width: SHEET_WIDTH_PX,
+              transition: 'transform 150ms ease',
+            }}
+          >
             <TechnicalSheetDocument
               data={data}
               ref={sheetRef}
               especificacionesIssues={especificacionesIssues}
               revisionActiva={revisionActiva}
               highlightNumero={highlightNumero}
+              editable={editable}
+              original={producto.actual}
+              onEditField={producto.edicion?.onEditField}
+              onRestoreField={producto.edicion?.onRestoreField}
+              onRestoreFields={producto.edicion?.onRestoreFields}
+              leftColumnExtra={
+                producto.edicion && !editable ? (
+                  <button
+                    type="button"
+                    onClick={handleToggleModoEdicion}
+                    className="mt-3 w-full rounded border border-dashed border-[var(--color-border)] py-2 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-accent-gold)] hover:text-[var(--color-accent-gold)]"
+                  >
+                    + Editar en ficha
+                  </button>
+                ) : undefined
+              }
             />
           </div>
         </div>

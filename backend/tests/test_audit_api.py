@@ -4,6 +4,7 @@ nuevo fuera de temp/ (sección 22 del encargo)."""
 from __future__ import annotations
 
 import hashlib
+from tests.conftest import EXCEL_ESPERADOS_EN_LA_RAIZ
 from pathlib import Path
 
 
@@ -80,11 +81,11 @@ def test_hash_xlsm_no_cambia_tras_previews(client, settings):
 
 
 def test_no_aparece_xlsm_nuevo_fuera_de_temp(settings):
-    """Comprueba la raíz del proyecto: debe seguir habiendo exactamente los 2
-    Excel originales, ningún archivo .xlsm/.xlsx adicional creado por los previews."""
+    """Comprueba la raíz del proyecto: ningún .xlsm/.xlsx que no sea uno de los
+    conocidos -- en particular, ninguno creado por los previews."""
     root = settings.PROJECT_ROOT
-    xlsm_en_raiz = list(root.glob("*.xlsm")) + list(root.glob("*.xlsx"))
-    assert len(xlsm_en_raiz) == 2
+    en_raiz = {p.name for p in list(root.glob("*.xlsm")) + list(root.glob("*.xlsx"))}
+    assert en_raiz == EXCEL_ESPERADOS_EN_LA_RAIZ
 
 
 def test_no_existe_operacion_save_en_las_rutas_de_audit():

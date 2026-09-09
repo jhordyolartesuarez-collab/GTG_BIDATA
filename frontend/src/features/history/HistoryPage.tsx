@@ -60,7 +60,7 @@ export function HistoryPage() {
       <h1 className="text-xl font-semibold">Historial</h1>
 
       <form
-        className="flex flex-wrap gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4"
+        className="flex flex-wrap gap-2 card-surface"
         onSubmit={(e) => {
           e.preventDefault()
           updateParam('modelo', modelo)

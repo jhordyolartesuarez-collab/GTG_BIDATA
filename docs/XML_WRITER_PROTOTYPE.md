@@ -120,7 +120,40 @@ No se tocan `tableColumns` (agregar filas no agrega columnas) ni ninguna hoja au
 
 ## 14. Estrategia para `calcChain.xml`
 
-Preservado **byte a byte, sin tocar**, en toda operación UPDATE/CLEAR (ninguna fórmula nueva aparece — de hecho, ahora se **eliminan** fórmulas existentes de las filas tocadas, lo cual tampoco invalida la cadena: una entrada de `calcChain.xml` que apunta a una celda que ya no tiene fórmula es, en el peor caso, ignorada por Excel al recalcular, nunca un error). **Eliminado por completo** del paquete de salida cuando se agregan filas (APPEND/MIXED con altas).
+**Eliminado por completo** del paquete de salida en TODA operación, si la parte
+existe en el origen — corrección del 2026-08-24, ver el recuadro justo abajo.
+(Redacción original, superada por esa corrección: preservado byte a byte en
+UPDATE/CLEAR, eliminado solo al agregar filas en APPEND/MIXED.)
+
+> **Tercera corrección, del 2026-08-24 — la afirmación "nunca un error" de
+> esta sección era falsa, y causó una incidencia real en producción.**
+>
+> El párrafo original decía: *"una entrada de `calcChain.xml` que apunta a una
+> celda que ya no tiene fórmula es, en el peor caso, ignorada por Excel al
+> recalcular, nunca un error"*. Es incorrecto. El 2026-08-24, un `EDIT` que
+> convirtió CJ4060/CK4060/CL4060 de fórmula a valor (política ya vigente:
+> "AVANCE/VIGENTE/FT.WEB migran a ser columnas calculadas por la aplicación
+> misma, no por Excel") dejó esas tres referencias colgando en una
+> `calcChain.xml` que el escritor NO eliminó (porque la operación no agregaba
+> filas). Al abrir el libro, Microsoft Excel detectó la inconsistencia y
+> reparó el archivo: *"Excel pudo abrir el archivo reparando o quitando el
+> contenido que no se podía leer… Registros quitados: Fórmula de
+> /xl/calcChain.xml parte"*. Ningún dato se perdió (Excel solo descarta la
+> caché, no las celdas), pero el archivo quedó marcado como reparado — un
+> resultado que el proyecto nunca debe producir.
+>
+> Detalle forense completo, causa raíz exacta (línea de código) y resolución:
+> `docs/CALCCHAIN_INCIDENT_20260824.md`. Mecanismo de saneamiento y política
+> corregida: `docs/CALCCHAIN_SANITIZATION.md`.
+>
+> **Regla vigente:** la eliminación de `calcChain.xml` ya NO depende del modo
+> de la operación (`if appended_rows_xml:`). Se elimina siempre que la parte
+> exista en el origen, sin condición — porque no existe en este libro una
+> escritura que no pueda alterar CJ/CK/CL de las filas que toca. Además,
+> `temp_verification_service.verify_temp` audita ahora la coherencia de la
+> cadena de cálculo (`app/utils/calc_chain.py`) antes de aprobar cualquier
+> temporal: una cadena con entradas apuntando a celdas sin fórmula produce
+> `TEMP_VERIFICATION_FAILED`, nunca se reemplaza el destino con ella.
 
 > **Corrección del 2026-08-19 — la afirmación original de esta sección era incompleta y causó una incidencia en producción.**
 >
@@ -258,3 +291,77 @@ reconstruye el producto para recalcular AVANCE/FT.WEB.
 
 Cubierto por `backend/tests/test_shared_formula_groups.py` (8) y 3 pruebas nuevas en
 `test_worksheet_xml.py`.
+
+---
+
+## Escritura masiva: la pasada lineal de la migración global (2026-08-24)
+
+`worksheet_xml.find_cell_span` busca la celda en **todo** el texto de la hoja.
+Es lo correcto para editar una fila: los `r=` son únicos, no hay que mantener
+un índice y el costo de un barrido de 14 MB es irrelevante cuando se hace unas
+pocas veces.
+
+Aplicado a las 7.622 filas × ~90 columnas de la migración global, eso serían
+**~686.000 barridos de 14 MB** — cientos de gigabytes de escaneo. El
+prototipo no está mal: está dimensionado para otro problema.
+
+`global_calculated_columns_migration_service` usa el patrón complementario:
+
+```python
+_ROW_RE  = re.compile(r"<row\b[^>]*?(?:/>|>.*?</row>)", re.DOTALL)
+_CELL_RE = re.compile(r"<c\b[^>]*?(?:/>|>.*?</c>)",   re.DOTALL)
+```
+
+Una pasada con `finditer` sobre los bloques `<row>`; dentro de cada bloque,
+otra sobre sus `<c>`. Las celdas se buscan **solo dentro de su propia fila**.
+La salida se arma concatenando tramos: `[prefijo] + Σ(fila nueva) + [sufijo]`,
+sin volver a recorrer nada. Medido sobre el libro real: auditoría completa en
+9,6 s, escritura + ensamblado + verificación exhaustiva en 66 s.
+
+Las celdas individuales se siguen construyendo con
+`worksheet_xml.build_value_cell_xml` y se insertan con
+`replace_or_insert_cell_in_row` — la política de tipos, de estilos y de orden de
+columnas es exactamente la misma, no una segunda implementación.
+
+### Un patrón que cruza celdas autocontenidas
+
+Defecto real cometido al escribir el inventario de fórmulas de la migración, y
+detectado por su propia prueba:
+
+```python
+# MAL: salta de <c …> al siguiente <f, atravesando celdas sin </c>
+_ANY_F_RE = re.compile(r'<c\b([^>]*?)>(?:(?!</c>).)*?<f\b', re.DOTALL)
+```
+
+Una celda vacía es `<c r="CJ9" s="10"/>`: **no tiene `</c>`** que detenga el
+avance. Con CJ9 vacía y una fórmula en CK9, el patrón la atribuía a CJ. Sobre
+el libro real daba CJ 7.500 / CK 5 en la fixture de prueba en vez de CJ 5 /
+CK 7 — y en el productivo pasó desapercibido solo porque las celdas CJ vacías
+no tienen una fórmula en CK justo al lado.
+
+La forma correcta es recorrer **celda por celda** con un patrón que distinga
+las dos formas (`/>` o `>…</c>`) y buscar `<f` dentro de cada una. Es el mismo
+tropiezo que ya documentaba `calc_chain.iter_cells`; conviene tratarlo como una
+regla del proyecto, no como una anécdota: **cualquier expresión que asuma que
+una celda termina en `</c>` está mal**.
+
+## Sucesor por lote (2026-08-27)
+
+Este prototipo (`write_plan`) nació para ediciones manuales de pocas celdas y
+sigue siendo el escritor de **todo reemplazo productivo real**. Su estrategia
+—aplicar cada celda contra el texto completo de la hoja— es correcta pero
+cuesta ~0,73 s por fila tocada sobre el libro real, así que un lote de cientos
+de filas se vuelve impracticable.
+
+Para eso existe `write_plan_batch`, en el mismo módulo: mismo modelo de
+entrada, mismas reglas, mismas garantías del paquete, pero cargando la hoja una
+vez, aplicando las ediciones sobre el texto local de cada fila y serializando
+una sola vez (0,063 s por fila, **11,5×**). Los dos escritores producen paquetes
+byte a byte idénticos entrada por entrada; está probado en
+`backend/tests/test_xlsm_xml_writer_batch.py`.
+
+`write_plan` se conserva intacto a propósito: es el oráculo de esas pruebas de
+equivalencia y la medición «antes» del informe de rendimiento.
+
+Detalle: `docs/UPDATE_DATA_BATCH_XML_WRITER.md` ·
+`docs/UPDATE_DATA_PERFORMANCE.md`.

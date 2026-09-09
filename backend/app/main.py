@@ -16,12 +16,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin
 from app.api.routes import (
-    actualizar_data, audit, auth, dashboard, devices, health, history, metadata, products, save, status,
+    actualizar_data, audit, auth, dashboard, devices, exports, global_migration, health,
+    history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
 from app.core.config import ConfigurationError, get_settings
 from app.core.exceptions import DomainError
 from app.core.logging import configure_logging, get_logger
+from app.services import copilot_bridge_service, togroup_copilot_coordinator, togroup_pipeline_service
 from app.core.response import error_response
 from app.core.security_headers import install_security_headers
 from app.core.static_frontend import mount_frontend
@@ -63,7 +65,41 @@ async def lifespan(app: FastAPI):
         settings.APP_ENV, settings.EXCEL_PATH, settings.ZK_PATH,
     )
     _warn_if_cors_origins_mix_hosts(settings, logger)
+    # Recuperación de lotes huérfanos de Fichas TOGroup (corte 1.1): si el
+    # backend murió/se reinició con un lote en RESOLVIENDO/SCRAPEANDO, ese
+    # lote nunca va a tener un worker real detrás en esta corrida nueva --
+    # se recupera automáticamente aquí, sin UPDATE manual sobre SQLite.
+    try:
+        recuperados = togroup_pipeline_service.recuperar_lotes_huerfanos(settings)
+        if recuperados:
+            logger.warning(
+                "Fichas TOGroup: %d lote(s) huérfano(s) recuperado(s) al arrancar: %s",
+                len(recuperados), ", ".join(recuperados),
+            )
+    except Exception:  # noqa: BLE001 -- nunca debe impedir que el backend arranque
+        logger.exception("Fichas TOGroup: no se pudo ejecutar la recuperación de lotes huérfanos al arrancar.")
+    # Recuperación del bridge de Copilot (fase 2B): un item que el reinicio
+    # deja en ENVIANDO_COPILOT/PROCESANDO_COPILOT es un resultado INCIERTO
+    # (no se sabe si el mensaje llegó a salir) -- nunca se reintenta solo.
+    try:
+        recuperados_copilot = copilot_bridge_service.recuperar_copilot_interrumpidos(settings)
+        if recuperados_copilot:
+            logger.warning(
+                "Copilot: %d item(s) recuperado(s) a ERROR_REQUIERE_REVISION al arrancar: %s",
+                len(recuperados_copilot), ", ".join(recuperados_copilot),
+            )
+    except Exception:  # noqa: BLE001 -- nunca debe impedir que el backend arranque
+        logger.exception("Copilot: no se pudo ejecutar la recuperación de items interrumpidos al arrancar.")
+    # Coordinador de cola de Copilot (fase 2B.1): SOLO arranca si el flag
+    # está en True. Debe quedar en False en este corte -- ver docstring de
+    # `togroup_copilot_coordinator.py` (hay items reales en ESPERANDO_COPILOT
+    # que un coordinador activo enviaría sin autorización).
+    if settings.COPILOT_COORDINATOR_ENABLED:
+        togroup_copilot_coordinator.iniciar(settings)
+        logger.warning("Copilot: coordinador de cola no bloqueante INICIADO (COPILOT_COORDINATOR_ENABLED=true).")
     yield
+    if togroup_copilot_coordinator.esta_corriendo():
+        togroup_copilot_coordinator.detener()
     logger.info("Backend BD_MEJORADA detenido.")
 
 
@@ -176,8 +212,29 @@ app.include_router(dashboard.router, dependencies=[Depends(require_admin)])
 app.include_router(audit.router, dependencies=[Depends(require_admin)])
 app.include_router(actualizar_data.router, dependencies=[Depends(require_admin)])
 app.include_router(save.router, dependencies=[Depends(require_admin)])
+# Centro de conciliación (fase 2026-08-24). Sus endpoints ya declaran
+# `require_admin` donde necesitan el usuario de la sesión; se registra igual
+# con la dependencia del router para que los que NO lo declaran (listar,
+# diagnosticar) queden protegidos por el mismo criterio que todo lo demás.
+app.include_router(reconciliation.router, dependencies=[Depends(require_admin)])
+# Migración global CJ/CK/CL (fase 2026-08-24). Mismo criterio que el Centro de
+# conciliación: el router entero exige ADMINISTRADOR, aunque cada endpoint que
+# necesita el usuario de la sesión ya lo declare por su cuenta.
+app.include_router(global_migration.router, dependencies=[Depends(require_admin)])
+# Exportacion XLSX (fase 2026-08-25). No escribe en el XLSM ni en ZK: solo
+# genera un archivo nuevo y registra el rastro en la base auxiliar.
+app.include_router(exports.router, dependencies=[Depends(require_admin)])
+# Ficha técnica TOGroup + Copilot (fase 2026-09-02). Feature aislada: no
+# referencia ninguna ruta ni servicio de BD_PRODUCTOS/XLSM.
+app.include_router(togroup_pipeline.router, dependencies=[Depends(require_admin)])
+# Bridge Selenium de Copilot (fase 2B). Prefijo distinto (/api/admin/copilot):
+# el perfil/estado del bridge no son propiedad de un lote en particular.
+app.include_router(togroup_pipeline.copilot_router, dependencies=[Depends(require_admin)])
 app.include_router(history.router, dependencies=[Depends(require_admin)])
 app.include_router(status.router, dependencies=[Depends(require_admin)])
+# Notificaciones in-app + push real (fase 2026-09-04). `require_admin` llano
+# -- no es específico de administración de dispositivos.
+app.include_router(notifications.router, dependencies=[Depends(require_admin)])
 
 
 @app.get("/")

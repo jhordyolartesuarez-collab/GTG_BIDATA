@@ -70,3 +70,32 @@ Después de resolver cualquier incidente real, agrega una entrada a
 `ESTADO_PROYECTO.md` con fecha, qué se observó, qué se hizo y el resultado
 final de la verificación de integridad -- nunca con contraseñas, tokens ni
 claves de Tailscale incluidas.
+
+---
+
+## Guardado bloqueado por una conciliación pendiente (desde 2026-08-24)
+
+Ya **no** requiere acceso al servidor. El administrador lo resuelve desde el
+celular por Funnel: banner global → **Revisar operación** → asistente de cinco
+pasos → reautenticación → `CONCILIAR` + motivo.
+
+Guía para el usuario: `docs/RECONCILIATION_USER_GUIDE.md`.
+Runbook técnico (solo si el diagnóstico sale `INDETERMINATE`):
+`docs/RECONCILIATION_INCIDENT_RUNBOOK.md`.
+
+### Qué sigue funcionando durante el bloqueo
+
+Login, dashboard, búsqueda, lectura, historial y el propio diagnóstico. Solo
+se bloquean commits nuevos, reintentos automáticos, reemplazos y migraciones.
+
+### Si el archivo está abierto en Excel
+
+No hace falta ninguna intervención remota: el guardado se detiene **antes** de
+crear respaldo o temporal (`FILE_IN_USE`), y la propia pantalla ofrece
+**Comprobar nuevamente**. Basta cerrar Excel en las máquinas que lo tengan
+abierto. Ver `docs/FILE_LOCK_PRECHECK.md`.
+
+### Lo que NUNCA se hace de forma remota
+
+Cerrar Excel por la fuerza, terminar procesos, forzar el desbloqueo, restaurar
+automáticamente un estado incierto ni editar SQLite a mano.

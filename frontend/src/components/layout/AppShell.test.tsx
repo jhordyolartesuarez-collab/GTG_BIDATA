@@ -59,6 +59,17 @@ describe('AppShell -- drawer móvil', () => {
     expect(screen.queryByRole('dialog', { name: 'Menú de navegación' })).not.toBeInTheDocument()
   })
 
+  it('Escape cierra el drawer y devuelve el foco al botón que lo abrió (sistema de movimiento: useFocusTrap compartido)', async () => {
+    renderShell()
+    const user = userEvent.setup()
+    const hamburger = await screen.findByRole('button', { name: 'Abrir menú de navegación' })
+    await user.click(hamburger)
+    expect(screen.getByRole('dialog', { name: 'Menú de navegación' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Menú de navegación' })).not.toBeInTheDocument()
+    expect(hamburger).toHaveFocus()
+  })
+
   it('muestra el aviso de modo de prueba cuando commit_habilitado=false (Etapa 7, sección 5/13 del encargo)', async () => {
     renderShell()
     const avisos = await screen.findAllByText('MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO')

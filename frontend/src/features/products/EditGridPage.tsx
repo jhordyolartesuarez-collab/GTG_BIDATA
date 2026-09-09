@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
 import * as metadataApi from '../../api/metadata'
@@ -12,15 +12,27 @@ import { ProductExcelGrid, type ProductExcelGridHandle } from '../../components/
 import { buildServerIssuesFromPreview, productToGridRow } from '../../components/grid/gridRowBuilders'
 import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from '../../components/technical-sheet/TechnicalSheetPreview'
 import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
+import { useSearchWorkspace } from '../search/searchWorkspace'
 import type { ColumnChange, ProductAuditDetail, TipoBusqueda } from '../../types/api'
+
+const ORIGEN_WORKSPACE = 'workspace'
 
 /** Editar productos como grilla tipo Excel (Nivel 2, sección 20 del encargo):
  * 1) pegar Modelos/SKU -> 2) filtrar (búsqueda masiva ya existente) ->
  * 3) mostrar encontrados en ProductExcelGrid -> 4) editar -> 5) auditoría
  * previa -> 6) dry-run. Nunca carga los 7,571 productos completos: solo los
- * que el usuario pidió explícitamente. */
+ * que el usuario pidió explícitamente.
+ *
+ * Con `?origen=workspace` (sección 13 del encargo: "Editar resultados en
+ * grilla" desde /buscar o desde un listado filtrado) usa DIRECTAMENTE
+ * `workspace.resultados` -- ya vinieron de una búsqueda masiva real, así que
+ * no hace falta repetirla aquí. El formulario de pegado manual se oculta en
+ * ese modo (una sola fuente de filas a la vez, nunca mezcladas). */
 export function EditGridPage() {
   const { user } = useAuth()
+  const [params] = useSearchParams()
+  const desdeWorkspace = params.get('origen') === ORIGEN_WORKSPACE
+  const workspace = useSearchWorkspace()
   const [texto, setTexto] = useState('')
   const [tipo, setTipo] = useState<TipoBusqueda>('auto')
   const gridRef = useRef<ProductExcelGridHandle>(null)
@@ -36,10 +48,11 @@ export function EditGridPage() {
       productsApi.busquedaMasiva({ textoPegado: vars.texto, tipo: vars.tipo }),
   })
 
+  const resultadosOrigen = desdeWorkspace ? workspace.resultados : bulkSearch.data?.resultados
   const rows = useMemo(() => {
-    if (!bulkSearch.data) return []
-    return bulkSearch.data.resultados.filter((r) => r.producto).map((r) => productToGridRow(r.producto!))
-  }, [bulkSearch.data])
+    if (!resultadosOrigen) return []
+    return resultadosOrigen.filter((r) => r.producto).map((r) => productToGridRow(r.producto!))
+  }, [resultadosOrigen])
 
   const previewMutation = useMutation({
     mutationFn: () =>
@@ -60,89 +73,141 @@ export function EditGridPage() {
     gridRef.current?.focusCell(row.rowId, cambio?.columna ?? 'modelo')
   }
 
-  const [previewProductos, setPreviewProductos] = useState<TechnicalSheetPreviewProduct[] | null>(null)
-  const [previewIndiceInicial, setPreviewIndiceInicial] = useState(0)
+  // rowId en previsualización, o null si está cerrada. `previewProductos` NO
+  // es un snapshot congelado: se reconstruye tanto al abrir como en cada
+  // `onChangeSummary` (que ya dispara la grilla en cada edición -- venga de
+  // la grilla o de la ficha, ya que la ficha escribe en el MISMO overlay vía
+  // `gridRef`), así ficha y grilla quedan sincronizadas en ambas direcciones
+  // (sección 3 del encargo). Se hace en manejadores de evento, nunca en un
+  // efecto ni durante el render -- `gridRef.current` es un handle imperativo.
+  const [previewRowId, setPreviewRowId] = useState<string | null>(null)
+  const [previewProductos, setPreviewProductos] = useState<TechnicalSheetPreviewProduct[]>([])
 
-  function abrirFichaTecnica(rowId: string) {
+  // useCallback (no una función plana): esto se pasa a ProductExcelGrid vía
+  // `onChangeSummary`, que lo lee dentro de un useEffect propio -- una
+  // identidad nueva en cada render reactivaría ese efecto en bucle
+  // (defecto real encontrado al probar en navegador: "Maximum update depth
+  // exceeded" dentro de AG Grid, porque `handleChangeSummary` pasó de una
+  // función plana a un `setChangeSummary` inestable).
+  const buildPreviewProductos = useCallback((): TechnicalSheetPreviewProduct[] => {
     const payloadRows = gridRef.current?.getPayloadRows() ?? []
-    const productos: TechnicalSheetPreviewProduct[] = rows.map((row, i) => ({
+    return rows.map((row, i) => ({
       id: row.rowId,
       etiqueta: `${row.modelo ?? '(sin Modelo)'} / ${row.sku ?? '(sin SKU)'}`,
       actual: buildTechnicalSheetData((l) => row.original[l]),
       propuesta: buildTechnicalSheetData((l) => payloadRows[i]?.[l]),
+      edicion: {
+        onEditField: (logical: string, value: string) => gridRef.current?.setCell(row.rowId, logical, value),
+        onRestoreField: (logical: string) => gridRef.current?.restoreCell(row.rowId, logical),
+        onRestoreFields: (logicals: string[]) => gridRef.current?.restoreCells(row.rowId, logicals),
+        onUndo: () => gridRef.current?.undo(),
+        onRedo: () => gridRef.current?.redo(),
+        canUndo: gridRef.current?.canUndo() ?? false,
+        canRedo: gridRef.current?.canRedo() ?? false,
+        cambiosPendientes: gridRef.current?.getRowChangeCount(row.rowId) ?? 0,
+      },
     }))
-    const indice = rows.findIndex((r) => r.rowId === rowId)
-    setPreviewIndiceInicial(indice >= 0 ? indice : 0)
-    setPreviewProductos(productos)
+  }, [rows])
+
+  const previewIndiceInicial = useMemo(() => {
+    const idx = rows.findIndex((r) => r.rowId === previewRowId)
+    return idx >= 0 ? idx : 0
+  }, [rows, previewRowId])
+
+  function abrirFichaTecnica(rowId: string) {
+    setPreviewRowId(rowId)
+    setPreviewProductos(buildPreviewProductos())
   }
 
+  const handleChangeSummary = useCallback(
+    (summary: { totalChangedCells: number; totalDirtyRows: number }) => {
+      setChangeSummary(summary)
+      if (previewRowId !== null) setPreviewProductos(buildPreviewProductos())
+    },
+    [previewRowId, buildPreviewProductos],
+  )
+
   function handlePreviewFocusField(productoId: string, numero: number) {
-    setPreviewProductos(null)
+    setPreviewRowId(null)
     gridRef.current?.focusCell(productoId, `campo${numero}`)
   }
 
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Editar productos (grilla)</h1>
-      <p className="text-sm text-[var(--color-text-muted)]">
-        Pega una lista de Modelos o SKU, filtra, y edita varios productos a la vez en una grilla tipo Excel.
-        Para editar un solo producto con el formulario por secciones, usa{' '}
-        <Link to="/productos" className="underline">
-          Editar productos
-        </Link>
-        .
-      </p>
 
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          <label className="flex-1">
-            <span className="sr-only">Modelos o SKU a editar</span>
-            <textarea
-              value={texto}
-              onChange={(e) => setTexto(e.target.value)}
-              rows={5}
-              placeholder={'241208\n10006\n...'}
-              className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 font-mono text-sm"
-            />
-          </label>
-          <div className="flex flex-col gap-2">
-            <select
-              aria-label="Tipo de búsqueda"
-              value={tipo}
-              onChange={(e) => setTipo(e.target.value as TipoBusqueda)}
-              className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
-            >
-              <option value="auto">Automático</option>
-              <option value="modelo">Modelo</option>
-              <option value="sku">SKU</option>
-            </select>
-            <button
-              type="button"
-              disabled={!texto.trim() || bulkSearch.isPending}
-              onClick={() => bulkSearch.mutate({ texto, tipo })}
-              className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
-            >
-              {bulkSearch.isPending ? 'Filtrando…' : 'Filtrar'}
-            </button>
-          </div>
+      {desdeWorkspace ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm">
+          <span>
+            Editando <strong>{rows.length}</strong> resultado(s) de tu búsqueda.
+          </span>
+          <Link to="/buscar" className="font-medium text-[var(--color-info)] underline">
+            ← Volver a resultados
+          </Link>
         </div>
-      </div>
+      ) : (
+        <>
+          <p className="text-sm text-[var(--color-text-muted)]">
+            Pega una lista de Modelos o SKU, filtra, y edita varios productos a la vez en una grilla tipo Excel.
+            Para editar un solo producto con el formulario por secciones, usa{' '}
+            <Link to="/productos" className="underline">
+              Editar productos
+            </Link>
+            .
+          </p>
 
-      {bulkSearch.isError && <ErrorBanner error={bulkSearch.error} />}
+          <div className="card-surface">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <label className="flex-1">
+                <span className="sr-only">Modelos o SKU a editar</span>
+                <textarea
+                  value={texto}
+                  onChange={(e) => setTexto(e.target.value)}
+                  rows={5}
+                  placeholder={'241208\n10006\n...'}
+                  className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 font-mono text-sm"
+                />
+              </label>
+              <div className="flex flex-col gap-2">
+                <select
+                  aria-label="Tipo de búsqueda"
+                  value={tipo}
+                  onChange={(e) => setTipo(e.target.value as TipoBusqueda)}
+                  className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+                >
+                  <option value="auto">Automático</option>
+                  <option value="modelo">Modelo</option>
+                  <option value="sku">SKU</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={!texto.trim() || bulkSearch.isPending}
+                  onClick={() => bulkSearch.mutate({ texto, tipo })}
+                  className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+                >
+                  {bulkSearch.isPending ? 'Filtrando…' : 'Filtrar'}
+                </button>
+              </div>
+            </div>
+          </div>
 
-      {bulkSearch.data && (
-        <p className="text-sm">
-          Recibidos: <strong>{bulkSearch.data.total_recibido}</strong> · Encontrados:{' '}
-          <strong className="text-[var(--color-success)]">{bulkSearch.data.total_encontrado}</strong> · No
-          encontrados: <strong className="text-[var(--color-danger)]">{bulkSearch.data.total_no_encontrado}</strong>
-        </p>
+          {bulkSearch.isError && <ErrorBanner error={bulkSearch.error} />}
+
+          {bulkSearch.data && (
+            <p className="text-sm">
+              Recibidos: <strong>{bulkSearch.data.total_recibido}</strong> · Encontrados:{' '}
+              <strong className="text-[var(--color-success)]">{bulkSearch.data.total_encontrado}</strong> · No
+              encontrados: <strong className="text-[var(--color-danger)]">{bulkSearch.data.total_no_encontrado}</strong>
+            </p>
+          )}
+        </>
       )}
 
       {metadataQuery.isLoading && rows.length > 0 && <LoadingBlock label="Cargando estructura de columnas…" />}
 
       {rows.length > 0 && metadataQuery.data && (
         <>
-          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm md:hidden">
+          <div className="card-surface text-sm md:hidden">
             La grilla de 90 columnas requiere una pantalla más ancha. En celular, usa{' '}
             <Link to="/productos" className="underline">
               Editar productos
@@ -161,7 +226,7 @@ export function EditGridPage() {
               columnHeaders={metadataQuery.data.encabezados}
               storageKey="editar"
               serverIssues={serverIssues}
-              onChangeSummary={setChangeSummary}
+              onChangeSummary={handleChangeSummary}
               onOpenTechnicalSheet={abrirFichaTecnica}
             />
           </div>
@@ -200,12 +265,12 @@ export function EditGridPage() {
         </>
       )}
 
-      {previewProductos && (
+      {previewRowId !== null && previewProductos.length > 0 && (
         <TechnicalSheetPreview
           productos={previewProductos}
           indiceInicial={previewIndiceInicial}
           vistaInicial="PROPUESTA"
-          onClose={() => setPreviewProductos(null)}
+          onClose={() => setPreviewRowId(null)}
           onFocusField={handlePreviewFocusField}
         />
       )}

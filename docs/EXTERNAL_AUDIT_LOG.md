@@ -42,3 +42,46 @@ Consultable por Modelo (`history_db.get_changes_by_modelo`) — sucesor directo 
 - No almacena contraseñas ni credenciales.
 - No se versiona en git (`data/*.sqlite3` en `.gitignore`, igual que `backups/`/`temp/`/`logs/`).
 - No sustituye los respaldos binarios (`backups/`) — esos son la copia de recuperación real; esta base es el índice/historial consultable.
+
+## 10. `reconciliations` / `reconciliation_tokens` (fase 2026-08-24)
+
+Tablas nuevas, creadas con `CREATE TABLE IF NOT EXISTS` desde
+`reconciliation_service.ensure_schema()` — no alteran ni borran ninguna tabla
+anterior. Ver `docs/ADMINISTRATIVE_RECONCILIATION.md`.
+
+`reconciliations`: una fila por conciliación administrativa resuelta.
+`reconciliation_id`, `operation_id`, `detected_classification`,
+`final_classification`, `action`, `evidence_hash`, `evidence_json`,
+`source_hash`, `backup_hash`, `temp_hash`, `expected_hash`, `cells_verified`,
+`unexpected_differences`, `administered_by`, `created_at`, `resolved_at`,
+`reason`, `previous_status`, `final_status`, `contexto`.
+
+`evidence_json` guarda el diagnóstico COMPLETO tal como se le mostró al
+administrador cuando decidió, y `evidence_hash` lo sella. Eso es lo que
+permite auditar después *sobre qué evidencia* se tomó la decisión, no solo
+cuál fue.
+
+Se eligieron **dos** tablas y no las tres del encargo
+(`reconciliations` + `reconciliation_evidence` + `reconciliation_actions`)
+porque la lista de campos pedida es un registro plano por conciliación:
+partirlo exigiría tres inserciones y tres uniones para leer lo mismo, sin
+ninguna consulta que lo aproveche. Separar la evidencia por campo es una
+migración aditiva si algún día hace falta consultarla así.
+
+`reconciliation_tokens`: `token_hash` (SHA-256 con el pepper de sesión, nunca
+el token en claro), `operation_id`, `username`, `created_at`, `expires_at`,
+`used_at`. Un solo uso, 5 minutos. **La contraseña del administrador no se
+guarda, no se registra y no vuelve en ninguna respuesta** — solo se verifica
+contra `users` y se descarta (prueba dedicada:
+`test_reconciliation_service.py::test_la_contrasena_nunca_se_guarda`).
+
+Qué NO se guarda aquí: contenido del Excel, contraseñas, tokens en claro, ni
+una copia de los cambios que ya están en `product_changes`.
+
+## 11. Campo `diagnostico` del detalle de operación (fase 2026-08-24)
+
+`history_query_service.get_operation_detail()` añade un bloque `diagnostico`
+traducido por `save_error_catalog` a partir del estado final. El campo
+`errores` sigue existiendo con el texto crudo (rutas del servidor, mensajes
+del sistema operativo) pero **la interfaz no lo renderiza**: ver
+`docs/SMART_ERROR_HANDLING.md`.

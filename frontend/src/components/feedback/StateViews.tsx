@@ -1,12 +1,10 @@
 import { ApiClientError } from '../../api/client'
 
 export function Skeleton({ className = 'h-24 w-full' }: { className?: string }) {
-  return (
-    <div
-      className={`animate-pulse rounded-md bg-[var(--color-neutral-bg)] ${className}`}
-      aria-hidden="true"
-    />
-  )
+  // Tamaño fijo desde `className` (alto/ancho ya vienen del llamador) --
+  // nunca causa layout shift al desmontarse y dejar el contenido real en su
+  // lugar. `skeleton-loading` centraliza duración/opacidad (index.css).
+  return <div className={`skeleton-loading ${className}`} aria-hidden="true" />
 }
 
 export function LoadingBlock({ label = 'Cargando…' }: { label?: string }) {
@@ -22,7 +20,7 @@ export function LoadingBlock({ label = 'Cargando…' }: { label?: string }) {
 
 export function EmptyState({ title, description }: { title: string; description?: string }) {
   return (
-    <div className="rounded-md border border-dashed border-[var(--color-border)] p-8 text-center">
+    <div className="section-enter rounded-md border border-dashed border-[var(--color-border)] p-8 text-center">
       <p className="font-semibold text-[var(--color-text)]">{title}</p>
       {description && <p className="mt-1 text-sm text-[var(--color-text-muted)]">{description}</p>}
     </div>
@@ -61,7 +59,7 @@ export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?: () =
   return (
     <div
       role="alert"
-      className="rounded-md border border-[var(--color-danger)] bg-[var(--color-danger-bg)] p-4 text-[var(--color-danger)]"
+      className="section-enter error-feedback rounded-md border border-[var(--color-danger)] bg-[var(--color-danger-bg)] p-4 text-[var(--color-danger)]"
     >
       <p className="font-semibold">No se pudo completar la operación</p>
       <p className="mt-1 text-sm">{describeApiError(error)}</p>

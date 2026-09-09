@@ -40,6 +40,15 @@ class CampoComparado(BaseModel):
     advertencia: Optional[str] = None
     #: False cuando la celda no puede seleccionarse (bloqueante o sin cambio).
     seleccionable: bool = True
+    # --- Clasificación detallada (fase 2026-08-27, sección 9 del encargo) ---
+    #: Vocabulario de `update_data_fields.ClasificacionCelda`.
+    clasificacion: Optional[str] = None
+    severidad: Optional[str] = None
+    #: Por qué dos valores distintos son el mismo dato. Nunca se oculta una
+    #: diferencia de formato: se explica. Es el 96 % del volumen real.
+    normalizacion_aplicada: Optional[str] = None
+    #: El campo exige una confirmación propia (hoy solo `sku`, que es identidad).
+    requiere_confirmacion: bool = False
 
 
 class ProductoComparado(BaseModel):
@@ -57,6 +66,16 @@ class ProductoComparado(BaseModel):
     advertencias: list[str] = Field(default_factory=list)
     #: Cantidad de campos con cambio propuesto y seleccionables.
     cambios_seleccionables: int = 0
+    # --- Identidad y columnas calculadas (secciones 8, 13, 14 y 15) ---
+    identidad: Optional[str] = None
+    #: CK. Se consulta a ZK con `vigente_service`; CK almacenado nunca es fuente.
+    ck_actual: Optional[str] = None
+    ck_propuesto: Optional[str] = None
+    ck_clasificacion: Optional[str] = None
+    #: CL solo se recalcula cuando cambia L.NEGOCIO, el único campo
+    #: sincronizado del que depende `ft_web_service`.
+    cl_actual: Optional[str] = None
+    cl_propuesto: Optional[str] = None
 
 
 class AnalisisResumen(BaseModel):
@@ -77,6 +96,15 @@ class AnalisisResumen(BaseModel):
     bloqueantes: int
     advertencias: int
     cambios_por_campo: dict[str, int] = Field(default_factory=dict)
+    # --- Desglose por clasificación (fase 2026-08-27) ---
+    #: Cuántas celdas hay de cada `ClasificacionCelda`. Es lo que permite ver
+    #: por separado «corregir formato» y «cambió el dato».
+    celdas_por_clasificacion: dict[str, int] = Field(default_factory=dict)
+    ck_por_clasificacion: dict[str, int] = Field(default_factory=dict)
+    #: Productos cuyo FT. WEB cambiaría por un cambio de L.NEGOCIO.
+    cl_cambia: int = 0
+    #: Productos bloqueados porque su VIGENTE no se pudo determinar.
+    ck_bloqueantes: int = 0
 
 
 class FuenteEstado(BaseModel):
@@ -130,3 +158,125 @@ class CrearPreviewResponse(BaseModel):
     campos_involucrados: list[str]
     #: Auditoría previa completa, tal como la produce `audit_service`.
     auditoria: dict
+
+
+# --------------------------------------------------------------------------
+# Modos del plan, filtros y plan inmutable (Fase 4, 2026-08-27)
+# --------------------------------------------------------------------------
+
+class ModoResumen(BaseModel):
+    """Conteo REAL y vigente de un modo, recalculado contra el análisis actual.
+
+    Nunca se codifica un conteo como constante: 14.143 es la cifra de HOY.
+    """
+    modo: str
+    productos: int
+    celdas: int
+    campos: list[str]
+    advertencia: Optional[str] = None
+
+
+class CeldaCandidata(BaseModel):
+    clave: str
+    modelo: str
+    sku: Optional[str] = None
+    excel_row: Optional[int] = None
+    campo: str
+    valor_actual: Optional[str] = None
+    valor_propuesto: Optional[str] = None
+    clasificacion: str
+    politica_vacio: str
+    incluida: bool
+    motivo_exclusion: Optional[str] = None
+
+
+class CandidatasPage(BaseModel):
+    analisis_id: str
+    modo: str
+    total: int
+    offset: int
+    limit: int
+    items: list[CeldaCandidata]
+
+
+class CrearPlanRequest(BaseModel):
+    usuario: str = Field(min_length=1, max_length=120)
+    modo: str = "SOLO_CAMBIOS_SUSTANTIVOS"
+    #: Claves (Modelo normalizado) que el administrador excluyó a mano.
+    excluidos: list[str] = Field(default_factory=list)
+
+
+class PlanResponse(BaseModel):
+    plan_id: str
+    analisis_id: str
+    usuario: str
+    creado_at: str
+    modo: str
+    source_hash: str
+    zk_hash: str
+    rules_version: str
+    code_version: str
+    productos: int
+    celdas: int
+    excluidas: int
+    plan_fingerprint: str
+
+
+class CeldaRevalidadaResponse(BaseModel):
+    clave: str
+    modelo: str
+    campo: str
+    excel_row: int
+    valor_al_auditar: Optional[str] = None
+    valor_productivo: Optional[str] = None
+    valor_propuesto: Optional[str] = None
+    clasificacion: str
+    bloqueante: bool
+    incluida: bool
+
+
+class RevalidacionResponse(BaseModel):
+    plan_id: str
+    fuente_cambio: bool
+    zk_cambio: bool
+    #: Tramos de `history_db.procedencia_del_archivo`; distingue
+    #: OPERACION_GTG_BIDATA de CAMBIO_EXTERNO_NO_REGISTRADO.
+    procedencia: list[dict]
+    celdas: list[CeldaRevalidadaResponse]
+    productos_desaparecidos: list[str]
+    bloqueantes: int
+    aplicables: int
+    puede_continuar: bool
+
+
+class DryRunRequest(BaseModel):
+    usuario: str = Field(min_length=1, max_length=120)
+
+
+class DryRunResponse(BaseModel):
+    """Resultado de un ensayo AISLADO (Fase 5): corre sobre una copia
+    descartable, nunca sobre el XLSM productivo. `hash_inicial`/`hash_final`
+    son de esa copia, no del archivo real."""
+
+    operation_id: str
+    plan_id: str
+    modo: str
+    usuario: str
+    creado_at: str
+    hash_inicial: str
+    hash_final: Optional[str] = None
+    procedencia: list[dict]
+    productos_incluidos: int
+    productos_excluidos: int
+    celdas_previstas: int
+    celdas_escritas: int
+    celdas_omitidas: int
+    conflictos: int
+    cambios_sustantivos: int
+    normalizaciones: int
+    invariantes: dict[str, bool]
+    invariantes_fallos: list[str]
+    resultado: str
+    duracion_ms: float
+    memoria_pico_kb: float
+    celdas_aplicadas: list[dict]

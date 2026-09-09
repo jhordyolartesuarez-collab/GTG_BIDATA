@@ -40,7 +40,7 @@ export function StatusPage() {
         configuración administrativa del servidor -- no se pueden cambiar desde aquí.
       </p>
 
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+      <div className="card-surface">
         <h2 className="font-semibold">Backend</h2>
         <Row label="Backend disponible" ok={s.backend_disponible} />
         <div className="flex items-center justify-between border-t border-[var(--color-border)] py-2 text-sm">
@@ -59,7 +59,7 @@ export function StatusPage() {
         </div>
       </div>
 
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+      <div className="card-surface">
         <h2 className="font-semibold">Fuentes de datos</h2>
         <Row label={`${s.excel_principal.nombre_archivo} accesible`} ok={s.excel_principal.disponible} />
         <Row label={`${s.excel_zk.nombre_archivo} accesible`} ok={s.excel_zk.disponible} />
@@ -71,7 +71,7 @@ export function StatusPage() {
         )}
       </div>
 
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+      <div className="card-surface">
         <h2 className="font-semibold">Guardado seguro</h2>
         <Row label="Modo solo lectura" ok={s.modo_solo_lectura} />
         <Row label="WRITE_ENABLED" ok={s.write_enabled} okLabel="true" badLabel="false" />

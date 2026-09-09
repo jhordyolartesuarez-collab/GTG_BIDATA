@@ -95,7 +95,7 @@ export function LoginPage() {
       className="cartesian-grid-bg flex min-h-screen items-center justify-center px-4 py-10"
       style={{ background: 'var(--gradient-app)' }}
     >
-      <div className="glass-surface w-full max-w-sm rounded-xl p-6 sm:p-8">
+      <div className="glass-surface page-enter w-full max-w-sm rounded-xl p-6 sm:p-8">
         <Logo size={40} className="mx-auto" />
         <h1 className="mt-3 text-center text-2xl font-semibold tracking-tight text-[var(--color-text)]">
           GTG.BIDATA
@@ -233,7 +233,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full rounded-md bg-[var(--color-info)] px-4 py-2.5 text-base font-medium text-white disabled:opacity-60"
+            className={`w-full rounded-md bg-[var(--color-info)] px-4 py-2.5 text-base font-medium text-white disabled:opacity-60 ${isSubmitting ? 'button-loading' : ''}`}
           >
             {isSubmitting ? 'Ingresando…' : 'Ingresar'}
           </button>

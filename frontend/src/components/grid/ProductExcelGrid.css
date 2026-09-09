@@ -2,6 +2,24 @@
  * también agrega un icono vía ::after y un tooltip accesible
  * (tooltipValueGetter, ver ProductExcelGrid.tsx). Sección 11/27 del encargo. */
 
+/* Transición de estado -- SOLO background-color/box-shadow, nunca transform
+ * ni blur (regla "MOTION SYSTEM" / "AG GRID": nada de eso sobre el
+ * contenedor general de la grilla). AG Grid virtualiza filas: esto se aplica
+ * por celda, nunca de golpe a cientos de filas a la vez durante filtrado,
+ * orden o pegado -- son las MISMAS reglas de siempre, solo con transición. */
+.bd-grid-cell-modificado,
+.bd-grid-cell-borrado,
+.bd-grid-cell-nuevo,
+.bd-grid-cell-calculada,
+.bd-grid-cell-error,
+.bd-grid-cell-advertencia,
+.bd-grid-cell-en-rango,
+.bd-grid-cell-requerido-vacio {
+  transition:
+    background-color var(--motion-duration-control, 160ms) ease,
+    box-shadow var(--motion-duration-control, 160ms) ease;
+}
+
 .bd-grid-cell-modificado {
   background-color: var(--color-warning-bg);
   box-shadow: inset 0 0 0 1px var(--color-warning);

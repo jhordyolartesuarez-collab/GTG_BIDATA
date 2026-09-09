@@ -10,9 +10,10 @@ from typing import Optional
 from app.core.config import Settings
 from app.core.exceptions import DomainError
 from app.models.history import (
-    OperationDetail, OperationEvent, OperationSummary, PagedOperations, ProductChangeEntry,
+    OperationDetail, OperationDiagnostic, OperationEvent, OperationSummary, PagedOperations,
+    ProductChangeEntry,
 )
-from app.services import history_db
+from app.services import history_db, save_error_catalog
 
 
 class OperationNotFoundError(DomainError):
@@ -78,4 +79,20 @@ def get_operation_detail(settings: Settings, operation_id: str) -> OperationDeta
         ],
         errores=[e["mensaje"] for e in errors],
         advertencias=[w["mensaje"] for w in warnings],
+        diagnostico=_diagnostic_for(op["estado"], operation_id),
+    )
+
+
+def _diagnostic_for(estado: str, operation_id: str) -> Optional[OperationDiagnostic]:
+    info = save_error_catalog.for_operation_status(estado)
+    if info is None:
+        return None
+    return OperationDiagnostic(
+        codigo=info.code, titulo=info.title, mensaje=info.user_message,
+        que_no_ocurrio=info.what_did_not_happen, severidad=info.severity,
+        recuperable=info.recoverable, reintento_permitido=info.retry_allowed,
+        requiere_conciliacion=info.reconciliation_required,
+        accion_recomendada=info.recommended_action,
+        fuente_pudo_cambiar=info.source_may_have_changed, pasos=list(info.next_steps),
+        referencia_soporte=save_error_catalog.support_reference(operation_id),
     )

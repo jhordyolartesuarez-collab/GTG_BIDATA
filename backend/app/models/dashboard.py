@@ -77,6 +77,17 @@ class DashboardSummary(BaseModel):
     pendientes_peso: int
     pendientes_empaque: int
 
+    # Catálogo COMPLETO de banderas (id -> productos que la cumplen), el mismo
+    # que filtra el listado. Los siete campos de arriba se conservan por
+    # compatibilidad y son exactamente `pendientes["aplicacion"]`, etc.: no son
+    # un segundo cálculo, son una copia del mismo número.
+    #
+    # Va como diccionario y no como campos nombrados para que añadir un filtro
+    # al catálogo no obligue a tocar este modelo -- y, sobre todo, para que no
+    # pueda existir una tarjeta cuya cifra salga de un sitio y cuyo enlace
+    # filtre por otro.
+    pendientes: dict[str, int] = {}
+
 
 class CampoValorIncidencia(BaseModel):
     tipo: str  # código normalizado: FIELD_WITHOUT_VALUE, INTERMEDIATE_PAIR_GAP, ...
@@ -113,6 +124,45 @@ class CampoValorDetalle(BaseModel):
     por_tipo: dict[str, int]
     productos: list[ProductoConErroresCampoValor]
     tipo_filtrado: Optional[str] = None
+
+
+class PendingFilterDef(BaseModel):
+    """Una entrada del catálogo de filtros de pendientes.
+
+    El backend es la fuente de verdad de la DEFINICIÓN: `tooltip` describe la
+    regla en lenguaje llano y la interfaz lo muestra tal cual, sin escribir su
+    propia versión. El color no viaja: se deriva de `severidad` con los tokens
+    de CSS del frontend."""
+
+    id: str
+    etiqueta: str
+    tooltip: str
+    severidad: str  # "error" | "advertencia" | "estado"
+    #: Dónde le corresponde salir en la interfaz: "seccion" (Pendientes
+    #: por sección), "campo_valor" (ya tiene su propio desglose) o
+    #: "estado" (ya tiene su tarjeta). Como FILTRO existen todos.
+    grupo: str
+    #: Ids que son sinónimo EXACTO de este (misma regla, otro nombre).
+    alias_de: Optional[str] = None
+
+
+class GroupPending(BaseModel):
+    """Pendientes detallados de UN grupo (una marca, una familia, …).
+
+    `pendientes` va como diccionario id->conteo y no como veinte campos con
+    nombre a propósito: así el esquema no hay que tocarlo cada vez que el
+    catálogo crece, y no puede quedar un campo del modelo que ya no
+    corresponda a ningún filtro real."""
+
+    nombre: str
+    total: int
+    pendientes: dict[str, int]
+
+
+class PendingByGroup(BaseModel):
+    agrupacion: str  # "marca" | "familia" | "subfamilia" | "l_negocio"
+    grupos: list[GroupPending]
+    metadata: DashboardMetadata
 
 
 class DashboardComplete(BaseModel):

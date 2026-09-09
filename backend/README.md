@@ -86,6 +86,15 @@ Ejecuta las 5 pruebas (UPDATE, CLEAR, edición de fila, alta de producto, lote m
 
 **Todos los endpoints anteriores (Etapas 2-5) más los nuevos de esta sección quedan protegidos por sesión de administrador** (`Depends(require_admin)`, registrado por router en `app/main.py`) -- incluida la salud detallada (`GET /api/health`, con hashes) y los metadatos del libro (`GET /api/metadata/workbook`, con la ruta completa del Excel). Público únicamente: `GET /` (ping mínimo, sin datos sensibles, o el shell de la SPA si `frontend/dist` existe -- ver `../docs/SINGLE_ORIGIN_ARCHITECTURE.md`), las rutas de `auth` ya descritas, y desde la fase PWA `GET /api/health/live`/`GET /api/health/ready` (solo booleanos, sin hash ni ruta -- ver `../docs/PWA_SECURITY_MODEL.md` sección 8).
 
+## Fondo de imágenes de producto (2026-08-29)
+
+`GET/POST /api/products/{sku}/image/background...` y `GET
+/api/products/{sku}/image?variant=original|derived|derived_preview`
+clasifican y procesan localmente el fondo de la fotografía de un SKU. Única
+dependencia nueva del backend: **Pillow** (`requirements.txt`) -- no había
+ninguna librería de imágenes instalada antes. Detalle completo en
+`../docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md`.
+
 ## Estructura
 
 ```
@@ -132,3 +141,117 @@ Ningún archivo de este backend llama a `Workbook.save()`, `save_as()` (verifica
 Desde la Etapa 6, además: todos los endpoints de negocio requieren sesión de administrador válida (`Depends(require_admin)`); ningún endpoint devuelve contraseña ni hash de contraseña; `GET /api/status/technical` nunca devuelve hash completo ni ruta absoluta. Ver `docs/AUTHENTICATION.md`.
 
 Desde la fase de Tailscale Funnel (2026-08-06): `app/core/rate_limit.py` (limitador en memoria por recurso+identidad), `TrustedHostMiddleware` (`ALLOWED_HOSTS`), cookie `Secure` dinámica según `request.url.scheme` (`app/api/routes/auth.py::_is_https`), y `--proxy-headers --forwarded-allow-ips=127.0.0.1` en el arranque remoto de uvicorn para que ese esquema refleje `X-Forwarded-Proto` real. Ver `docs/TAILSCALE_FUNNEL_SECURITY.md`.
+
+## Migración global CJ/CK/CL (2026-08-24)
+
+- `services/global_calculated_columns_migration_service.py` — resolución
+  dinámica del layout (hoja y tabla **por relación**, columnas **por
+  encabezado**, última fila leída de la hoja), auditoría de solo lectura de las
+  7.622 filas, escritura quirúrgica del rango en una sola pasada lineal,
+  verificación exhaustiva de la copia, reportes y orquestación de la operación
+  administrativa. **No redefine ninguna regla**: llama a `avance_service`,
+  `vigente_service` y `ft_web_service`.
+- `api/routes/global_migration.py` — `/api/admin/global-migration/*`, solo
+  ADMINISTRADOR, con límites de tasa propios. Ningún endpoint acepta una ruta,
+  una fórmula ni un valor calculado del usuario. **No existe endpoint de
+  commit**; `test_no_existe_ningun_endpoint_que_reemplace_produccion` lo
+  verifica enumerando el esquema OpenAPI.
+- `models/global_migration.py` — modelos de la API y catálogo de estados.
+- `scripts/run_global_cjckcl_migration.py` — ejecución desde consola contra las
+  rutas reales (`--audit-only` para no generar copia). No contiene ninguna ruta
+  literal: las lee de `.env` vía `get_settings()`.
+
+Por qué una pasada lineal y no `worksheet_xml.find_cell_span` por celda: ese
+camino barre el documento **completo** cada vez, y 7.622 filas × ~90 columnas
+son ~686.000 barridos de un texto de 14 MB. Aquí se recorren los bloques
+`<row>` una vez y las celdas se buscan solo dentro de su propia fila.
+
+`tests/conftest_global_migration.py` construye XLSM sintéticos a mano
+(`zipfile` + XML de texto) porque las pruebas necesitan justo lo que openpyxl
+no sabe escribir y es lo que la migración debe resolver: fórmulas compartidas
+con maestra y seguidoras, celdas ausentes, `calcChain.xml` y un
+`vbaProject.bin` que debe salir intacto.
+
+## Conciliación administrativa (2026-08-24)
+
+Servicios nuevos:
+
+- `services/file_availability_service.py` — precheck NO destructivo de
+  disponibilidad (sonda `O_RDWR` sin escribir). Distingue *abierto en Excel*,
+  *sin permisos*, *red caída* e *inexistente*, que el `WinError 5` de
+  `os.replace()` confundía en uno solo.
+- `services/save_error_catalog.py` — taxonomía única de errores de guardado:
+  código estable, mensaje al usuario, **qué NO ocurrió**, severidad, si se
+  puede reintentar, si exige conciliación y la acción recomendada.
+- `services/reconciliation_service.py` — `diagnose()` (solo lectura,
+  idempotente) y `resolve()` (única escritura, solo en la base auxiliar).
+- `api/routes/reconciliation.py` — `/api/admin/reconciliation/*`, solo
+  ADMINISTRADOR, con límites de tasa propios.
+
+Endpoint nuevo: `POST /api/save/check-availability` (solo lectura).
+Endpoint **retirado**: `POST /api/save/reconciliar` — cerraba una conciliación
+sin diagnóstico, sin reautenticación y firmando con el nombre que viniera en
+el cuerpo. `safe_save_service.mark_reconciled()` sigue disponible como función
+de servicio para scripts locales.
+
+`safe_save_service.execute()` llama al precheck en tres puntos (antes de
+iniciar, antes del respaldo y antes del reemplazo) y aborta con el estado
+nuevo `FILE_IN_USE` sin crear artefactos.
+
+Pruebas: `test_file_availability_service.py`, `test_reconciliation_service.py`,
+`test_reconciliation_api.py`.
+
+## Saneamiento de calcChain (2026-08-24)
+
+Módulos nuevos:
+
+- `app/utils/calc_chain.py` -- auditoría de solo lectura de
+  `xl/calcChain.xml` contra las hojas reales (herencia del atributo `i`,
+  celdas autocontenidas, referencias huérfanas).
+- `app/services/calcchain_sanitization_service.py` -- operación
+  administrativa `CALCCHAIN_SANITIZATION`, separada de EDIT/ADD/HYBRID:
+  backup, precheck triple, saneamiento quirúrgico (nunca
+  `openpyxl.save()`), verificación exhaustiva, reemplazo atómico, rollback.
+
+`xlsm_xml_writer.write_plan` corregido: la eliminación de `calcChain.xml` ya
+no depende de si la operación agrega filas -- se aplica siempre que la parte
+exista en el origen. `temp_verification_service.verify_temp` audita la
+coherencia de la cadena antes de aprobar cualquier temporal.
+
+Bloqueo administrativo nuevo, independiente de la reconciliación:
+`safe_save_service.lock_for_maintenance` / `check_maintenance_lock` /
+`release_maintenance`, estado `BLOCKED_FOR_MAINTENANCE`.
+
+Ver `docs/CALCCHAIN_SANITIZATION.md`. Pruebas: `test_calc_chain.py`,
+`test_xlsm_xml_writer_calcchain.py`.
+
+## Escritor XML por lote (2026-08-27)
+
+`xlsm_xml_writer` tiene **dos** escritores, con el mismo modelo de entrada
+(`XmlWritePlan`) y las mismas reglas:
+
+- `write_plan` — celda a celda. Es el escritor de **todo reemplazo productivo
+  real** y no cambió. Un guardado normal toca una fila y cuesta ~1 s.
+- `write_plan_batch` — carga la hoja una vez, la indexa por filas, aplica cada
+  celda sobre el texto local de su fila y serializa una vez. Lo usa sólo el
+  ensayo aislado de ACTUALIZAR DATA. **11,5×** más rápido (119,03 s → 10,37 s
+  para 491 celdas), con paquetes byte a byte idénticos entrada por entrada.
+
+Equivalencia probada en `tests/test_xlsm_xml_writer_batch.py` (18 pruebas).
+
+### Scripts de medición y ensayo
+
+```bash
+# Compara los dos escritores sobre el libro real (solo lectura; copia local).
+# --escritor celda con muchas celdas tarda horas a proposito.
+python scripts/benchmark_escritores.py --celdas 491 --escritor ambos --memoria
+
+# Ensayo aislado de los TRES modos, cada uno con su plan y su copia.
+python scripts/dryrun_tres_modos.py
+```
+
+Los dos son de solo lectura sobre producción, escriben en copias descartables y
+verifican al terminar que el XLSM y el ZK productivos no cambiaron.
+
+Detalle: `docs/UPDATE_DATA_BATCH_XML_WRITER.md`,
+`docs/UPDATE_DATA_PERFORMANCE.md`.

@@ -41,7 +41,7 @@ function DeviceCard({
   const [nombre, setNombre] = useState(device.nombre ?? '')
 
   return (
-    <li className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+    <li className="card-surface">
       <div className="flex flex-wrap items-center gap-2">
         <StatusBadge label={device.estado} tone={ESTADO_TONO[device.estado]} />
         {device.es_principal && <StatusBadge label="Principal" tone="success" />}

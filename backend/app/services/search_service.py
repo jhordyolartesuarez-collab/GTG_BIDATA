@@ -18,6 +18,7 @@ from app.models.search import (
     BulkSearchResponse,
     SingleSearchResult,
 )
+from app.services.add_from_zk_service import resolver_identidad_zk, resolver_identidad_zk_auto
 from app.services.excel_reader import BDProductosCache, get_bd_productos_cache
 from app.services.product_service import get_by_modelo, get_by_sku, row_to_product
 from app.utils.normalization import NormalizedValue, normalize_modelo, normalize_sku
@@ -160,9 +161,22 @@ def buscar_masivo(settings: Settings, request: BulkSearchRequest) -> BulkSearchR
         if producto_pos is not None:
             producto = row_to_product(cache.rows[producto_pos], cache.column_map)
 
+        zk = None
+        if estado == "NO_ENCONTRADO":
+            # ALTA DESDE ZK (sección 5 del encargo): una entrada no encontrada
+            # en BD_PRODUCTOS puede existir en ZK_ORDENAMIENTO.xlsx. Nunca
+            # cambia `estado` (evita romper los contadores/consumidores ya
+            # existentes de este endpoint) -- se distingue leyendo `zk`.
+            if request.tipo == "modelo":
+                zk = resolver_identidad_zk(settings, modelo=entrada, sku=None)
+            elif request.tipo == "sku":
+                zk = resolver_identidad_zk(settings, modelo=None, sku=entrada)
+            else:
+                zk = resolver_identidad_zk_auto(settings, entrada)
+
         resultados.append(BulkSearchItemResult(
             posicion=posicion, entrada_original=entrada, entrada_normalizada=key,
-            estado=estado, tipo_coincidencia=tipo_coincidencia, producto=producto,
+            estado=estado, tipo_coincidencia=tipo_coincidencia, producto=producto, zk=zk,
         ))
         if estado in ("ENCONTRADO_POR_MODELO", "ENCONTRADO_POR_SKU"):
             contadores["encontrado"] += 1

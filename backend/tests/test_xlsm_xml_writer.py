@@ -24,6 +24,13 @@ from app.services.xlsm_xml_writer import (
     write_plan,
 )
 
+# El ZK real del proyecto, en RUTA ABSOLUTA. Antes se pasaba
+# `Path("ZK_ORDENAMIENTO.xlsx")`, relativa al directorio de trabajo: estas
+# pruebas solo pasaban si la suite se lanzaba desde la raíz del proyecto, y
+# desde `backend/` fallaban con ERROR_FUENTE las cuatro que recalculan
+# VIGENTE -- un falso negativo que parece un defecto del escritor y no lo es.
+ZK_REAL = Path(__file__).resolve().parents[2] / "ZK_ORDENAMIENTO.xlsx"
+
 
 @pytest.fixture
 def source_copy(settings, tmp_path):
@@ -105,7 +112,7 @@ def test_rechaza_output_fuera_del_directorio_permitido(source_copy, tmp_path):
                                                         expected_old_value=None, new_value="x", change_type="UPDATE",
                                                         editable=True, calculated=False)]))
     with pytest.raises(XmlWriterError, match="fuera del directorio permitido"):
-        write_plan(plan, allowed_output_dir=tmp_path / "permitido", zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+        write_plan(plan, allowed_output_dir=tmp_path / "permitido", zk_path=ZK_REAL)
 
 
 def test_rechaza_hash_de_origen_distinto(source_copy, tmp_path):
@@ -114,7 +121,7 @@ def test_rechaza_hash_de_origen_distinto(source_copy, tmp_path):
                                                         expected_old_value=None, new_value="x", change_type="UPDATE",
                                                         editable=True, calculated=False)]))
     with pytest.raises(XmlWriterError, match="hash del origen no coincide"):
-        write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+        write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
 
 
 def test_rechaza_salida_ya_existente(source_copy, tmp_path):
@@ -125,7 +132,7 @@ def test_rechaza_salida_ya_existente(source_copy, tmp_path):
                                                         expected_old_value=None, new_value="x", change_type="UPDATE",
                                                         editable=True, calculated=False)]))
     with pytest.raises(XmlWriterError, match="No se sobrescribe"):
-        write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+        write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
 
 
 def test_rechaza_columna_desconocida(source_copy, tmp_path):
@@ -134,7 +141,7 @@ def test_rechaza_columna_desconocida(source_copy, tmp_path):
                                                         expected_old_value=None, new_value="x", change_type="UPDATE",
                                                         editable=True, calculated=False)]))
     with pytest.raises(XmlWriterError, match="Columna desconocida"):
-        write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+        write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
 
 
 def test_rechaza_fila_inexistente(source_copy, tmp_path):
@@ -143,7 +150,7 @@ def test_rechaza_fila_inexistente(source_copy, tmp_path):
                                                         expected_old_value=None, new_value="x", change_type="UPDATE",
                                                         editable=True, calculated=False)]))
     with pytest.raises(XmlWriterError, match="no existe"):
-        write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+        write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
 
 
 def test_rechaza_expected_old_value_desactualizado(source_copy, tmp_path):
@@ -152,7 +159,7 @@ def test_rechaza_expected_old_value_desactualizado(source_copy, tmp_path):
                                                         expected_old_value="ESTO NO ES EL VALOR ACTUAL", new_value="x",
                                                         change_type="UPDATE", editable=True, calculated=False)]))
     with pytest.raises(XmlWriterError, match="no coincide con"):
-        write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+        write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
 
 
 def test_rechaza_path_traversal_en_output(source_copy, tmp_path):
@@ -164,7 +171,7 @@ def test_rechaza_path_traversal_en_output(source_copy, tmp_path):
                                                         expected_old_value=None, new_value="x", change_type="UPDATE",
                                                         editable=True, calculated=False)]))
     with pytest.raises(XmlWriterError, match="fuera del directorio permitido"):
-        write_plan(plan, allowed_output_dir=permitido, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+        write_plan(plan, allowed_output_dir=permitido, zk_path=ZK_REAL)
 
 
 def test_no_usa_openpyxl_save():
@@ -205,7 +212,7 @@ def test_update_texto_con_acentos_y_caracteres_especiales(source_copy, tmp_path)
                                   changes=[CellChange(row_number=2, column_header="Observaciones", column_letter="M",
                                                         expected_old_value=current, new_value=valor,
                                                         change_type="UPDATE", editable=True, calculated=False)]))
-    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
     wb = openpyxl.load_workbook(result.manifest.output_path, read_only=True, data_only=True)
     assert wb["BD_PRODUCTOS"]["M2"].value == valor
     wb.close()
@@ -217,7 +224,7 @@ def test_update_preserva_ceros_iniciales_en_columna_identificadora(source_copy, 
                                   changes=[CellChange(row_number=2, column_header="ORDEN", column_letter="J",
                                                         expected_old_value=current, new_value="007",
                                                         change_type="UPDATE", editable=True, calculated=False)]))
-    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
     wb = openpyxl.load_workbook(result.manifest.output_path, read_only=True, data_only=True)
     assert wb["BD_PRODUCTOS"]["J2"].value == "007"
     wb.close()
@@ -231,7 +238,7 @@ def test_clear_deja_celda_vacia_y_conserva_estilo(source_copy, tmp_path):
                                   changes=[CellChange(row_number=3, column_header="Recomendaciones", column_letter="L",
                                                         expected_old_value=current, new_value=None,
                                                         change_type="CLEAR", editable=True, calculated=False)]))
-    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
 
     wb = openpyxl.load_workbook(result.manifest.output_path, read_only=True, data_only=True)
     assert wb["BD_PRODUCTOS"]["L3"].value is None
@@ -256,7 +263,7 @@ def test_update_recalcula_vigente_como_valor_pero_no_cambia_si_modelo_no_cambia(
                                   changes=[CellChange(row_number=2, column_header="Observaciones", column_letter="M",
                                                         expected_old_value=current_m2, new_value="cambio de prueba",
                                                         change_type="UPDATE", editable=True, calculated=False)]))
-    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=Path("ZK_ORDENAMIENTO.xlsx"))
+    result = write_plan(plan, allowed_output_dir=tmp_path, zk_path=ZK_REAL)
 
     wb_cached = openpyxl.load_workbook(result.manifest.output_path, read_only=True, data_only=True)
     assert wb_cached["BD_PRODUCTOS"]["CK2"].value == ck_before
@@ -623,3 +630,40 @@ def test_append_siempre_escribe_las_cuatro_celdas_calculadas(source_copy, tmp_pa
         assert wx.get_cell(sheet_xml, f"{col}{fila_nueva}") is not None, (
             f"la fila nueva perdió la celda calculada {col}{fila_nueva}"
         )
+
+
+# --------------------------------------------------------------------------
+# Regresión (2026-08-25): `resolve_table_path_for_sheet` y los destinos
+# ABSOLUTOS. `resolve_bd_productos_sheet_path` ya los contemplaba; su hermana
+# no, y devolvía "/xl/tables/table1.xml" con barra inicial -- que no es el
+# nombre de ninguna entrada de un ZIP, así que la lectura fallaba.
+# --------------------------------------------------------------------------
+
+def test_resolve_table_path_acepta_destino_absoluto(tmp_path):
+    import zipfile as _zip
+
+    from app.services.xlsm_xml_writer import resolve_table_path_for_sheet
+
+    def _con_target(nombre: str, target: str):
+        ruta = tmp_path / nombre
+        with _zip.ZipFile(ruta, "w") as z:
+            z.writestr("xl/worksheets/sheet1.xml", "<worksheet/>")
+            z.writestr("xl/tables/table1.xml", "<table/>")
+            z.writestr(
+                "xl/worksheets/_rels/sheet1.xml.rels",
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="rId1" Type="http://x/table" Target="{target}"/>'
+                "</Relationships>",
+            )
+        return ruta
+
+    esperado = "xl/tables/table1.xml"
+    for nombre, target in (
+        ("relativo.xlsm", "../tables/table1.xml"),
+        ("absoluto.xlsm", "/xl/tables/table1.xml"),
+        ("directo.xlsm", "xl/tables/table1.xml"),
+    ):
+        with _zip.ZipFile(_con_target(nombre, target)) as z:
+            resuelto = resolve_table_path_for_sheet(z, "xl/worksheets/sheet1.xml")
+            assert resuelto == esperado, f"{target} -> {resuelto}"
+            z.read(resuelto)  # la ruta debe existir de verdad en el ZIP

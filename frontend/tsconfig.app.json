@@ -22,5 +22,9 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // sw.ts corre en el scope de un ServiceWorker (lib WebWorker), incompatible
+  // con el `lib: [..., "DOM"]` de arriba (`self` significa cosas distintas en
+  // cada uno) -- tiene su propio tsconfig.sw.json, referenciado desde la raíz.
+  "exclude": ["src/sw.ts"]
 }

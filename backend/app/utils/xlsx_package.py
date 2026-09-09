@@ -207,7 +207,15 @@ def incompatibilidades_de_forma(path: Path) -> list[str]:
             else:
                 continue
             data = z.read(nombre)
-            cuerpo = data[data.find(b"?>") + 2:].lstrip()
+            # La declaracion XML es OPCIONAL. Antes se hacia
+            # `data[data.find(b"?>") + 2:]` sin comprobar que existiera: sin
+            # declaracion, `find` devuelve -1 y el corte quedaba en `data[1:]`,
+            # que se come el `<` inicial y hacia fallar la comprobacion contra
+            # un paquete perfectamente valido (falso positivo). openpyxl
+            # escribe los `.rels` y `[Content_Types].xml` sin declaracion.
+            cuerpo = data.lstrip()
+            if cuerpo.startswith(b"<?xml"):
+                cuerpo = cuerpo[cuerpo.find(b"?>") + 2:].lstrip()
             if not cuerpo.startswith(raiz):
                 fallos.append(
                     f"{nombre}: la raiz debe empezar por {raiz.decode()}, empieza por "

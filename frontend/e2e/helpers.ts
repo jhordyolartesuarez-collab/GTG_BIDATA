@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, request as playwrightRequest } from '@playwright/test'
 import { E2E_USERNAME, E2E_PASSWORD } from './test-credentials'
+import { aprobarDispositivosPendientes } from './limpiar-usuario-e2e'
 
 const BACKEND_URL = 'http://127.0.0.1:8000'
 
@@ -19,7 +20,21 @@ export async function login(page: Page) {
   // <nav> vive DENTRO del drawer cerrado -- no existe en el DOM hasta que se
   // abre el menú hamburguesa -- mientras que el botón de cerrar sesión está
   // siempre visible en el encabezado, en ambos layouts.
-  await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible({ timeout: 20_000 })
+  // Mismo flujo de dos pasos que `loginFast`: cada contexto de navegador es un
+  // DISPOSITIVO distinto, asi que su primer login crea una solicitud y el
+  // backend responde 403 -- por diseno desde 2026-08-13. Se espera un momento
+  // corto por la sesion; si no llega, se aprueba la solicitud recien creada y
+  // se reintenta UNA vez. No se omite autenticacion: se completa el segundo
+  // paso del flujo real, el mismo que hace `login_con_dispositivo_autorizado`
+  // en el conftest del backend.
+  try {
+    await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible({ timeout: 7_000 })
+    return
+  } catch {
+    aprobarDispositivosPendientes(E2E_USERNAME)
+    await page.getByRole('button', { name: 'Ingresar' }).click()
+    await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible({ timeout: 20_000 })
+  }
 }
 
 // Hallazgo real (fase de estabilización de la regresión completa,
@@ -47,9 +62,18 @@ export async function login(page: Page) {
 async function fetchSharedAuthCookies() {
   const apiContext = await playwrightRequest.newContext({ baseURL: BACKEND_URL })
   try {
-    const response = await apiContext.post('/api/auth/login', {
-      data: { username: E2E_USERNAME, password: E2E_PASSWORD },
-    })
+    const credenciales = { username: E2E_USERNAME, password: E2E_PASSWORD }
+    // Login REAL de dos pasos: el primer intento desde un dispositivo
+    // desconocido crea la solicitud de autorización y responde 403
+    // DISPOSITIVO_NO_AUTORIZADO -- por diseño desde 2026-08-13. Se aprueba esa
+    // solicitud en la base auxiliar local y se repite el login, igual que hace
+    // `login_con_dispositivo_autorizado` en el conftest del backend. No se
+    // omite ni se simula autenticación: se completa el segundo paso del flujo.
+    let response = await apiContext.post('/api/auth/login', { data: credenciales })
+    if (!response.ok()) {
+      aprobarDispositivosPendientes(E2E_USERNAME)
+      response = await apiContext.post('/api/auth/login', { data: credenciales })
+    }
     if (!response.ok()) {
       throw new Error(
         `loginFast: no se pudo obtener la sesión compartida de E2E (HTTP ${response.status()}): ${await response.text()}`,

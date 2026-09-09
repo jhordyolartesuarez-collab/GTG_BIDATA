@@ -1,0 +1,1484 @@
+"""Ficha técnica TOGroup + Copilot (fase 2026-09-02): orquestación del lote.
+
+Fase 1: resuelve modelo/SKU contra ZK_ORDENAMIENTO.xlsx reusando
+`zk_consulta_service` (el único lector de ZK -- no se agrega un segundo
+lector ni una ruta de configuración nueva: `settings.ZK_PATH` YA es
+ZK_ORDENAMIENTO.xlsx), corre `bot_togroup.py` por subprocess con su propio
+venv (mismo protocolo `STAGE/STATUS/PROGRESS` que ya usa su propio
+orquestador `app.py`, Streamlit) y mezcla medida/peso desde
+`TOGROUP_SPECS_LINEAS_XLSX`. Los 6 campos de Copilot quedan vacíos: la etapa
+Copilot es una fase siguiente.
+
+Corte 1.1 (recuperación de lotes huérfanos + modo packing + cancelación):
+  - Modo "packing" replica extraer_modelos_packing_new.py sin subprocess
+    (lógica pura, sin Selenium) -- ver `resolver_modelos_packing`.
+  - Cada proceso backend genera un `INSTANCE_TOKEN` propio al importar este
+    módulo. Un lote activo cuyo `instance_token` no coincide con el de la
+    corrida actual es de una corrida ANTERIOR del backend (murió/se
+    reinició) -- se recupera SIEMPRE, sin mirar heartbeat. Un lote de la
+    MISMA instancia sin heartbeat reciente está colgado -- se recupera si
+    supera `TOGROUP_HEARTBEAT_STALE_SECONDS`. Nunca se decide por PID solo:
+    Windows los reutiliza.
+  - `recuperar_lotes_huerfanos` corre al arrancar el backend (`main.py`,
+    `lifespan`) y de nuevo al principio de cada `crear_lote` -- así un lote
+    colgado de la MISMA instancia también se libera sin reiniciar nada.
+  - `cancelar_lote` + el hilo vigilante de `_ejecutar_lote` terminan el
+    subprocess de forma cooperativa (terminate -> espera -> kill si hace
+    falta), para una cancelación deliberada del usuario (CANCELADO),
+    distinta de una recuperación de huérfano (INTERRUMPIDO).
+
+Un solo lote puede estar en la etapa de scraping a la vez en toda la app (un
+solo Chrome de TOGroup posible en esta PC) -- `batch_en_curso_existe`.
+
+Feature 100% aislada: no importa ni toca ningún servicio de BD_PRODUCTOS/
+XLSM (product_service, safe_save_service, etc.). Solo reusa
+`zk_consulta_service` (solo lectura) y las utilidades de normalización.
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import uuid
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Optional
+
+import openpyxl
+
+from app.core.config import Settings
+from app.core.exceptions import (
+    TogroupBatchEnCursoError,
+    TogroupBatchNoActivoError,
+    TogroupBatchNotFoundError,
+    TogroupFuentesNoDisponiblesError,
+    TogroupPackingInvalidoError,
+    TogroupPackingSinColumnaNewError,
+    TogroupPipelineNoConfiguradoError,
+    TogroupPlantillaInvalidaError,
+    TogroupPromptVersionInvalidaError,
+    TogroupReprocesoInvalidoError,
+)
+from app.services import togroup_attachment_service as attachments
+from app.services import togroup_estado_presentacion as estado_presentacion
+from app.services import history_db, notification_service, zk_consulta_service
+from app.services import togroup_prompt_builder, togroup_prompt_templates
+from app.services.copilot_url_utils import es_url_conversacion_especifica
+from app.utils.normalization import normalize_modelo, normalize_sku
+
+#: Identifica esta CORRIDA del proceso backend -- constante mientras el
+#: proceso viva, distinta en cada reinicio (a diferencia del PID, que Windows
+#: puede reutilizar). Ver docstring del módulo.
+INSTANCE_TOKEN = uuid.uuid4().hex
+
+#: Estados de ITEM que representan trabajo todavía en curso -- si el lote se
+#: interrumpe o se cancela, estos (y solo estos) pasan a INTERRUMPIDO.
+#: ESPERANDO_COPILOT NO está aquí: en esta fase es un estado FINAL con
+#: resultados reales (medida/peso), no una espera a medio camino.
+_ITEM_ESTADOS_INTERRUMPIBLES = frozenset({"PENDIENTE", "SCRAPEANDO", "ESPERANDO_AUDITORIA"})
+
+#: Heartbeat independiente de stdout (corrección previa obligatoria, fase 2A):
+#: mientras el worker de un lote esté vivo, se actualiza `heartbeat_at` cada
+#: tantos segundos SIN importar si `bot_togroup.py` imprimió algo -- una
+#: espera real de Selenium o una descarga larga no debe leerse como "colgado".
+#: Módulo-nivel (no un literal en la llamada) para que las pruebas puedan
+#: acortarlo con `monkeypatch` sin tocar el umbral de huérfanos de 600s.
+HEARTBEAT_TICK_SECONDS = 30.0
+
+EXTENSIONES_IMAGEN_FUENTES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _now() -> str:
+    return datetime.now().isoformat()
+
+
+def resolver_codigo(
+    cache: "zk_consulta_service.ZKConsultaCache", codigo: str
+) -> tuple[Optional[str], str, Optional[str]]:
+    """Resuelve un código (Modelo o SKU) contra la hoja TOTAL_ZK de
+    ZK_ORDENAMIENTO.xlsx. Devuelve (modelo_resuelto, estado, observación).
+
+    Mismo criterio estricto que `add_from_zk_service`: ninguna coincidencia
+    aproximada, nunca se elige entre duplicados -- un código ambiguo bloquea
+    (NO_ENCONTRADO) en vez de adivinar.
+    """
+    key_m = normalize_modelo(codigo).normalized
+    filas_modelo = cache.filas_por_codigo_total_zk.get(key_m, [])
+    if len(filas_modelo) == 1:
+        modelo_real = filas_modelo[0].valores.get("CODIGO")
+        modelo = str(modelo_real).strip() if modelo_real is not None else codigo.strip()
+        return modelo, "PENDIENTE", None
+    if len(filas_modelo) > 1:
+        return None, "NO_ENCONTRADO", (
+            f"El modelo '{codigo}' es ambiguo en ZK_ORDENAMIENTO.xlsx ({len(filas_modelo)} filas)."
+        )
+
+    key_s = normalize_sku(codigo).normalized
+    filas_sku = cache.filas_por_sku_total_zk.get(key_s, [])
+    if len(filas_sku) == 1:
+        modelo_real = filas_sku[0].valores.get("CODIGO")
+        modelo = str(modelo_real).strip() if modelo_real is not None else filas_sku[0].codigo_normalizado
+        return modelo, "PENDIENTE", None
+    if len(filas_sku) > 1:
+        return None, "NO_ENCONTRADO", (
+            f"El SKU '{codigo}' es ambiguo en ZK_ORDENAMIENTO.xlsx ({len(filas_sku)} filas)."
+        )
+
+    return None, "NO_ENCONTRADO", f"'{codigo}' no aparece como Modelo ni como SKU en ZK_ORDENAMIENTO.xlsx."
+
+
+def _requerir_pipeline_configurado(settings: Settings) -> tuple[Path, Path]:
+    if not settings.TOGROUP_PIPELINE_DIR or not settings.TOGROUP_PIPELINE_VENV_PYTHON:
+        raise TogroupPipelineNoConfiguradoError(
+            "TOGROUP_PIPELINE_DIR/TOGROUP_PIPELINE_VENV_PYTHON no están configurados (ver .env.example)."
+        )
+    return settings.TOGROUP_PIPELINE_DIR, settings.TOGROUP_PIPELINE_VENV_PYTHON
+
+
+# --------------------------------------------------------------------------
+# Modo packing -- replica extraer_modelos_packing_new.py (sin pandas: el
+# backend no lo tiene como dependencia: se lee por encabezado con openpyxl,
+# mismo patrón que `zk_consulta_service`).
+# --------------------------------------------------------------------------
+
+def _leer_config_packings(pipeline_dir: Path) -> dict[str, Any]:
+    config_path = pipeline_dir / "config.json"
+    datos = json.loads(config_path.read_text(encoding="utf-8"))
+    packings = datos.get("packings") or {}
+    source_excel = packings.get("source_excel")
+    if not source_excel:
+        raise TogroupPackingInvalidoError(f"'{config_path}' no define packings.source_excel.")
+    return {
+        "source_excel": Path(source_excel),
+        "sheet": packings.get("sheet", "GNRL"),
+        "header_row": int(packings.get("header_row", 4)),
+        "modelo_col": packings.get("modelo_col", "CODIGO"),
+    }
+
+
+def obtener_ruta_packing(settings: Settings) -> dict[str, Any]:
+    """Ruta hoy configurada para el Excel de packings (`packings.source_excel`
+    de `config.json`, el mismo archivo que ya lee `resolver_modelos_packing`)
+    -- solo lectura, nunca dispara el filtro NEW ni abre el archivo más allá
+    de comprobar que existe."""
+    pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+    config_path = pipeline_dir / "config.json"
+    datos = json.loads(config_path.read_text(encoding="utf-8"))
+    packings = datos.get("packings") or {}
+    ruta = packings.get("source_excel")
+    existe = bool(ruta) and Path(ruta).is_file()
+    return {
+        "ruta": ruta,
+        "existe": existe,
+        "actualizado_at": packings.get("source_excel_actualizado_at"),
+        "actualizado_por": packings.get("source_excel_actualizado_por"),
+    }
+
+
+def actualizar_ruta_packing(settings: Settings, *, ruta: str, usuario: str) -> dict[str, Any]:
+    """Valida y persiste una ruta nueva para `packings.source_excel` en
+    `config.json` -- global para GTG.BIDATA (mismo archivo que ya usa
+    `resolver_modelos_packing`), vigente hasta el próximo cambio. Nunca copia,
+    mueve ni modifica el archivo apuntado: solo actualiza dónde buscarlo."""
+    ruta_limpia = ruta.strip()
+    if not ruta_limpia:
+        raise TogroupPackingInvalidoError("La ruta no puede estar vacía.")
+    if "://" in ruta_limpia:
+        raise TogroupPackingInvalidoError("La ruta debe ser una ruta de archivo local o UNC, no una URL.")
+    if not ruta_limpia.lower().endswith(".xlsx"):
+        raise TogroupPackingInvalidoError("La ruta debe apuntar a un archivo .xlsx.")
+
+    path = Path(ruta_limpia)
+    if not path.is_absolute():
+        raise TogroupPackingInvalidoError("La ruta debe ser absoluta (o UNC, ej. \\\\servidor\\recurso\\archivo.xlsx).")
+    try:
+        es_archivo = path.is_file()
+    except OSError as exc:
+        raise TogroupPackingInvalidoError(
+            f"No se pudo acceder a la ruta indicada ({exc.__class__.__name__})."
+        ) from exc
+    if not es_archivo:
+        raise TogroupPackingInvalidoError(f"No existe el archivo indicado: '{path}'.")
+    try:
+        with path.open("rb"):
+            pass
+    except OSError as exc:
+        raise TogroupPackingInvalidoError(
+            f"El backend no puede leer el archivo indicado ({exc.__class__.__name__})."
+        ) from exc
+
+    advertencia = None
+    if Path(tempfile.gettempdir()) in path.parents:
+        advertencia = "La ruta está dentro de una carpeta temporal; puede desaparecer sin aviso."
+
+    pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+    config_path = pipeline_dir / "config.json"
+    datos = json.loads(config_path.read_text(encoding="utf-8"))
+    packings = datos.setdefault("packings", {})
+    packings["source_excel"] = str(path)
+    ahora = _now()
+    packings["source_excel_actualizado_at"] = ahora
+    packings["source_excel_actualizado_por"] = usuario
+    config_path.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return {
+        "ruta": str(path), "existe": True, "advertencia": advertencia,
+        "actualizado_at": ahora, "actualizado_por": usuario,
+    }
+
+
+def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> list[str]:
+    """Modelos NEW de un packing, EXACTO a `extraer_modelos_packing_new.py`:
+    mismo archivo (`packings.source_excel` del `config.json` real del
+    pipeline), misma hoja, columnas por ENCABEZADO (nunca por posición),
+    mismo filtro (`Nª PCK` + prefijo de `Nª DESC PCK` cuando existe esa
+    columna, solo NEW), deduplicado preservando el orden de aparición.
+
+    Simplificación deliberada frente al script original: el prefijo/número
+    siempre vienen explícitos de la interfaz (los dos campos del selector
+    "Packing") -- no se replica su respaldo de leer CONSULTA!N2/N3 cuando
+    faltan, porque en este flujo nunca faltan.
+    """
+    cfg = _leer_config_packings(pipeline_dir)
+    if not cfg["source_excel"].exists():
+        raise TogroupPackingInvalidoError(f"No existe el Excel de packings: '{cfg['source_excel']}'.")
+
+    key_prefix = f"{prefijo}-{numero}-"
+    wb = openpyxl.load_workbook(cfg["source_excel"], read_only=True, data_only=True)
+    try:
+        if cfg["sheet"] not in wb.sheetnames:
+            raise TogroupPackingInvalidoError(
+                f"No existe la hoja '{cfg['sheet']}' en '{cfg['source_excel']}'. Hojas: {wb.sheetnames}."
+            )
+        ws = wb[cfg["sheet"]]
+        rows_iter = ws.iter_rows(values_only=True)
+        for _ in range(cfg["header_row"] - 1):
+            next(rows_iter, None)
+        encabezados = list(next(rows_iter, ()) or ())
+        idx = {str(h).strip(): i for i, h in enumerate(encabezados) if h is not None}
+
+        faltantes = [c for c in ("Nª PCK", cfg["modelo_col"]) if c not in idx]
+        if faltantes:
+            raise TogroupPackingInvalidoError(
+                f"Faltan columnas {faltantes} en la hoja '{cfg['sheet']}'. Encontradas: {sorted(idx)}."
+            )
+        if "NEW" not in idx:
+            # Confirmado corriendo el propio extraer_modelos_packing_new.py
+            # ORIGINAL contra el archivo real: falla igual (ValueError). No es
+            # un defecto de esta réplica -- el archivo productivo hoy no tiene
+            # esa columna. No se inventa otra interpretación, no se seleccionan
+            # todos los modelos, no se toca el archivo, no se arranca el
+            # scraper: se corta acá con un código propio y reconocible.
+            raise TogroupPackingSinColumnaNewError(
+                "El archivo de contenedores no contiene la columna NEW requerida para filtrar este packing."
+            )
+        idx_pck = idx["Nª PCK"]
+        idx_desc_pck = idx.get("Nª DESC PCK")  # opcional, igual que en el script original
+        idx_new = idx["NEW"]
+        idx_modelo = idx[cfg["modelo_col"]]
+
+        modelos: list[str] = []
+        vistos: set[str] = set()
+        for fila in rows_iter:
+            if fila is None:
+                continue
+            pck_valor = fila[idx_pck] if idx_pck < len(fila) else None
+            try:
+                if int(pck_valor) != int(numero):
+                    continue
+            except (TypeError, ValueError):
+                continue
+            if idx_desc_pck is not None:
+                desc = str(fila[idx_desc_pck] if idx_desc_pck < len(fila) else "" or "").strip()
+                if not desc.startswith(key_prefix):
+                    continue
+            new_valor = str(fila[idx_new] if idx_new < len(fila) else "" or "").strip().upper()
+            if new_valor != "NEW":
+                continue
+            modelo = str(fila[idx_modelo] if idx_modelo < len(fila) else "" or "").strip()
+            if not modelo or modelo.lower() == "nan":
+                continue
+            clave = modelo.upper()
+            if clave in vistos:
+                continue
+            vistos.add(clave)
+            modelos.append(modelo)
+        return modelos
+    finally:
+        wb.close()
+
+
+# --------------------------------------------------------------------------
+# Recuperación de lotes huérfanos (corte 1.1)
+# --------------------------------------------------------------------------
+
+def recuperar_lotes_huerfanos(settings: Settings) -> list[str]:
+    """Recupera lotes activos (`RESOLVIENDO`/`SCRAPEANDO`) que ya no tienen un
+    worker real corriendo detrás -- sin ningún UPDATE manual. Idempotente:
+    un lote ya recuperado queda en `INTERRUMPIDO`, que no es un estado
+    "activo", así que una segunda llamada no vuelve a tocarlo.
+
+    Se llama al arrancar el backend (`main.py`) y al principio de
+    `crear_lote` -- así cubre tanto "el backend se reinició" como "el lote
+    de la instancia actual se colgó" sin depender de un arranque para
+    liberarse.
+    """
+    ahora_dt = datetime.now()
+    ahora = ahora_dt.isoformat()
+    recuperados: list[str] = []
+    with history_db.session(settings.META_DB_PATH) as conn:
+        for batch in history_db.list_togroup_batches_activos(conn):
+            motivo: Optional[str] = None
+            if batch["instance_token"] != INSTANCE_TOKEN:
+                motivo = "el backend se reinició -- este lote es de una corrida anterior"
+            else:
+                heartbeat = batch["heartbeat_at"]
+                vencido = True
+                if heartbeat:
+                    try:
+                        vencido = (
+                            (ahora_dt - datetime.fromisoformat(heartbeat)).total_seconds()
+                            > settings.TOGROUP_HEARTBEAT_STALE_SECONDS
+                        )
+                    except ValueError:
+                        vencido = True
+                if vencido:
+                    motivo = f"sin actividad por más de {settings.TOGROUP_HEARTBEAT_STALE_SECONDS}s"
+
+            if motivo is None:
+                continue  # lote real, activo, de esta instancia, con heartbeat reciente -- no se toca
+
+            history_db.update_togroup_batch(
+                conn, batch["batch_id"], estado="INTERRUMPIDO",
+                paso_actual=f"El backend interrumpió este lote ({motivo}). Los resultados ya obtenidos se conservan.",
+                error=f"Lote huérfano recuperado automáticamente: {motivo}.",
+                terminado_at=ahora, actualizado_at=ahora,
+            )
+            for it in history_db.list_togroup_batch_items(conn, batch["batch_id"]):
+                if it["estado"] in _ITEM_ESTADOS_INTERRUMPIBLES:
+                    history_db.update_togroup_batch_item(
+                        conn, batch["batch_id"], it["codigo_ingresado"],
+                        estado="INTERRUMPIDO", actualizado_at=ahora,
+                    )
+            recuperados.append(batch["batch_id"])
+    return recuperados
+
+
+def cancelar_lote(settings: Settings, batch_id: str) -> None:
+    """Pide una cancelación cooperativa. No termina el subprocess aquí
+    mismo: el hilo vigilante de `_ejecutar_lote` lo hace (terminate -> espera
+    -> kill si hace falta) para no bloquear la petición HTTP."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        batch = history_db.get_togroup_batch(conn, batch_id)
+        if batch is None:
+            raise TogroupBatchNotFoundError(f"No existe el lote '{batch_id}'.")
+        if batch["estado"] not in ("RESOLVIENDO", "SCRAPEANDO"):
+            raise TogroupBatchNoActivoError(
+                f"El lote '{batch_id}' ya no está activo (estado actual: {batch['estado']})."
+            )
+        history_db.update_togroup_batch(conn, batch_id, cancel_requested=1, actualizado_at=_now())
+
+
+def crear_lote(
+    settings: Settings, *, usuario: str, modo: str = "modelos",
+    codigos: Optional[list[str]] = None, packing_prefix: Optional[str] = None,
+    packing_numero: Optional[int] = None, workers_copilot: int = 1,
+) -> str:
+    pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+    recuperar_lotes_huerfanos(settings)  # antes de aceptar un lote nuevo -- ver docstring
+    codigos = codigos or []
+
+    with history_db.session(settings.META_DB_PATH) as conn:
+        if history_db.batch_en_curso_existe(conn):
+            raise TogroupBatchEnCursoError(
+                "Ya hay un lote en la etapa de scraping TOGroup. Espera a que termine antes de iniciar otro."
+            )
+
+        batch_id = uuid.uuid4().hex
+        ahora = _now()
+        history_db.create_togroup_batch(
+            conn, batch_id=batch_id, usuario=usuario, creado_at=ahora,
+            codigos_json=json.dumps(codigos, ensure_ascii=False),
+            modo=modo, packing_prefix=packing_prefix, packing_numero=packing_numero,
+            workers_copilot=workers_copilot, estado="RESOLVIENDO",
+            paso_actual=(
+                "Resolviendo códigos contra ZK_ORDENAMIENTO.xlsx" if modo == "modelos"
+                else f"Buscando modelos NEW del packing {packing_prefix}-{packing_numero}"
+            ),
+            error=None, instance_token=INSTANCE_TOKEN, backend_pid=os.getpid(),
+            heartbeat_at=ahora, actualizado_at=ahora,
+        )
+
+        if modo == "packing":
+            if not packing_prefix or packing_numero is None:
+                raise TogroupPackingInvalidoError("El modo packing requiere prefijo y número.")
+            modelos_packing = resolver_modelos_packing(pipeline_dir, packing_prefix, packing_numero)
+            if not modelos_packing:
+                raise TogroupPackingInvalidoError(
+                    f"No se encontraron modelos NEW para el packing {packing_prefix}-{packing_numero}."
+                )
+            items: list[dict[str, Any]] = [
+                {
+                    "codigo_ingresado": modelo, "modelo_resuelto": modelo, "estado": "PENDIENTE",
+                    "observacion_resolucion": None, "actualizado_at": ahora,
+                }
+                for modelo in modelos_packing
+            ]
+        else:
+            cache = zk_consulta_service.get_consulta_cache(settings)
+            items = []
+            for codigo in codigos:
+                codigo_limpio = codigo.strip()
+                if not codigo_limpio:
+                    continue
+                modelo, estado, observacion = resolver_codigo(cache, codigo_limpio)
+                items.append({
+                    "codigo_ingresado": codigo_limpio, "modelo_resuelto": modelo,
+                    "estado": estado, "observacion_resolucion": observacion, "actualizado_at": ahora,
+                })
+        history_db.insert_togroup_batch_items(conn, batch_id, items)
+
+    threading.Thread(target=_ejecutar_lote, args=(settings, batch_id), daemon=True).start()
+    return batch_id
+
+
+# --------------------------------------------------------------------------
+# Reutilización de fuentes ya scrapeadas (fase 2B.3). Encargo explícito:
+# muchos modelos ya pasaron por el scraper de TOGroup en un lote anterior --
+# forzar un scraping nuevo solo para poder mandarlos a Copilot es trabajo
+# repetido e innecesario. `listar_items_con_fuentes` es el catálogo de solo
+# lectura; `reutilizar_fuentes` clona esas fuentes en un lote/ítem NUEVO
+# (identidad propia, copilot_intentos=0) -- nunca reescribe ni reintenta el
+# ítem de origen, eso lo sigue prohibiendo `repreparar_con_version`.
+# --------------------------------------------------------------------------
+
+def listar_items_con_fuentes(
+    settings: Settings, *, limite: int = 200, mostrar_limite: int = 30
+) -> list[dict[str, Any]]:
+    """Ítems de cualquier lote con `fuentes_json` ya guardado, deduplicados
+    por modelo (se queda con la ocurrencia más reciente de cada uno) -- para
+    elegir cuál reutilizar sin volver a scrapear TOGroup. `limite` acota
+    cuántas filas crudas se escanean para el dedup (cobertura histórica);
+    `mostrar_limite` acota cuántos modelos ya deduplicados se devuelven."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        filas = history_db.list_togroup_items_con_fuentes(conn, limite=limite)
+    vistos: dict[str, dict[str, Any]] = {}
+    for fila in filas:
+        modelo = fila["modelo_resuelto"] or fila["codigo_ingresado"]
+        if modelo in vistos:
+            continue
+        sku_ingresado, descripcion = _sku_y_descripcion_de_fuentes(fila)
+        vistos[modelo] = {
+            "batch_id": fila["batch_id"], "codigo_ingresado": fila["codigo_ingresado"],
+            "modelo_resuelto": fila["modelo_resuelto"], "sku_ingresado": sku_ingresado,
+            "descripcion": descripcion, "estado": fila["estado"],
+            "prompt_version": fila["prompt_version"],
+            "copilot_intentos": int(fila["copilot_intentos"] or 0),
+            "preparado_en": fila["preparado_en"],
+        }
+    return list(vistos.values())[:mostrar_limite]
+
+
+def reutilizar_fuentes(settings: Settings, *, usuario: str, batch_id_origen: str, codigo_origen: str) -> str:
+    """Crea un lote nuevo de un solo ítem, copiando `fuentes_json`/medida/peso
+    YA guardados de otro ítem (cualquier lote, cualquier estado) -- nunca
+    dispara el scraper de TOGroup. El ítem nuevo nace con identidad propia
+    (nuevo `batch_id`, `copilot_intentos=0`, sin token de ejecución): no es
+    un reintento del ítem de origen, es un caso nuevo con datos conocidos."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        origen = history_db.get_togroup_batch_item(conn, batch_id_origen, codigo_origen)
+        if origen is None:
+            raise TogroupBatchNotFoundError(
+                f"No existe el item '{codigo_origen}' en el lote '{batch_id_origen}'."
+            )
+        if not origen["fuentes_json"]:
+            raise TogroupReprocesoInvalidoError(
+                f"El item '{codigo_origen}' no tiene fuentes guardadas para reutilizar."
+            )
+        nuevo_batch_id = uuid.uuid4().hex
+        ahora = _now()
+        history_db.create_togroup_batch(
+            conn, batch_id=nuevo_batch_id, usuario=usuario, creado_at=ahora,
+            codigos_json=json.dumps([codigo_origen], ensure_ascii=False),
+            modo="modelos", packing_prefix=None, packing_numero=None,
+            workers_copilot=1, estado="ESPERANDO_COPILOT",
+            paso_actual=f"Fuentes reutilizadas del lote {batch_id_origen[:8]}… (sin scraping nuevo).",
+            error=None, instance_token=INSTANCE_TOKEN, backend_pid=os.getpid(),
+            heartbeat_at=ahora, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, nuevo_batch_id, [{
+            "codigo_ingresado": codigo_origen, "modelo_resuelto": origen["modelo_resuelto"],
+            "estado": "ESPERANDO_COPILOT",
+            "observacion_resolucion": "Fuentes reutilizadas de otro lote, sin scraping nuevo.",
+            "actualizado_at": ahora,
+        }])
+        history_db.update_togroup_batch_item(
+            conn, nuevo_batch_id, codigo_origen,
+            fuentes_json=origen["fuentes_json"], medida=origen["medida"], peso=origen["peso"],
+            actualizado_at=ahora,
+        )
+    return nuevo_batch_id
+
+
+def _sku_y_descripcion_de_fuentes(it: Any) -> tuple[Optional[str], Optional[str]]:
+    """Corrección 3: expone `sku_ingresado`/`descripcion` a nivel de item
+    parseando `fuentes_json` ya guardado -- nunca se duplica en una columna
+    nueva, se reusa lo que `construir_fuentes` ya calculó."""
+    fuentes_json = it["fuentes_json"]
+    if not fuentes_json:
+        return None, None
+    try:
+        datos = json.loads(fuentes_json)
+    except (TypeError, ValueError):
+        return None, None
+    return datos.get("sku_ingresado"), datos.get("descripcion")
+
+
+def get_estado(settings: Settings, batch_id: str) -> dict[str, Any]:
+    with history_db.session(settings.META_DB_PATH) as conn:
+        batch = history_db.get_togroup_batch(conn, batch_id)
+        if batch is None:
+            raise TogroupBatchNotFoundError(f"No existe el lote '{batch_id}'.")
+        items = history_db.list_togroup_batch_items(conn, batch_id)
+
+    return {
+        "batch_id": batch["batch_id"],
+        "usuario": batch["usuario"],
+        "estado": batch["estado"],
+        "paso_actual": batch["paso_actual"],
+        "modo": batch["modo"],
+        "packing_prefix": batch["packing_prefix"],
+        "packing_numero": batch["packing_numero"],
+        "workers_copilot": batch["workers_copilot"],
+        "creado_at": batch["creado_at"],
+        "actualizado_at": batch["actualizado_at"],
+        "error": batch["error"],
+        "items": [
+            {
+                "codigo_ingresado": it["codigo_ingresado"],
+                "modelo_resuelto": it["modelo_resuelto"],
+                "estado": it["estado"],
+                **dict(zip(("estado_scraping", "estado_copilot"), estado_presentacion.derivar_estados_presentacion(dict(it)))),
+                **dict(zip(("sku_ingresado", "descripcion"), _sku_y_descripcion_de_fuentes(it))),
+                "especificaciones": it["especificaciones"],
+                "aplicacion": it["aplicacion"],
+                "recomendacion": it["recomendacion"],
+                "observacion": it["observacion"],
+                "accesorios": it["accesorios"],
+                "empaque": it["empaque"],
+                "medida": it["medida"],
+                "peso": it["peso"],
+                "pregunta_auditoria": it["pregunta_auditoria"],
+                "observacion_resolucion": it["observacion_resolucion"],
+                "prompt_preparado": bool(it["prompt_preparado"]),
+                "prompt_version": it["prompt_version"],
+                "preparado_en": it["preparado_en"],
+                "respuesta_cruda_copilot": it["respuesta_cruda_copilot"],
+                "perfil_copilot": it["perfil_copilot"],
+                "copilot_chat_url": it["copilot_chat_url"],
+                "copilot_intentos": int(it["copilot_intentos"] or 0),
+                "copilot_enviado_en": it["copilot_enviado_en"],
+                "copilot_respondido_en": it["copilot_respondido_en"],
+                "copilot_error": it["copilot_error"],
+                "normalizacion_reasoning_aplicada": bool(it["normalizacion_reasoning_aplicada"] or 0),
+                "normalizacion_etiquetas_aplicada": bool(it["normalizacion_etiquetas_aplicada"] or 0),
+                "copilot_queue_enabled": bool(it["copilot_queue_enabled"] or 0),
+                "copilot_queued_at": it["copilot_queued_at"],
+                # Solo la PRESENCIA del token, nunca su valor: es un
+                # identificador de ejecución, y la interfaz no muestra tokens.
+                "copilot_envio_registrado": bool(it["copilot_execution_token"]),
+                "auditorias": [
+                    {
+                        "id": a["id"],
+                        "pregunta": a["pregunta"],
+                        "respuesta": a["respuesta"],
+                        "preguntado_en": a["preguntado_en"],
+                        "respondido_en": a["respondido_en"],
+                        "estado": a["estado"],
+                    }
+                    for a in _auditorias_por_item(settings, batch_id, it["codigo_ingresado"])
+                ],
+            }
+            for it in items
+        ],
+    }
+
+
+def _auditorias_por_item(settings: Settings, batch_id: str, codigo_ingresado: str) -> list[Any]:
+    with history_db.session(settings.META_DB_PATH) as conn:
+        return list(history_db.list_togroup_item_audits(conn, batch_id, codigo_ingresado))
+
+
+def _referencia_chat_segura(chat_url: Optional[str]) -> Optional[str]:
+    """Identificador de la conversación SIN credenciales ni URL completa: el
+    UUID final de `/chat/conversation/{uuid}`. Una URL base (sin conversación
+    específica) no tiene identificador y se declara como tal en vez de
+    exportar algo que parezca uno."""
+    if not chat_url:
+        return None
+    if not es_url_conversacion_especifica(chat_url):
+        return "SIN CONVERSACION ESPECIFICA"
+    return chat_url.rstrip("/").rsplit("/", 1)[-1]
+
+
+#: Columnas de la exportación (fase 2B.2, UNDÉCIMA PARTE). Una columna
+#: INDEPENDIENTE por dato -- nunca dos campos concatenados en una celda. El
+#: texto va COMPLETO y en texto plano (nunca HTML ni truncado: el truncado es
+#: solo visual, en la grilla). Medida y Peso salen del Excel de TOGroup, no
+#: de Copilot, y se exportan tal cual quedaron guardados.
+_EXPORT_COLUMNAS: tuple[tuple[str, Any], ...] = (
+    ("Codigo ingresado", lambda it: it["codigo_ingresado"]),
+    ("SKU", lambda it: it["sku_ingresado"]),
+    ("Modelo", lambda it: it["modelo_resuelto"]),
+    ("Descripcion", lambda it: it["descripcion"]),
+    ("Estado scraping", lambda it: it["estado_scraping"]),
+    ("Estado Copilot", lambda it: it["estado_copilot"]),
+    ("Especificaciones", lambda it: it["especificaciones"]),
+    ("Aplicacion", lambda it: it["aplicacion"]),
+    ("Recomendacion", lambda it: it["recomendacion"]),
+    ("Observacion", lambda it: it["observacion"]),
+    ("Accesorios", lambda it: it["accesorios"]),
+    ("Empaque", lambda it: it["empaque"]),
+    ("Medida", lambda it: it["medida"]),
+    ("Peso", lambda it: it["peso"]),
+    ("Auditoria pendiente", lambda it: it["pregunta_auditoria"]),
+    ("Error", lambda it: it["copilot_error"] or it["observacion_resolucion"]),
+    ("Prompt version", lambda it: it["prompt_version"]),
+    ("Chat ID", lambda it: _referencia_chat_segura(it["copilot_chat_url"])),
+)
+
+
+def exportar_xlsx(settings: Settings, batch_id: str) -> bytes:
+    estado = get_estado(settings, batch_id)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "FICHAS_TOGROUP"
+    ws.append([nombre for nombre, _ in _EXPORT_COLUMNAS])
+    for it in estado["items"]:
+        ws.append([extraer(it) for _, extraer in _EXPORT_COLUMNAS])
+    for columna in ws.columns:
+        letra = columna[0].column_letter
+        ws.column_dimensions[letra].width = 22
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+# --------------------------------------------------------------------------
+# Ejecución de fondo (hilo por lote)
+# --------------------------------------------------------------------------
+
+def _actualizar_paso(settings: Settings, batch_id: str, paso_actual: str) -> None:
+    ahora = _now()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch(conn, batch_id, paso_actual=paso_actual, actualizado_at=ahora, heartbeat_at=ahora)
+
+
+def _marcar_batch(settings: Settings, batch_id: str, **campos: Any) -> None:
+    ahora = _now()
+    campos.setdefault("actualizado_at", ahora)
+    campos.setdefault("heartbeat_at", ahora)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch(conn, batch_id, **campos)
+
+
+def _marcar_items(settings: Settings, batch_id: str, modelos: list[str], **campos: Any) -> None:
+    campos.setdefault("actualizado_at", _now())
+    with history_db.session(settings.META_DB_PATH) as conn:
+        items = history_db.list_togroup_batch_items(conn, batch_id)
+        modelos_set = {m.upper() for m in modelos}
+        for it in items:
+            if (it["modelo_resuelto"] or "").upper() in modelos_set:
+                history_db.update_togroup_batch_item(conn, batch_id, it["codigo_ingresado"], **campos)
+
+
+def _leer_ruta_modelos_entrada(pipeline_dir: Path) -> Path:
+    config_path = pipeline_dir / "config.json"
+    datos = json.loads(config_path.read_text(encoding="utf-8"))
+    ruta = (datos.get("paths") or {}).get("excel_input")
+    if not ruta:
+        raise TogroupPipelineNoConfiguradoError(f"'{config_path}' no define paths.excel_input.")
+    return Path(ruta)
+
+
+def _escribir_modelos_xlsx(ruta: Path, modelos: list[str]) -> None:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Modelo"])
+    for modelo in modelos:
+        ws.append([modelo])
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(ruta)
+
+
+def _start_bot_process(pipeline_dir: Path, venv_python: Path) -> subprocess.Popen:
+    cmd = [
+        str(venv_python), "-u", str(pipeline_dir / "bot_togroup.py"),
+        "--config", str(pipeline_dir / "config.json"), "--proceso", "todo",
+    ]
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    return subprocess.Popen(
+        cmd, cwd=str(pipeline_dir), env=env, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+        universal_newlines=True,
+    )
+
+
+def _terminar_proceso_cooperativo(proc: subprocess.Popen, espera_s: float = 10.0) -> bool:
+    """terminate() -> espera limitada -> kill() SOLO si no terminó solo.
+    Devuelve True si hubo que matarlo (kill), False si bastó terminate()."""
+    try:
+        proc.terminate()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=espera_s)
+        return False
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+    try:
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+    return True
+
+
+def _vigilar_cancelacion(
+    settings: Settings, batch_id: str, proc: subprocess.Popen, detener: threading.Event,
+) -> None:
+    """Revisa `cancel_requested` cada segundo mientras el subprocess corre.
+    Vive en su propio hilo para no depender de que lleguen líneas de stdout
+    (un subprocess colgado sin imprimir nada igual se puede cancelar)."""
+    while not detener.wait(1.0):
+        with history_db.session(settings.META_DB_PATH) as conn:
+            fila = history_db.get_togroup_batch(conn, batch_id)
+        if fila and fila["cancel_requested"]:
+            _terminar_proceso_cooperativo(proc)
+            return
+
+
+def _tick_heartbeat(
+    settings: Settings, batch_id: str, detener: threading.Event, intervalo_s: float = HEARTBEAT_TICK_SECONDS,
+) -> None:
+    """Actualiza `heartbeat_at` cada `intervalo_s` mientras el lote esté vivo,
+    SIN depender de que lleguen líneas de stdout de `bot_togroup.py` --
+    corrección previa obligatoria de la fase 2A. Antes de esto, un
+    subprocess real callado más de `TOGROUP_HEARTBEAT_STALE_SECONDS` (una
+    espera de Selenium, una descarga larga) podía leerse como huérfano y
+    perderse sin que nada estuviera realmente colgado.
+
+    `_marcar_batch(settings, batch_id)` sin campos extra hace exactamente un
+    "solo heartbeat": ya agrega `heartbeat_at`/`actualizado_at` por defecto y
+    no toca `estado`/`paso_actual`. Un fallo transitorio de DB en un tick no
+    debe tumbar el hilo: el próximo tick lo intenta de nuevo.
+    """
+    while not detener.wait(intervalo_s):
+        try:
+            _marcar_batch(settings, batch_id)
+        except Exception:
+            pass
+
+
+def _cargar_medida_peso(ruta: Path) -> dict[str, tuple[str, str]]:
+    """Lee `modelos_salida_lineas.xlsx`: columna A modelo, C medida, D peso.
+    Solo la PRIMERA fila física de cada modelo trae medida/peso no vacíos
+    (así lo escribe `bot_togroup.expandir_modelos_a_filas`); `setdefault`
+    conserva justo esa primera aparición."""
+    resultado: dict[str, tuple[str, str]] = {}
+    wb = openpyxl.load_workbook(ruta, read_only=True, data_only=True)
+    try:
+        for ws in wb.worksheets:
+            for fila in ws.iter_rows(min_row=1, values_only=True):
+                modelo = str(fila[0] or "").strip() if len(fila) > 0 else ""
+                if not modelo or modelo.upper() == "MODELO":
+                    continue
+                medida = str(fila[2] or "").strip() if len(fila) > 2 else ""
+                peso = str(fila[3] or "").strip() if len(fila) > 3 else ""
+                resultado.setdefault(modelo.upper(), (medida.replace(".", ","), peso.replace(".", ",")))
+    finally:
+        wb.close()
+    return resultado
+
+
+# --------------------------------------------------------------------------
+# Fase 2A: preparación determinística de fuentes + prompt (todavía sin
+# Selenium de Copilot -- nada de esto envía nada a ninguna parte).
+# --------------------------------------------------------------------------
+
+def _ruta_segura_dentro_de(base: Path, candidato: Path) -> bool:
+    """Nunca permite salir de `base` (path traversal) -- la comparación es
+    contra la ruta ya RESUELTA, no contra el string crudo."""
+    try:
+        candidato.resolve().relative_to(base.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def _carpeta_modelo_segura(base_dir: Path, modelo: str, sufijo: str) -> Optional[Path]:
+    nombre = f"{modelo}{sufijo}"
+    if "/" in nombre or "\\" in nombre or ".." in nombre:
+        return None
+    carpeta = base_dir / nombre
+    return carpeta if _ruta_segura_dentro_de(base_dir, carpeta) else None
+
+
+def _encontrar_imagen(base_dir: Path, modelo: str) -> tuple[Optional[Path], str]:
+    """Misma búsqueda y mismos textos de observación que
+    `generar_paquetes.encontrar_imagen` (no se copia el archivo, se
+    reimplementa parametrizada por `base_dir` en vez de la ruta fija de
+    Desktop) -- MODELO_A exacto, nunca "el primero que aparezca"."""
+    carpeta = _carpeta_modelo_segura(base_dir, modelo, "_ALLI")
+    if carpeta is None:
+        return None, "Modelo con caracteres no permitidos para ruta de archivo."
+    if not carpeta.is_dir():
+        return None, "Carpeta de imagen no encontrada"
+    objetivo = f"{modelo}_A".strip().upper()
+    candidatas = [
+        p for p in carpeta.iterdir()
+        if p.is_file() and p.stem.strip().upper() == objetivo
+        and p.suffix.lower() in EXTENSIONES_IMAGEN_FUENTES and _ruta_segura_dentro_de(base_dir, p)
+    ]
+    if len(candidatas) == 1:
+        return candidatas[0], "OK"
+    if not candidatas:
+        return None, "Imagen exacta MODELO_A no encontrada"
+    return None, f"Conflicto: {len(candidatas)} imagenes MODELO_A"
+
+
+def _encontrar_manual(base_dir: Path, modelo: str) -> tuple[Optional[Path], str]:
+    """Misma búsqueda y mismos textos que `generar_paquetes.encontrar_manual`,
+    parametrizada por `base_dir`."""
+    carpeta = _carpeta_modelo_segura(base_dir, modelo, "_MAN")
+    if carpeta is None:
+        return None, "Modelo con caracteres no permitidos para ruta de archivo."
+    if not carpeta.is_dir():
+        return None, "Carpeta de manual no encontrada"
+    objetivo_nombre = f"{modelo}_UNIDO.pdf".strip().upper()
+    coincidencias = [
+        p for p in carpeta.iterdir()
+        if p.is_file() and p.name.strip().upper() == objetivo_nombre and _ruta_segura_dentro_de(base_dir, p)
+    ]
+    if len(coincidencias) == 1:
+        return coincidencias[0], "OK"
+    return None, "Manual exacto MODELO_UNIDO.pdf no encontrado"
+
+
+def _cargar_especificaciones(ruta: Path, modelo: str) -> tuple[list[str], Optional[str]]:
+    """Replica `generar_paquetes.cargar_especificaciones` para UN modelo:
+    columna A modelo, columna B especificación, TODAS las filas no vacías en
+    orden. No toca puntuación -- esa conversión es solo para medida/peso
+    (columnas C/D, ver `_cargar_medida_peso`); no se duplica acá.
+
+    Devuelve también la HOJA donde apareció la primera coincidencia
+    (corrección 3, procedencia visible en la grilla) -- `None` si el modelo
+    no aparece en ninguna."""
+    objetivo = modelo.strip().upper()
+    especificaciones: list[str] = []
+    hoja: Optional[str] = None
+    wb = openpyxl.load_workbook(ruta, read_only=True, data_only=True)
+    try:
+        for ws in wb.worksheets:
+            for fila in ws.iter_rows(min_row=1, values_only=True):
+                fila_modelo = str(fila[0] or "").strip() if len(fila) > 0 else ""
+                if fila_modelo.upper() != objetivo:
+                    continue
+                especificacion = str(fila[1] or "").strip() if len(fila) > 1 else ""
+                if especificacion:
+                    especificaciones.append(especificacion)
+                    if hoja is None:
+                        hoja = ws.title
+    finally:
+        wb.close()
+    return especificaciones, hoja
+
+
+def _contar_paginas_pdf_best_effort(ruta: Path) -> Optional[int]:
+    """Corrección 3: "si es posible obtenerla sin alterar el PDF". Lectura
+    ESTRICTAMENTE de solo lectura (`PdfReader`), nunca escribe ni modifica
+    el archivo; nunca extrae ni persiste el contenido/texto completo, solo
+    `len(reader.pages)`. `None` (nunca bloquea nada) ante cifrado, corrupción
+    o cualquier otro fallo de lectura."""
+    try:
+        from pypdf import PdfReader
+
+        return len(PdfReader(str(ruta)).pages)
+    except Exception:
+        return None
+
+
+def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str) -> dict[str, Any]:
+    """Paquete determinístico de fuentes para UN modelo -- nunca binarios,
+    solo texto/metadatos/rutas RELATIVAS a BASURA_UI. Misma entrada -> mismo
+    resultado (nada de aleatoriedad, nada de reloj salvo que el disco haya
+    cambiado de verdad)."""
+    pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+    base_basura_ui = pipeline_dir / "BASURA_UI"
+
+    especificaciones: list[str] = []
+    hoja_specs: Optional[str] = None
+    medida: Optional[str] = None
+    peso: Optional[str] = None
+    archivo_specs_nombre: Optional[str] = None
+    if settings.TOGROUP_SPECS_LINEAS_XLSX and settings.TOGROUP_SPECS_LINEAS_XLSX.exists():
+        archivo_specs_nombre = settings.TOGROUP_SPECS_LINEAS_XLSX.name
+        especificaciones, hoja_specs = _cargar_especificaciones(settings.TOGROUP_SPECS_LINEAS_XLSX, modelo)
+        mp = _cargar_medida_peso(settings.TOGROUP_SPECS_LINEAS_XLSX).get(modelo.upper())
+        if mp is not None:
+            medida, peso = mp
+
+    descripcion: Optional[str] = None
+    sku_resuelto: Optional[str] = None
+    try:
+        cache = zk_consulta_service.get_consulta_cache(settings)
+        resultado_zk = zk_consulta_service.lookup(cache, modelo)
+        campo_desc = resultado_zk.campos.get("descripcion")
+        if campo_desc is not None and not campo_desc.clave_ausente:
+            descripcion = campo_desc.valor
+        campo_sku = resultado_zk.campos.get("sku")
+        if campo_sku is not None and not campo_sku.clave_ausente and campo_sku.valor:
+            sku_resuelto = campo_sku.valor
+    except Exception:
+        descripcion = None  # ZK no disponible no debe bloquear la preparación
+
+    imagen_path, imagen_obs = _encontrar_imagen(base_basura_ui, modelo)
+    manual_path, manual_obs = _encontrar_manual(base_basura_ui, modelo)
+
+    # SKU real del item: si el usuario ingresó un SKU distinto del modelo
+    # resuelto, se preserva tal cual lo tipeó (mismo criterio que ya usaba
+    # esta función); si ingresó por Modelo, se usa el SKU que TOTAL_ZK ya
+    # tiene asociado a ese CODIGO (misma columna que resuelve `lookup()`
+    # para "descripcion" -- antes se descartaba, dejando el SKU vacío en la
+    # tabla aunque el dato ya estaba disponible). Nunca se infiere de otra
+    # forma: `modelo` ya llegó desambiguado por `resolver_codigo`.
+    sku_ingresado = sku_resuelto
+    if codigo_ingresado and normalize_modelo(codigo_ingresado).normalized != normalize_modelo(modelo).normalized:
+        sku_ingresado = codigo_ingresado
+
+    observaciones: list[str] = []
+    if not descripcion:
+        observaciones.append("Sin descripción en ZK_ORDENAMIENTO.xlsx (TOTAL_ZK.NOMBRE).")
+    if not especificaciones:
+        observaciones.append("Sin especificaciones en TOGROUP_SPECS_LINEAS_XLSX.")
+    if imagen_obs != "OK":
+        observaciones.append(f"Imagen: {imagen_obs}")
+    if manual_obs != "OK":
+        observaciones.append(f"Manual: {manual_obs}")
+
+    return {
+        "modelo": modelo,
+        "sku_ingresado": sku_ingresado,
+        "descripcion": descripcion,
+        "especificaciones": especificaciones,
+        "medida": medida,
+        "peso": peso,
+        "imagen": {
+            "encontrada": imagen_path is not None,
+            "nombre_archivo": imagen_path.name if imagen_path else None,
+            "ruta_relativa": str(imagen_path.relative_to(base_basura_ui)) if imagen_path else None,
+            "observacion": imagen_obs,
+            "tipo": imagen_path.suffix.lower().lstrip(".") if imagen_path else None,
+            "tamano_bytes": imagen_path.stat().st_size if imagen_path else None,
+            # Fase 2B.2: identidad verificable del archivo en el panel de
+            # fuentes, antes de cualquier envío. La interfaz solo muestra un
+            # prefijo -- nunca el hash completo por defecto.
+            "sha256": attachments.hash_archivo(imagen_path) if imagen_path else None,
+            "regla_seleccion": "MODELO_A.*",
+        },
+        "manual": {
+            "encontrada": manual_path is not None,
+            "nombre_archivo": manual_path.name if manual_path else None,
+            "ruta_relativa": str(manual_path.relative_to(base_basura_ui)) if manual_path else None,
+            "observacion": manual_obs,
+            "tipo": "pdf" if manual_path else None,
+            "tamano_bytes": manual_path.stat().st_size if manual_path else None,
+            "sha256": attachments.hash_archivo(manual_path) if manual_path else None,
+            "cantidad_paginas": _contar_paginas_pdf_best_effort(manual_path) if manual_path else None,
+            "regla_seleccion": "MODELO_UNIDO.pdf",
+        },
+        "observaciones": observaciones,
+        # --- Corrección 3: procedencia detallada para la grilla ---
+        "texto_tecnico": {
+            "encontrado": bool(especificaciones),
+            "archivo_origen": archivo_specs_nombre,
+            "hoja": hoja_specs,
+            "modelo_usado": modelo,
+            "cantidad_lineas": len(especificaciones),
+        },
+        "descripcion_fuente": {
+            "encontrada": descripcion is not None,
+            "origen": "ZK_ORDENAMIENTO.xlsx",
+            "campo": "TOTAL_ZK.NOMBRE",
+            "valor": descripcion,
+        },
+        "medida_fuente": {"archivo_origen": archivo_specs_nombre, "columna": "C", "valor": medida},
+        "peso_fuente": {"archivo_origen": archivo_specs_nombre, "columna": "D", "valor": peso},
+    }
+
+
+#: Marcadores propios de esta plantilla (fuera de los tres que ya exige
+#: `togroup_prompt_builder.validar_plantilla`) -- si una plantilla
+#: personalizada no los conserva, "Manual"/"Imagen" quedarían con el
+#: placeholder literal en vez de su estado real.
+_MARCADORES_PLANTILLA_PROPIOS = ('"manual_estado"', '"imagen_estado"')
+
+
+def obtener_plantilla_personalizada(settings: Settings) -> dict[str, Any]:
+    """Fase 2026-09-03: plantilla editable desde la interfaz
+    (`version="custom"`). Si nadie la guardó todavía, arranca de TEMPLATE_V3
+    (la plantilla autorizada hoy para la cola) -- así el editor nunca abre
+    vacío."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = history_db.get_togroup_prompt_custom_template(conn)
+    if fila is None:
+        return {
+            "texto": togroup_prompt_templates.TEMPLATE_V3,
+            "actualizado_at": None, "actualizado_por": None, "personalizada": False,
+        }
+    return {
+        "texto": fila["texto"], "actualizado_at": fila["actualizado_at"],
+        "actualizado_por": fila["actualizado_por"], "personalizada": True,
+    }
+
+
+def guardar_plantilla_personalizada(settings: Settings, *, texto: str, usuario: str) -> dict[str, Any]:
+    """Valida y persiste la plantilla editable. Nunca toca TEMPLATE_V1/V2/V3
+    (siguen inmutables para que un prompt ya preparado con esa versión siga
+    siendo reproducible) -- esto solo escribe la fila única de
+    `togroup_prompt_custom_template`, seleccionable con `version="custom"`."""
+    try:
+        togroup_prompt_builder.validar_plantilla(texto)
+    except ValueError as exc:
+        raise TogroupPlantillaInvalidaError(str(exc)) from exc
+    faltantes = [m for m in _MARCADORES_PLANTILLA_PROPIOS if m not in texto]
+    if faltantes:
+        raise TogroupPlantillaInvalidaError(
+            "La plantilla no contiene los marcadores requeridos: " + ", ".join(faltantes)
+        )
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.set_togroup_prompt_custom_template(conn, texto=texto, usuario=usuario, ahora=_now())
+    return obtener_plantilla_personalizada(settings)
+
+
+def construir_prompt_determinista(
+    settings: Settings, fuentes: dict[str, Any],
+    *, version: str = togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_ACTUAL,
+) -> str:
+    """Misma entrada (fuentes + versión) -> mismo prompt, siempre. Reusa
+    `crear_prompt`/`validar_plantilla` de `togroup_prompt_builder` (portadas
+    literalmente desde `generar_paquetes.py`, ver docstring de ese módulo:
+    ya no se importa el archivo de Desktop en el camino de ejecución normal)
+    -- incluida su validación cruzada de que modelo/descripción/
+    especificaciones quedaron escritos; los dos marcadores de manual/imagen
+    son propios de esta plantilla, no existen en el script original.
+
+    Medida y peso NUNCA entran acá -- ni como argumento de esta función.
+    """
+    if version == togroup_prompt_templates.CUSTOM_TEMPLATE_VERSION:
+        plantilla = obtener_plantilla_personalizada(settings)["texto"]
+    else:
+        plantilla = togroup_prompt_templates.get_template(version)
+    togroup_prompt_builder.validar_plantilla(plantilla)
+
+    resultado = togroup_prompt_builder.crear_prompt(
+        plantilla, fuentes["modelo"], fuentes.get("descripcion") or "", fuentes.get("especificaciones") or [],
+    )
+    # v1 conserva su texto original ("No se adjunta" para ambos casos, ya
+    # auditado); v2 exige la frase explícita MANUAL NO DISPONIBLE (corrección
+    # 6) -- el marcador de imagen no cambia entre versiones.
+    manual_faltante_texto = "MANUAL NO DISPONIBLE" if version != "v1" else "No se adjunta"
+    resultado = resultado.replace(
+        '"manual_estado"', "Se adjunta" if fuentes["manual"]["encontrada"] else manual_faltante_texto,
+    )
+    resultado = resultado.replace(
+        '"imagen_estado"', "Se adjunta" if fuentes["imagen"]["encontrada"] else "No se adjunta",
+    )
+    return resultado
+
+
+def preparar_fuentes_y_prompt(
+    settings: Settings, batch_id: str, codigo_ingresado: str, *, version: Optional[str] = None,
+) -> None:
+    """Se llama automáticamente por cada item recién scrapeado (ver
+    `_finalizar_scraping`); también puede llamarse a mano sobre un item YA
+    en ESPERANDO_COPILOT (idempotente: recalcula y sobreescribe, nunca
+    duplica una fila). No envía nada a ningún lado -- solo guarda
+    `fuentes_json` (metadatos/rutas relativas/texto, nunca binarios) y deja
+    constancia de que el prompt SE PUEDE construir con esas fuentes; el
+    texto del prompt en sí no se guarda -- se recalcula bajo demanda
+    (`obtener_prompt`) para no arrastrar un texto desactualizado si cambia
+    la plantilla.
+
+    `version` (fase 2B.2): plantilla a fijar para ESTE item. `None` usa
+    `PROMPT_TEMPLATE_VERSION_ACTUAL`, que es lo que hace el scraping normal;
+    pasarla explícitamente es la activación POR ITEM de una plantilla nueva,
+    sin tocar la versión global ni ningún otro item. El prompt de la versión
+    anterior no se pierde ni hace falta guardarlo: `fuentes_json` + la
+    plantilla vieja (que nunca se borra, ver `togroup_prompt_templates`) lo
+    reconstruyen byte a byte con `construir_prompt_determinista(..., version=)`.
+    """
+    version_objetivo = version or togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_ACTUAL
+    if version_objetivo not in togroup_prompt_templates.PROMPT_TEMPLATE_VERSIONES:
+        raise TogroupPromptVersionInvalidaError(
+            f"No existe la plantilla de prompt versión '{version_objetivo}'."
+        )
+    with history_db.session(settings.META_DB_PATH) as conn:
+        item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+    if item is None or not item["modelo_resuelto"]:
+        return
+
+    modelo = item["modelo_resuelto"]
+    ahora = _now()
+    try:
+        fuentes = construir_fuentes(settings, modelo=modelo, codigo_ingresado=codigo_ingresado)
+        # Valida que se pueda construir con la versión objetivo; el texto se
+        # descarta acá (se recalcula bajo demanda en `obtener_prompt`).
+        construir_prompt_determinista(settings, fuentes, version=version_objetivo)
+    except Exception as exc:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            history_db.update_togroup_batch_item(
+                conn, batch_id, codigo_ingresado, prompt_preparado=0, fuentes_json=None,
+                prompt_version=None, preparado_en=None,
+                observacion_resolucion=f"No se pudo preparar el prompt: {exc}", actualizado_at=ahora,
+            )
+        return
+
+    campos: dict[str, Any] = {
+        "prompt_preparado": 1,
+        "fuentes_json": json.dumps(fuentes, ensure_ascii=False),
+        "prompt_version": version_objetivo,
+        "preparado_en": ahora, "actualizado_at": ahora,
+    }
+    # Corrección 3/4: una fuente con múltiples coincidencias (ej. varias
+    # imágenes MODELO_A) nunca se elige arbitrariamente -- bloquea el item
+    # ACÁ, antes de que llegue a estar disponible para "Enviar a Copilot"
+    # (ver también el chequeo redundante en `copilot_bridge_service`, red de
+    # seguridad si algo lo hubiera dejado pasar).
+    if any("Conflicto" in o for o in fuentes.get("observaciones") or []):
+        campos["estado"] = "ERROR_REQUIERE_REVISION"
+        campos["observacion_resolucion"] = "Fuente con múltiples coincidencias -- requiere resolución manual."
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, batch_id, codigo_ingresado, **campos)
+
+
+def obtener_fuentes(settings: Settings, batch_id: str, codigo_ingresado: str) -> dict[str, Any]:
+    with history_db.session(settings.META_DB_PATH) as conn:
+        item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+    if item is None or not item["prompt_preparado"] or not item["fuentes_json"]:
+        raise TogroupFuentesNoDisponiblesError(
+            f"No hay fuentes preparadas para '{codigo_ingresado}' en el lote '{batch_id}'."
+        )
+    fuentes = json.loads(item["fuentes_json"])
+    # Corrección 3: versión/momento de preparación del prompt, dentro del
+    # mismo paquete de fuentes que ya muestra la grilla -- `construir_fuentes`
+    # no los conoce (los decide el llamador, ver `preparar_fuentes_y_prompt`).
+    fuentes["prompt"] = {"version": item["prompt_version"], "preparado_en": item["preparado_en"]}
+    return {
+        "fuentes": fuentes,
+        "prompt_version": item["prompt_version"],
+        "preparado_en": item["preparado_en"],
+    }
+
+
+def obtener_prompt(settings: Settings, batch_id: str, codigo_ingresado: str) -> dict[str, Any]:
+    datos = obtener_fuentes(settings, batch_id, codigo_ingresado)
+    prompt = construir_prompt_determinista(settings, datos["fuentes"], version=datos["prompt_version"])
+    return {
+        "prompt": prompt, "prompt_version": datos["prompt_version"],
+        "preparado_en": datos["preparado_en"], "fuentes": datos["fuentes"],
+    }
+
+
+def repreparar_con_version(
+    settings: Settings, batch_id: str, codigo_ingresado: str, *, version: str,
+) -> dict[str, Any]:
+    """Fase 2B.2, SEGUNDA PARTE: re-prepara las fuentes y fija la plantilla de
+    UN item, sin tocar la versión global ni ningún otro item.
+
+    Solo sobre un item que todavía NO salió a Copilot: `copilot_intentos = 0`,
+    sin `copilot_execution_token`, sin `copilot_chat_url` y sin respuesta
+    cruda. Cambiarle la plantilla a un item ya enviado reescribiría la
+    evidencia de qué se le mandó realmente -- y es exactamente lo que el
+    encargo prohíbe hacerle a TAC0501."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+    if item is None:
+        raise TogroupBatchNotFoundError(f"No existe el item '{codigo_ingresado}' en el lote '{batch_id}'.")
+    if item["estado"] != "ESPERANDO_COPILOT":
+        raise TogroupPromptVersionInvalidaError(
+            f"Solo se re-prepara un item en ESPERANDO_COPILOT (estado actual: {item['estado']})."
+        )
+    if (
+        int(item["copilot_intentos"] or 0) > 0
+        or item["copilot_execution_token"]
+        or item["copilot_chat_url"]
+        or item["respuesta_cruda_copilot"]
+    ):
+        raise TogroupPromptVersionInvalidaError(
+            f"El item '{codigo_ingresado}' ya tuvo un envío a Copilot -- no se le cambia la plantilla."
+        )
+
+    preparar_fuentes_y_prompt(settings, batch_id, codigo_ingresado, version=version)
+    return obtener_prompt(settings, batch_id, codigo_ingresado)
+
+
+def _finalizar_scraping(settings: Settings, batch_id: str, modelos: list[str]) -> None:
+    medida_peso: dict[str, tuple[str, str]] = {}
+    if settings.TOGROUP_SPECS_LINEAS_XLSX and settings.TOGROUP_SPECS_LINEAS_XLSX.exists():
+        medida_peso = _cargar_medida_peso(settings.TOGROUP_SPECS_LINEAS_XLSX)
+
+    ahora = _now()
+    listos_para_preparar: list[str] = []
+    with history_db.session(settings.META_DB_PATH) as conn:
+        items = history_db.list_togroup_batch_items(conn, batch_id)
+        for it in items:
+            modelo = it["modelo_resuelto"]
+            if not modelo or modelo.upper() not in {m.upper() for m in modelos}:
+                continue
+            mp = medida_peso.get(modelo.upper())
+            if mp is None:
+                history_db.update_togroup_batch_item(
+                    conn, batch_id, it["codigo_ingresado"], estado="ERROR",
+                    observacion_resolucion="No se encontró en el resultado del scraping TOGroup.",
+                    actualizado_at=ahora,
+                )
+            else:
+                history_db.update_togroup_batch_item(
+                    conn, batch_id, it["codigo_ingresado"], estado="ESPERANDO_COPILOT",
+                    medida=mp[0], peso=mp[1], actualizado_at=ahora,
+                )
+                listos_para_preparar.append(it["codigo_ingresado"])
+
+    # Fuera de la sesión de arriba (que ya cerró/commiteó): preparar fuentes y
+    # prompt es E/S de archivos (Excel de specs, carpetas BASURA_UI), no debe
+    # compartir la misma transacción SQLite que el UPDATE de estado. Un fallo
+    # de preparación para un modelo nunca debe afectar a los demás -- cada uno
+    # abre y cierra su propia transacción dentro de `preparar_fuentes_y_prompt`.
+    for codigo_ingresado in listos_para_preparar:
+        preparar_fuentes_y_prompt(settings, batch_id, codigo_ingresado)
+
+
+def _ejecutar_lote(settings: Settings, batch_id: str) -> None:
+    # Heartbeat independiente de stdout: cubre TODO el ciclo de vida del
+    # worker (preparación, subprocess, procesamiento del Excel) -- se detiene
+    # limpio en el `finally`, sin importar por dónde salga la función.
+    detener_heartbeat = threading.Event()
+    ticker_heartbeat = threading.Thread(
+        target=_tick_heartbeat, args=(settings, batch_id, detener_heartbeat, HEARTBEAT_TICK_SECONDS), daemon=True,
+    )
+    ticker_heartbeat.start()
+    try:
+        pipeline_dir, venv_python = _requerir_pipeline_configurado(settings)
+
+        with history_db.session(settings.META_DB_PATH) as conn:
+            items = list(history_db.list_togroup_batch_items(conn, batch_id))
+        modelos = sorted({
+            it["modelo_resuelto"] for it in items
+            if it["estado"] == "PENDIENTE" and it["modelo_resuelto"]
+        })
+
+        if not modelos:
+            _marcar_batch(settings, batch_id, estado="COMPLETADO", terminado_at=_now(),
+                          paso_actual="Ningún modelo válido para scrapear en este lote.")
+            return
+
+        _marcar_batch(settings, batch_id, estado="SCRAPEANDO", paso_actual="Preparando scraper TOGroup...")
+        _marcar_items(settings, batch_id, modelos, estado="SCRAPEANDO")
+
+        ruta_entrada = _leer_ruta_modelos_entrada(pipeline_dir)
+        _escribir_modelos_xlsx(ruta_entrada, modelos)
+
+        proc = _start_bot_process(pipeline_dir, venv_python)
+        _marcar_batch(settings, batch_id, subprocess_pid=proc.pid)
+
+        detener_vigilancia = threading.Event()
+        vigilante = threading.Thread(
+            target=_vigilar_cancelacion, args=(settings, batch_id, proc, detener_vigilancia), daemon=True,
+        )
+        vigilante.start()
+
+        log_path = settings.LOG_DIR / f"togroup_batch_{batch_id}.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            assert proc.stdout is not None
+            # Se guarda la salida CRUDA completa (no solo STAGE/STATUS/PROGRESS):
+            # bot_togroup.py imprime diagnóstico valioso (login, "no se encontró
+            # tarjeta exacta", capturas de pantalla guardadas, etc.) en líneas sin
+            # prefijo reconocido, y sin este log esas líneas se perdían por
+            # completo -- imposible diagnosticar un fallo silencioso (rc=0 con
+            # `main()` retornando antes de guardar) sin ellas.
+            with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
+                for raw in iter(proc.stdout.readline, ""):
+                    line = (raw or "").rstrip("\n")
+                    log_file.write(line + "\n")
+                    log_file.flush()
+                    if not line:
+                        continue
+                    if line.startswith("STAGE "):
+                        _actualizar_paso(settings, batch_id, line[len("STAGE "):].strip())
+                    elif line.startswith("STATUS "):
+                        _actualizar_paso(settings, batch_id, line[len("STATUS "):].strip())
+                    elif line.startswith("PROGRESS "):
+                        _actualizar_paso(settings, batch_id, f"Progreso: {line[len('PROGRESS '):].strip()}")
+            rc = proc.wait()
+        finally:
+            detener_vigilancia.set()
+            vigilante.join(timeout=2)
+        _marcar_batch(settings, batch_id, subprocess_pid=None)
+
+        with history_db.session(settings.META_DB_PATH) as conn:
+            fila_actual = history_db.get_togroup_batch(conn, batch_id)
+        if fila_actual and fila_actual["cancel_requested"]:
+            _marcar_batch(settings, batch_id, estado="CANCELADO", terminado_at=_now(),
+                          paso_actual="Cancelado por el usuario.")
+            _marcar_items(settings, batch_id, modelos, estado="INTERRUMPIDO")
+            return
+
+        if rc != 0:
+            _marcar_batch(
+                settings, batch_id, estado="ERROR", error=f"El scraper TOGroup terminó con código {rc}.",
+                paso_actual="El scraper TOGroup terminó con error.", terminado_at=_now(),
+            )
+            _marcar_items(settings, batch_id, modelos, estado="ERROR",
+                          observacion_resolucion="El scraper TOGroup terminó con error.")
+            return
+
+        _finalizar_scraping(settings, batch_id, modelos)
+        _marcar_batch(
+            settings, batch_id, estado="ESPERANDO_COPILOT", terminado_at=_now(),
+            paso_actual="Scraping completo. La etapa Copilot todavía no está integrada en esta fase.",
+        )
+    except Exception as exc:  # noqa: BLE001 -- se registra el error, nunca se pierde en el hilo de fondo
+        _marcar_batch(settings, batch_id, estado="ERROR", error=str(exc), terminado_at=_now(),
+                      paso_actual="Error inesperado.")
+    finally:
+        # Se detiene limpio sin importar por dónde salió la función (return
+        # temprano, excepción, o fin normal) -- nunca queda un ticker huérfano
+        # actualizando el heartbeat de un lote que ya terminó.
+        detener_heartbeat.set()
+        ticker_heartbeat.join(timeout=2)
+
+
+# --------------------------------------------------------------------------
+# Reprocesamiento manual de una respuesta ya guardada (fase 2B.1). Nunca
+# abre Copilot, nunca envía nada, nunca incrementa copilot_intentos --
+# aplica el normalizador/parser CORREGIDOS sobre `respuesta_cruda_copilot`
+# que ya existe. `reprocesar_respuesta_guardada` es de solo lectura (vista
+# previa); `confirmar_reprocesamiento` persiste solo tras confirmación
+# explícita del llamador y deja un registro en `togroup_reprocess_log`.
+# --------------------------------------------------------------------------
+
+def _reprocesar_respuesta_pura(crudo: str) -> dict[str, Any]:
+    from app.services import togroup_prompt_parser
+    from app.services.togroup_response_normalizer import (
+        normalizar_encabezado_razonamiento,
+        normalizar_etiquetas_sin_salto_de_linea,
+    )
+
+    sin_razonamiento, normalizacion_aplicada = normalizar_encabezado_razonamiento(crudo)
+    normalizado, etiquetas_aplicada = normalizar_etiquetas_sin_salto_de_linea(sin_razonamiento)
+    resultado = togroup_prompt_parser.parsear_respuesta_copilot(normalizado)
+    if isinstance(resultado, togroup_prompt_parser.ResultadoAuditoria):
+        return {
+            "resultado_tipo": "AUDITORIA", "normalizacion_aplicada": normalizacion_aplicada,
+            "normalizacion_etiquetas_aplicada": etiquetas_aplicada,
+            "pregunta_auditoria": resultado.pregunta, "ficha": None, "motivo_invalido": None,
+        }
+    if isinstance(resultado, togroup_prompt_parser.ResultadoFicha):
+        return {
+            "resultado_tipo": "FICHA", "normalizacion_aplicada": normalizacion_aplicada,
+            "normalizacion_etiquetas_aplicada": etiquetas_aplicada,
+            "pregunta_auditoria": None, "motivo_invalido": None,
+            "ficha": {
+                "especificaciones": resultado.especificaciones, "aplicacion": resultado.aplicacion,
+                "recomendacion": resultado.recomendacion, "observacion": resultado.observacion,
+                "accesorios": resultado.accesorios, "empaque": resultado.empaque,
+            },
+        }
+    return {
+        "resultado_tipo": "INVALIDA", "normalizacion_aplicada": normalizacion_aplicada,
+        "normalizacion_etiquetas_aplicada": etiquetas_aplicada,
+        "pregunta_auditoria": None, "ficha": None, "motivo_invalido": resultado.motivo,
+    }
+
+
+def reprocesar_respuesta_guardada(settings: Settings, batch_id: str, codigo_ingresado: str) -> dict[str, Any]:
+    """Vista previa de solo lectura -- NUNCA persiste, nunca abre Copilot,
+    nunca toca `copilot_intentos`. Exige que el item tenga una
+    `respuesta_cruda_copilot` real ya guardada (nunca se inventa una)."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+    if item is None:
+        raise TogroupBatchNotFoundError(f"No existe el item '{codigo_ingresado}' en el lote '{batch_id}'.")
+    if not item["respuesta_cruda_copilot"]:
+        raise TogroupReprocesoInvalidoError(
+            f"El item '{codigo_ingresado}' no tiene una respuesta cruda de Copilot guardada para reprocesar."
+        )
+    resultado = _reprocesar_respuesta_pura(item["respuesta_cruda_copilot"])
+    return {
+        "codigo_ingresado": codigo_ingresado, "modelo_resuelto": item["modelo_resuelto"],
+        **resultado,
+    }
+
+
+def confirmar_reprocesamiento(
+    settings: Settings, batch_id: str, codigo_ingresado: str, *, usuario: str,
+) -> dict[str, Any]:
+    """Persiste el resultado de `reprocesar_respuesta_guardada` -- recalcula
+    de nuevo sobre la MISMA `respuesta_cruda_copilot` (nunca confía en un
+    resultado calculado hace rato en otra request) y recién ahí escribe.
+    Nunca abre Copilot, nunca incrementa `copilot_intentos`. Registra la
+    acción en `togroup_reprocess_log` para dejar auditoría del
+    reprocesamiento en sí."""
+    preview = reprocesar_respuesta_guardada(settings, batch_id, codigo_ingresado)
+    ahora = _now()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        if preview["resultado_tipo"] == "FICHA":
+            f = preview["ficha"]
+            history_db.update_togroup_batch_item(
+                conn, batch_id, codigo_ingresado, estado="LISTO",
+                especificaciones=f["especificaciones"], aplicacion=f["aplicacion"],
+                recomendacion=f["recomendacion"], observacion=f["observacion"],
+                accesorios=f["accesorios"], empaque=f["empaque"], pregunta_auditoria=None,
+                copilot_error=None, normalizacion_reasoning_aplicada=int(preview["normalizacion_aplicada"]),
+                normalizacion_etiquetas_aplicada=int(preview["normalizacion_etiquetas_aplicada"]),
+                actualizado_at=ahora,
+            )
+        elif preview["resultado_tipo"] == "AUDITORIA":
+            history_db.insert_togroup_item_audit(
+                conn, batch_id=batch_id, codigo_ingresado=codigo_ingresado,
+                modelo=preview["modelo_resuelto"] or "", pregunta=preview["pregunta_auditoria"], preguntado_en=ahora,
+            )
+            history_db.update_togroup_batch_item(
+                conn, batch_id, codigo_ingresado, estado="ESPERANDO_AUDITORIA",
+                pregunta_auditoria=preview["pregunta_auditoria"], copilot_error=None,
+                normalizacion_reasoning_aplicada=int(preview["normalizacion_aplicada"]),
+                normalizacion_etiquetas_aplicada=int(preview["normalizacion_etiquetas_aplicada"]),
+                actualizado_at=ahora,
+            )
+            notification_service.enviar(
+                settings, conn, "COPILOT_ESPERANDO_AUDITORIA",
+                f"Copilot necesita auditoría: {codigo_ingresado}", "/togroup",
+                referencia=f"{batch_id}:{codigo_ingresado}",
+            )
+        else:  # INVALIDA -- se conserva en ERROR, nunca se inventa una ficha
+            history_db.update_togroup_batch_item(
+                conn, batch_id, codigo_ingresado, estado="ERROR",
+                copilot_error=preview["motivo_invalido"],
+                normalizacion_reasoning_aplicada=int(preview["normalizacion_aplicada"]),
+                normalizacion_etiquetas_aplicada=int(preview["normalizacion_etiquetas_aplicada"]),
+                actualizado_at=ahora,
+            )
+        history_db.insert_togroup_reprocess_log(
+            conn, batch_id=batch_id, codigo_ingresado=codigo_ingresado, usuario=usuario, ejecutado_en=ahora,
+            resultado_tipo="CONFIRMADO", resultado_resumen=preview["resultado_tipo"],
+        )
+    return preview

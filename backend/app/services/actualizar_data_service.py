@@ -40,7 +40,7 @@ from app.models.actualizar_data import (
     FuenteEstado,
     ProductoComparado,
 )
-from app.services import integrity_service, zk_consulta_service
+from app.services import integrity_service, update_data_fields, vigente_service, zk_consulta_service
 from app.services.excel_reader import BDProductosCache, get_bd_productos_cache
 from app.services.zk_consulta_service import AUTHORIZED_FIELDS, CONSULTA_FIELD_SOURCES, ZKConsultaCache
 from app.utils.column_mapping import ColumnMap
@@ -178,6 +178,11 @@ def analizar(settings: Settings, usuario: Optional[str] = None) -> Analisis:
 
     bd: BDProductosCache = get_bd_productos_cache(settings)
     zk: ZKConsultaCache = zk_consulta_service.get_consulta_cache(settings)
+    # CK sale de otra hoja de ZK y de otro cargador. Se resuelve UNA vez y se
+    # pasa a cada consulta: `consultar_vigente` sin cache cuesta dos accesos al
+    # sistema de archivos por llamada, y sobre SMB eso convierte una pasada de
+    # segundos en una de minutos (ver el docstring de `get_zk_cache`).
+    zk_vigente = vigente_service.get_zk_cache(settings)
 
     column_map = bd.column_map
     header_by_logical = build_logical_to_header(column_map)
@@ -220,6 +225,10 @@ def analizar(settings: Settings, usuario: Optional[str] = None) -> Analisis:
             duplicado_bd=clave in duplicados_bd,
             colision_bd=clave in colisiones_bd,
             cambios_por_campo=cambios_por_campo,
+            zk_vigente=zk_vigente,
+            settings=settings,
+            row=row,
+            column_map=column_map,
         )
 
         if clave not in indice:
@@ -258,7 +267,7 @@ def _comparar_producto(
     *, clave: str, modelo_original: str, row_values: dict, excel_row: int,
     header_by_logical: dict[str, str], sku_header: str, desc_header: str,
     zk: ZKConsultaCache, duplicado_bd: bool, colision_bd: bool,
-    cambios_por_campo: dict[str, int],
+    cambios_por_campo: dict[str, int], zk_vigente, settings: Settings, row, column_map: ColumnMap,
 ) -> ProductoComparado:
     base = dict(
         clave=clave, modelo=modelo_original, modelo_original=modelo_original,
@@ -343,11 +352,13 @@ def _comparar_producto(
                 "Un vacío de ZK nunca borra un dato existente."
             )
             advertencias.append(f"{header_by_logical[nombre]}: {advertencia}")
+            diferencia = update_data_fields.clasificar_celda(nombre, antes, None)
             campos.append(CampoComparado(
                 campo=nombre, encabezado=header_by_logical[nombre],
                 valor_antes=antes, valor_despues=None, tipo_cambio="SIN_CAMBIO",
                 hoja_zk=lookup_field.hoja_origen, encabezado_zk=lookup_field.encabezado_origen,
                 fila_zk=lookup_field.fila_origen, advertencia=advertencia, seleccionable=False,
+                clasificacion=diferencia.clasificacion, severidad=diferencia.severidad,
             ))
             continue
 
@@ -360,16 +371,28 @@ def _comparar_producto(
         else:
             tipo = "MODIFICADO"
 
+        # `tipo_cambio` se conserva tal cual (lo consume la interfaz desde el
+        # 2026-08-07). La clasificacion DETALLADA la decide el catalogo central,
+        # que es quien sabe si la diferencia es de dato o solo de formato y si
+        # el campo exige confirmacion propia.
+        diferencia = update_data_fields.clasificar_celda(nombre, antes, despues)
+        definicion = update_data_fields.campo(nombre)
         es_cambio = tipo != "SIN_CAMBIO"
         if es_cambio:
             cambios_por_campo[nombre] = cambios_por_campo.get(nombre, 0) + 1
+        # Un cambio de SKU es un cambio real y se cuenta, pero no se
+        # preselecciona: la identidad no se reasigna sola (seccion 11).
+        if diferencia.seleccionable:
             seleccionables += 1
 
         campos.append(CampoComparado(
             campo=nombre, encabezado=header_by_logical[nombre],
             valor_antes=antes, valor_despues=despues, tipo_cambio=tipo,
             hoja_zk=lookup_field.hoja_origen, encabezado_zk=lookup_field.encabezado_origen,
-            fila_zk=lookup_field.fila_origen, seleccionable=es_cambio,
+            fila_zk=lookup_field.fila_origen, seleccionable=diferencia.seleccionable,
+            clasificacion=diferencia.clasificacion, severidad=diferencia.severidad,
+            normalizacion_aplicada=diferencia.normalizacion_aplicada,
+            requiere_confirmacion=definicion.requiere_confirmacion,
         ))
 
     if not resultado.encontrado_en_sistemas:
@@ -385,11 +408,67 @@ def _comparar_producto(
     else:
         clasificacion = "COINCIDENTE_SIN_CAMBIOS"
 
+    ck_actual, ck_propuesto, ck_clasificacion, ck_bloquea = _proyectar_ck(
+        settings, zk_vigente, modelo_original, row_values, header_by_logical
+    )
+    cl_actual, cl_propuesto = _proyectar_cl(campos, row, column_map, row_values, header_by_logical)
+
+    if ck_bloquea:
+        advertencias.append(
+            f"VIGENTE no se pudo determinar contra ZK ({ck_clasificacion}); este producto queda "
+            "bloqueado hasta resolverlo. Nunca se escribe un VIGENTE que no se pudo comprobar."
+        )
+
     return ProductoComparado(
         **base, clasificacion=clasificacion,
         fila_total_zk=resultado.fila_total_zk, fila_sistemas=resultado.fila_sistemas,
         campos=campos, advertencias=advertencias, cambios_seleccionables=seleccionables,
+        identidad="COINCIDENCIA_EXACTA" if resultado.encontrado_en_total_zk else "MODELO_NO_ENCONTRADO_EN_ZK",
+        ck_actual=ck_actual, ck_propuesto=ck_propuesto, ck_clasificacion=ck_clasificacion,
+        cl_actual=cl_actual, cl_propuesto=cl_propuesto,
     )
+
+
+def _proyectar_ck(settings, zk_vigente, modelo_original, row_values, header_by_logical):
+    """CK se CONSULTA a ZK, nunca se lee de la columna almacenada.
+
+    Desde la migracion de columnas calculadas, CK es un valor guardado: puede
+    haberse quedado atras si ZK cambio despues, asi que compararlo consigo mismo
+    no diria nada.
+    """
+    ck_actual = _text(row_values.get(header_by_logical["vigente"]))
+    resultado = vigente_service.consultar_vigente(settings, modelo_original, cache=zk_vigente)
+    clasificacion, propuesto, bloquea = update_data_fields.clasificar_ck(
+        ck_actual, resultado.estado, resultado.estado_original
+    )
+    return ck_actual, propuesto, clasificacion, bloquea
+
+
+def _proyectar_cl(campos, row, column_map, row_values, header_by_logical):
+    """CL solo se recalcula si cambia L.NEGOCIO.
+
+    `ft_web_service` depende de L.NEGOCIO y del AVANCE propuesto, y ningun campo
+    sincronizado influye en AVANCE (comprobado en `avance_service`). De modo que
+    si L.NEGOCIO no se mueve, CL tampoco: recalcularlo para los 7.622 productos
+    seria pagar por una respuesta que ya se conoce.
+    """
+    cl_actual = _text(row_values.get(header_by_logical["ftweb"]))
+    cambio_lnegocio = next(
+        (c for c in campos if c.campo == "lnegocio" and c.seleccionable and c.valor_despues is not None),
+        None,
+    )
+    if cambio_lnegocio is None:
+        return cl_actual, cl_actual
+
+    from app.services.avance_service import calcular_avance_propuesto
+    from app.services.ft_web_service import calcular_ft_web_propuesto
+    from app.services.product_service import row_to_product
+
+    producto = row_to_product(row, column_map).model_copy(
+        update={"l_negocio": cambio_lnegocio.valor_despues}
+    )
+    avance = calcular_avance_propuesto(producto)
+    return cl_actual, calcular_ft_web_propuesto(producto, avance.avance_propuesto).ft_web_propuesto
 
 
 def _build_resumen(
@@ -403,6 +482,25 @@ def _build_resumen(
         1 for p in productos for c in p.campos if c.tipo_cambio != "SIN_CAMBIO"
     )
     celdas_sel = sum(1 for p in productos for c in p.campos if c.seleccionable)
+
+    # Desglose por clasificacion: es lo unico que permite distinguir «corregir
+    # el formato de 14.000 codigos» de «cambiaron 482 datos». Sin esto los
+    # cambios que importan quedan enterrados bajo los que solo recuperan un
+    # cero inicial.
+    por_clasificacion: dict[str, int] = {}
+    for p in productos:
+        for c in p.campos:
+            if c.clasificacion and c.clasificacion != "SIN_CAMBIOS":
+                por_clasificacion[c.clasificacion] = por_clasificacion.get(c.clasificacion, 0) + 1
+
+    ck_por_clasificacion: dict[str, int] = {}
+    for p in productos:
+        if p.ck_clasificacion:
+            ck_por_clasificacion[p.ck_clasificacion] = ck_por_clasificacion.get(p.ck_clasificacion, 0) + 1
+    ck_bloqueantes = sum(
+        v for k, v in ck_por_clasificacion.items() if k in update_data_fields.CK_BLOQUEANTES
+    )
+    cl_cambia = sum(1 for p in productos if p.cl_actual != p.cl_propuesto)
 
     return AnalisisResumen(
         total_bd_productos=len(productos),
@@ -422,6 +520,10 @@ def _build_resumen(
         bloqueantes=sum(len(p.errores) for p in productos),
         advertencias=sum(len(p.advertencias) for p in productos),
         cambios_por_campo=cambios_por_campo,
+        celdas_por_clasificacion=por_clasificacion,
+        ck_por_clasificacion=ck_por_clasificacion,
+        cl_cambia=cl_cambia,
+        ck_bloqueantes=ck_bloqueantes,
     )
 
 

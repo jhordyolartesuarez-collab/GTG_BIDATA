@@ -1,0 +1,310 @@
+"""Ficha técnica TOGroup + Copilot (fase 2026-09-02).
+
+Solo ADMINISTRADOR (`require_admin`, aplicado al registrar el router).
+Feature 100% aislada de BD_PRODUCTOS/XLSM/ZK: solo lee ZK_ORDENAMIENTO.xlsx
+(reusando `zk_consulta_service`, solo lectura) y una base auxiliar propia.
+"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Response
+
+from app.api.deps import require_admin
+from app.core.config import Settings, get_settings
+from app.core.exceptions import TogroupBatchNotFoundError, TogroupReprocesoInvalidoError
+from app.core.rate_limit import rate_limit
+from app.core.response import success_response
+from app.models.togroup_pipeline import (
+    AuditAnswerRequest,
+    CrearLoteRequest,
+    TogroupEncolarRequest,
+    TogroupPackingRutaRequest,
+    TogroupPlantillaPersonalizadaRequest,
+    TogroupRepararPromptRequest,
+    TogroupReprocesarConfirmarRequest,
+    TogroupReutilizarFuentesRequest,
+)
+from app.services import copilot_bridge_service as bridge
+from app.services import togroup_pipeline_service as pipeline
+
+router = APIRouter(prefix="/api/admin/togroup-pipeline", tags=["togroup-pipeline"])
+#: Prefijo distinto (encargo explícito) -- el perfil/estado del bridge no son
+#: propiedad de un lote en particular.
+copilot_router = APIRouter(prefix="/api/admin/copilot", tags=["copilot-bridge"])
+
+
+@router.post("/batches", dependencies=[Depends(rate_limit("togroup-crear-lote", limit=5, window_seconds=300))])
+def crear_lote(body: CrearLoteRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    batch_id = pipeline.crear_lote(
+        settings, usuario=user["username"], modo=body.modo, codigos=body.codigos,
+        packing_prefix=body.packing_prefix, packing_numero=body.packing_numero,
+        workers_copilot=body.workers_copilot,
+    )
+    return success_response({"batch_id": batch_id})
+
+
+@router.get("/batches/{batch_id}", dependencies=[Depends(rate_limit("togroup-estado", limit=120, window_seconds=60))])
+def estado(batch_id: str, settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.get_estado(settings, batch_id))
+
+
+# --------------------------------------------------------------------------
+# Fase 2B.3: catálogo de ítems ya scrapeados, para reutilizar sus fuentes sin
+# repetir el scraping de TOGroup. Ambos son cross-lote (no cuelgan de un
+# batch_id) -- por eso van antes de las rutas /batches/{batch_id}/....
+# --------------------------------------------------------------------------
+
+@router.get(
+    "/items-con-fuentes",
+    dependencies=[Depends(rate_limit("togroup-items-con-fuentes", limit=60, window_seconds=60))],
+)
+def items_con_fuentes(settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.listar_items_con_fuentes(settings))
+
+
+@router.post(
+    "/items-con-fuentes/reutilizar",
+    dependencies=[Depends(rate_limit("togroup-reutilizar-fuentes", limit=20, window_seconds=60))],
+)
+def reutilizar_fuentes(
+    body: TogroupReutilizarFuentesRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    nuevo_batch_id = pipeline.reutilizar_fuentes(
+        settings, usuario=user["username"], batch_id_origen=body.batch_id, codigo_origen=body.codigo_ingresado,
+    )
+    return success_response({"batch_id": nuevo_batch_id})
+
+
+@router.post(
+    "/batches/{batch_id}/cancel",
+    dependencies=[Depends(rate_limit("togroup-cancelar", limit=10, window_seconds=60))],
+)
+def cancelar(batch_id: str, user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    pipeline.cancelar_lote(settings, batch_id)
+    return success_response(pipeline.get_estado(settings, batch_id))
+
+
+@router.get(
+    "/batches/{batch_id}/export.xlsx",
+    dependencies=[Depends(rate_limit("togroup-export", limit=20, window_seconds=60))],
+)
+def exportar(batch_id: str, settings: Settings = Depends(get_settings)):
+    contenido = pipeline.exportar_xlsx(settings, batch_id)
+    return Response(
+        content=contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="fichas_togroup_{batch_id}.xlsx"'},
+    )
+
+
+# --------------------------------------------------------------------------
+# Fase 2A: fuentes/prompt preparados por item. Nunca contenido binario --
+# solo metadatos, rutas relativas y texto. Solo ADMINISTRADOR (heredado del
+# router); `codigo_ingresado` y `batch_id` son claves de búsqueda en la base
+# auxiliar, nunca una ruta de archivo -- ningún endpoint de este archivo
+# recibe una ruta del cliente.
+# --------------------------------------------------------------------------
+
+@router.get(
+    "/batches/{batch_id}/items/{codigo_ingresado}/fuentes",
+    dependencies=[Depends(rate_limit("togroup-fuentes", limit=60, window_seconds=60))],
+)
+def fuentes(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.obtener_fuentes(settings, batch_id, codigo_ingresado))
+
+
+@router.get(
+    "/batches/{batch_id}/items/{codigo_ingresado}/prompt",
+    dependencies=[Depends(rate_limit("togroup-prompt", limit=60, window_seconds=60))],
+)
+def prompt(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.obtener_prompt(settings, batch_id, codigo_ingresado))
+
+
+@router.post(
+    "/batches/{batch_id}/items/{codigo_ingresado}/preparar",
+    dependencies=[Depends(rate_limit("togroup-preparar", limit=20, window_seconds=60))],
+)
+def preparar_con_version(
+    batch_id: str, codigo_ingresado: str, body: TogroupRepararPromptRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Fase 2B.2: re-prepara las fuentes de UN item y le fija una plantilla.
+    NO envía nada a Copilot ni habilita la cola -- solo recalcula
+    `fuentes_json`/`prompt_version`. Rechaza cualquier item que ya haya
+    tenido un envío real (ver `pipeline.repreparar_con_version`)."""
+    return success_response(
+        pipeline.repreparar_con_version(settings, batch_id, codigo_ingresado, version=body.version)
+    )
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-03: plantilla de prompt editable desde la interfaz
+# (version="custom"). Cross-lote, como items-con-fuentes -- por eso no cuelga
+# de /batches/{batch_id}.
+# --------------------------------------------------------------------------
+
+@router.get(
+    "/plantilla-personalizada",
+    dependencies=[Depends(rate_limit("togroup-plantilla-get", limit=60, window_seconds=60))],
+)
+def plantilla_personalizada(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.obtener_plantilla_personalizada(settings))
+
+
+@router.post(
+    "/plantilla-personalizada",
+    dependencies=[Depends(rate_limit("togroup-plantilla-put", limit=20, window_seconds=60))],
+)
+def guardar_plantilla_personalizada(
+    body: TogroupPlantillaPersonalizadaRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(
+        pipeline.guardar_plantilla_personalizada(settings, texto=body.texto, usuario=user["username"])
+    )
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-07: ruta configurable del Excel de packings (`config.json`
+# del pipeline). Cross-lote, como items-con-fuentes/plantilla-personalizada.
+# --------------------------------------------------------------------------
+
+@router.get(
+    "/packing-source",
+    dependencies=[Depends(rate_limit("togroup-packing-source-get", limit=60, window_seconds=60))],
+)
+def packing_source(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.obtener_ruta_packing(settings))
+
+
+@router.post(
+    "/packing-source",
+    dependencies=[Depends(rate_limit("togroup-packing-source-put", limit=20, window_seconds=60))],
+)
+def guardar_packing_source(
+    body: TogroupPackingRutaRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(
+        pipeline.actualizar_ruta_packing(settings, ruta=body.ruta, usuario=user["username"])
+    )
+
+
+# --------------------------------------------------------------------------
+# Fase 2B: bridge Selenium de Copilot. `start`/`audit-answer` responden
+# rápido -- el trabajo real de Selenium corre en un hilo de fondo (ver
+# `copilot_bridge_service`), nunca sobre la petición HTTP misma.
+# --------------------------------------------------------------------------
+
+@router.post(
+    "/batches/{batch_id}/items/{codigo_ingresado}/copilot/start",
+    dependencies=[Depends(rate_limit("togroup-copilot-start", limit=20, window_seconds=60))],
+)
+def copilot_start(
+    batch_id: str, codigo_ingresado: str,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    bridge.iniciar_envio(settings, batch_id, codigo_ingresado)
+    return success_response(pipeline.get_estado(settings, batch_id))
+
+
+@router.post(
+    "/batches/{batch_id}/copilot/encolar",
+    dependencies=[Depends(rate_limit("togroup-copilot-encolar", limit=20, window_seconds=60))],
+)
+def copilot_encolar(
+    batch_id: str, body: TogroupEncolarRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Habilita varios items para el coordinador de cola de una sola vez --
+    nunca dispara el envío acá mismo (eso lo hace
+    `COPILOT_COORDINATOR_ENABLED` + `togroup_copilot_coordinator`, de a un
+    item por vez)."""
+    resultados = bridge.encolar_items(settings, batch_id, body.codigos_ingresados)
+    return success_response({
+        "resultados": [
+            {"codigo_ingresado": codigo, "encolado": r["encolado"], "motivo": r["motivo"]}
+            for codigo, r in resultados.items()
+        ],
+    })
+
+
+@router.post(
+    "/batches/{batch_id}/audit-answer",
+    dependencies=[Depends(rate_limit("togroup-copilot-audit-answer", limit=20, window_seconds=60))],
+)
+def copilot_audit_answer(
+    batch_id: str, body: AuditAnswerRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    codigo_ingresado = _codigo_por_modelo(settings, batch_id, body.modelo)
+    bridge.enviar_respuesta_auditoria(settings, batch_id, codigo_ingresado, body.modelo, body.respuesta)
+    return success_response(pipeline.get_estado(settings, batch_id))
+
+
+# --------------------------------------------------------------------------
+# Fase 2B.1: reprocesamiento manual de una respuesta ya guardada. Nunca abre
+# Copilot, nunca envía nada -- `preview` es de solo lectura,
+# `confirmar` exige `confirmar: true` explícito en el body.
+# --------------------------------------------------------------------------
+
+@router.post(
+    "/batches/{batch_id}/items/{codigo_ingresado}/reprocesar-preview",
+    dependencies=[Depends(rate_limit("togroup-reprocesar-preview", limit=30, window_seconds=60))],
+)
+def reprocesar_preview(
+    batch_id: str, codigo_ingresado: str,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(pipeline.reprocesar_respuesta_guardada(settings, batch_id, codigo_ingresado))
+
+
+@router.post(
+    "/batches/{batch_id}/items/{codigo_ingresado}/reprocesar-confirmar",
+    dependencies=[Depends(rate_limit("togroup-reprocesar-confirmar", limit=10, window_seconds=60))],
+)
+def reprocesar_confirmar(
+    batch_id: str, codigo_ingresado: str, body: TogroupReprocesarConfirmarRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    if not body.confirmar:
+        raise TogroupReprocesoInvalidoError("Confirmación explícita requerida (confirmar: true).")
+    pipeline.confirmar_reprocesamiento(settings, batch_id, codigo_ingresado, usuario=user["username"])
+    return success_response(pipeline.get_estado(settings, batch_id))
+
+
+def _codigo_por_modelo(settings: Settings, batch_id: str, modelo: str) -> str:
+    """`audit-answer` identifica el item por MODELO (contrato pedido), no por
+    `codigo_ingresado` -- se resuelve acá, una sola vez, reusando
+    `get_estado` (ya trae todos los items del lote)."""
+    estado = pipeline.get_estado(settings, batch_id)
+    objetivo = modelo.strip().upper()
+    for it in estado["items"]:
+        if (it["modelo_resuelto"] or "").strip().upper() == objetivo:
+            return it["codigo_ingresado"]
+    raise TogroupBatchNotFoundError(f"No hay ningún item del modelo '{modelo}' en el lote '{batch_id}'.")
+
+
+@copilot_router.post(
+    "/profile/open",
+    dependencies=[Depends(rate_limit("copilot-profile-open", limit=10, window_seconds=60))],
+)
+def copilot_profile_open(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    bridge.abrir_perfil(settings)
+    return success_response(bridge.estado_bridge(settings))
+
+
+@copilot_router.post(
+    "/profile/close",
+    dependencies=[Depends(rate_limit("copilot-profile-close", limit=10, window_seconds=60))],
+)
+def copilot_profile_close(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    bridge.cerrar_perfil(settings)
+    return success_response(bridge.estado_bridge(settings))
+
+
+@copilot_router.get(
+    "/status",
+    dependencies=[Depends(rate_limit("copilot-status", limit=120, window_seconds=60))],
+)
+def copilot_status(settings: Settings = Depends(get_settings)):
+    return success_response(bridge.estado_bridge(settings))
