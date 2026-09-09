@@ -152,33 +152,33 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
-**Fase 2C -- candado interproceso de Copilot: EN CURSO, SIN COMMITEAR.**
-`backend/app/core/copilot_process_lock.py` (archivo nuevo, sin seguimiento
-en git) implementa un candado real de sistema operativo
-(`msvcrt.locking`/`fcntl.flock`) sobre un archivo estable, liberado por el
-sistema operativo aunque el proceso muera sin pasar por ningun `finally`
--- nunca depende de TTL, heartbeat ni PID. Se integra en
-`copilot_bridge_service.py` (289 lineas modificadas, sin commitear) en los
-mismos puntos donde ya se adquiere `_driver_lock`. Tambien hay cambios sin
-commitear en `copilot_selectors.py`, `copilot_selenium_driver.py`,
-`togroup_prompt_templates.py` (661 lineas, probablemente el contenido real
-de la plantilla v2) y sus pruebas. No hay documento en docs/ para esta
-fase todavia. **No continuar este trabajo hasta terminar cualquier tarea
-de reduccion/mantenimiento de CLAUDE.md en curso**; al retomarlo, generar
-docs/COPILOT_PROCESS_LOCK_2C.md con el mismo nivel de detalle que las
-fases anteriores.
+**Fase 2C -- candado interproceso de Copilot: COMMITEADA.**
+`backend/app/core/copilot_process_lock.py` implementa un candado real de
+sistema operativo (`msvcrt.locking`/`fcntl.flock`) sobre un archivo
+estable, liberado por el sistema operativo aunque el proceso muera sin
+pasar por ningun `finally` -- nunca depende de TTL, heartbeat ni PID. Se
+integra en `copilot_bridge_service.py` en los mismos puntos donde ya se
+adquiere `_driver_lock` (`abrir_perfil`, `iniciar_envio`,
+`procesar_siguiente_de_cola`). Commiteada junto con el resto del bridge
+2B/2B.1/2B.2 (`40a4803`, ninguno de esos archivos tenia historia previa en
+git, asi que separarla habria sido historia artificial). Documentada en
+docs/COPILOT_PROCESS_LOCK_2C.md.
 
 **Bridge de Copilot -- lo que falta para produccion real, sin resolver.**
 La prueba del 2026-09-08 (ver seccion 3) valido `enviar_prompt` de punta a
-punta contra Copilot real, pero solo eso: (a) Fase 2C (candado
-interproceso, ver entrada de arriba) sigue sin terminar ni commitear; (b)
-nunca se probo el flujo completo cola -> varios items reales -> respuesta
-aplicada a un producto, solo un envio aislado de un solo item sin pasar
-por `copilot_bridge_service` ni la cola; (c) los casos de error (adjunto
-rechazado, composer no vacio, estructura invalida) nunca se dispararon
-contra Copilot real, solo contra dobles en tests -- se sabe que la
-excepcion correcta se lanza, no se sabe si el mensaje/estado que ve el
-usuario final es el esperado cuando el rechazo es real.
+punta contra Copilot real, pero solo eso: (a) nunca se probo el flujo
+completo cola -> varios items reales -> respuesta aplicada a un producto
+con el candado interproceso (Fase 2C) de por medio, solo un envio aislado
+de un solo item sin pasar por `copilot_bridge_service` ni la cola; (b) los
+casos de error (adjunto rechazado, composer no vacio, estructura invalida)
+nunca se dispararon contra Copilot real, solo contra dobles en tests --
+se sabe que la excepcion correcta se lanza, no se sabe si el
+mensaje/estado que ve el usuario final es el esperado cuando el rechazo es
+real; (c) no se probo que pasa si el proceso que tiene el candado
+interproceso queda colgado indefinidamente en vez de terminar o morir --
+seguiria tomado hasta que ese proceso termine, muera, o alguien lo mate a
+mano, sin ningun mecanismo de recuperacion distinto (a proposito, ver
+docs/COPILOT_PROCESS_LOCK_2C.md).
 
 **TG10911576 -- resuelto y con prueba de regresion.** El coordinador de
 Copilot reintentaba en bucle un item que ya habia fallado por el mismo
@@ -231,4 +231,5 @@ docs/UPDATE_DATA_ARCHITECTURE.md, docs/UPDATE_DATA_SECURITY.md,
 docs/TECHNICAL_SHEET_INLINE_EDITING.md,
 docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md, docs/GRID_EXPORT_ACTIONS.md,
 docs/ADD_FROM_ZK.md, docs/GTG_BIDATA_MOTION_SYSTEM.md,
-docs/COPILOT_BRIDGE_2B2.md, docs/NOTIFICATIONS.md.
+docs/COPILOT_BRIDGE_2B2.md, docs/COPILOT_PROCESS_LOCK_2C.md,
+docs/NOTIFICATIONS.md.
