@@ -1,14 +1,234 @@
 # GTG.BIDATA
 
 Proyecto productivo funcional localmente y mediante Tailscale Funnel.
-Conservar intactos el XLSM productivo y su proyecto VBA.
-No agregar formulas al Excel original.
-No escribir ni desplegar en produccion automaticamente.
-No usar git reset --hard, git clean ni comandos destructivos.
 
-Antes de continuar, reconstruir el avance mediante Git.
-Revisar git status, git diff, commits, archivos nuevos, informes y pruebas.
+El detalle historico fase por fase (2026-08-24 a 2026-09-05) esta en
+docs/HISTORIAL_TECNICO_2026.md y el contexto previo en
+CLAUDE_HISTORICO_20260819.md. No cargarlos completos; consultar solo el
+fragmento necesario. Este archivo (CLAUDE.md) es el resumen operativo
+vigente: reglas inmutables, arquitectura, estado productivo, decisiones
+activas y pendientes. Antes de continuar cualquier trabajo, reconstruir el
+avance real con `git status`/`git diff`/`git log`, nunca asumir el estado
+por lo escrito aqui.
 
-El contexto extenso esta archivado en CLAUDE_HISTORICO_20260819.md.
-No cargarlo completo; consultar solo fragmentos necesarios.
-Continuar desde el ultimo punto verificable sin repetir ni revertir trabajo.
+## 1. Reglas inmutables
+
+Conservar intactos el XLSM productivo y su proyecto VBA. No agregar
+formulas al Excel original. No escribir ni desplegar en produccion
+automaticamente: todo reemplazo productivo real exige un paso explicito
+autorizado por el usuario (boton de guardado real, o el script de consola
+`aplicar_candidata_a_produccion.py` con la palabra exacta CONFIRMAR).
+No usar `git reset --hard`, `git clean` ni otros comandos destructivos.
+No editar SQLite a mano.
+
+**Conciliacion administrativa** (`UNCERTAIN_REQUIRES_RECONCILIACION`,
+`/administracion/conciliacion`): nunca implementar ni exponer forzar,
+ignorar, desbloquear, marcar completada, cerrar Excel, terminar procesos,
+ni restaurar automaticamente un estado incierto. Un diagnostico
+INDETERMINATE no se resuelve desde ninguna interfaz. `diagnose()` es de
+solo lectura e idempotente; `resolve()` solo escribe en la base auxiliar,
+nunca en un Excel. Toda conciliacion exige reautenticacion, token de un
+solo uso, la palabra exacta CONCILIAR y un motivo. La interfaz nunca
+muestra rutas del servidor, hashes completos por defecto, tokens ni texto
+de excepciones (traduccion unica en `save_error_catalog.py`, no
+duplicarla en TypeScript).
+
+**Vinculos externos**: solo se elimina un vinculo clasificado
+OBSOLETE_AFTER_MIGRATION. No existe (ni debe existir) parametro que
+relaje esto -- hubo uno (`permitir_parcial`) y se elimino por contradecir
+la regla. Para eliminar uno parcialmente referenciado, primero quitar sus
+referencias y volver a auditar.
+
+**CI:CL (columnas calculadas)**: CI (N ORDEN) NO se toca nunca; se
+verifica antes y despues de cualquier operacion masiva. CJ/AVANCE,
+CK/VIGENTE, CL/FT.WEB salen siempre de `avance_service`, `vigente_service`
+y `ft_web_service` -- nunca se reimplementa la regla en otro lugar. Nunca
+inventar un valor: modelo ausente/ambiguo o ZK caida -> fila
+`BLOCKED_BY_ZK`, CK `UNDETERMINED`, sin copia candidata.
+
+**Respaldo, verificacion y rollback**: antes de cualquier reemplazo real
+corre `file_availability_service` en tres puntos (inicio, antes del
+respaldo, antes del reemplazo). Antes de reemplazar cualquier temporal,
+`calc_chain.audit()` debe confirmar `consistent=True`; si no,
+`TEMP_VERIFICATION_FAILED` y nunca se reemplaza. WinError 5 en
+`os.replace` NO significa falta de permisos: significa destino abierto
+sin compartir borrado -- no afirmar causas que no se puedan demostrar.
+`xl/calcChain.xml` se elimina SIEMPRE que exista en el origen (parte +
+relacion en `.rels` + Override en Content_Types juntos, nunca por
+separado, nunca podando entradas sueltas). El script de reemplazo a
+produccion respalda antes de tocar nada y restaura desde el respaldo si
+la verificacion posterior falla.
+
+**Candados**: tres candados distintos, nunca intercambiables. (1) marca de
+conciliacion (`UNCERTAIN_REQUIRES_RECONCILIACION`) -- estado incierto, se
+resuelve por `/administracion/conciliacion`. (2) `MAINTENANCE_LOCK` --
+estado conocido con exactitud que se esta corrigiendo. (3) candado
+interproceso de Copilot (`app.core.copilot_process_lock`, Fase 2C,
+detalle en seccion 4) -- exclusion real de sistema operativo sobre la
+sesion de Copilot, distinto del `threading.Lock()` `_driver_lock` que solo
+protege hilos del mismo proceso.
+
+**Reintentos automaticos**: el coordinador de Copilot nunca reintenta en
+bucle un item que ya fallo por el mismo motivo en el tick anterior (ver
+incidente TG10911576, seccion 4). Nunca reintentar automaticamente un
+guardado en estado incierto ni una candidata que no supero
+`calc_chain.audit()`.
+
+## 2. Arquitectura vigente (resumen)
+
+- Escritura productiva real: `xlsm_xml_writer.write_plan` (celda a celda,
+  ~1s por guardado normal), oraculo de las pruebas de equivalencia.
+- Escritura por lote: `xlsm_xml_writer.write_plan_batch`, solo para el
+  dry-run aislado de ACTUALIZAR DATA (nunca para un reemplazo productivo
+  real). ~11x mas rapido en filas grandes; mismo resultado byte a byte que
+  `write_plan`.
+- Filtros de pendientes: unica fuente `pending_flags.py`, funcion pura
+  `evaluar()` sin E/S, consumida por `dashboard_service` y
+  `listing_service` por igual.
+- Reimportacion XLSX/TSV: comparacion de tres vias (exportado / productivo
+  actual / importado), pipeline unico via `tsv_parser_service.parse_matriz`
+  + `/api/audit/preview-hybrid`.
+- ACTUALIZAR DATA: `update_data_fields.py` (catalogo) +
+  `update_data_plan_service.py` (plan inmutable, `plan_id` = `preview_id`
+  real) + `update_data_dryrun_service.py` (ensayo aislado sobre copia
+  descartable, nunca toca produccion).
+- Alta desde ZK: `add_from_zk_service.resolver_identidad_zk`, mismo
+  pipeline de ADD; nunca elige entre duplicados ni hace coincidencias
+  aproximadas.
+- Notificaciones: `notification_service.enviar()`, unico punto de entrada,
+  in-app siempre + push mejor esfuerzo (nunca cola de reintentos).
+- Bridge de Copilot: `copilot_bridge_service.py` +
+  `app.core.copilot_process_lock` (Fase 2C, ver seccion 4) +
+  `togroup_prompt_templates.py` / `togroup_response_normalizer.py`.
+
+Detalle completo de cada pieza en docs/*.md referenciados en la seccion 5.
+
+## 3. Estado productivo actual
+
+Verificado por hash real de archivo (no solo por documento) el 2026-09-07:
+
+- XLSM productivo: `FB1BF48FC32775F1598A86801AEE3AA242D9F591D861D5CC4F591CF6BF279571`.
+  Coincide con `operations.source_hash_after` de la ultima operacion con
+  `replacement_performed=1` (`8bdb4096`, JOLARTE, EDIT, 2026-09-05T13:53:47,
+  estado COMPLETED). Cadena sin huecos desde el cierre de la fase de
+  notificaciones (2026-09-04): `30D9BC83...C47E5` -> `CFA0EACA...42A28` ->
+  `05FE5E24...BCA8E` -> `7C8EF3CD...5C353` -> `FB1BF48F...79571`. Sin cambio
+  externo no registrado en este tramo.
+- ZK productivo: `7AA957BE244A2A6FCCCED1C68FD244B78B9D4D0CEB3F592A4E4209B977313B98`,
+  sin cambios desde 2026-09-01.
+- Libro: una sola hoja (BD_PRODUCTOS), tabla A1:CL7623, 90 columnas, sin
+  calcChain, sin externalLinks, 0 formulas en la hoja, VBA presente.
+- Verificar siempre contra `operations.source_hash_after`
+  (`replacement_performed=1`), nunca contra un valor escrito en un
+  documento. Un hash que no coincide con lo documentado no implica estado
+  desconocido: implica reconstruir la cadena antes de afirmar nada.
+
+**Driver de Copilot (`copilot_selenium_driver.py`, `copilot_url_utils.py`)
+-- commiteado y validado contra Copilot real el 2026-09-08.** Sobre
+`5700c0c`: `dde1074` reemplaza `execCommand('insertText')` por teclado
+nativo (send_keys por linea + Shift+Enter) y agrega la barrera
+estructural + precheck de composer vacio antes de cualquier clic en
+Enviar; `8e88467` corrige dos bugs encontrados en la primera prueba de
+envio real controlada (`backend/scripts/prueba_envio_real_controlada.py`,
+conversacion `e92cca7b-9605-48eb-acaa-54fd909a68d7`): `enviar_prompt`
+rechazaba el boton Enviar como deshabilitado sin esperar a que
+Lexical/React lo habilitara, y `es_url_conversacion_especifica` rechazaba
+toda URL de conversacion con query string aunque Copilot real agrega
+`?es=SSR` del lado de la SPA (no transitorio). Fue un unico envio real,
+aislado, con texto de prueba inocuo -- nunca toco datos de negocio ni
+paso por `copilot_bridge_service`/la cola. Detalle completo en
+docs/HISTORIAL_TECNICO_2026.md.
+
+**Rutas productivas vigentes**: XLSM y ZK productivos definidos por
+`EXCEL_PATH`/`ZK_PATH` en `.env`, ambos dentro de `PRODUCTION_ZK_PATH`
+(recurso SMB compartido; `TEMP_DIR` debe vivir en el mismo recurso para
+que `os.replace()` sea atomico). `LEGACY_EXCEL_PATH` + `PRODUCTION_ROOT`
+son el fallo-cerrado que exige que `EXCEL_PATH` no sea el legado. Rutas de
+la interfaz que ya reemplazan flujos previos:
+`/administracion/conciliacion`, `/administracion/actualizar-data`,
+`/productos/nuevo-desde-zk`. La interfaz misma nunca muestra estas rutas
+de servidor al usuario (regla de la seccion 1); esta lista es solo para
+quien mantiene el proyecto.
+
+## 4. Decisiones activas y pendientes
+
+**Fase 2C -- candado interproceso de Copilot: EN CURSO, SIN COMMITEAR.**
+`backend/app/core/copilot_process_lock.py` (archivo nuevo, sin seguimiento
+en git) implementa un candado real de sistema operativo
+(`msvcrt.locking`/`fcntl.flock`) sobre un archivo estable, liberado por el
+sistema operativo aunque el proceso muera sin pasar por ningun `finally`
+-- nunca depende de TTL, heartbeat ni PID. Se integra en
+`copilot_bridge_service.py` (289 lineas modificadas, sin commitear) en los
+mismos puntos donde ya se adquiere `_driver_lock`. Tambien hay cambios sin
+commitear en `copilot_selectors.py`, `copilot_selenium_driver.py`,
+`togroup_prompt_templates.py` (661 lineas, probablemente el contenido real
+de la plantilla v2) y sus pruebas. No hay documento en docs/ para esta
+fase todavia. **No continuar este trabajo hasta terminar cualquier tarea
+de reduccion/mantenimiento de CLAUDE.md en curso**; al retomarlo, generar
+docs/COPILOT_PROCESS_LOCK_2C.md con el mismo nivel de detalle que las
+fases anteriores.
+
+**Bridge de Copilot -- lo que falta para produccion real, sin resolver.**
+La prueba del 2026-09-08 (ver seccion 3) valido `enviar_prompt` de punta a
+punta contra Copilot real, pero solo eso: (a) Fase 2C (candado
+interproceso, ver entrada de arriba) sigue sin terminar ni commitear; (b)
+nunca se probo el flujo completo cola -> varios items reales -> respuesta
+aplicada a un producto, solo un envio aislado de un solo item sin pasar
+por `copilot_bridge_service` ni la cola; (c) los casos de error (adjunto
+rechazado, composer no vacio, estructura invalida) nunca se dispararon
+contra Copilot real, solo contra dobles en tests -- se sabe que la
+excepcion correcta se lanza, no se sabe si el mensaje/estado que ve el
+usuario final es el esperado cuando el rechazo es real.
+
+**TG10911576 -- resuelto y con prueba de regresion.** El coordinador de
+Copilot reintentaba en bucle un item que ya habia fallado por el mismo
+adjunto rechazado en el tick anterior, tras un reinicio del backend con
+`copilot_queue_enabled=1` heredado. Corregido en
+`procesar_siguiente_de_cola`; prueba
+`test_coordinador_no_reintenta_en_bucle_un_adjunto_rechazado_tras_reinicio`
+en verde. Detalle en docs/HISTORIAL_TECNICO_2026.md.
+
+**Preview `32387a88f945414da6fb9d5fb912e2a7` -- expirado, huerfano, sin
+accion posible.** Preview EDIT de JOLARTE creado 2026-09-05T13:35:38,
+expirado 2026-09-05T14:05:38, `consumed=0`. Es un borrador intermedio del
+mismo guardado: dos previews mas sobre el mismo `source_hash`
+(`7C8EF3CD...5C353`) se generaron en la misma ventana de 22 minutos, y el
+tercero (`c54be5b8`, 13:53:41) SI se consumio a las 13:55:44 en la
+operacion `8bdb4096` que hoy es el estado productivo (seccion 3). Este
+preview no se puede aplicar ni recrear: esta expirado y su `source_hash`
+ya no es el productivo. No requiere ninguna accion; se documenta solo
+para que quede trazado en la auditoria. No es "urgente" en el sentido de
+requerir intervencion -- fue superado por su propio sucesor antes de
+expirar.
+
+**Pendientes documentados de fases anteriores, sin resolver:**
+- ACTUALIZAR DATA: chips removibles para filtros duplicado/colision/
+  solo-ZK, panel de detalle de producto con navegacion anterior/siguiente,
+  tarjetas moviles dedicadas para el asistente de planes, enlace directo
+  Historial -> detalle de plan.
+- Alta desde ZK: alta multiple en un solo lote, exportar filas "Solo en
+  ZK" con el exportador existente.
+- Motion system: `button-loading` solo conectado a los botones de mayor
+  riesgo (login, CommitPanel), no a todos los botones de envio.
+
+## 5. Referencias
+
+Historial tecnico completo (fase por fase, con hashes, benchmarks y
+evidencia): docs/HISTORIAL_TECNICO_2026.md.
+Contexto anterior a 2026-08-19: CLAUDE_HISTORICO_20260819.md.
+
+Documentos por area: docs/ADMINISTRATIVE_RECONCILIATION.md,
+docs/FILE_LOCK_PRECHECK.md, docs/SMART_ERROR_HANDLING.md,
+docs/RECONCILIATION_USER_GUIDE.md, docs/RECONCILIATION_INCIDENT_RUNBOOK.md,
+docs/CALCCHAIN_SANITIZATION.md, docs/CALCCHAIN_INCIDENT_20260824.md,
+docs/GLOBAL_CALCULATED_COLUMNS_MIGRATION.md, docs/GLOBAL_CJ_CK_CL_AUDIT.md,
+docs/GLOBAL_CJ_CK_CL_MANUAL_VALIDATION.md, docs/EXCEL_EXPORT_IMPORT_FUTURO.md,
+docs/EXTERNAL_LINKS_REMOVAL.md, docs/DASHBOARD_PENDING_FILTERS.md,
+docs/PRODUCT_XLSX_IMPORT.md, docs/UPDATE_DATA_DRYRUN.md,
+docs/UPDATE_DATA_USER_GUIDE.md, docs/UPDATE_DATA_REPORTE_FINAL.md,
+docs/UPDATE_DATA_BATCH_XML_WRITER.md, docs/UPDATE_DATA_PERFORMANCE.md,
+docs/UPDATE_DATA_ARCHITECTURE.md, docs/UPDATE_DATA_SECURITY.md,
+docs/TECHNICAL_SHEET_INLINE_EDITING.md,
+docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md, docs/GRID_EXPORT_ACTIONS.md,
+docs/ADD_FROM_ZK.md, docs/GTG_BIDATA_MOTION_SYSTEM.md,
+docs/COPILOT_BRIDGE_2B2.md, docs/NOTIFICATIONS.md.
