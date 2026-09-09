@@ -1,0 +1,139 @@
+"""Parser PURO de la respuesta futura de Copilot (fase 2A).
+
+Sin NLP, sin heurísticas de similitud de texto: reconoce únicamente marcas
+estructurales exactas (`AUDITORIA:` al inicio, o las seis etiquetas exactas
+del contrato en `togroup_prompt_templates.py`). No interpreta el CONTENIDO
+de ninguna sección -- eso es responsabilidad de la plantilla (instruir a
+Copilot) y, más adelante, de una revisión humana; este módulo solo decide
+si la ESTRUCTURA de la respuesta es válida y, si lo es, en qué categoría.
+
+No se usa todavía (el bridge de Copilot no existe en esta fase) -- se deja
+listo y probado para cuando exista una respuesta real que parsear.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Literal, Optional
+
+ETIQUETAS: tuple[str, ...] = (
+    "ESPECIFICACIONES", "APLICACION", "RECOMENDACION", "OBSERVACION", "ACCESORIOS", "EMPAQUE",
+)
+
+_RE_LINEA_ETIQUETA = re.compile(r"^(" + "|".join(ETIQUETAS) + r"):(.*)$")
+_MARCADOR_AUDITORIA = "AUDITORIA:"
+
+#: Fase 2B.1, corrección 6: dos formas de Markdown ESTRUCTURAL inequívocas
+#: (nunca aparecerían en texto técnico legítimo) -- encabezado y fila
+#: separadora de tabla. Límite deliberado (`ponytail:` documentado en el
+#: docstring del módulo): NO se rechazan guiones/asteriscos sueltos dentro
+#: del contenido (medidas reales como "12/14/16/18/20 mm" o un rango con
+#: "-" son legítimos); inventar esa heurística arriesga falsos positivos
+#: sobre texto técnico real. Si algún día hace falta más, subir de acá.
+_RE_MARKDOWN_ENCABEZADO = re.compile(r"^#{1,6}\s")
+_RE_MARKDOWN_TABLA = re.compile(r"^\|?[\s:|-]+\|[\s:|-]*$")
+
+
+@dataclass(frozen=True)
+class ResultadoAuditoria:
+    tipo: Literal["AUDITORIA"] = "AUDITORIA"
+    pregunta: str = ""
+
+
+@dataclass(frozen=True)
+class ResultadoFicha:
+    tipo: Literal["FICHA"] = "FICHA"
+    especificaciones: str = ""
+    aplicacion: str = ""
+    recomendacion: str = ""
+    observacion: str = ""
+    accesorios: str = ""
+    empaque: str = ""
+
+
+@dataclass(frozen=True)
+class ResultadoInvalido:
+    tipo: Literal["INVALIDA"] = "INVALIDA"
+    motivo: str = ""
+
+
+ResultadoParseo = ResultadoAuditoria | ResultadoFicha | ResultadoInvalido
+
+
+def _contiene_alguna_etiqueta(texto: str) -> bool:
+    return any(_RE_LINEA_ETIQUETA.match(linea.strip()) for linea in texto.splitlines())
+
+
+def parsear_respuesta_copilot(texto_crudo: str) -> ResultadoParseo:
+    texto = (texto_crudo or "").strip()
+    if not texto:
+        return ResultadoInvalido(motivo="Contenido vacío no permitido.")
+
+    if "```" in texto:
+        return ResultadoInvalido(motivo="Contiene bloques de código (```), formato no permitido.")
+
+    if texto.startswith(_MARCADOR_AUDITORIA):
+        resto = texto[len(_MARCADOR_AUDITORIA):].strip()
+        if _contiene_alguna_etiqueta(texto):
+            return ResultadoInvalido(motivo="Mezcla AUDITORIA con etiquetas de ficha.")
+        if not resto:
+            return ResultadoInvalido(motivo="AUDITORIA sin pregunta.")
+        return ResultadoAuditoria(pregunta=resto)
+
+    return _parsear_ficha(texto)
+
+
+def _parsear_ficha(texto: str) -> ResultadoParseo:
+    lineas = texto.splitlines()
+    secciones: dict[str, list[str]] = {}
+    conteo: dict[str, int] = {}
+    actual: Optional[str] = None
+
+    for linea in lineas:
+        limpia = linea.strip()
+        m = _RE_LINEA_ETIQUETA.match(limpia)
+        if m:
+            tag, resto = m.group(1), m.group(2).strip()
+            conteo[tag] = conteo.get(tag, 0) + 1
+            secciones.setdefault(tag, [])
+            actual = tag
+            if resto:
+                secciones[tag].append(resto)
+            continue
+        if actual is None:
+            if limpia:
+                return ResultadoInvalido(motivo="Texto extra antes de la primera etiqueta reconocida.")
+            continue
+        if limpia:
+            if _RE_MARKDOWN_ENCABEZADO.match(limpia):
+                return ResultadoInvalido(motivo=f"Contiene un encabezado Markdown, formato no permitido: {limpia!r}.")
+            if _RE_MARKDOWN_TABLA.match(limpia):
+                return ResultadoInvalido(motivo=f"Contiene una fila de tabla Markdown, formato no permitido: {limpia!r}.")
+            secciones[actual].append(limpia)
+
+    if not conteo:
+        return ResultadoInvalido(motivo="No se reconoce ni AUDITORIA ni las seis etiquetas de ficha.")
+
+    duplicadas = [t for t, n in conteo.items() if n > 1]
+    if duplicadas:
+        return ResultadoInvalido(motivo=f"Etiqueta(s) duplicada(s): {', '.join(sorted(duplicadas))}.")
+
+    faltantes = [t for t in ETIQUETAS if t not in conteo]
+    if faltantes:
+        return ResultadoInvalido(motivo=f"Falta(n) etiqueta(s): {', '.join(faltantes)}.")
+
+    contenidos = {tag: "\n".join(lineas_tag).strip() for tag, lineas_tag in secciones.items()}
+    vacias = [tag for tag, contenido in contenidos.items() if not contenido]
+    if vacias:
+        return ResultadoInvalido(
+            motivo=f"Etiqueta(s) sin contenido (usar 'NO APLICA' si no corresponde): {', '.join(sorted(vacias))}."
+        )
+
+    return ResultadoFicha(
+        especificaciones=contenidos["ESPECIFICACIONES"],
+        aplicacion=contenidos["APLICACION"],
+        recomendacion=contenidos["RECOMENDACION"],
+        observacion=contenidos["OBSERVACION"],
+        accesorios=contenidos["ACCESORIOS"],
+        empaque=contenidos["EMPAQUE"],
+    )

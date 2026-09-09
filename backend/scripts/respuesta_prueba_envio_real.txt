@@ -1,0 +1,8 @@
+Recibido correctamente.
+GTG.BIDATA_PRUEBA_ENVIO_REAL_CONTROLADA_2026-09-08T22:32:45Z
+Línea con tildes: información, conexión, validación.
+Validación:
+Caracteres especiales preservados: ✅
+Tildes recibidas correctamente: ✅ (Línea, información, conexión, validación)
+Texto legible sin corrupción de codificación UTF-8: ✅
+Salto de línea conservado: ✅

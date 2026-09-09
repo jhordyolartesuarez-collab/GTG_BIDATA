@@ -1,0 +1,316 @@
+"""Coordinador de cola no bloqueante (fase 2B.1, corrección 5). Nunca usa
+Copilot real: reusa `FakeCopilotDriver` de `test_copilot_bridge_service.py`.
+El foco de este archivo es el PUNTO DE ENTRADA único que llama el
+coordinador (`copilot_bridge_service.procesar_siguiente_de_cola`) y el
+ciclo de vida del hilo (`togroup_copilot_coordinator`) -- nunca se activa el
+coordinador real contra Copilot real en estas pruebas.
+"""
+from __future__ import annotations
+
+import time
+from datetime import datetime
+
+import pytest
+
+from app.services import copilot_bridge_service as bridge
+from app.services import history_db, togroup_prompt_templates
+from app.services import togroup_copilot_coordinator as coordinator
+from tests.test_copilot_bridge_service import (
+    FICHA_VALIDA,
+    FakeCopilotDriver,
+    _esperar_hilo,
+    _item,
+    _preparar_item_esperando_copilot,
+    _reset_bridge_globals,  # noqa: F401 -- fixture autouse
+    _settings,
+)
+
+
+def _agregar_item_esperando_copilot(
+    settings, batch_id, codigo, modelo,
+    version=togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
+):
+    """Como `_preparar_item_esperando_copilot`, pero sobre un LOTE que ya
+    existe -- para pruebas con varios items en el mismo batch_id."""
+    ahora = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.insert_togroup_batch_items(conn, batch_id, [{
+            "codigo_ingresado": codigo, "modelo_resuelto": modelo, "estado": "ESPERANDO_COPILOT",
+            "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo, prompt_preparado=1, prompt_version=version, preparado_en=ahora,
+            fuentes_json='{"modelo": "%s", "sku_ingresado": null, "descripcion": "d", "especificaciones": ["Spec A"], '
+                         '"medida": "10x10", "peso": "1kg", '
+                         '"imagen": {"encontrada": false, "nombre_archivo": null, "ruta_relativa": null, "observacion": "no"}, '
+                         '"manual": {"encontrada": false, "nombre_archivo": null, "ruta_relativa": null, "observacion": "no"}, '
+                         '"observaciones": []}' % modelo,
+            medida="10x10cm", peso="1.5kg", actualizado_at=ahora,
+        )
+
+
+def _habilitar_para_cola(settings, batch_id, codigo):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo, copilot_queue_enabled=1, copilot_queued_at=datetime.now().isoformat(),
+            actualizado_at=datetime.now().isoformat(),
+        )
+
+
+@pytest.fixture(autouse=True)
+def _detener_coordinador_real():
+    """Nunca debe quedar un hilo del coordinador real corriendo entre
+    pruebas -- cada prueba de este archivo llama a `procesar_siguiente_de_cola`
+    directamente, no arranca `coordinator.iniciar()` salvo la sección
+    dedicada al ciclo de vida del hilo."""
+    yield
+    if coordinator.esta_corriendo():
+        coordinator.detener()
+
+
+# --------------------------------------------------------------------------
+# Seguridad: nunca procesa items históricos sin habilitación explícita.
+# --------------------------------------------------------------------------
+
+def test_item_esperando_copilot_sin_habilitar_nunca_se_procesa(tmp_path, monkeypatch):
+    """Clarificación de seguridad: `copilot_queue_enabled=0` (el valor por
+    defecto de CUALQUIER item, incluidos los históricos) bloquea al
+    coordinador -- nunca se envía un prompt real sin autorización explícita
+    por item."""
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+
+    assert tomo_algo is False
+    assert fake.secuencia == []
+    assert _item(settings, "b1", "TAC0501")["estado"] == "ESPERANDO_COPILOT"  # nunca se tocó
+
+
+def test_item_habilitado_si_se_procesa(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _habilitar_para_cola(settings, "b1", "TAC0501")
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    assert tomo_algo is True
+    assert _item(settings, "b1", "TAC0501")["estado"] == "LISTO"
+
+
+def test_lote_cancelado_nunca_se_procesa_aunque_este_habilitado(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _habilitar_para_cola(settings, "b1", "TAC0501")
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch(conn, "b1", estado="CANCELADO", actualizado_at=datetime.now().isoformat())
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+
+    assert tomo_algo is False
+    assert fake.secuencia == []
+
+
+# --------------------------------------------------------------------------
+# Prioridad y continuidad de la cola.
+# --------------------------------------------------------------------------
+
+def test_auditoria_libera_la_cola_y_el_siguiente_modelo_continua(tmp_path, monkeypatch):
+    """Un item en ESPERANDO_AUDITORIA (sin responder) NO bloquea que el
+    coordinador procese el siguiente ESPERANDO_COPILOT habilitado. Un solo
+    driver simulado -- el WebDriver real queda abierto entre turnos (ver
+    docstring de `copilot_bridge_service`), `_crear_driver` solo se llama
+    una vez por proceso."""
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "MOD_AUDIT", "MOD_AUDIT")
+    _habilitar_para_cola(settings, "b1", "MOD_AUDIT")
+    fake = FakeCopilotDriver(respuestas=["AUDITORIA: ¿220V o 110V?"])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+    assert bridge.procesar_siguiente_de_cola(settings) is True
+    _esperar_hilo()
+    assert _item(settings, "b1", "MOD_AUDIT")["estado"] == "ESPERANDO_AUDITORIA"
+
+    _agregar_item_esperando_copilot(settings, "b1", "MOD_SIGUIENTE", "MOD_SIGUIENTE")
+    _habilitar_para_cola(settings, "b1", "MOD_SIGUIENTE")
+    fake.respuestas.append(FICHA_VALIDA)
+
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    assert tomo_algo is True
+    assert _item(settings, "b1", "MOD_SIGUIENTE")["estado"] == "LISTO"
+    # El primero sigue esperando -- nadie lo tocó ni lo perdió.
+    assert _item(settings, "b1", "MOD_AUDIT")["estado"] == "ESPERANDO_AUDITORIA"
+
+
+def test_dos_modelos_en_auditoria_conservan_chats_distintos(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    fake = FakeCopilotDriver(respuestas=["AUDITORIA: ¿pregunta de MOD_A?", "AUDITORIA: ¿pregunta de MOD_B?"])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+    for i, codigo in enumerate(("MOD_A", "MOD_B")):
+        if i == 0:
+            _preparar_item_esperando_copilot(settings, "b1", codigo, codigo)
+        else:
+            _agregar_item_esperando_copilot(settings, "b1", codigo, codigo)
+        _habilitar_para_cola(settings, "b1", codigo)
+        assert bridge.procesar_siguiente_de_cola(settings) is True
+        _esperar_hilo()
+
+    url_a = _item(settings, "b1", "MOD_A")["copilot_chat_url"]
+    url_b = _item(settings, "b1", "MOD_B")["copilot_chat_url"]
+    assert url_a and url_b and url_a != url_b
+    assert _item(settings, "b1", "MOD_A")["estado"] == "ESPERANDO_AUDITORIA"
+    assert _item(settings, "b1", "MOD_B")["estado"] == "ESPERANDO_AUDITORIA"
+
+
+def test_respuesta_de_auditoria_entra_en_cola_prioritaria_antes_que_esperando_copilot(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    # 1) Un modelo llega a ESPERANDO_AUDITORIA.
+    _preparar_item_esperando_copilot(settings, "b1", "MOD_AUDIT", "MOD_AUDIT")
+    _habilitar_para_cola(settings, "b1", "MOD_AUDIT")
+    fake_audit = FakeCopilotDriver(respuestas=["AUDITORIA: ¿220V o 110V?"])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake_audit)
+    bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    # 2) Otro modelo queda ESPERANDO_COPILOT, habilitado, más "antiguo" en
+    # la cola que la respuesta de auditoría que llega recién ahora.
+    _agregar_item_esperando_copilot(settings, "b1", "MOD_NUEVO", "MOD_NUEVO")
+    _habilitar_para_cola(settings, "b1", "MOD_NUEVO")
+
+    # 3) El usuario responde la auditoría -- entra a la cola prioritaria.
+    fake_audit.respuestas.append(FICHA_VALIDA)
+    bridge.enviar_respuesta_auditoria(settings, "b1", "MOD_AUDIT", "MOD_AUDIT", "220V")
+    assert _item(settings, "b1", "MOD_AUDIT")["estado"] == "LISTA_PARA_REANUDAR"
+
+    # El siguiente tick del coordinador debe tomar la auditoría respondida
+    # ANTES que el ESPERANDO_COPILOT nuevo.
+    fake_nuevo = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake_nuevo)  # no debería usarse en este tick
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    assert tomo_algo is True
+    assert _item(settings, "b1", "MOD_AUDIT")["estado"] == "LISTO"
+    assert _item(settings, "b1", "MOD_NUEVO")["estado"] == "ESPERANDO_COPILOT"  # todavía no le tocó
+    assert fake_nuevo.secuencia == []  # no se usó este tick -- el driver activo siguió siendo fake_audit
+
+
+def test_item_en_error_no_bloquea_que_el_coordinador_siga_con_los_demas(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "MOD_ERROR", "MOD_ERROR")
+    _habilitar_para_cola(settings, "b1", "MOD_ERROR")
+    fake = FakeCopilotDriver(respuestas=["texto sin ninguna etiqueta reconocida"])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+    bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+    assert _item(settings, "b1", "MOD_ERROR")["estado"] == "ERROR"
+
+    _agregar_item_esperando_copilot(settings, "b1", "MOD_OK", "MOD_OK")
+    _habilitar_para_cola(settings, "b1", "MOD_OK")
+    fake.respuestas.append(FICHA_VALIDA)
+
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    assert tomo_algo is True
+    assert _item(settings, "b1", "MOD_OK")["estado"] == "LISTO"
+    assert _item(settings, "b1", "MOD_ERROR")["estado"] == "ERROR"  # sigue en ERROR, nadie lo reintentó solo
+
+
+def test_reinicio_reconstruye_auditorias_pendientes_de_envio(tmp_path):
+    """`LISTA_PARA_REANUDAR` es un estado 100% persistido en SQLite -- un
+    "reinicio" (simulado sin matar el proceso real) no pierde nada: el
+    coordinador la recoge en su próximo tick tal cual."""
+    settings = _settings(tmp_path)
+    ahora = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id="b1", usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, "b1", [{
+            "codigo_ingresado": "TAC0501", "modelo_resuelto": "TAC0501", "estado": "LISTA_PARA_REANUDAR",
+            "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+        history_db.update_togroup_batch_item(
+            conn, "b1", "TAC0501", copilot_chat_url="https://m365.cloud.microsoft/chat/conversation/x",
+            copilot_queue_enabled=1, copilot_queued_at=ahora, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_item_audit(
+            conn, batch_id="b1", codigo_ingresado="TAC0501", modelo="TAC0501",
+            pregunta="¿220V o 110V?", preguntado_en=ahora,
+        )
+        auditoria = history_db.get_togroup_item_audit_pendiente(conn, "b1", "TAC0501")
+        history_db.responder_togroup_item_audit(conn, auditoria["id"], respuesta="220V", respondido_en=ahora)
+
+    with history_db.session(settings.META_DB_PATH) as conn:
+        pendiente = history_db.get_togroup_item_lista_para_reanudar(conn)
+    assert pendiente is not None
+    assert pendiente["codigo_ingresado"] == "TAC0501"
+
+
+# --------------------------------------------------------------------------
+# Ciclo de vida del hilo del coordinador (nunca contra Copilot real).
+# --------------------------------------------------------------------------
+
+def test_coordinador_apagado_salvo_que_se_encienda_a_proposito():
+    """El coordinador nunca arranca solo en una instalación nueva.
+
+    Se comprueba el DEFAULT DEL CÓDIGO (`Settings.model_fields`), no el valor
+    efectivo de `settings`: desde la fase 2B.2 el `.env` REAL de esta máquina
+    tiene `COPILOT_COORDINATOR_ENABLED=true`, encendido a propósito tras
+    demostrar que la cola elegible estaba vacía. Leer el valor efectivo haría
+    que esta prueba dependiera del despliegue, no de la garantía -- y la
+    garantía es que hay que encenderlo explícitamente."""
+    from app.core.config import Settings
+
+    assert Settings.model_fields["COPILOT_COORDINATOR_ENABLED"].default is False
+
+
+def test_el_arranque_solo_inicia_el_hilo_si_el_flag_esta_encendido(tmp_path, monkeypatch):
+    """La decisión vive en el llamador (`main.py` lifespan), no dentro del
+    coordinador: con el flag apagado, `iniciar()` ni siquiera se llama."""
+    import app.main as main
+
+    llamadas = []
+    monkeypatch.setattr(coordinator, "iniciar", lambda s: llamadas.append(s))
+    fuente = __import__("inspect").getsource(main)
+    assert "if settings.COPILOT_COORDINATOR_ENABLED:" in fuente
+    assert "togroup_copilot_coordinator.iniciar(settings)" in fuente
+    assert llamadas == []  # nada arrancó por importar el módulo
+
+
+def test_iniciar_y_detener_el_hilo_es_idempotente(tmp_path, monkeypatch):
+    settings = _settings(tmp_path, COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS=0.01)
+    llamadas = []
+    monkeypatch.setattr(bridge, "procesar_siguiente_de_cola", lambda s: llamadas.append(1) or False)
+
+    assert coordinator.esta_corriendo() is False
+    coordinator.iniciar(settings)
+    coordinator.iniciar(settings)  # segunda llamada no debe duplicar el hilo
+    assert coordinator.esta_corriendo() is True
+    time.sleep(0.05)
+    assert len(llamadas) > 0  # sí está haciendo tick
+
+    coordinator.detener()
+    assert coordinator.esta_corriendo() is False
+
+
+def test_un_fallo_en_un_tick_no_tumba_el_coordinador(tmp_path, monkeypatch):
+    settings = _settings(tmp_path, COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS=0.01)
+
+    def _falla(s):
+        raise RuntimeError("fallo simulado de un tick")
+
+    monkeypatch.setattr(bridge, "procesar_siguiente_de_cola", _falla)
+    coordinator.iniciar(settings)
+    time.sleep(0.05)
+    assert coordinator.esta_corriendo() is True  # sigue vivo pese al fallo

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!--
+Fase 4 -- fixture LOCAL para prototipar el mecanismo de escritura/limpieza
+multilínea, sin tocar Copilot ni el perfil persistente.
+
+Estructura copiada de `composer_antes.html` (corrida real del 2026-09-07,
+20260907_140742): un `contenteditable` liso, sin ningún framework (React/
+Lexical) detrás. Límite honesto, documentado también en
+test_lexical_fixture_prototype.py: esto confirma la mecánica de NAVEGADOR
+(execCommand, Range, DOM) que es independiente del framework -- NO confirma
+que el reconciliador real de Lexical acepte estos cambios de la misma forma.
+No hay ningún botón "Enviar" en esta página: no existe ninguna ruta de envío,
+ni siquiera en teoría.
+-->
+<html lang="es">
+<head><meta charset="utf-8"><title>fixture</title></head>
+<body>
+<span
+  role="textbox"
+  contenteditable="true"
+  tabindex="0"
+  aria-label="Enviar un mensaje a Copilot"
+  spellcheck="false"
+  id="m365-chat-editor-target-element"
+  data-lexical-editor="true"
+  dir="ltr"
+  style="user-select: text; word-break: break-word; display: block; min-height: 3em; border: 1px solid #ccc;"
+><p><br></p></span>
+</body>
+</html>
