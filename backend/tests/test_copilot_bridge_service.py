@@ -122,6 +122,9 @@ class FakeCopilotDriver:
         self.secuencia.append("hay_error_carga")
         return self.error_carga_adjunto
 
+    def textos_error_carga(self) -> list[str]:
+        return []
+
     def enviar_prompt(self, texto: str) -> None:
         self.secuencia.append("enviar_prompt")
         self._quizas_fallar("enviar_prompt")

@@ -244,9 +244,10 @@ class SeleniumCopilotDriver:
                 # ni transitoria (ver TogroupCopilotAdjuntoRechazadoError):
                 # el mismo archivo produce el mismo aviso en cada intento, así
                 # que esto NUNCA debe tratarse como seguro de reintentar solo.
+                textos = self.textos_error_carga()
                 raise TogroupCopilotAdjuntoRechazadoError(
                     f"Copilot mostró un aviso de error mientras cargaba {nombres_esperados} "
-                    "-- no se hace clic en Enviar."
+                    f"-- no se hace clic en Enviar. Texto del aviso: {textos!r}."
                 )
             if all(self._chip_listo(nombre) for nombre in nombres_esperados):
                 ahora = time.monotonic()
@@ -293,6 +294,18 @@ class SeleniumCopilotDriver:
             (elemento.text or "").strip()
             for elemento in _localizar_todos(self._webdriver, INDICADOR_ERROR_ADJUNTO)
         )
+
+    def textos_error_carga(self) -> list[str]:
+        """Textos no vacíos de cada `[role="alert"]` presente -- misma
+        localización que `hay_error_carga`, para diagnóstico: registrar qué
+        decía el aviso real sin cambiar la condición que decide si hay
+        error."""
+        assert self._webdriver is not None
+        return [
+            texto
+            for elemento in _localizar_todos(self._webdriver, INDICADOR_ERROR_ADJUNTO)
+            if (texto := (elemento.text or "").strip())
+        ]
 
     # --- mensaje -----------------------------------------------------------
 

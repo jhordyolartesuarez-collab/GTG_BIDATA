@@ -175,6 +175,19 @@ def test_error_de_carga_corta_la_espera_de_inmediato():
         d.esperar_adjuntos_listos(["PMST02B_A.jpg"])
 
 
+def test_error_de_carga_incluye_el_texto_real_del_aviso():
+    """Diagnóstico (ver TG10911576, repetido 2026-09-05/07/09): sin el texto
+    real del aviso no se puede confirmar si es un rechazo genuino o OTRO
+    falso positivo -- el mensaje de la excepción tiene que llevarlo."""
+    d = _driver([{"PMST02B_A.jpg": False, "alerta": True}])
+    with pytest.raises(TogroupCopilotAdjuntoRechazadoError, match=r"No se pudo cargar el archivo\."):
+        d.esperar_adjuntos_listos(["PMST02B_A.jpg"])
+
+
+def test_textos_error_carga_vacio_sin_alerta():
+    assert _driver([{"PMST02B_A.jpg": False}]).textos_error_carga() == []
+
+
 def test_hay_error_carga_es_falso_sin_alerta():
     """Control negativo verificado contra el DOM real: una carga exitosa no
     produce ningún `[role=alert]`."""
