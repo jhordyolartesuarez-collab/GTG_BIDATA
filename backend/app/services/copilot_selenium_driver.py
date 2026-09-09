@@ -54,6 +54,16 @@ from app.services.copilot_url_utils import es_url_conversacion_especifica
 
 _BY = {"css": By.CSS_SELECTOR, "xpath": By.XPATH}
 
+#: Textos de `[role="alert"]` CONFIRMADOS benignos -- no un rechazo de
+#: Copilot, así que `hay_error_carga` los excluye. Confirmado el 2026-09-09
+#: contra Copilot real, item TG10911576: disclaimer informativo de OneDrive
+#: al subir un adjunto desde el dispositivo con una cuenta de trabajo/
+#: escuela, sin mención de archivo ni motivo de rechazo.
+_AVISOS_BENIGNOS_CARGA = frozenset({
+    "La carga desde el dispositivo enviará una copia a OneDrive "
+    "(trabajo o escuela). Administrar cargas",
+})
+
 
 def _localizar(driver, selector: Selector, timeout: float) -> WebElement:
     """Prueba cada candidato del selector, en orden, hasta encontrar uno --
@@ -279,20 +289,23 @@ class SeleniumCopilotDriver:
         ).click()
 
     def hay_error_carga(self) -> bool:
-        """`[role="alert"]` en la página CON TEXTO VISIBLE. Exige texto (no
-        solo presencia) porque Fluent UI/React suelen montar de forma
+        """`[role="alert"]` en la página CON TEXTO VISIBLE que NO sea uno de
+        los avisos benignos conocidos (`_AVISOS_BENIGNOS_CARGA`). Exige texto
+        (no solo presencia) porque Fluent UI/React suelen montar de forma
         PERMANENTE una región `role="alert"`/`aria-live` vacía para lectores
         de pantalla -- sin este chequeo, esa región vacía se confunde con un
         error real y aborta un adjunto perfectamente bueno antes de escribir
-        el prompt (hallazgo real, TG10911576, 2026-09-03: la carga nunca
-        llegaba a `enviar_prompt` sin que Copilot mostrara ningún aviso
-        visible). Un fallo REAL de carga no se pudo provocar de forma segura
-        para confirmar su markup exacto, así que esto sigue siendo la mejor
-        aproximación -- ver `copilot_selectors.INDICADOR_ERROR_ADJUNTO`."""
-        assert self._webdriver is not None
+        el prompt (hallazgo real, TG10911576, 2026-09-03). El mismo
+        `role="alert"` también lo usa Copilot para el disclaimer informativo
+        de OneDrive (hallazgo real, TG10911576, 2026-09-09) -- ese texto
+        puntual tampoco cuenta como error. Cualquier OTRO texto sigue
+        tratándose como rechazo real: un fallo REAL de carga no se pudo
+        provocar de forma segura para confirmar su markup exacto, así que
+        esto sigue siendo la mejor aproximación -- ver
+        `copilot_selectors.INDICADOR_ERROR_ADJUNTO`."""
         return any(
-            (elemento.text or "").strip()
-            for elemento in _localizar_todos(self._webdriver, INDICADOR_ERROR_ADJUNTO)
+            texto not in _AVISOS_BENIGNOS_CARGA
+            for texto in self.textos_error_carga()
         )
 
     def textos_error_carga(self) -> list[str]:

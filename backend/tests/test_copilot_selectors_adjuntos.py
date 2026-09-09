@@ -71,7 +71,11 @@ class _DriverFalso:
             alerta = estado.get("alerta")
             if not alerta:
                 return []
-            return [_AlertaFalsa("" if alerta == "vacia" else "No se pudo cargar el archivo.")]
+            if alerta == "vacia":
+                return [_AlertaFalsa("")]
+            if isinstance(alerta, str):
+                return [_AlertaFalsa(alerta)]  # texto literal (p.ej. aviso benigno)
+            return [_AlertaFalsa("No se pudo cargar el archivo.")]
         if valor == 'button[aria-label="Enviar"]':
             # Fiel al DOM real: el botón NO existe con la caja vacía, que es
             # justo el estado en el que corre `esperar_adjuntos_listos`.
@@ -186,6 +190,23 @@ def test_error_de_carga_incluye_el_texto_real_del_aviso():
 
 def test_textos_error_carga_vacio_sin_alerta():
     assert _driver([{"PMST02B_A.jpg": False}]).textos_error_carga() == []
+
+
+def test_aviso_benigno_de_onedrive_no_cuenta_como_error():
+    """REGRESIÓN (TG10911576, 2026-09-09): el disclaimer informativo de
+    OneDrive al subir desde el dispositivo usa el mismo `role="alert"` que un
+    rechazo real, pero no es un error -- confirmado contra Copilot real."""
+    aviso = next(iter(mod._AVISOS_BENIGNOS_CARGA))
+    d = _driver([{"PMST02B_A.jpg": False, "alerta": aviso}])
+    assert d.hay_error_carga() is False
+    assert d.textos_error_carga() == [aviso]  # diagnóstico: sigue sin filtrar
+
+
+def test_cualquier_otro_texto_de_alerta_sigue_siendo_error():
+    """No perder cobertura de la regla original: solo el aviso benigno
+    conocido se excluye, cualquier otro texto real sigue siendo un rechazo."""
+    d = _driver([{"PMST02B_A.jpg": False, "alerta": "Otro aviso nunca antes visto."}])
+    assert d.hay_error_carga() is True
 
 
 def test_hay_error_carga_es_falso_sin_alerta():

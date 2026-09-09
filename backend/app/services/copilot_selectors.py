@@ -297,9 +297,14 @@ INDICADOR_PROGRESO_ADJUNTO = Selector(
 #: (hallazgo real, TG10911576, 2026-09-03: bloqueaba adjuntos buenos sin
 #: ningún error visible en pantalla); `copilot_selenium_driver.hay_error_carga`
 #: exige texto no vacío en el elemento antes de tratarlo como un error real.
-#: No se pudo observar un fallo real de carga (habría que corromper a
-#: propósito un archivo o la red); se documenta así en vez de afirmar que el
-#: markup del error es exactamente este.
+#: SEGUNDO falso positivo confirmado (TG10911576, 2026-09-09): el mismo
+#: `role="alert"` también lo usa Copilot para el disclaimer informativo de
+#: OneDrive al subir desde el dispositivo (texto conocido en
+#: `copilot_selenium_driver._AVISOS_BENIGNOS_CARGA`), que no es un rechazo.
+#: `hay_error_carga` excluye ese texto puntual. Sigue sin observarse un
+#: rechazo genuino de Copilot -- no se puede afirmar que el markup de un
+#: error real sea exactamente este selector, solo que estos dos textos no
+#: lo son.
 INDICADOR_ERROR_ADJUNTO = Selector(
     nombre="indicador_error_adjunto",
     proposito="Aviso de error de Copilot en la barra de entrada (role=alert, con texto visible).",
