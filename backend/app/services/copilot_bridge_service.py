@@ -111,6 +111,7 @@ class CopilotDriverPort(Protocol):
     # --- Fase 2B.1 ---
     def esperar_url_conversacion_especifica(self, timeout: Optional[float] = None) -> str: ...
     def tiene_mensaje_usuario(self) -> bool: ...
+    def esperar_mensaje_usuario(self, timeout: Optional[float] = None) -> bool: ...
     def adjuntar_archivo(self, ruta: Any) -> None: ...
     def esperar_adjuntos_listos(self, nombres_esperados: list[str]) -> None: ...
     def hay_error_carga(self) -> bool: ...
@@ -815,17 +816,33 @@ def _conducir_reanudacion_auditoria(
                 raise TogroupCopilotItemEstadoInvalidoError(
                     "No se pudo reabrir la conversación de Copilot esperada -- no se envió nada."
                 )
-            # Corrección 2: nunca contestar sobre un chat en blanco.
-            if not _driver.tiene_mensaje_usuario():
+            # Corrección 2: nunca contestar sobre un chat en blanco. Espera
+            # real (TG10911576, 2026-09-09) -- el historial de la conversación
+            # reabierta puede tardar en pintarse en el DOM, un solo intento
+            # sin esperar es una condición de carrera.
+            if not _driver.esperar_mensaje_usuario():
                 raise TogroupCopilotItemEstadoInvalidoError(
                     "La conversación reabierta no tiene ningún mensaje de usuario -- no se envía nada."
                 )
         except Exception as exc:
             # Nada se envió -- seguro volver a ESPERANDO_AUDITORIA. La
             # respuesta ya quedó guardada en togroup_item_audits (se
-            # reintentará sobre la MISMA respuesta, no se pierde).
+            # reintentará sobre la MISMA respuesta, no se pierde). TG10911576
+            # (2026-09-09): sin esto, la auditoría ya RESPONDIDA queda como
+            # único registro y `enviar_respuesta_auditoria` nunca vuelve a
+            # encontrar una PENDIENTE -- callejón sin salida. Se deja una
+            # auditoría nueva PENDIENTE con la MISMA pregunta para que el
+            # usuario pueda responderla de nuevo desde la interfaz; la vieja
+            # queda RESPONDIDA como registro del intento fallido.
             _ultimo_error = str(exc)
             with history_db.session(settings.META_DB_PATH) as conn:
+                item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+                pregunta = item["pregunta_auditoria"] if item else None
+                if pregunta:
+                    history_db.insert_togroup_item_audit(
+                        conn, batch_id=batch_id, codigo_ingresado=codigo_ingresado,
+                        modelo=modelo or "", pregunta=pregunta, preguntado_en=_now(),
+                    )
                 history_db.update_togroup_batch_item(
                     conn, batch_id, codigo_ingresado, estado="ESPERANDO_AUDITORIA",
                     copilot_error=str(exc), actualizado_at=_now(),

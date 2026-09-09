@@ -156,6 +156,24 @@ class SeleniumCopilotDriver:
         assert self._webdriver is not None
         return bool(_localizar_todos(self._webdriver, MENSAJE_USUARIO_ULTIMO))
 
+    def esperar_mensaje_usuario(self, timeout: Optional[float] = None) -> bool:
+        """TG10911576 (2026-09-09): `abrir_chat` navega y consulta el DOM de
+        inmediato -- confirma que el CHROME de la SPA cargó (`sesion_iniciada`
+        espera la caja de mensaje) pero no que Copilot ya terminó de traer el
+        HISTORIAL de la conversación reabierta. `tiene_mensaje_usuario` sola,
+        sin espera, es una condición de carrera real: la conversación sí tenía
+        el mensaje, pero el DOM todavía no lo había pintado. Mismo patrón de
+        polling que `esperar_adjuntos_listos`, nunca un solo intento."""
+        assert self._webdriver is not None
+        limite = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS if timeout is None else timeout
+        fin = time.monotonic() + limite
+        while True:
+            if self.tiene_mensaje_usuario():
+                return True
+            if time.monotonic() >= fin:
+                return False
+            time.sleep(self._settings.COPILOT_POLL_INTERVAL_SECONDS)
+
     def esperar_url_conversacion_especifica(self, timeout: Optional[float] = None) -> str:
         """Corrección 2: espera a que la SPA cambie la URL del navegador a
         `/chat/conversation/{uuid}` real tras un envío -- nunca acepta la URL

@@ -55,6 +55,12 @@ class FakeCopilotDriver:
         self._via_nuevo_chat = False
         self.url_especifica_disponible = url_especifica_disponible
         self.mensaje_usuario_presente = mensaje_usuario_presente
+        #: Simula la condición de carrera real (TG10911576, 2026-09-09):
+        #: cuántos polls de `tiene_mensaje_usuario` hacen falta antes de que
+        #: devuelva True (1 == ya está desde el primer poll). Solo tiene
+        #: efecto si `mensaje_usuario_presente` es True.
+        self.polls_hasta_mensaje_usuario = 1
+        self._polls_mensaje_usuario = 0
         self.error_carga_adjunto = error_carga_adjunto
         self.adjuntados: list[Path] = []
         self.adjuntos_esperados_en_ultima_espera: list[str] = []
@@ -144,8 +150,20 @@ class FakeCopilotDriver:
         return self.current_url
 
     def tiene_mensaje_usuario(self) -> bool:
-        self.secuencia.append("tiene_mensaje_usuario")
-        return self.mensaje_usuario_presente
+        if not self.mensaje_usuario_presente:
+            return False
+        self._polls_mensaje_usuario += 1
+        return self._polls_mensaje_usuario >= self.polls_hasta_mensaje_usuario
+
+    def esperar_mensaje_usuario(self, timeout: Optional[float] = None) -> bool:
+        self.secuencia.append("esperar_mensaje_usuario")
+        self._quizas_fallar("esperar_mensaje_usuario")
+        # Nunca un sleep real en pruebas -- un tope de intentos generoso basta
+        # para ejercer "tarda pero aparece" vs. "nunca aparece".
+        for _ in range(1000):
+            if self.tiene_mensaje_usuario():
+                return True
+        return False
 
     def esperar_url_conversacion_especifica(self, timeout: Optional[float] = None) -> str:
         self.secuencia.append("esperar_url_conversacion_especifica")
@@ -600,6 +618,57 @@ def test_audit_answer_falla_al_reabrir_chat_revierte_sin_perder_la_pregunta(tmp_
     assert item["estado"] == "ESPERANDO_AUDITORIA"  # nada se envió -- se puede reintentar
     assert item["pregunta_auditoria"] == "¿110V o 220V?"
     assert len(fake.enviados) == 1, "solo el prompt inicial -- la respuesta '220V' nunca llegó a enviarse"
+    # TG10911576 (2026-09-09): sin esta auditoría PENDIENTE nueva,
+    # `enviar_respuesta_auditoria` nunca vuelve a encontrar una pendiente --
+    # la pregunta quedaría visible pero irrespondible para siempre.
+    with history_db.session(settings.META_DB_PATH) as conn:
+        auditorias = history_db.list_togroup_item_audits(conn, "b1", "TAC0501")
+    assert [a["estado"] for a in auditorias] == ["RESPONDIDA", "PENDIENTE"]
+    assert auditorias[-1]["pregunta"] == "¿110V o 220V?"
+    bridge.enviar_respuesta_auditoria(settings, "b1", "TAC0501", "TAC0501", "220V otra vez")  # ya no es callejón sin salida
+
+
+def test_reanudacion_no_falla_si_el_mensaje_de_usuario_tarda_en_aparecer(tmp_path, monkeypatch):
+    """Fix 1 (TG10911576, 2026-09-09): el DOM de la conversación reabierta
+    puede tardar en pintar el historial -- un solo intento de
+    `tiene_mensaje_usuario` es una condición de carrera. `esperar_mensaje_usuario`
+    debe esperar y no revertir el item si el mensaje aparece a tiempo."""
+    settings = _settings(tmp_path)
+    fake = _llevar_a_esperando_auditoria(settings, "b1", "TAC0501", "TAC0501", monkeypatch)
+    fake.respuestas.append(FICHA_VALIDA)
+    fake.polls_hasta_mensaje_usuario = 5  # tarda unos polls, pero aparece
+
+    bridge.enviar_respuesta_auditoria(settings, "b1", "TAC0501", "TAC0501", "220V")
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    assert tomo_algo is True
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "LISTO"
+    assert fake.enviados[-1] == "220V"
+
+
+def test_reanudacion_por_timeout_real_del_mensaje_de_usuario_revierte_y_deja_pendiente(tmp_path, monkeypatch):
+    """Fix 1 + Fix 2 juntos: si el mensaje de usuario nunca aparece (timeout
+    real, no una demora), el item vuelve a ESPERANDO_AUDITORIA Y queda una
+    auditoría PENDIENTE nueva con la misma pregunta para reintentar."""
+    settings = _settings(tmp_path)
+    fake = _llevar_a_esperando_auditoria(settings, "b1", "TAC0501", "TAC0501", monkeypatch, pregunta="¿110V o 220V?")
+    fake.mensaje_usuario_presente = False  # nunca aparece
+
+    bridge.enviar_respuesta_auditoria(settings, "b1", "TAC0501", "TAC0501", "220V")
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    assert tomo_algo is True
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "ESPERANDO_AUDITORIA"
+    assert item["pregunta_auditoria"] == "¿110V o 220V?"
+    assert len(fake.enviados) == 1, "solo el prompt inicial -- la respuesta '220V' nunca llegó a enviarse"
+    with history_db.session(settings.META_DB_PATH) as conn:
+        auditorias = history_db.list_togroup_item_audits(conn, "b1", "TAC0501")
+    assert [a["estado"] for a in auditorias] == ["RESPONDIDA", "PENDIENTE"]
+    assert auditorias[-1]["pregunta"] == "¿110V o 220V?"
 
 
 # --------------------------------------------------------------------------
