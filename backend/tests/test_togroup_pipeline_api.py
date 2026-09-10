@@ -440,6 +440,69 @@ def test_reutilizar_fuentes_exige_administrador(togroup_client):
     assert r.status_code == 401
 
 
+def test_reutilizar_fuentes_lote_junta_varios_origenes_en_un_solo_lote(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "TAC0501", "TAC0501")
+    _crear_item_esperando(settings, "b2", "TAC0502", "TAC0502")
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar-lote",
+        json={"origenes": [
+            {"batch_id": "b1", "codigo_ingresado": "TAC0501"},
+            {"batch_id": "b2", "codigo_ingresado": "TAC0502"},
+        ]},
+    )
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["omitidos"] == []
+    nuevo_batch_id = data["batch_id"]
+    assert nuevo_batch_id not in ("b1", "b2")
+
+    items = tc.get(f"/api/admin/togroup-pipeline/batches/{nuevo_batch_id}").json()["data"]["items"]
+    codigos = {it["codigo_ingresado"] for it in items}
+    assert codigos == {"TAC0501", "TAC0502"}
+    assert all(it["estado"] == "ESPERANDO_COPILOT" and it["copilot_intentos"] == 0 for it in items)
+
+
+def test_reutilizar_fuentes_lote_omite_origen_sin_fuentes_sin_tumbar_a_los_demas(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "TAC0501", "TAC0501")
+    # b2/SIN_FUENTES existe pero nunca se le preparó fuentes_json.
+    from datetime import datetime
+    ahora = datetime.now().isoformat()
+    _crear_batch_directo(settings, "b2", [{
+        "codigo_ingresado": "SIN_FUENTES", "modelo_resuelto": "SIN_FUENTES", "estado": "ESPERANDO_COPILOT",
+        "observacion_resolucion": None, "actualizado_at": ahora,
+    }])
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar-lote",
+        json={"origenes": [
+            {"batch_id": "b1", "codigo_ingresado": "TAC0501"},
+            {"batch_id": "b2", "codigo_ingresado": "SIN_FUENTES"},
+        ]},
+    )
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert len(data["omitidos"]) == 1
+    assert data["omitidos"][0]["codigo_ingresado"] == "SIN_FUENTES"
+
+    items = tc.get(f"/api/admin/togroup-pipeline/batches/{data['batch_id']}").json()["data"]["items"]
+    assert [it["codigo_ingresado"] for it in items] == ["TAC0501"]
+
+
+def test_reutilizar_fuentes_lote_exige_administrador(togroup_client):
+    tc, settings = togroup_client
+    _crear_item_esperando(settings, "b1", "TAC0501", "TAC0501")
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar-lote",
+        json={"origenes": [{"batch_id": "b1", "codigo_ingresado": "TAC0501"}]},
+    )
+    assert r.status_code == 401
+
+
 # --------------------------------------------------------------------------
 # Fase 2026-09-03: plantilla de prompt editable desde la interfaz.
 # --------------------------------------------------------------------------

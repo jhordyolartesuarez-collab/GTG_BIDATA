@@ -519,45 +519,96 @@ def listar_items_con_fuentes(
     return list(vistos.values())[:mostrar_limite]
 
 
-def reutilizar_fuentes(settings: Settings, *, usuario: str, batch_id_origen: str, codigo_origen: str) -> str:
-    """Crea un lote nuevo de un solo ítem, copiando `fuentes_json`/medida/peso
-    YA guardados de otro ítem (cualquier lote, cualquier estado) -- nunca
-    dispara el scraper de TOGroup. El ítem nuevo nace con identidad propia
-    (nuevo `batch_id`, `copilot_intentos=0`, sin token de ejecución): no es
-    un reintento del ítem de origen, es un caso nuevo con datos conocidos."""
+def reutilizar_fuentes_lote(
+    settings: Settings, *, usuario: str, origenes: list[tuple[str, str]], estricto: bool = False,
+) -> dict[str, Any]:
+    """Crea UN SOLO lote nuevo con varios ítems, cada uno copiando
+    `fuentes_json`/medida/peso YA guardados de un origen `(batch_id_origen,
+    codigo_origen)` (cualquier lote, cualquier estado) -- nunca dispara el
+    scraper de TOGroup. Cada ítem nuevo nace con identidad propia
+    (`copilot_intentos=0`, sin token de ejecución): no es un reintento del
+    ítem de origen, es un caso nuevo con datos conocidos; el origen nunca se
+    toca ni se reintenta (solo lectura).
+
+    `estricto=False` (uso por lote, endpoint plural): un origen inválido
+    (no existe, sin `fuentes_json`, o `codigo_ingresado` repetido dentro de
+    la misma selección) no tumba a los demás -- queda en `omitidos`, mismo
+    shape que ya usa `copilot_encolar` para reportar parciales
+    (`togroup_pipeline.py`, `resultados`/`encolado`/`motivo`). `estricto=True`
+    (uso por `reutilizar_fuentes`, wrapper de un solo origen) propaga el
+    primer fallo tal cual, para conservar su contrato de siempre (404/422)."""
+    if not origenes:
+        raise TogroupReprocesoInvalidoError("No se indicó ningún origen para reutilizar.")
+    nuevo_batch_id = uuid.uuid4().hex
+    ahora = _now()
+    omitidos: list[dict[str, Optional[str]]] = []
+    codigos_usados: set[str] = set()
+    batch_creado = False
     with history_db.session(settings.META_DB_PATH) as conn:
-        origen = history_db.get_togroup_batch_item(conn, batch_id_origen, codigo_origen)
-        if origen is None:
-            raise TogroupBatchNotFoundError(
-                f"No existe el item '{codigo_origen}' en el lote '{batch_id_origen}'."
+        for batch_id_origen, codigo_origen in origenes:
+            try:
+                if codigo_origen in codigos_usados:
+                    raise TogroupReprocesoInvalidoError(
+                        f"El código '{codigo_origen}' ya se incluyó una vez en este lote nuevo."
+                    )
+                origen = history_db.get_togroup_batch_item(conn, batch_id_origen, codigo_origen)
+                if origen is None:
+                    raise TogroupBatchNotFoundError(
+                        f"No existe el item '{codigo_origen}' en el lote '{batch_id_origen}'."
+                    )
+                if not origen["fuentes_json"]:
+                    raise TogroupReprocesoInvalidoError(
+                        f"El item '{codigo_origen}' no tiene fuentes guardadas para reutilizar."
+                    )
+            except (TogroupBatchNotFoundError, TogroupReprocesoInvalidoError) as exc:
+                if estricto:
+                    raise
+                omitidos.append({"codigo_ingresado": codigo_origen, "motivo": str(exc)})
+                continue
+
+            if not batch_creado:
+                history_db.create_togroup_batch(
+                    conn, batch_id=nuevo_batch_id, usuario=usuario, creado_at=ahora,
+                    codigos_json=json.dumps([o[1] for o in origenes], ensure_ascii=False),
+                    modo="modelos", packing_prefix=None, packing_numero=None,
+                    workers_copilot=1, estado="ESPERANDO_COPILOT",
+                    paso_actual=(
+                        f"Fuentes reutilizadas del lote {batch_id_origen[:8]}… (sin scraping nuevo)."
+                        if len(origenes) == 1 else
+                        f"Fuentes reutilizadas de {len(origenes)} item(s) (sin scraping nuevo)."
+                    ),
+                    error=None, instance_token=INSTANCE_TOKEN, backend_pid=os.getpid(),
+                    heartbeat_at=ahora, actualizado_at=ahora,
+                )
+                batch_creado = True
+            history_db.insert_togroup_batch_items(conn, nuevo_batch_id, [{
+                "codigo_ingresado": codigo_origen, "modelo_resuelto": origen["modelo_resuelto"],
+                "estado": "ESPERANDO_COPILOT",
+                "observacion_resolucion": f"Fuentes reutilizadas del lote {batch_id_origen[:8]}… (sin scraping nuevo).",
+                "actualizado_at": ahora,
+            }])
+            history_db.update_togroup_batch_item(
+                conn, nuevo_batch_id, codigo_origen,
+                fuentes_json=origen["fuentes_json"], medida=origen["medida"], peso=origen["peso"],
+                actualizado_at=ahora,
             )
-        if not origen["fuentes_json"]:
+            codigos_usados.add(codigo_origen)
+
+        if not batch_creado:
             raise TogroupReprocesoInvalidoError(
-                f"El item '{codigo_origen}' no tiene fuentes guardadas para reutilizar."
+                "Ninguno de los items seleccionados tiene fuentes guardadas para reutilizar."
             )
-        nuevo_batch_id = uuid.uuid4().hex
-        ahora = _now()
-        history_db.create_togroup_batch(
-            conn, batch_id=nuevo_batch_id, usuario=usuario, creado_at=ahora,
-            codigos_json=json.dumps([codigo_origen], ensure_ascii=False),
-            modo="modelos", packing_prefix=None, packing_numero=None,
-            workers_copilot=1, estado="ESPERANDO_COPILOT",
-            paso_actual=f"Fuentes reutilizadas del lote {batch_id_origen[:8]}… (sin scraping nuevo).",
-            error=None, instance_token=INSTANCE_TOKEN, backend_pid=os.getpid(),
-            heartbeat_at=ahora, actualizado_at=ahora,
-        )
-        history_db.insert_togroup_batch_items(conn, nuevo_batch_id, [{
-            "codigo_ingresado": codigo_origen, "modelo_resuelto": origen["modelo_resuelto"],
-            "estado": "ESPERANDO_COPILOT",
-            "observacion_resolucion": "Fuentes reutilizadas de otro lote, sin scraping nuevo.",
-            "actualizado_at": ahora,
-        }])
-        history_db.update_togroup_batch_item(
-            conn, nuevo_batch_id, codigo_origen,
-            fuentes_json=origen["fuentes_json"], medida=origen["medida"], peso=origen["peso"],
-            actualizado_at=ahora,
-        )
-    return nuevo_batch_id
+    return {"batch_id": nuevo_batch_id, "omitidos": omitidos}
+
+
+def reutilizar_fuentes(settings: Settings, *, usuario: str, batch_id_origen: str, codigo_origen: str) -> str:
+    """Wrapper de un solo origen sobre `reutilizar_fuentes_lote` (`estricto=True`)
+    -- nunca duplica la lógica de clonado, que vive únicamente ahí. Mismo
+    contrato de siempre: 404 si el origen no existe, 422 si no tiene fuentes."""
+    resultado = reutilizar_fuentes_lote(
+        settings, usuario=usuario, origenes=[(batch_id_origen, codigo_origen)], estricto=True,
+    )
+    return resultado["batch_id"]
 
 
 def _sku_y_descripcion_de_fuentes(it: Any) -> tuple[Optional[str], Optional[str]]:

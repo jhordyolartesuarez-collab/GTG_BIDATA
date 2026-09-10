@@ -353,6 +353,13 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # fuentes ya guardadas sin repetir el scraping de TOGroup. POST porque
         # crea un lote nuevo (persiste), no una consulta idempotente barata.
         "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar",
+        # Misma reutilización, pero varios orígenes -> UN SOLO lote nuevo
+        # (gap encontrado tras la fase de paralelización de workers): reusa
+        # la misma lógica de clonado que la ruta singular de arriba, nunca
+        # duplicada -- ver `pipeline.reutilizar_fuentes_lote`. POST porque
+        # crea un lote nuevo (persiste); un origen inválido no tumba a los
+        # demás, queda reportado en `omitidos`.
+        "/api/admin/togroup-pipeline/items-con-fuentes/reutilizar-lote",
         # Encolar varios items ESPERANDO_COPILOT de una (fase 2026-09-09): solo
         # habilita `copilot_queue_enabled` -- nunca cambia `estado`, nunca toca
         # `_driver_lock` ni el candado interproceso. POST porque persiste; es

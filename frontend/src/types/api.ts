@@ -1192,6 +1192,17 @@ export interface TogroupEncolarResponse {
   resultados: TogroupEncolarResultadoItem[]
 }
 
+/** Varios orígenes -> UN SOLO lote nuevo (reutilización múltiple de fuentes). */
+export interface TogroupReutilizarFuentesLoteOmitido {
+  codigo_ingresado: string
+  motivo: string
+}
+
+export interface TogroupReutilizarFuentesLoteResponse {
+  batch_id: string
+  omitidos: TogroupReutilizarFuentesLoteOmitido[]
+}
+
 export interface TogroupBatchEstado {
   batch_id: string
   usuario: string

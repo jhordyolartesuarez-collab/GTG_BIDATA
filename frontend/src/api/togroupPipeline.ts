@@ -11,6 +11,7 @@ import type {
   TogroupPlantillaPersonalizada,
   TogroupPromptResponse,
   TogroupReprocesarPreviewResponse,
+  TogroupReutilizarFuentesLoteResponse,
 } from '../types/api'
 
 const BASE = '/api/admin/togroup-pipeline'
@@ -57,6 +58,14 @@ export function reutilizarFuentes(batchIdOrigen: string, codigoIngresado: string
   return apiRequest<{ batch_id: string }>(`${BASE}/items-con-fuentes/reutilizar`, {
     method: 'POST',
     body: { batch_id: batchIdOrigen, codigo_ingresado: codigoIngresado },
+  })
+}
+
+/** Varios orígenes ya scrapeados -> UN SOLO lote nuevo, de una. */
+export function reutilizarFuentesLote(origenes: { batch_id: string; codigo_ingresado: string }[]) {
+  return apiRequest<TogroupReutilizarFuentesLoteResponse>(`${BASE}/items-con-fuentes/reutilizar-lote`, {
+    method: 'POST',
+    body: { origenes },
   })
 }
 

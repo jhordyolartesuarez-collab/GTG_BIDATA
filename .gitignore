@@ -40,11 +40,14 @@ data/*.sqlite3-journal
 data/dashboard_cache_*.json
 !data/.gitkeep
 
-# Perfil de Chrome dedicado al bridge de Copilot (fase 2B/2B.1,
+# Perfil(es) de Chrome dedicados al bridge de Copilot (fase 2B/2B.1,
 # COPILOT_CHROME_PROFILE_DIR) -- sesion real, cookies, historial, credenciales
 # de login guardadas por Chrome. Nunca se versiona (hallazgo de la fase 2B.1:
-# no estaba cubierto todavia).
-data/copilot_chrome_profile/
+# no estaba cubierto todavia). El comodin cubre tambien los perfiles por
+# worker de la paralelizacion (_w1.._w4, ver
+# copilot_bridge_service._perfil_dir_worker) -- hallazgo posterior: el
+# patron exacto original solo cubria el perfil del worker 0.
+data/copilot_chrome_profile*/
 
 # Cache de imagenes derivadas de productos, por contenido (SHA-256), regenerable
 # desde el original -- PRODUCT_IMAGE_DERIVED_DIR, ver

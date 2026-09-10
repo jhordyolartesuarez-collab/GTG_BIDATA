@@ -338,6 +338,22 @@ class TogroupReutilizarFuentesRequest(BaseModel):
     codigo_ingresado: str = Field(min_length=1)
 
 
+class TogroupReutilizarFuentesLoteRequest(BaseModel):
+    #: Cada origen es un item YA scrapeado (cualquier lote/estado) -- ver
+    #: `reutilizar_fuentes_lote`. Mismo límite que `TogroupEncolarRequest`.
+    origenes: list[TogroupReutilizarFuentesRequest] = Field(min_length=1, max_length=200)
+
+
+class TogroupReutilizarFuentesLoteOmitido(BaseModel):
+    codigo_ingresado: str
+    motivo: str
+
+
+class TogroupReutilizarFuentesLoteResponse(BaseModel):
+    batch_id: str
+    omitidos: list[TogroupReutilizarFuentesLoteOmitido]
+
+
 # --------------------------------------------------------------------------
 # Fase 2026-09-09: encolar varios items a la vez para el coordinador
 # (`copilot_queue_enabled=1`, sin disparar el envío) -- nunca toca

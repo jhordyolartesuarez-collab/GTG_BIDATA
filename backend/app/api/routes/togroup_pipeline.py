@@ -22,6 +22,7 @@ from app.models.togroup_pipeline import (
     TogroupPlantillaPersonalizadaRequest,
     TogroupRepararPromptRequest,
     TogroupReprocesarConfirmarRequest,
+    TogroupReutilizarFuentesLoteRequest,
     TogroupReutilizarFuentesRequest,
 )
 from app.services import copilot_bridge_service as bridge
@@ -74,6 +75,24 @@ def reutilizar_fuentes(
         settings, usuario=user["username"], batch_id_origen=body.batch_id, codigo_origen=body.codigo_ingresado,
     )
     return success_response({"batch_id": nuevo_batch_id})
+
+
+@router.post(
+    "/items-con-fuentes/reutilizar-lote",
+    dependencies=[Depends(rate_limit("togroup-reutilizar-fuentes-lote", limit=20, window_seconds=60))],
+)
+def reutilizar_fuentes_lote(
+    body: TogroupReutilizarFuentesLoteRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Varios orígenes -> UN SOLO lote nuevo (fase de reutilización múltiple).
+    Nunca dispara el scraper de TOGroup, nunca toca los items de origen --
+    ver `pipeline.reutilizar_fuentes_lote`."""
+    resultado = pipeline.reutilizar_fuentes_lote(
+        settings, usuario=user["username"],
+        origenes=[(o.batch_id, o.codigo_ingresado) for o in body.origenes],
+    )
+    return success_response(resultado)
 
 
 @router.post(

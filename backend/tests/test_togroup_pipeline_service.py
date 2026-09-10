@@ -954,6 +954,40 @@ def test_reutilizar_fuentes_conserva_sku(tmp_path, settings):
     assert item_nuevo["sku_ingresado"] == "24679"
 
 
+def test_reutilizar_fuentes_lote_omite_codigo_repetido_en_la_misma_seleccion(tmp_path, settings):
+    """Dos orígenes DISTINTOS (lotes distintos) que comparten el mismo
+    `codigo_ingresado` -- el segundo no puede coexistir con el primero en el
+    lote nuevo (misma clave), así que queda en `omitidos` en vez de romper
+    la creación del lote entero."""
+    zk_rows = [["TG10911576", "24679", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("TG10911576", "Especificacion A", "", "")])
+    fuentes = pipeline.construir_fuentes(s, modelo="TG10911576", codigo_ingresado="TG10911576")
+    _batch_de_un_item(s, "origen-a", "TG10911576", "TG10911576", fuentes)
+    _batch_de_un_item(s, "origen-b", "TG10911576", "TG10911576", fuentes)
+
+    resultado = pipeline.reutilizar_fuentes_lote(
+        s, usuario="qa",
+        origenes=[("origen-a", "TG10911576"), ("origen-b", "TG10911576")],
+    )
+
+    assert len(resultado["omitidos"]) == 1
+    assert resultado["omitidos"][0]["codigo_ingresado"] == "TG10911576"
+    items = pipeline.get_estado(s, resultado["batch_id"])["items"]
+    assert len(items) == 1
+
+
+def test_reutilizar_fuentes_lote_estricto_propaga_el_primer_fallo(tmp_path, settings):
+    """`reutilizar_fuentes` (singular) sigue con el mismo contrato de
+    siempre -- 404/422 propagado, no un `omitidos` silencioso."""
+    from app.core.exceptions import TogroupBatchNotFoundError
+
+    s, _basura_ui, _specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
+    with pytest.raises(TogroupBatchNotFoundError):
+        pipeline.reutilizar_fuentes(s, usuario="qa", batch_id_origen="no-existe", codigo_origen="TG10911576")
+
+
 def test_encontrar_imagen_protege_contra_path_traversal(tmp_path):
     base_dir = tmp_path / "BASURA_UI"
     base_dir.mkdir()

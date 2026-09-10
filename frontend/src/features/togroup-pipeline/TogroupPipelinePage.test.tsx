@@ -775,6 +775,63 @@ describe('TogroupPipelinePage', () => {
     })
   })
 
+  // Reutilización múltiple de fuentes ya guardadas -> un solo lote nuevo
+  // (gap encontrado tras la fase de paralelización de workers).
+  describe('Modelos con fuentes guardadas -- selección múltiple', () => {
+    beforeEach(() => {
+      vi.mocked(api.itemsConFuentes).mockResolvedValue([
+        {
+          batch_id: 'b1', codigo_ingresado: 'TAC0501', modelo_resuelto: 'TAC0501',
+          sku_ingresado: null, descripcion: 'Desc A', estado: 'LISTO',
+          prompt_version: 'custom', copilot_intentos: 1, preparado_en: '2026-09-01T00:00:00',
+        },
+        {
+          batch_id: 'b2', codigo_ingresado: 'TAC0502', modelo_resuelto: 'TAC0502',
+          sku_ingresado: null, descripcion: 'Desc B', estado: 'LISTO',
+          prompt_version: 'custom', copilot_intentos: 1, preparado_en: '2026-09-01T00:00:00',
+        },
+      ])
+    })
+
+    it('el botón masivo arranca deshabilitado y junta lo seleccionado en un solo lote', async () => {
+      vi.mocked(api.reutilizarFuentesLote).mockResolvedValue({ batch_id: 'nuevo-lote', omitidos: [] })
+      renderPage()
+      const user = userEvent.setup()
+
+      const botonMasivo = await screen.findByRole('button', { name: /Reutilizar 0 seleccionado/ })
+      expect(botonMasivo).toBeDisabled()
+
+      await user.click(screen.getByRole('checkbox', { name: 'Seleccionar todos los modelos con fuentes guardadas' }))
+      const botonConDos = screen.getByRole('button', { name: 'Reutilizar 2 seleccionado(s) en un lote nuevo' })
+      expect(botonConDos).not.toBeDisabled()
+
+      await user.click(botonConDos)
+
+      await waitFor(() => {
+        expect(api.reutilizarFuentesLote).toHaveBeenCalledWith([
+          { batch_id: 'b1', codigo_ingresado: 'TAC0501' },
+          { batch_id: 'b2', codigo_ingresado: 'TAC0502' },
+        ])
+      })
+      // Individual "Reutilizar sin scrapear" nunca se tocó -- sigue existiendo aparte.
+      expect(api.reutilizarFuentes).not.toHaveBeenCalled()
+    })
+
+    it('muestra los omitidos sin perder el lote que sí se creó', async () => {
+      vi.mocked(api.reutilizarFuentesLote).mockResolvedValue({
+        batch_id: 'nuevo-lote',
+        omitidos: [{ codigo_ingresado: 'TAC0502', motivo: 'sin fuentes' }],
+      })
+      renderPage()
+      const user = userEvent.setup()
+
+      await user.click(await screen.findByRole('checkbox', { name: 'Seleccionar todos los modelos con fuentes guardadas' }))
+      await user.click(screen.getByRole('button', { name: 'Reutilizar 2 seleccionado(s) en un lote nuevo' }))
+
+      expect(await screen.findByText(/1 item\(s\) omitido\(s\): TAC0502: sin fuentes/)).toBeInTheDocument()
+    })
+  })
+
   // Fase 2026-09-07: ruta configurable del Excel de packings.
   describe('ruta de Packing', () => {
     beforeEach(() => {
