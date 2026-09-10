@@ -303,6 +303,25 @@ def test_6_y_10_crear_lote_libera_el_candado_sin_update_manual(settings, tmp_pat
     assert viejo["estado"] == "INTERRUMPIDO"
 
 
+def test_obtener_ultimo_lote_devuelve_el_de_creado_at_mas_reciente(settings, tmp_path):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    assert pipeline.obtener_ultimo_lote(s) is None
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        _insertar_batch_activo(
+            conn, "viejo", estado="LISTO", instance_token="t1",
+            heartbeat_at="2026-01-01T00:00:00",
+        )
+        _insertar_batch_activo(
+            conn, "nuevo", estado="LISTO", instance_token="t2",
+            heartbeat_at="2026-01-02T00:00:00",
+        )
+        history_db.update_togroup_batch(conn, "viejo", creado_at="2026-01-01T00:00:00")
+        history_db.update_togroup_batch(conn, "nuevo", creado_at="2026-01-02T00:00:00")
+
+    assert pipeline.obtener_ultimo_lote(s)["batch_id"] == "nuevo"
+
+
 # --------------------------------------------------------------------------
 # Corte 1.1: cancelación cooperativa
 # --------------------------------------------------------------------------

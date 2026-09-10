@@ -45,6 +45,14 @@ def crear_lote(body: CrearLoteRequest, user=Depends(require_admin), settings: Se
     return success_response({"batch_id": batch_id})
 
 
+@router.get("/batches/ultimo", dependencies=[Depends(rate_limit("togroup-ultimo-lote", limit=120, window_seconds=60))])
+def ultimo_lote(settings: Settings = Depends(get_settings)):
+    # Ruta literal -- tiene que quedar ANTES de /batches/{batch_id} o el path
+    # param se come "ultimo" como si fuera un batch_id (mismo patrón que
+    # items-con-fuentes más abajo).
+    return success_response(pipeline.obtener_ultimo_lote(settings))
+
+
 @router.get("/batches/{batch_id}", dependencies=[Depends(rate_limit("togroup-estado", limit=120, window_seconds=60))])
 def estado(batch_id: str, settings: Settings = Depends(get_settings)):
     return success_response(pipeline.get_estado(settings, batch_id))

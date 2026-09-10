@@ -625,6 +625,16 @@ def _sku_y_descripcion_de_fuentes(it: Any) -> tuple[Optional[str], Optional[str]
     return datos.get("sku_ingresado"), datos.get("descripcion")
 
 
+def obtener_ultimo_lote(settings: Settings) -> Optional[dict[str, Any]]:
+    """El lote más reciente, o `None` si nunca se creó ninguno. Para que la
+    pestaña de fichas TOGroup abierta en frío adopte el último lote sola."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        batch = history_db.get_ultimo_togroup_batch(conn)
+        if batch is None:
+            return None
+        return get_estado(settings, batch["batch_id"])
+
+
 def get_estado(settings: Settings, batch_id: str) -> dict[str, Any]:
     with history_db.session(settings.META_DB_PATH) as conn:
         batch = history_db.get_togroup_batch(conn, batch_id)
@@ -1554,7 +1564,8 @@ def confirmar_reprocesamiento(
             )
             notification_service.enviar(
                 settings, conn, "COPILOT_ESPERANDO_AUDITORIA",
-                f"Copilot necesita auditoría: {codigo_ingresado}", "/togroup",
+                f"Copilot necesita auditoría: {codigo_ingresado}",
+                f"/administracion/fichas-togroup?batch={batch_id}",
                 referencia=f"{batch_id}:{codigo_ingresado}",
             )
         else:  # INVALIDA -- se conserva en ERROR, nunca se inventa una ficha

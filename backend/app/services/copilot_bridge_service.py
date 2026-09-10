@@ -846,7 +846,8 @@ def _aplicar_respuesta(
             )
             notification_service.enviar(
                 settings, conn, "COPILOT_ESPERANDO_AUDITORIA",
-                f"Copilot necesita auditoría: {codigo_ingresado}", "/togroup",
+                f"Copilot necesita auditoría: {codigo_ingresado}",
+                f"/administracion/fichas-togroup?batch={batch_id}",
                 referencia=f"{batch_id}:{codigo_ingresado}",
             )
         elif isinstance(resultado, ResultadoFicha):

@@ -37,6 +37,13 @@ export function estado(batchId: string, signal?: AbortSignal) {
   return apiRequest<TogroupBatchEstado>(`${BASE}/batches/${encodeURIComponent(batchId)}`, { signal })
 }
 
+/** Fase 2026-09-10: el lote más reciente (por `creado_at`), o `null` si
+ * nunca se creó ninguno -- para que la pestaña abierta en frío sin
+ * `?batch=` adopte sola el último lote (sync celular/PC). */
+export function ultimoLote(signal?: AbortSignal) {
+  return apiRequest<TogroupBatchEstado | null>(`${BASE}/batches/ultimo`, { signal })
+}
+
 export function cancelarLote(batchId: string) {
   return apiRequest<TogroupBatchEstado>(`${BASE}/batches/${encodeURIComponent(batchId)}/cancel`, {
     method: 'POST',

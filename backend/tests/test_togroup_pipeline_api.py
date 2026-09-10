@@ -605,3 +605,24 @@ def test_packing_source_exige_administrador(togroup_client, tmp_path):
 
     r = tc.get("/api/admin/togroup-pipeline/packing-source")
     assert r.status_code == 401
+
+
+def test_batches_ultimo_no_lo_tapa_el_path_param_batch_id(togroup_client):
+    """`/batches/ultimo` es una ruta literal -- si quedara registrada después
+    de `/batches/{batch_id}`, FastAPI la resolvería como batch_id="ultimo" y
+    devolvería 404 (TogroupBatchNotFoundError) en vez de la lista real."""
+    tc, settings = togroup_client
+
+    r_vacio = tc.get("/api/admin/togroup-pipeline/batches/ultimo")
+    assert r_vacio.status_code == 200
+    assert r_vacio.json()["data"] is None
+
+    _crear_batch_directo(settings, "b_ultimo", [{
+        "codigo_ingresado": "MOD1", "modelo_resuelto": "MOD1",
+        "estado": "ESPERANDO_COPILOT", "observacion_resolucion": None,
+        "actualizado_at": "2026-01-01T00:00:00",
+    }])
+
+    r = tc.get("/api/admin/togroup-pipeline/batches/ultimo")
+    assert r.status_code == 200
+    assert r.json()["data"]["batch_id"] == "b_ultimo"

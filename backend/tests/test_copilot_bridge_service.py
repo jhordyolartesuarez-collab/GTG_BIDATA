@@ -407,6 +407,9 @@ def test_envio_inicial_respuesta_auditoria(tmp_path, monkeypatch):
     assert len(auditorias) == 1
     assert auditorias[0]["estado"] == "PENDIENTE"
     assert notis and notis[0]["referencia"] == "b1:TAC0501"
+    # El enlace tiene que apuntar a la ruta real registrada (con el batch_id
+    # correcto) -- nunca a "/togroup", que no existe (404).
+    assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1"
 
 
 def test_envio_inicial_respuesta_invalida_marca_error_certero(tmp_path, monkeypatch):

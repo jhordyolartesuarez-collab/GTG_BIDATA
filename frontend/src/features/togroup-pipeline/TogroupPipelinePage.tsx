@@ -1,6 +1,6 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import * as api from '../../api/togroupPipeline'
 import { urlExportar } from '../../api/togroupPipeline'
 import * as productsApi from '../../api/products'
@@ -29,7 +29,8 @@ export function TogroupPipelinePage() {
   const [codigosTexto, setCodigosTexto] = useState('')
   const [packingPrefijo, setPackingPrefijo] = useState('')
   const [packingNumero, setPackingNumero] = useState('')
-  const [batchId, setBatchId] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [batchId, setBatchId] = useState<string | null>(searchParams.get('batch'))
   const [panelAbierto, setPanelAbierto] = useState<{ codigo: string; modo: ModoPanel } | null>(null)
   const [panelReprocesar, setPanelReprocesar] = useState<string | null>(null)
   const [seleccionados, setSeleccionados] = useState<Set<string>>(new Set())
@@ -48,8 +49,26 @@ export function TogroupPipelinePage() {
         .filter(Boolean)
       return api.crearLoteModelos(codigos)
     },
-    onSuccess: (res) => setBatchId(res.batch_id),
+    onSuccess: (res) => {
+      setBatchId(res.batch_id)
+      setSearchParams({ batch: res.batch_id }, { replace: true })
+    },
   })
+
+  // Pestaña abierta en frío (sin ?batch=, típicamente desde la notificación
+  // de Copilot en otro dispositivo) -- adopta sola el último lote creado.
+  // Se desactiva apenas batchId queda seteado, no compite con un lote nuevo.
+  const ultimoLoteQuery = useQuery({
+    queryKey: ['togroup-pipeline-ultimo'],
+    queryFn: ({ signal }) => api.ultimoLote(signal),
+    enabled: batchId === null,
+  })
+  useEffect(() => {
+    if (batchId === null && ultimoLoteQuery.data) {
+      setBatchId(ultimoLoteQuery.data.batch_id)
+      setSearchParams({ batch: ultimoLoteQuery.data.batch_id }, { replace: true })
+    }
+  }, [batchId, ultimoLoteQuery.data, setSearchParams])
 
   const consulta = useQuery({
     queryKey: ['togroup-pipeline-batch', batchId],
@@ -422,7 +441,12 @@ export function TogroupPipelinePage() {
               <tbody>
                 {estadoLote.items.map((it: TogroupBatchItem) => {
                   const info = ESTADO_ITEM[it.estado]
-                  const puedeVerFuentes = it.estado === 'ESPERANDO_COPILOT'
+                  // El backend exige `prompt_preparado` para servir fuentes/prompt
+                  // (obtener_fuentes/obtener_prompt) -- sin este chequeo el botón
+                  // quedaba clickeable antes de "Preparar" y siempre fallaba con
+                  // TOGROUP_FUENTES_NO_DISPONIBLES (items con fuentes reutilizadas
+                  // en particular, que nunca pasan por "preparar" automáticamente).
+                  const puedeVerFuentes = it.estado === 'ESPERANDO_COPILOT' && it.prompt_preparado
                   //: El envío exige la plantilla autorizada (fase 2B.2): el
                   //: backend rechaza cualquier otra, así que la interfaz no
                   //: ofrece un botón que va a fallar.

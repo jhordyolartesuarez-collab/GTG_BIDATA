@@ -1399,6 +1399,15 @@ def list_togroup_batches_activos(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     ))
 
 
+def get_ultimo_togroup_batch(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
+    """El lote más reciente por `creado_at`, para que la pestaña abierta en
+    frío (sin `?batch=` en la URL) adopte el último lote sin que el usuario
+    tenga que buscarlo."""
+    return conn.execute(
+        "SELECT * FROM togroup_batches ORDER BY creado_at DESC LIMIT 1"
+    ).fetchone()
+
+
 # --------------------------------------------------------------------------
 # Bridge Selenium de Copilot (fase 2B)
 # --------------------------------------------------------------------------
