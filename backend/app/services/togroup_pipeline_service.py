@@ -241,12 +241,25 @@ def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> l
     siempre vienen explícitos de la interfaz (los dos campos del selector
     "Packing") -- no se replica su respaldo de leer CONSULTA!N2/N3 cuando
     faltan, porque en este flujo nunca faltan.
+
+    Si el resultado queda vacío, nunca devuelve `[]`: levanta
+    `TogroupPackingInvalidoError` con el motivo específico (número
+    inexistente / prefijo que no coincide, con los prefijos reales
+    encontrados / packing sin ningún item NEW), reusando los datos ya
+    recorridos en el mismo loop -- sin releer el archivo.
+
+    La comparación de prefijo tolera una "P"/"p" inicial de más o de menos
+    en cualquiera de los dos lados (pedido explícito del usuario tras el
+    reporte del packing "2026-74"): "2026", "P2026" y "p2026" resuelven al
+    mismo packing contra un valor real "P2026-74-...". Solo se quita esa
+    letra para comparar -- el prefijo que tecleó el usuario no se reescribe
+    en ningún lado (ni en el resultado, ni en el mensaje de error).
     """
     cfg = _leer_config_packings(pipeline_dir)
     if not cfg["source_excel"].exists():
         raise TogroupPackingInvalidoError(f"No existe el Excel de packings: '{cfg['source_excel']}'.")
 
-    key_prefix = f"{prefijo}-{numero}-"
+    prefijo_normalizado = prefijo[1:] if prefijo[:1] in ("P", "p") else prefijo
     wb = openpyxl.load_workbook(cfg["source_excel"], read_only=True, data_only=True)
     try:
         if cfg["sheet"] not in wb.sheetnames:
@@ -282,6 +295,9 @@ def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> l
 
         modelos: list[str] = []
         vistos: set[str] = set()
+        pck_encontrado = False
+        prefijo_coincide = False
+        prefijos_reales: set[str] = set()
         for fila in rows_iter:
             if fila is None:
                 continue
@@ -291,10 +307,16 @@ def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> l
                     continue
             except (TypeError, ValueError):
                 continue
+            pck_encontrado = True
             if idx_desc_pck is not None:
                 desc = str(fila[idx_desc_pck] if idx_desc_pck < len(fila) else "" or "").strip()
-                if not desc.startswith(key_prefix):
+                marcador = f"-{numero}-"
+                prefijo_real = desc.split(marcador, 1)[0] if marcador in desc else desc
+                prefijo_real_normalizado = prefijo_real[1:] if prefijo_real[:1] in ("P", "p") else prefijo_real
+                if prefijo_real_normalizado != prefijo_normalizado:
+                    prefijos_reales.add(prefijo_real)
                     continue
+            prefijo_coincide = True
             new_valor = str(fila[idx_new] if idx_new < len(fila) else "" or "").strip().upper()
             if new_valor != "NEW":
                 continue
@@ -306,6 +328,25 @@ def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> l
                 continue
             vistos.add(clave)
             modelos.append(modelo)
+
+        if not modelos:
+            # Diagnóstico barato con lo ya recorrido -- no reabre el archivo,
+            # no reinterpreta datos, no elige modelos alternativos. Solo dice
+            # en cuál de los tres filtros se quedó sin nada, para no obligar
+            # a abrir el Excel a mano cada vez (ver packing_columna_new_header_vacio).
+            if not pck_encontrado:
+                raise TogroupPackingInvalidoError(
+                    f"No existe ningún packing número {numero} en la hoja '{cfg['sheet']}'."
+                )
+            if not prefijo_coincide:
+                encontrados = ", ".join(f"{p}-{numero}" for p in sorted(prefijos_reales))
+                raise TogroupPackingInvalidoError(
+                    f"No se encontraron packings con prefijo '{prefijo}' para el número {numero}. "
+                    f"Prefijos que sí existen para ese número: {encontrados or 'ninguno reconocible'}."
+                )
+            raise TogroupPackingInvalidoError(
+                f"El packing {prefijo}-{numero} existe pero no tiene ningún item marcado NEW hoy."
+            )
         return modelos
     finally:
         wb.close()
@@ -416,10 +457,6 @@ def crear_lote(
             if not packing_prefix or packing_numero is None:
                 raise TogroupPackingInvalidoError("El modo packing requiere prefijo y número.")
             modelos_packing = resolver_modelos_packing(pipeline_dir, packing_prefix, packing_numero)
-            if not modelos_packing:
-                raise TogroupPackingInvalidoError(
-                    f"No se encontraron modelos NEW para el packing {packing_prefix}-{packing_numero}."
-                )
             items: list[dict[str, Any]] = [
                 {
                     "codigo_ingresado": modelo, "modelo_resuelto": modelo, "estado": "PENDIENTE",

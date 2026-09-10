@@ -395,7 +395,32 @@ def test_resolver_modelos_packing_replica_el_filtro_original(tmp_path):
     assert modelos == ["MOD1", "MOD2"]
 
 
-def test_resolver_modelos_packing_sin_coincidencias(tmp_path):
+def test_resolver_modelos_packing_prefijo_tolera_con_o_sin_p(tmp_path):
+    """Pedido del usuario tras el reporte del packing "2026-74": "2026",
+    "P2026" y "p2026" deben resolver el mismo packing contra un valor real
+    "P2026-74-...". Solo se tolera la "P"/"p" inicial -- no se reescribe el
+    prefijo tecleado en ningún lado."""
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {"source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL", "header_row": 4},
+    }), encoding="utf-8")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    for _ in range(3):
+        ws.append([])
+    ws.append(["Item", "CODIGO", "Nª PCK", "Nª DESC PCK", "NEW"])
+    ws.append([1, "MOD1", 74, "P2026-74-001", "NEW"])
+    wb.save(tmp_path / "contenedores.xlsx")
+
+    for prefijo_tecleado in ("2026", "P2026", "p2026"):
+        assert pipeline.resolver_modelos_packing(pipeline_dir, prefijo_tecleado, 74) == ["MOD1"]
+
+
+def test_resolver_modelos_packing_numero_inexistente(tmp_path):
+    """Ningún Nª PCK coincide con el número pedido -- el mensaje lo dice
+    explícito en vez de devolver [] y dejar que el llamador adivine."""
     pipeline_dir = tmp_path / "pipeline"
     pipeline_dir.mkdir()
     (pipeline_dir / "config.json").write_text(json.dumps({
@@ -410,7 +435,59 @@ def test_resolver_modelos_packing_sin_coincidencias(tmp_path):
     ws.append([1, "MOD1", 55, "USADO"])
     wb.save(tmp_path / "contenedores.xlsx")
 
-    assert pipeline.resolver_modelos_packing(pipeline_dir, "P2026", 999) == []
+    with pytest.raises(pipeline.TogroupPackingInvalidoError, match="No existe ningún packing número 999"):
+        pipeline.resolver_modelos_packing(pipeline_dir, "P2026", 999)
+
+
+def test_resolver_modelos_packing_prefijo_no_coincide(tmp_path):
+    """Caso real reportado: el número existe (varios años lo reusan) pero
+    ninguna fila arranca con el prefijo pedido -- el mensaje lista los
+    prefijos reales encontrados para ese número, sin adivinar cuál quiso
+    decir el usuario."""
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {"source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL", "header_row": 4},
+    }), encoding="utf-8")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    for _ in range(3):
+        ws.append([])
+    ws.append(["Item", "CODIGO", "Nª PCK", "Nª DESC PCK", "NEW"])
+    ws.append([1, "MOD1", 74, "P2025-74-001", "NEW"])
+    ws.append([2, "MOD2", 74, "P2026-74-001", "NEW"])
+    wb.save(tmp_path / "contenedores.xlsx")
+
+    with pytest.raises(
+        pipeline.TogroupPackingInvalidoError,
+        match=r"Prefijos que sí existen para ese número: P2025-74, P2026-74",
+    ):
+        pipeline.resolver_modelos_packing(pipeline_dir, "2027", 74)
+
+
+def test_resolver_modelos_packing_sin_items_new(tmp_path):
+    """El packing existe y el prefijo coincide, pero ninguna fila tiene NEW
+    literal hoy."""
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir()
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {"source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL", "header_row": 4},
+    }), encoding="utf-8")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    for _ in range(3):
+        ws.append([])
+    ws.append(["Item", "CODIGO", "Nª PCK", "Nª DESC PCK", "NEW"])
+    ws.append([1, "MOD1", 74, "P2026-74-001", "USADO"])
+    wb.save(tmp_path / "contenedores.xlsx")
+
+    with pytest.raises(
+        pipeline.TogroupPackingInvalidoError,
+        match="existe pero no tiene ningún item marcado NEW hoy",
+    ):
+        pipeline.resolver_modelos_packing(pipeline_dir, "P2026", 74)
 
 
 # --------------------------------------------------------------------------
