@@ -15,6 +15,7 @@ from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.togroup_pipeline import (
     AuditAnswerRequest,
+    CopilotCoordinadorIniciarRequest,
     CrearLoteRequest,
     TogroupEncolarRequest,
     TogroupPackingRutaRequest,
@@ -24,6 +25,7 @@ from app.models.togroup_pipeline import (
     TogroupReutilizarFuentesRequest,
 )
 from app.services import copilot_bridge_service as bridge
+from app.services import togroup_copilot_coordinator as coordinator
 from app.services import togroup_pipeline_service as pipeline
 
 router = APIRouter(prefix="/api/admin/togroup-pipeline", tags=["togroup-pipeline"])
@@ -288,23 +290,63 @@ def _codigo_por_modelo(settings: Settings, batch_id: str, modelo: str) -> str:
     "/profile/open",
     dependencies=[Depends(rate_limit("copilot-profile-open", limit=10, window_seconds=60))],
 )
-def copilot_profile_open(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
-    bridge.abrir_perfil(settings)
-    return success_response(bridge.estado_bridge(settings))
+def copilot_profile_open(
+    worker_id: int = 0, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    bridge.abrir_perfil(settings, worker_id=worker_id)
+    return success_response(bridge.estado_bridge(settings, worker_id=worker_id))
 
 
 @copilot_router.post(
     "/profile/close",
     dependencies=[Depends(rate_limit("copilot-profile-close", limit=10, window_seconds=60))],
 )
-def copilot_profile_close(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
-    bridge.cerrar_perfil(settings)
-    return success_response(bridge.estado_bridge(settings))
+def copilot_profile_close(
+    worker_id: int = 0, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    bridge.cerrar_perfil(settings, worker_id=worker_id)
+    return success_response(bridge.estado_bridge(settings, worker_id=worker_id))
 
 
 @copilot_router.get(
     "/status",
     dependencies=[Depends(rate_limit("copilot-status", limit=120, window_seconds=60))],
 )
-def copilot_status(settings: Settings = Depends(get_settings)):
+def copilot_status(worker_id: int = 0, settings: Settings = Depends(get_settings)):
+    return success_response(bridge.estado_bridge(settings, worker_id=worker_id))
+
+
+@copilot_router.get(
+    "/status/workers",
+    dependencies=[Depends(rate_limit("copilot-status-workers", limit=120, window_seconds=60))],
+)
+def copilot_status_workers(settings: Settings = Depends(get_settings)):
+    """Estado de cada worker `0..n-1`, para la grilla de la UI -- `n` es
+    cuántos workers están corriendo AHORA (o 1 si el coordinador está
+    parado, para seguir mostrando el worker 0 de siempre)."""
+    n = max(1, coordinator.n_workers_corriendo())
+    return success_response({"workers": bridge.estado_bridge_workers(settings, n)})
+
+
+@copilot_router.post(
+    "/coordinator/start",
+    dependencies=[Depends(rate_limit("copilot-coordinator-start", limit=10, window_seconds=60))],
+)
+def copilot_coordinator_start(
+    body: CopilotCoordinadorIniciarRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Paso explícito del usuario -- nunca se llama solo al levantar el
+    backend (ver `main.py` lifespan). Idempotente: si ya está corriendo, no
+    cambia la cantidad de workers -- hay que pararlo primero."""
+    coordinator.iniciar(settings, n_workers=body.n_workers)
+    return success_response(bridge.estado_bridge(settings))
+
+
+@copilot_router.post(
+    "/coordinator/stop",
+    dependencies=[Depends(rate_limit("copilot-coordinator-stop", limit=10, window_seconds=60))],
+)
+def copilot_coordinator_stop(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    coordinator.detener()
     return success_response(bridge.estado_bridge(settings))

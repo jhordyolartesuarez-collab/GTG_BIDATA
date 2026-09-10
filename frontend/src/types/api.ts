@@ -1208,6 +1208,8 @@ export interface TogroupBatchEstado {
 }
 
 export interface CopilotStatus {
+  /** Paralelización: worker que reporta este estado (0 = perfil de siempre). */
+  worker_id: number
   configurado: boolean
   navegador_abierto: boolean
   sesion_aparentemente_iniciada: boolean | null
@@ -1219,6 +1221,8 @@ export interface CopilotStatus {
   /** Fase 2B.1 -- visibilidad del coordinador, nunca rutas ni tokens. */
   coordinador_habilitado: boolean
   coordinador_corriendo: boolean
+  /** Paralelización: cuántos workers del coordinador están corriendo ahora. */
+  coordinador_n_workers: number
   cola_lista_para_reanudar: number
   cola_esperando_copilot: number
   /** Fase 2B.2 -- única versión de plantilla que la cola acepta hoy. */
@@ -1226,6 +1230,11 @@ export interface CopilotStatus {
   /** Fase 2C -- candado interproceso, leído en memoria (nunca toca el lock). */
   candado_interproceso_ocupado: boolean
   candado_interproceso_proposito: string | null
+}
+
+/** Paralelización: estado de cada worker 0..n-1, para la grilla de la UI. */
+export interface CopilotStatusWorkers {
+  workers: CopilotStatus[]
 }
 
 // --- Fase 2B.1: reprocesamiento manual de una respuesta ya guardada -------

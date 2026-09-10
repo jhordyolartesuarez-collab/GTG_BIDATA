@@ -1,6 +1,7 @@
 import { apiRequest } from './client'
 import type {
   CopilotStatus,
+  CopilotStatusWorkers,
   TogroupBatchEstado,
   TogroupEncolarResponse,
   TogroupFuentesResponse,
@@ -163,10 +164,28 @@ export function copilotEstado(signal?: AbortSignal) {
   return apiRequest<CopilotStatus>(`${COPILOT_BASE}/status`, { signal })
 }
 
-export function copilotAbrirPerfil() {
-  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/profile/open`, { method: 'POST' })
+export function copilotAbrirPerfil(workerId = 0) {
+  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/profile/open?worker_id=${workerId}`, { method: 'POST' })
 }
 
-export function copilotCerrarPerfil() {
-  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/profile/close`, { method: 'POST' })
+export function copilotCerrarPerfil(workerId = 0) {
+  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/profile/close?worker_id=${workerId}`, { method: 'POST' })
+}
+
+// --- Paralelización: N workers (perfiles de Chrome distintos, misma cuenta
+// de Copilot). Arranque siempre explícito -- ver advertencias progresivas en
+// `CopilotCard`. ---
+
+export function copilotEstadoWorkers(signal?: AbortSignal) {
+  return apiRequest<CopilotStatusWorkers>(`${COPILOT_BASE}/status/workers`, { signal })
+}
+
+export function copilotCoordinadorIniciar(nWorkers: number) {
+  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/coordinator/start`, {
+    method: 'POST', body: { n_workers: nWorkers },
+  })
+}
+
+export function copilotCoordinadorDetener() {
+  return apiRequest<CopilotStatus>(`${COPILOT_BASE}/coordinator/stop`, { method: 'POST' })
 }

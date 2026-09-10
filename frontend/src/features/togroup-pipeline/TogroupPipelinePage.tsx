@@ -509,6 +509,18 @@ function FuentesPromptModal({
   )
 }
 
+/** Paralelización: advertencia progresiva antes de arrancar N workers (más
+ * perfiles de Chrome de la MISMA cuenta de Copilot = más RAM/CPU y más
+ * riesgo de que Copilot cierre la sesión más antigua por conflicto). */
+function advertenciaWorkers(n: number): string | null {
+  if (n <= 1) return null
+  const base =
+    'Cada worker abre su propio Chrome con la MISMA cuenta de Copilot: más RAM/CPU por perfil, ' +
+    'y Copilot puede cerrar la sesión más antigua si detecta conflicto en la cuenta.'
+  if (n <= 3) return base
+  return `${base} No recomendado salvo que ya verificaste que tu equipo soporta ${n} Chromes simultáneos y que la cuenta tolera esa cantidad de sesiones.`
+}
+
 function CopilotCard() {
   const queryClient = useQueryClient()
   const estadoQuery = useQuery({
@@ -517,10 +529,32 @@ function CopilotCard() {
     refetchInterval: 5000,
     refetchIntervalInBackground: true,
   })
-  const invalidar = () => queryClient.invalidateQueries({ queryKey: ['copilot-status'] })
+  const invalidar = () => {
+    queryClient.invalidateQueries({ queryKey: ['copilot-status'] })
+    queryClient.invalidateQueries({ queryKey: ['copilot-status-workers'] })
+  }
   const abrir = useMutation({ mutationFn: () => api.copilotAbrirPerfil(), onSuccess: invalidar })
   const cerrar = useMutation({ mutationFn: () => api.copilotCerrarPerfil(), onSuccess: invalidar })
   const estado = estadoQuery.data
+
+  const [nWorkers, setNWorkers] = useState(1)
+  const workersQuery = useQuery({
+    queryKey: ['copilot-status-workers'],
+    queryFn: ({ signal }) => api.copilotEstadoWorkers(signal),
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
+    enabled: Boolean(estado?.coordinador_corriendo),
+  })
+  const iniciarCoordinador = useMutation({
+    mutationFn: () => api.copilotCoordinadorIniciar(nWorkers), onSuccess: invalidar,
+  })
+  const detenerCoordinador = useMutation({
+    mutationFn: () => api.copilotCoordinadorDetener(), onSuccess: invalidar,
+  })
+  const abrirWorker = useMutation({
+    mutationFn: (workerId: number) => api.copilotAbrirPerfil(workerId), onSuccess: invalidar,
+  })
+  const advertencia = advertenciaWorkers(nWorkers)
 
   return (
     <section className="card-surface space-y-2 text-sm">
@@ -601,6 +635,81 @@ function CopilotCard() {
       </div>
       {abrir.isError && <ErrorBanner error={abrir.error} />}
       {cerrar.isError && <ErrorBanner error={cerrar.error} />}
+
+      <div className="border-t border-[var(--color-border)] pt-2 space-y-2">
+        <h3 className="font-medium text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
+          Workers (paralelización)
+        </h3>
+        <p className="text-xs text-[var(--color-text-muted)]">
+          Cada worker es un perfil de Chrome DISTINTO logueado con la MISMA cuenta de Copilot -- nunca arranca
+          solo, exige este paso explícito.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs" htmlFor="copilot-n-workers">Cantidad de workers</label>
+          <select
+            id="copilot-n-workers"
+            className="rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs"
+            value={nWorkers}
+            disabled={estado?.coordinador_corriendo}
+            onChange={(e) => setNWorkers(Number(e.target.value))}
+          >
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+          {!estado?.coordinador_corriendo ? (
+            <button
+              type="button"
+              className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs disabled:opacity-50"
+              disabled={iniciarCoordinador.isPending}
+              onClick={() => {
+                const mensaje = `¿Iniciar el coordinador con ${nWorkers} worker(s)?` +
+                  (advertencia ? `\n\n${advertencia}` : '')
+                if (window.confirm(mensaje)) iniciarCoordinador.mutate()
+              }}
+            >
+              {iniciarCoordinador.isPending ? 'Iniciando…' : `Iniciar ${nWorkers} worker(s)`}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="rounded-md border border-[var(--color-danger)] px-3 py-1.5 text-xs text-[var(--color-danger)] disabled:opacity-50"
+              disabled={detenerCoordinador.isPending}
+              onClick={() => detenerCoordinador.mutate()}
+            >
+              {detenerCoordinador.isPending ? 'Deteniendo…' : `Detener (${estado.coordinador_n_workers} activo(s))`}
+            </button>
+          )}
+        </div>
+        {advertencia && !estado?.coordinador_corriendo && (
+          <p className="text-xs text-[var(--color-warning)]">{advertencia}</p>
+        )}
+        {iniciarCoordinador.isError && <ErrorBanner error={iniciarCoordinador.error} />}
+        {detenerCoordinador.isError && <ErrorBanner error={detenerCoordinador.error} />}
+        {estado?.coordinador_corriendo && workersQuery.data && (
+          <ul className="grid gap-1 sm:grid-cols-2">
+            {workersQuery.data.workers.map((w) => (
+              <li key={w.worker_id} className="rounded-md border border-[var(--color-border)] p-1.5 text-xs">
+                <span className="font-medium">Worker {w.worker_id}</span>
+                {' -- '}
+                {w.navegador_abierto ? '✅ perfil abierto' : '⬜ perfil cerrado'}
+                {' · '}
+                {w.ejecucion_activa ? `🔄 ${w.estado_item_activo ?? 'activo'}` : 'inactivo'}
+                {!w.navegador_abierto && (
+                  <button
+                    type="button"
+                    className="ml-2 underline disabled:opacity-50"
+                    disabled={abrirWorker.isPending}
+                    onClick={() => abrirWorker.mutate(w.worker_id)}
+                  >
+                    abrir perfil
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   )
 }

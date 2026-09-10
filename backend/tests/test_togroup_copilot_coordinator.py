@@ -291,7 +291,7 @@ def test_el_arranque_solo_inicia_el_hilo_si_el_flag_esta_encendido(tmp_path, mon
 def test_iniciar_y_detener_el_hilo_es_idempotente(tmp_path, monkeypatch):
     settings = _settings(tmp_path, COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS=0.01)
     llamadas = []
-    monkeypatch.setattr(bridge, "procesar_siguiente_de_cola", lambda s: llamadas.append(1) or False)
+    monkeypatch.setattr(bridge, "procesar_siguiente_de_cola", lambda s, worker_id=0: llamadas.append(1) or False)
 
     assert coordinator.esta_corriendo() is False
     coordinator.iniciar(settings)
@@ -307,10 +307,79 @@ def test_iniciar_y_detener_el_hilo_es_idempotente(tmp_path, monkeypatch):
 def test_un_fallo_en_un_tick_no_tumba_el_coordinador(tmp_path, monkeypatch):
     settings = _settings(tmp_path, COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS=0.01)
 
-    def _falla(s):
+    def _falla(s, worker_id=0):
         raise RuntimeError("fallo simulado de un tick")
 
     monkeypatch.setattr(bridge, "procesar_siguiente_de_cola", _falla)
     coordinator.iniciar(settings)
     time.sleep(0.05)
     assert coordinator.esta_corriendo() is True  # sigue vivo pese al fallo
+
+
+def test_iniciar_arranca_n_workers_y_valida_el_techo(tmp_path, monkeypatch):
+    settings = _settings(tmp_path, COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS=0.01)
+    monkeypatch.setattr(bridge, "procesar_siguiente_de_cola", lambda s, worker_id=0: False)
+
+    coordinator.iniciar(settings, n_workers=3)
+    assert coordinator.n_workers_corriendo() == 3
+    coordinator.detener()
+    assert coordinator.n_workers_corriendo() == 0
+
+    with pytest.raises(ValueError):
+        coordinator.iniciar(settings, n_workers=0)
+    with pytest.raises(ValueError):
+        coordinator.iniciar(settings, n_workers=coordinator.MAX_WORKERS + 1)
+
+
+# --------------------------------------------------------------------------
+# Paralelización: dos workers nunca se llevan el mismo item de la cola
+# (`_claim_lock`, ver `copilot_bridge_service.procesar_siguiente_de_cola`).
+# --------------------------------------------------------------------------
+
+def test_dos_workers_concurrentes_nunca_toman_el_mismo_item(tmp_path, monkeypatch):
+    """Un solo item elegible, dos hilos (worker 0 y worker 1) intentando
+    `procesar_siguiente_de_cola` AL MISMO TIEMPO (barrera real, no solo
+    llamadas secuenciales) -- sin `_claim_lock` protegiendo el SELECT+UPDATE
+    que reclama el item, los dos podrían leerlo como disponible antes de que
+    cualquiera lo marque tomado y enviarlo dos veces. Con `_claim_lock`,
+    exactamente uno de los dos se lo lleva; el otro nunca toca Selenium."""
+    import threading
+
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _habilitar_para_cola(settings, "b1", "TAC0501")
+
+    fake_w0 = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    fake_w1 = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+
+    def _crear_driver_por_worker(s):
+        # worker 1 tiene su propio perfil derivado ("..._w1"), worker 0 el
+        # perfil base -- ver `copilot_bridge_service._perfil_dir_worker`.
+        return fake_w1 if str(s.COPILOT_CHROME_PROFILE_DIR).endswith("_w1") else fake_w0
+
+    monkeypatch.setattr(bridge, "_crear_driver", _crear_driver_por_worker)
+
+    barrera = threading.Barrier(2)
+    resultados: dict[int, bool] = {}
+
+    def _correr(worker_id: int) -> None:
+        barrera.wait(timeout=5)
+        resultados[worker_id] = bridge.procesar_siguiente_de_cola(settings, worker_id=worker_id)
+
+    hilos = [threading.Thread(target=_correr, args=(i,)) for i in (0, 1)]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join(timeout=5)
+
+    # Exactamente uno de los dos se llevó el item -- el otro no encontró
+    # nada elegible (ya estaba tomado) y no tocó Selenium.
+    assert sorted(resultados.values()) == [False, True]
+    ganador = 0 if resultados[0] else 1
+    perdedor = 1 - ganador
+    fakes = {0: fake_w0, 1: fake_w1}
+    assert fakes[ganador].secuencia != []
+    assert fakes[perdedor].secuencia == []
+    assert _item(settings, "b1", "TAC0501")["estado"] == "LISTO"
+    # El envío real (`enviar_prompt`) ocurrió una sola vez en total.
+    assert len(fake_w0.enviados) + len(fake_w1.enviados) == 1

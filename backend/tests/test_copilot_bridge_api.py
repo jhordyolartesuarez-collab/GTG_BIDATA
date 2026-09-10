@@ -20,19 +20,22 @@ from tests.test_copilot_bridge_service import FICHA_VALIDA, FakeCopilotDriver
 from tests.test_zk_consulta_service import build_zk
 
 
+def _reset_bridge_workers() -> None:
+    """Los `_WorkerState` (fase de paralelización) son estado de PROCESO real
+    -- se resetean entre pruebas para que no se contaminen entre sí, para
+    TODOS los workers (no solo el 0, algunas pruebas de coordinador usan
+    varios)."""
+    for st in bridge._workers.values():
+        if st.driver_lock.locked():
+            st.driver_lock.release()
+    bridge._workers.clear()
+
+
 @pytest.fixture(autouse=True)
 def _reset_bridge_globals():
-    bridge._driver = None
-    bridge._ultimo_error = None
-    bridge._en_curso.clear()
-    if bridge._driver_lock.locked():
-        bridge._driver_lock.release()
+    _reset_bridge_workers()
     yield
-    bridge._driver = None
-    bridge._ultimo_error = None
-    bridge._en_curso.clear()
-    if bridge._driver_lock.locked():
-        bridge._driver_lock.release()
+    _reset_bridge_workers()
 
 
 @pytest.fixture
@@ -93,9 +96,9 @@ def _preparar_item(settings, batch_id, codigo, modelo, estado="ESPERANDO_COPILOT
 def _esperar(timeout: float = 3.0) -> None:
     import time
     fin = time.monotonic() + timeout
-    while bridge._driver_lock.locked() and time.monotonic() < fin:
+    while bridge._estado(0).driver_lock.locked() and time.monotonic() < fin:
         time.sleep(0.01)
-    assert not bridge._driver_lock.locked()
+    assert not bridge._estado(0).driver_lock.locked()
 
 
 def test_status_exige_administrador(copilot_client):
@@ -204,13 +207,13 @@ def test_copilot_start_item_ya_activo_da_409(copilot_client, monkeypatch):
     tc, settings = copilot_client
     _preparar_item(settings, "b1", "TAC0501", "TAC0501")
     monkeypatch.setattr(bridge, "_crear_driver", lambda s: FakeCopilotDriver(respuestas=[FICHA_VALIDA]))
-    assert bridge._driver_lock.acquire(blocking=False)
+    assert bridge._estado(0).driver_lock.acquire(blocking=False)
     try:
         r = tc.post("/api/admin/togroup-pipeline/batches/b1/items/TAC0501/copilot/start")
         assert r.status_code == 409
         assert r.json()["errors"][0]["codigo"] == "TOGROUP_COPILOT_OCUPADO"
     finally:
-        bridge._driver_lock.release()
+        bridge._estado(0).driver_lock.release()
 
 
 def test_audit_answer_feliz(copilot_client, monkeypatch):

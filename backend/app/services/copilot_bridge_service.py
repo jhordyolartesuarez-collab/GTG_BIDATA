@@ -51,13 +51,25 @@ quien finalmente termina el trabajo real (`_procesar_envio_inicial`,
 por ejemplo, por el diagnóstico manual -- NINGUNA de esas rutas reserva un
 item, cambia su estado, genera un `copilot_execution_token`, incrementa
 `copilot_intentos` ni abre un WebDriver: fallan ANTES de tocar SQLite.
+
+Paralelización (workers): todo lo de arriba describe UN worker -- con N
+workers (perfiles de Chrome distintos, misma cuenta de Copilot), cada uno
+tiene su PROPIO `driver_lock` y su PROPIO candado interproceso
+(`_WorkerState`, ver `_estado(worker_id)`); `worker_id=0` es exactamente el
+comportamiento de antes (mismo perfil, mismo archivo de lock). Lo único
+compartido entre workers es `_claim_lock`, una sección crítica corta que
+protege SOLO la lectura+transición que decide qué item se lleva cada worker
+(nunca el trabajo real de Selenium) -- sin eso, dos workers podrían leer el
+mismo item elegible antes de que cualquiera lo marque tomado.
 """
 from __future__ import annotations
 
 import json
 import threading
 import uuid
+from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional, Protocol
 
 from app.core import copilot_process_lock
@@ -123,41 +135,101 @@ def _now() -> str:
 
 
 # --------------------------------------------------------------------------
-# Estado de proceso (un solo backend, un solo navegador de Copilot).
+# Estado de proceso -- un backend, N workers (perfiles de Chrome
+# independientes, misma cuenta de Copilot). Cada worker tiene su propio
+# `_WorkerState`: su propio `_driver_lock` (hilos de ESTE proceso), su propio
+# `_driver`, su propio candado interproceso (Fase 2C, un archivo de lock
+# DISTINTO por worker -- ver `copilot_process_lock.ruta_lock_worker`) y su
+# propio `_ultimo_error`. `worker_id=0` es EXACTAMENTE el worker único de
+# antes de esta fase (mismo perfil, mismo nombre de archivo de lock) --
+# ningún deploy de un solo worker cambia de comportamiento.
+#
+# La cola en sí (`togroup_batch_items`) sigue siendo GLOBAL y compartida: no
+# hay "cola del worker 1" -- cualquier worker libre puede tomar cualquier
+# item elegible (misma cuenta de Copilot, cualquier perfil logueado puede
+# reabrir cualquier conversación). Lo único que impide que DOS workers tomen
+# el MISMO item es `_claim_lock` (ver `procesar_siguiente_de_cola`).
 # --------------------------------------------------------------------------
 
-_driver_lock = threading.Lock()
-_driver: Optional[CopilotDriverPort] = None
-#: Diagnóstico del último resultado no exitoso, para `GET /status` -- nunca
-#: rutas del servidor ni texto de excepción crudo (ver mensajes armados a mano
-#: en cada punto de fallo de este archivo).
-_ultimo_error: Optional[str] = None
-#: batch_id/codigo_ingresado que el hilo de fondo tiene activo ahora mismo,
-#: solo para reporte en `GET /status` (la fuente de verdad de la exclusión
-#: mutua EN ESTE PROCESO es `_driver_lock`, no este diccionario).
-_en_curso: dict[str, str] = {}
-#: Candado INTERPROCESO (Fase 2C, `app.core.copilot_process_lock`) -- distinto
-#: de `_driver_lock`, que solo protege hilos de ESTE proceso. Se adquiere en
-#: `iniciar_envio`/`procesar_siguiente_de_cola` (el mismo punto donde ya se
-#: adquiere `_driver_lock`) y se libera en el `finally` de
-#: `_procesar_envio_inicial`/`_conducir_reanudacion_auditoria` -- vive más
-#: tiempo que la función que lo adquiere porque el trabajo real corre en un
-#: hilo de fondo. Nunca se reserva un item, se cambia su estado, se genera un
-#: token ni se incrementan intentos sin haberlo adquirido primero.
-_candado_interproceso: Optional[copilot_process_lock.CandadoAbierto] = None
+@dataclass
+class _WorkerState:
+    driver_lock: threading.Lock = field(default_factory=threading.Lock)
+    driver: Optional[CopilotDriverPort] = None
+    #: Diagnóstico del último resultado no exitoso de ESTE worker, para
+    #: `GET /status` -- nunca rutas del servidor ni texto de excepción crudo.
+    ultimo_error: Optional[str] = None
+    #: batch_id/codigo_ingresado que el hilo de fondo de ESTE worker tiene
+    #: activo ahora mismo, solo para reporte (la fuente de verdad de la
+    #: exclusión mutua EN ESTE PROCESO es `driver_lock`, no este diccionario).
+    en_curso: dict[str, str] = field(default_factory=dict)
+    #: Candado INTERPROCESO (Fase 2C) de ESTE worker -- distinto de
+    #: `driver_lock`, que solo protege hilos de ESTE proceso. Se adquiere en
+    #: `iniciar_envio`/`procesar_siguiente_de_cola` (el mismo punto donde ya
+    #: se adquiere `driver_lock`) y se libera en el `finally` de
+    #: `_procesar_envio_inicial`/`_conducir_reanudacion_auditoria` -- vive más
+    #: tiempo que la función que lo adquiere porque el trabajo real corre en
+    #: un hilo de fondo. Nunca se reserva un item, se cambia su estado, se
+    #: genera un token ni se incrementan intentos sin haberlo adquirido.
+    candado_interproceso: Optional[copilot_process_lock.CandadoAbierto] = None
 
 
-def _ruta_candado_copilot(settings: Settings) -> Any:
-    return copilot_process_lock.ruta_lock(settings.LOCK_DIR)
+_workers: dict[int, _WorkerState] = {}
+_workers_lock = threading.Lock()
+#: Única sección crítica compartida entre TODOS los workers: reclamar un item
+#: de la cola (leer cuál sigue + marcarlo tomado) tiene que ser atómico entre
+#: hilos worker distintos, o dos workers podrían leer el mismo item elegible
+#: antes de que cualquiera de los dos lo marque tomado. Nunca protege trabajo
+#: real de Selenium -- solo el tramo de lectura+escritura en SQLite que decide
+#: quién se queda con qué item (`procesar_siguiente_de_cola`, y el mismo
+#: check+transición de `iniciar_envio`, que corre la misma carrera contra el
+#: coordinador).
+_claim_lock = threading.Lock()
 
 
-def _liberar_candado_interproceso() -> None:
+def _estado(worker_id: int) -> _WorkerState:
+    with _workers_lock:
+        st = _workers.get(worker_id)
+        if st is None:
+            st = _WorkerState()
+            _workers[worker_id] = st
+        return st
+
+
+def _perfil_dir_worker(base: Path, worker_id: int) -> Path:
+    """worker 0 = el perfil configurado tal cual (compatibilidad total con
+    deploys de un solo worker). worker N>=1 = un directorio HERMANO
+    dedicado -- nunca se comparte un `--user-data-dir` de Chrome entre dos
+    workers, cada uno necesita el suyo."""
+    if worker_id == 0:
+        return base
+    return base.parent / f"{base.name}_w{worker_id}"
+
+
+def _settings_para_worker(settings: Settings, worker_id: int) -> Settings:
+    """Copia lógica de `Settings` (mismo patrón ya usado en
+    import_service.py/dashboard_service.py/audit_service.py) con el perfil de
+    Chrome propio de este worker -- nunca toca `LOCK_DIR` completo (romperia
+    otros candados no relacionados con Copilot que viven ahí); el candado
+    interproceso de Copilot se deriva aparte, por worker, en
+    `_ruta_candado_copilot`."""
+    if worker_id == 0 or settings.COPILOT_CHROME_PROFILE_DIR is None:
+        return settings
+    return settings.model_copy(update={
+        "COPILOT_CHROME_PROFILE_DIR": _perfil_dir_worker(settings.COPILOT_CHROME_PROFILE_DIR, worker_id),
+    })
+
+
+def _ruta_candado_copilot(settings: Settings, worker_id: int = 0) -> Any:
+    return copilot_process_lock.ruta_lock_worker(settings.LOCK_DIR, worker_id)
+
+
+def _liberar_candado_interproceso(worker_id: int = 0) -> None:
     """Idempotente: `CandadoAbierto.liberar()` ya lo es, y acá además tolera
     que nunca se haya adquirido (rutas que fallan antes de adquirirlo)."""
-    global _candado_interproceso
-    if _candado_interproceso is not None:
-        _candado_interproceso.liberar()
-        _candado_interproceso = None
+    st = _estado(worker_id)
+    if st.candado_interproceso is not None:
+        st.candado_interproceso.liberar()
+        st.candado_interproceso = None
 
 
 def _crear_driver(settings: Settings) -> CopilotDriverPort:
@@ -166,12 +238,12 @@ def _crear_driver(settings: Settings) -> CopilotDriverPort:
     return SeleniumCopilotDriver(settings)
 
 
-def _asegurar_driver_listo(settings: Settings) -> None:
-    global _driver
-    if _driver is None:
-        _driver = _crear_driver(settings)
-        _driver.abrir_sesion()
-    if not _driver.sesion_iniciada():
+def _asegurar_driver_listo(settings: Settings, worker_id: int = 0) -> None:
+    st = _estado(worker_id)
+    if st.driver is None:
+        st.driver = _crear_driver(_settings_para_worker(settings, worker_id))
+        st.driver.abrir_sesion()
+    if not st.driver.sesion_iniciada():
         raise TogroupCopilotSesionNoIniciadaError(
             "No hay una sesión de Copilot iniciada en el perfil dedicado. Abrí el perfil "
             "(POST /api/admin/copilot/profile/open) e iniciá sesión manualmente antes de enviar."
@@ -182,16 +254,16 @@ def _asegurar_driver_listo(settings: Settings) -> None:
 # Perfil / sesión (PASO "preparación del perfil", sin enviar nada).
 # --------------------------------------------------------------------------
 
-def abrir_perfil(settings: Settings) -> None:
+def abrir_perfil(settings: Settings, worker_id: int = 0) -> None:
     if settings.COPILOT_CHROME_PROFILE_DIR is None:
         raise TogroupCopilotNoConfiguradoError(
             "COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."
         )
-    if not _driver_lock.acquire(blocking=False):
+    st = _estado(worker_id)
+    if not st.driver_lock.acquire(blocking=False):
         raise TogroupCopilotOcupadoError("Hay una ejecución de Copilot activa; esperá a que termine.")
-    global _driver
     try:
-        if _driver is None:
+        if st.driver is None:
             # El candado interproceso solo hace falta ALREDEDOR de abrir un
             # Chrome nuevo -- una vez abierto, el candado NATIVO de Chrome
             # sobre `--user-data-dir` protege la sesión mientras siga viva
@@ -199,57 +271,59 @@ def abrir_perfil(settings: Settings) -> None:
             # sobre el mismo perfil falla con `SessionNotCreatedException`).
             try:
                 with copilot_process_lock.adquirir(
-                    _ruta_candado_copilot(settings), proposito="abrir_perfil",
+                    _ruta_candado_copilot(settings, worker_id), proposito="abrir_perfil",
                     timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
                 ):
-                    _driver = _crear_driver(settings)
-                    _driver.abrir_sesion()
+                    st.driver = _crear_driver(_settings_para_worker(settings, worker_id))
+                    st.driver.abrir_sesion()
             except copilot_process_lock.CopilotProcessLockOcupadoError as exc:
                 raise TogroupCopilotOcupadoError(str(exc)) from exc
     except Exception:
-        _driver = None
+        st.driver = None
         raise
     finally:
-        _driver_lock.release()
+        st.driver_lock.release()
 
 
-def cerrar_perfil(settings: Settings) -> None:
-    if not _driver_lock.acquire(blocking=False):
+def cerrar_perfil(settings: Settings, worker_id: int = 0) -> None:
+    st = _estado(worker_id)
+    if not st.driver_lock.acquire(blocking=False):
         raise TogroupCopilotOcupadoError("Hay una ejecución de Copilot activa; no se puede cerrar el navegador ahora.")
-    global _driver
     try:
-        if _driver is None:
+        if st.driver is None:
             raise TogroupCopilotNavegadorNoAbiertoError("No hay ningún navegador de Copilot abierto.")
-        _driver.cerrar()
-        _driver = None
+        st.driver.cerrar()
+        st.driver = None
     finally:
-        _driver_lock.release()
+        st.driver_lock.release()
 
 
-def estado_bridge(settings: Settings) -> dict[str, Any]:
+def estado_bridge(settings: Settings, worker_id: int = 0) -> dict[str, Any]:
     """Nunca expone rutas del servidor, hashes, tokens ni texto de excepción
-    -- solo banderas y el resumen ya armado en `_ultimo_error`."""
+    -- solo banderas y el resumen ya armado en `ultimo_error`."""
+    st = _estado(worker_id)
     with history_db.session(settings.META_DB_PATH) as conn:
         activo = history_db.get_togroup_item_copilot_activo(conn)
 
-    navegador_abierto = _driver is not None
+    navegador_abierto = st.driver is not None
     sesion: Optional[bool] = None
-    if navegador_abierto and _driver_lock.acquire(blocking=False):
+    if navegador_abierto and st.driver_lock.acquire(blocking=False):
         # Nunca se llama al WebDriver mientras el lock está tomado por el
         # hilo de fondo -- dos hilos no pueden usar la misma sesión Selenium
         # a la vez. Si no se puede adquirir, se reporta "desconocido", no se
         # espera ni se fuerza.
         try:
-            sesion = _driver.sesion_iniciada()
+            sesion = st.driver.sesion_iniciada()
         except Exception:
             sesion = None
         finally:
-            _driver_lock.release()
+            st.driver_lock.release()
 
     from app.services import togroup_copilot_coordinator as coordinator  # import perezoso: evita ciclo de import
 
     cola = cola_pendiente(settings)
     return {
+        "worker_id": worker_id,
         "configurado": settings.COPILOT_CHROME_PROFILE_DIR is not None,
         "navegador_abierto": navegador_abierto,
         "sesion_aparentemente_iniciada": sesion,
@@ -257,21 +331,29 @@ def estado_bridge(settings: Settings) -> dict[str, Any]:
         "batch_id_activo": activo["batch_id"] if activo is not None else None,
         "modelo_activo": activo["modelo_resuelto"] if activo is not None else None,
         "estado_item_activo": activo["estado"] if activo is not None else None,
-        "ultimo_error": _ultimo_error,
+        "ultimo_error": st.ultimo_error,
         # --- Fase 2B.1: visibilidad del coordinador, nunca rutas ni tokens --
         "coordinador_habilitado": settings.COPILOT_COORDINATOR_ENABLED,
         "coordinador_corriendo": coordinator.esta_corriendo(),
+        "coordinador_n_workers": coordinator.n_workers_corriendo(),
         "cola_lista_para_reanudar": cola["lista_para_reanudar"],
         "cola_esperando_copilot": cola["esperando_copilot"],
         # Fase 2B.2: qué plantilla acepta hoy la cola. Es la barrera que
         # mantiene fuera a todo item histórico (todos preparados con v1).
         "cola_prompt_version_autorizada": togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
         # Fase 2C: lectura en memoria, nunca toca el archivo de lock.
-        "candado_interproceso_ocupado": _candado_interproceso is not None,
+        "candado_interproceso_ocupado": st.candado_interproceso is not None,
         "candado_interproceso_proposito": (
-            _candado_interproceso.info.proposito if _candado_interproceso is not None else None
+            st.candado_interproceso.info.proposito if st.candado_interproceso is not None else None
         ),
     }
+
+
+def estado_bridge_workers(settings: Settings, n_workers: int) -> list[dict[str, Any]]:
+    """Solo lectura: estado de cada worker `0..n_workers-1`, para la grilla de
+    la UI (fase de paralelización) -- nunca dispara nada, reusa `estado_bridge`
+    tal cual por worker."""
+    return [estado_bridge(settings, worker_id=i) for i in range(n_workers)]
 
 
 # --------------------------------------------------------------------------
@@ -364,81 +446,91 @@ def encolar_items(
     return resultados
 
 
-def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str) -> None:
+def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str, worker_id: int = 0) -> None:
     if settings.COPILOT_CHROME_PROFILE_DIR is None:
         raise TogroupCopilotNoConfiguradoError(
             "COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."
         )
-    with history_db.session(settings.META_DB_PATH) as conn:
-        if history_db.get_togroup_batch(conn, batch_id) is None:
-            raise TogroupBatchNotFoundError(f"No existe el lote '{batch_id}'.")
-        item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
-        if item is None:
-            raise TogroupBatchNotFoundError(f"No existe el item '{codigo_ingresado}' en el lote '{batch_id}'.")
-        if item["estado"] != "ESPERANDO_COPILOT":
-            raise TogroupCopilotItemEstadoInvalidoError(
-                f"El item '{codigo_ingresado}' no está en ESPERANDO_COPILOT (estado actual: {item['estado']})."
-            )
-        if not item["prompt_preparado"] or not item["prompt_version"]:
-            raise TogroupFuentesNoDisponiblesError(
-                f"El item '{codigo_ingresado}' todavía no tiene fuentes/prompt preparados."
-            )
-        # Misma barrera de versión que la cola (fase 2B.2): el envío manual
-        # tampoco puede mandar un item preparado con una plantilla que no está
-        # autorizada. Así "ningún item histórico se envía" vale para los DOS
-        # caminos, no solo para el coordinador.
-        autorizada = togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA
-        if item["prompt_version"] != autorizada:
-            raise TogroupCopilotItemEstadoInvalidoError(
-                f"El item '{codigo_ingresado}' está preparado con la plantilla "
-                f"'{item['prompt_version']}' y la autorizada para enviar es '{autorizada}'. "
-                "Re-prepará el item con la plantilla autorizada antes de enviarlo."
-            )
-        verificar_apto_para_envio(item)
-        intentos_previos = int(item["copilot_intentos"] or 0)
-
-    if not _driver_lock.acquire(blocking=False):
-        raise TogroupCopilotOcupadoError(
-            "Ya hay un item activo en Copilot (enviando o procesando). Esperá a que termine."
-        )
-    # Candado INTERPROCESO (Fase 2C), adquirido ANTES de cualquier mutación de
-    # SQLite -- si otro proceso (ej. el diagnóstico manual) tiene la sesión de
-    # Copilot, NUNCA se reserva el item, NUNCA cambia su estado. Se libera en
-    # el `finally` de `_procesar_envio_inicial` (el hilo de fondo que arranca
-    # más abajo), no acá: hay que conservarlo durante todo el envío real.
-    global _candado_interproceso
-    candado = copilot_process_lock.intentar_adquirir_manual(
-        _ruta_candado_copilot(settings), proposito="envio_manual",
-        timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
-    )
-    if candado is None:
-        _driver_lock.release()
-        raise TogroupCopilotOcupadoError(
-            "El candado interproceso de Copilot está en uso por otro proceso (por ejemplo, un "
-            "diagnóstico manual) -- no se reserva el item."
-        )
-    _candado_interproceso = candado
-    try:
+    st = _estado(worker_id)
+    # Fase de paralelización: el check (leer estado del item) y la transición
+    # (marcarlo ENVIANDO_COPILOT) tienen que ser atómicos frente al
+    # coordinador -- con un solo worker esta ventana nunca se disparaba en la
+    # práctica (todo corría serializado por el único `driver_lock`), pero con
+    # N hilos coordinador corriendo la probabilidad deja de ser despreciable.
+    # `_claim_lock` es la MISMA sección crítica que usa
+    # `procesar_siguiente_de_cola` para reclamar un item -- nunca hace
+    # trabajo de Selenium adentro, solo SQLite + los locks (rápido).
+    with _claim_lock:
         with history_db.session(settings.META_DB_PATH) as conn:
-            # `copilot_queue_enabled`/`copilot_queued_at` (fase 2B.1): esta
-            # es la acción administrativa explícita que habilita el item
-            # para el coordinador -- nunca se enciende sola por llegar a
-            # ESPERANDO_COPILOT ni por una migración. Un envío manual como
-            # este ya es, en sí mismo, la autorización.
-            history_db.update_togroup_batch_item(
-                conn, batch_id, codigo_ingresado, estado="ENVIANDO_COPILOT",
-                copilot_error=None, copilot_queue_enabled=1, copilot_queued_at=_now(),
-                actualizado_at=_now(),
-            )
-    except Exception:
-        _liberar_candado_interproceso()
-        _driver_lock.release()
-        raise
+            if history_db.get_togroup_batch(conn, batch_id) is None:
+                raise TogroupBatchNotFoundError(f"No existe el lote '{batch_id}'.")
+            item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+            if item is None:
+                raise TogroupBatchNotFoundError(f"No existe el item '{codigo_ingresado}' en el lote '{batch_id}'.")
+            if item["estado"] != "ESPERANDO_COPILOT":
+                raise TogroupCopilotItemEstadoInvalidoError(
+                    f"El item '{codigo_ingresado}' no está en ESPERANDO_COPILOT (estado actual: {item['estado']})."
+                )
+            if not item["prompt_preparado"] or not item["prompt_version"]:
+                raise TogroupFuentesNoDisponiblesError(
+                    f"El item '{codigo_ingresado}' todavía no tiene fuentes/prompt preparados."
+                )
+            # Misma barrera de versión que la cola (fase 2B.2): el envío manual
+            # tampoco puede mandar un item preparado con una plantilla que no está
+            # autorizada. Así "ningún item histórico se envía" vale para los DOS
+            # caminos, no solo para el coordinador.
+            autorizada = togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA
+            if item["prompt_version"] != autorizada:
+                raise TogroupCopilotItemEstadoInvalidoError(
+                    f"El item '{codigo_ingresado}' está preparado con la plantilla "
+                    f"'{item['prompt_version']}' y la autorizada para enviar es '{autorizada}'. "
+                    "Re-prepará el item con la plantilla autorizada antes de enviarlo."
+                )
+            verificar_apto_para_envio(item)
+            intentos_previos = int(item["copilot_intentos"] or 0)
 
-    _en_curso.update(batch_id=batch_id, codigo_ingresado=codigo_ingresado)
+        if not st.driver_lock.acquire(blocking=False):
+            raise TogroupCopilotOcupadoError(
+                "Ya hay un item activo en Copilot en este worker (enviando o procesando). Esperá a que termine."
+            )
+        # Candado INTERPROCESO (Fase 2C), adquirido ANTES de cualquier mutación de
+        # SQLite -- si otro proceso (ej. el diagnóstico manual) tiene la sesión de
+        # Copilot, NUNCA se reserva el item, NUNCA cambia su estado. Se libera en
+        # el `finally` de `_procesar_envio_inicial` (el hilo de fondo que arranca
+        # más abajo), no acá: hay que conservarlo durante todo el envío real.
+        candado = copilot_process_lock.intentar_adquirir_manual(
+            _ruta_candado_copilot(settings, worker_id), proposito="envio_manual",
+            timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
+        )
+        if candado is None:
+            st.driver_lock.release()
+            raise TogroupCopilotOcupadoError(
+                "El candado interproceso de Copilot está en uso por otro proceso (por ejemplo, un "
+                "diagnóstico manual) -- no se reserva el item."
+            )
+        st.candado_interproceso = candado
+        try:
+            with history_db.session(settings.META_DB_PATH) as conn:
+                # `copilot_queue_enabled`/`copilot_queued_at` (fase 2B.1): esta
+                # es la acción administrativa explícita que habilita el item
+                # para el coordinador -- nunca se enciende sola por llegar a
+                # ESPERANDO_COPILOT ni por una migración. Un envío manual como
+                # este ya es, en sí mismo, la autorización.
+                history_db.update_togroup_batch_item(
+                    conn, batch_id, codigo_ingresado, estado="ENVIANDO_COPILOT",
+                    copilot_error=None, copilot_queue_enabled=1, copilot_queued_at=_now(),
+                    actualizado_at=_now(),
+                )
+        except Exception:
+            _liberar_candado_interproceso(worker_id)
+            st.driver_lock.release()
+            raise
+
+    st.en_curso.update(batch_id=batch_id, codigo_ingresado=codigo_ingresado)
     try:
         hilo = threading.Thread(
-            target=_procesar_envio_inicial, args=(settings, batch_id, codigo_ingresado, intentos_previos), daemon=True,
+            target=_procesar_envio_inicial,
+            args=(settings, batch_id, codigo_ingresado, intentos_previos, worker_id), daemon=True,
         )
         hilo.start()
     except Exception:
@@ -456,9 +548,9 @@ def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str) -> N
         # de `recuperar_copilot_interrumpidos()` al reiniciar el backend, que
         # trata cualquier item así como incierto y exige revisión manual, en
         # vez de asumir que es seguro reintentarlo solo.
-        _en_curso.clear()
-        _liberar_candado_interproceso()
-        _driver_lock.release()
+        st.en_curso.clear()
+        _liberar_candado_interproceso(worker_id)
+        st.driver_lock.release()
         with history_db.session(settings.META_DB_PATH) as conn:
             # Mismo patrón que `_revertir_a_esperando`: no se toca
             # `copilot_queue_enabled`/`copilot_queued_at` -- esta autorización
@@ -516,13 +608,17 @@ def _adjuntar_todo_o_nada(driver: CopilotDriverPort, adjuntos: list) -> None:
         raise TogroupCopilotAdjuntoRechazadoError("Copilot reportó un error al cargar un adjunto.")
 
 
-def _procesar_envio_inicial(settings: Settings, batch_id: str, codigo_ingresado: str, intentos_previos: int) -> None:
-    global _ultimo_error
+def _procesar_envio_inicial(
+    settings: Settings, batch_id: str, codigo_ingresado: str, intentos_previos: int, worker_id: int = 0,
+) -> None:
+    st = _estado(worker_id)
     try:
         try:
             prompt_datos = pipeline.obtener_prompt(settings, batch_id, codigo_ingresado)
         except Exception as exc:
-            _revertir_a_esperando(settings, batch_id, codigo_ingresado, f"No se pudo reconstruir el prompt: {exc}")
+            _revertir_a_esperando(
+                settings, batch_id, codigo_ingresado, f"No se pudo reconstruir el prompt: {exc}", worker_id,
+            )
             return
 
         with history_db.session(settings.META_DB_PATH) as conn:
@@ -535,13 +631,13 @@ def _procesar_envio_inicial(settings: Settings, batch_id: str, codigo_ingresado:
         if not fuentes.get("especificaciones"):
             _revertir_a_error_requiere_revision(
                 settings, batch_id, codigo_ingresado,
-                "Sin texto técnico (especificaciones) -- no se envía automáticamente.",
+                "Sin texto técnico (especificaciones) -- no se envía automáticamente.", worker_id,
             )
             return
         try:
             adjuntos = _resolver_adjuntos_del_item(settings, modelo_resuelto or "", fuentes)
         except Exception as exc:
-            _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc))
+            _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
 
         # Snapshot de adjuntos ANTES de tocar Selenium (auditable incluso si
@@ -562,15 +658,15 @@ def _procesar_envio_inicial(settings: Settings, batch_id: str, codigo_ingresado:
             )
 
         try:
-            _asegurar_driver_listo(settings)
-            assert _driver is not None
-            _driver.nuevo_chat()
-            if not _driver.sesion_iniciada():
+            _asegurar_driver_listo(settings, worker_id)
+            assert st.driver is not None
+            st.driver.nuevo_chat()
+            if not st.driver.sesion_iniciada():
                 raise TogroupCopilotSesionNoIniciadaError("La sesión de Copilot se perdió justo antes de enviar.")
-            _driver.seleccionar_modelo()
+            st.driver.seleccionar_modelo()
             # Mismo turno (corrección 4): adjuntar TODO antes de escribir una
             # sola letra del prompt.
-            _adjuntar_todo_o_nada(_driver, adjuntos)
+            _adjuntar_todo_o_nada(st.driver, adjuntos)
         except TogroupCopilotAdjuntoRechazadoError as exc:
             # Copilot rechazó el archivo en sí (no un problema de sesión ni
             # de selector) -- el archivo en disco no cambia solo, así que
@@ -578,10 +674,10 @@ def _procesar_envio_inicial(settings: Settings, batch_id: str, codigo_ingresado:
             # ERROR_REQUIERE_REVISION lo saca de la cola del coordinador
             # (nunca vuelve a ESPERANDO_COPILOT solo) en vez de repetir el
             # mismo intento sin fin.
-            _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc))
+            _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
         except Exception as exc:
-            _revertir_a_esperando(settings, batch_id, codigo_ingresado, str(exc))
+            _revertir_a_esperando(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
 
         # --- punto de no retorno: a partir de acá, cualquier fallo es incierto ---
@@ -597,10 +693,10 @@ def _procesar_envio_inicial(settings: Settings, batch_id: str, codigo_ingresado:
                 copilot_execution_token=token, copilot_enviado_en=_now(), actualizado_at=_now(),
             )
         try:
-            assert _driver is not None
+            assert st.driver is not None
             # Un solo clic en Enviar -- `enviar_prompt` escribe el texto Y
             # hace clic, nunca dos llamadas separadas.
-            _driver.enviar_prompt(prompt_datos["prompt"])
+            st.driver.enviar_prompt(prompt_datos["prompt"])
         except (TogroupCopilotComposerNoVacioError, TogroupCopilotComposerEstructuraInvalidaError) as exc:
             # Ambas se lanzan ANTES de `boton.click()` dentro de
             # `enviar_prompt` -- cero clic, cero envío, estado 100% conocido.
@@ -609,19 +705,19 @@ def _procesar_envio_inicial(settings: Settings, batch_id: str, codigo_ingresado:
             # inválida no se resuelven solos con un segundo intento -- sería
             # el mismo bucle de TG10911576 con otra causa. Exige revisión
             # humana, igual que una fuente conflictiva.
-            _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc))
+            _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
         except Exception as exc:
-            _marcar_incierto(settings, batch_id, codigo_ingresado, exc)
+            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id)
             return
 
         # Corrección 2: esperar la URL ESPECÍFICA de conversación antes de
         # persistirla y antes de esperar la respuesta -- nunca la URL base.
         try:
-            assert _driver is not None
-            chat_url = _driver.esperar_url_conversacion_especifica()
+            assert st.driver is not None
+            chat_url = st.driver.esperar_url_conversacion_especifica()
         except Exception as exc:
-            _marcar_url_no_disponible(settings, batch_id, codigo_ingresado, exc)
+            _marcar_url_no_disponible(settings, batch_id, codigo_ingresado, exc, worker_id)
             return
 
         with history_db.session(settings.META_DB_PATH) as conn:
@@ -631,25 +727,26 @@ def _procesar_envio_inicial(settings: Settings, batch_id: str, codigo_ingresado:
                 actualizado_at=_now(),
             )
         try:
-            assert _driver is not None
-            crudo = _driver.esperar_respuesta()
+            assert st.driver is not None
+            crudo = st.driver.esperar_respuesta()
         except Exception as exc:
-            _marcar_incierto(settings, batch_id, codigo_ingresado, exc)
+            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id)
             return
 
-        _ultimo_error = None
+        st.ultimo_error = None
         _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo_resuelto, crudo)
     finally:
-        _en_curso.clear()
-        _liberar_candado_interproceso()
-        _driver_lock.release()
+        st.en_curso.clear()
+        _liberar_candado_interproceso(worker_id)
+        st.driver_lock.release()
 
 
-def _revertir_a_esperando(settings: Settings, batch_id: str, codigo_ingresado: str, motivo: str) -> None:
+def _revertir_a_esperando(
+    settings: Settings, batch_id: str, codigo_ingresado: str, motivo: str, worker_id: int = 0,
+) -> None:
     """Fallo ANTES de hacer clic en Enviar -- nada se envió, es seguro volver
     a ESPERANDO_COPILOT para que el usuario pueda reintentar a mano."""
-    global _ultimo_error
-    _ultimo_error = motivo
+    _estado(worker_id).ultimo_error = motivo
     with history_db.session(settings.META_DB_PATH) as conn:
         history_db.update_togroup_batch_item(
             conn, batch_id, codigo_ingresado, estado="ESPERANDO_COPILOT",
@@ -657,13 +754,14 @@ def _revertir_a_esperando(settings: Settings, batch_id: str, codigo_ingresado: s
         )
 
 
-def _revertir_a_error_requiere_revision(settings: Settings, batch_id: str, codigo_ingresado: str, motivo: str) -> None:
+def _revertir_a_error_requiere_revision(
+    settings: Settings, batch_id: str, codigo_ingresado: str, motivo: str, worker_id: int = 0,
+) -> None:
     """Regla de disponibilidad (corrección 4) que bloquea ANTES de tocar
     Selenium -- texto técnico faltante o fuente conflictiva. No es un
     resultado incierto (nada se envió), pero tampoco es seguro reintentar
     solo: exige revisión humana de las fuentes."""
-    global _ultimo_error
-    _ultimo_error = motivo
+    _estado(worker_id).ultimo_error = motivo
     with history_db.session(settings.META_DB_PATH) as conn:
         history_db.update_togroup_batch_item(
             conn, batch_id, codigo_ingresado, estado="ERROR_REQUIERE_REVISION",
@@ -671,12 +769,13 @@ def _revertir_a_error_requiere_revision(settings: Settings, batch_id: str, codig
         )
 
 
-def _marcar_incierto(settings: Settings, batch_id: str, codigo_ingresado: str, exc: Exception) -> None:
+def _marcar_incierto(
+    settings: Settings, batch_id: str, codigo_ingresado: str, exc: Exception, worker_id: int = 0,
+) -> None:
     """Fallo DESPUÉS de hacer clic en Enviar -- no se sabe si Copilot recibió
     el mensaje. Nunca se reintenta solo (ver docstring del módulo)."""
-    global _ultimo_error
     mensaje = f"Resultado incierto tras enviar/procesar: {exc}"
-    _ultimo_error = mensaje
+    _estado(worker_id).ultimo_error = mensaje
     with history_db.session(settings.META_DB_PATH) as conn:
         history_db.update_togroup_batch_item(
             conn, batch_id, codigo_ingresado, estado="ERROR_REQUIERE_REVISION",
@@ -684,23 +783,25 @@ def _marcar_incierto(settings: Settings, batch_id: str, codigo_ingresado: str, e
         )
 
 
-def _marcar_url_no_disponible(settings: Settings, batch_id: str, codigo_ingresado: str, exc: Exception) -> None:
+def _marcar_url_no_disponible(
+    settings: Settings, batch_id: str, codigo_ingresado: str, exc: Exception, worker_id: int = 0,
+) -> None:
     """Corrección 2: la SPA no cambió a una URL específica de conversación
     dentro del timeout. Intenta igual capturar la respuesta si ya está lista
     (nunca se descarta un resultado que ya existe), pero SIEMPRE queda
     ERROR_REQUIERE_REVISION -- aunque la ficha de este turno haya salido
     bien, no se puede garantizar la continuidad de una auditoría futura
     sobre una URL sin confirmar, así que nunca se aplica automáticamente."""
-    global _ultimo_error
+    st = _estado(worker_id)
     mensaje = (
         f"No se pudo garantizar la continuidad de la conversación "
         f"(URL específica no disponible): {exc}"
     )
-    _ultimo_error = mensaje
+    st.ultimo_error = mensaje
     crudo: Optional[str] = None
     try:
-        assert _driver is not None
-        crudo = _driver.esperar_respuesta()
+        assert st.driver is not None
+        crudo = st.driver.esperar_respuesta()
     except Exception:
         crudo = None  # no había nada listo todavía -- no es un error nuevo, solo no hay nada que conservar
     with history_db.session(settings.META_DB_PATH) as conn:
@@ -792,8 +893,17 @@ def enviar_respuesta_auditoria(
     # BD que hace esa escritura -- "el coordinador está bloqueado" no basta
     # si la preparación de su próximo item queda sin proteger. Función
     # síncrona (sin hilo de fondo): adquiere y libera en el mismo `try/finally`.
+    #
+    # ponytail: con N workers/perfiles ya no hay "el" candado de Copilot --
+    # esta función se ata al candado del worker 0 nada más (el diagnóstico
+    # manual externo solo pega contra el perfil default). No cubre una
+    # colisión contra el diagnóstico si corriera apuntando a los perfiles
+    # 1-4 (hoy no ocurre: ese script usa Settings por defecto). Techo:
+    # ceguera ante un diagnóstico manual corriendo sobre un perfil >=1.
+    # Upgrade si hiciera falta: adquirir el candado de TODOS los workers
+    # activos antes de responder, no solo el de 0.
     candado = copilot_process_lock.intentar_adquirir_manual(
-        _ruta_candado_copilot(settings), proposito="respuesta_auditoria",
+        _ruta_candado_copilot(settings, 0), proposito="respuesta_auditoria",
         timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
     )
     if candado is None:
@@ -851,21 +961,23 @@ def enviar_respuesta_auditoria(
 
 def _conducir_reanudacion_auditoria(
     settings: Settings, batch_id: str, codigo_ingresado: str, modelo: Optional[str],
-    chat_url: str, audit_id: int, respuesta: str,
+    chat_url: str, audit_id: int, respuesta: str, worker_id: int = 0,
 ) -> None:
     """Trabajo real de Selenium para reanudar una conversación tras una
-    auditoría respondida. Asume que el LLAMADOR ya tiene `_driver_lock` Y
-    `_candado_interproceso` tomados (el coordinador, o -- si se agrega en el
-    futuro -- un endpoint manual explícito) y libera ambos en su propio
-    `finally`, igual que `_procesar_envio_inicial`. Nunca reimplementa el
-    envío/interpretación: reusa `_aplicar_respuesta`."""
-    global _ultimo_error
+    auditoría respondida. Asume que el LLAMADOR ya tiene `driver_lock` Y
+    `candado_interproceso` de ESTE worker tomados (el coordinador, o -- si se
+    agrega en el futuro -- un endpoint manual explícito) y libera ambos en su
+    propio `finally`, igual que `_procesar_envio_inicial`. Nunca reimplementa
+    el envío/interpretación: reusa `_aplicar_respuesta`. Cualquier worker
+    logueado en la misma cuenta puede reabrir esta conversación -- no tiene
+    que ser el mismo que la originó."""
+    st = _estado(worker_id)
     try:
         try:
-            _asegurar_driver_listo(settings)
-            assert _driver is not None
-            _driver.abrir_chat(chat_url)
-            if _driver.url_actual() != chat_url or not _driver.sesion_iniciada():
+            _asegurar_driver_listo(settings, worker_id)
+            assert st.driver is not None
+            st.driver.abrir_chat(chat_url)
+            if st.driver.url_actual() != chat_url or not st.driver.sesion_iniciada():
                 raise TogroupCopilotItemEstadoInvalidoError(
                     "No se pudo reabrir la conversación de Copilot esperada -- no se envió nada."
                 )
@@ -873,7 +985,7 @@ def _conducir_reanudacion_auditoria(
             # real (TG10911576, 2026-09-09) -- el historial de la conversación
             # reabierta puede tardar en pintarse en el DOM, un solo intento
             # sin esperar es una condición de carrera.
-            if not _driver.esperar_mensaje_usuario():
+            if not st.driver.esperar_mensaje_usuario():
                 raise TogroupCopilotItemEstadoInvalidoError(
                     "La conversación reabierta no tiene ningún mensaje de usuario -- no se envía nada."
                 )
@@ -887,7 +999,7 @@ def _conducir_reanudacion_auditoria(
             # auditoría nueva PENDIENTE con la MISMA pregunta para que el
             # usuario pueda responderla de nuevo desde la interfaz; la vieja
             # queda RESPONDIDA como registro del intento fallido.
-            _ultimo_error = str(exc)
+            st.ultimo_error = str(exc)
             with history_db.session(settings.META_DB_PATH) as conn:
                 item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
                 pregunta = item["pregunta_auditoria"] if item else None
@@ -910,30 +1022,30 @@ def _conducir_reanudacion_auditoria(
                 conn, batch_id, codigo_ingresado, pregunta_auditoria=None, actualizado_at=_now(),
             )
         try:
-            assert _driver is not None
-            _driver.enviar_prompt(respuesta)
+            assert st.driver is not None
+            st.driver.enviar_prompt(respuesta)
         except (TogroupCopilotComposerNoVacioError, TogroupCopilotComposerEstructuraInvalidaError) as exc:
             # Mismo criterio que `_procesar_envio_inicial`: ambas se lanzan
             # ANTES de `boton.click()` -- cero clic, cero envío. La
             # respuesta ya está guardada (togroup_item_audits), así que no
             # se pierde nada al exigir revisión humana antes de reintentar.
-            _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc))
+            _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
         except Exception as exc:
-            _marcar_incierto(settings, batch_id, codigo_ingresado, exc)
+            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id)
             return
         try:
-            crudo = _driver.esperar_respuesta()
+            crudo = st.driver.esperar_respuesta()
         except Exception as exc:
-            _marcar_incierto(settings, batch_id, codigo_ingresado, exc)
+            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id)
             return
 
-        _ultimo_error = None
+        st.ultimo_error = None
         _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo, crudo)
     finally:
-        _en_curso.clear()
-        _liberar_candado_interproceso()
-        _driver_lock.release()
+        st.en_curso.clear()
+        _liberar_candado_interproceso(worker_id)
+        st.driver_lock.release()
 
 
 # --------------------------------------------------------------------------
@@ -944,85 +1056,103 @@ def _conducir_reanudacion_auditoria(
 # completo antes de volver (nunca spawnea un hilo nuevo acá).
 # --------------------------------------------------------------------------
 
-def procesar_siguiente_de_cola(settings: Settings) -> bool:
+def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0) -> bool:
     """Devuelve True si tomó y procesó un item (LISTA_PARA_REANUDAR primero,
     luego ESPERANDO_COPILOT), False si no había nada elegible, si el
-    `_driver_lock` ya estaba ocupado por un envío/respuesta manual
-    concurrente, o si el candado INTERPROCESO (Fase 2C) está en uso por otro
-    proceso (ej. el diagnóstico manual) -- en NINGUNO de esos casos de "False"
-    se leyó ni se modificó ningún item: el candado interproceso se adquiere
-    ANTES de la consulta que selecciona `item_reanudar`/`item_nuevo`. Nunca
-    toca un item sin `copilot_queue_enabled=1` -- ver los filtros de
+    `driver_lock` de ESTE worker ya estaba ocupado por un envío/respuesta
+    manual concurrente EN ESE WORKER, o si el candado INTERPROCESO (Fase 2C)
+    de ESTE worker está en uso por otro proceso (ej. el diagnóstico manual)
+    -- en NINGUNO de esos casos de "False" se leyó ni se modificó ningún
+    item: el candado interproceso se adquiere ANTES de la consulta que
+    selecciona `item_reanudar`/`item_nuevo`. Nunca toca un item sin
+    `copilot_queue_enabled=1` -- ver los filtros de
     `history_db.get_togroup_item_lista_para_reanudar`/
-    `get_togroup_item_esperando_copilot_mas_antiguo`."""
-    if not _driver_lock.acquire(blocking=False):
+    `get_togroup_item_esperando_copilot_mas_antiguo`.
+
+    `_claim_lock` (compartido entre TODOS los workers, no por-worker) envuelve
+    exactamente la lectura + transición de estado que decide qué item se lleva
+    ESTE worker -- así dos workers corriendo esta función al mismo tiempo
+    nunca pueden llevarse el mismo item. El trabajo real de Selenium
+    (`_conducir_reanudacion_auditoria`/`_procesar_envio_inicial`) corre
+    DESPUÉS de soltar `_claim_lock`, bajo el `driver_lock`/candado propios de
+    este worker únicamente -- nunca bloquea a los demás workers mientras
+    Copilot responde."""
+    st = _estado(worker_id)
+    if not st.driver_lock.acquire(blocking=False):
         return False
 
-    global _candado_interproceso
     candado = copilot_process_lock.intentar_adquirir_manual(
-        _ruta_candado_copilot(settings), proposito="coordinador",
+        _ruta_candado_copilot(settings, worker_id), proposito="coordinador",
         timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
     )
     if candado is None:
-        _driver_lock.release()
+        st.driver_lock.release()
         return False
-    _candado_interproceso = candado
+    st.candado_interproceso = candado
 
-    with history_db.session(settings.META_DB_PATH) as conn:
-        item_reanudar = history_db.get_togroup_item_lista_para_reanudar(conn)
-        item_nuevo = None
-        if item_reanudar is None:
-            item_nuevo = history_db.get_togroup_item_esperando_copilot_mas_antiguo(
-                conn, prompt_version_autorizada=togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
-            )
+    trabajo: Optional[tuple] = None
+    with _claim_lock:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            item_reanudar = history_db.get_togroup_item_lista_para_reanudar(conn)
+            item_nuevo = None
+            if item_reanudar is None:
+                item_nuevo = history_db.get_togroup_item_esperando_copilot_mas_antiguo(
+                    conn, prompt_version_autorizada=togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
+                )
 
-    if item_reanudar is not None:
-        batch_id, codigo_ingresado = item_reanudar["batch_id"], item_reanudar["codigo_ingresado"]
-        with history_db.session(settings.META_DB_PATH) as conn:
-            auditorias = history_db.list_togroup_item_audits(conn, batch_id, codigo_ingresado)
-        ultima = auditorias[-1] if auditorias else None
-        if ultima is None or ultima["estado"] != "RESPONDIDA" or not item_reanudar["copilot_chat_url"]:
-            # Estado inconsistente -- no debería ocurrir nunca; no se
-            # procesa a ciegas ni se inventa qué enviar.
-            _liberar_candado_interproceso()
-            _driver_lock.release()
-            return False
-        with history_db.session(settings.META_DB_PATH) as conn:
-            history_db.update_togroup_batch_item(
-                conn, batch_id, codigo_ingresado, estado="PROCESANDO_COPILOT",
-                copilot_error=None, actualizado_at=_now(),
-            )
-        _en_curso.update(batch_id=batch_id, codigo_ingresado=codigo_ingresado)
+        if item_reanudar is not None:
+            batch_id, codigo_ingresado = item_reanudar["batch_id"], item_reanudar["codigo_ingresado"]
+            with history_db.session(settings.META_DB_PATH) as conn:
+                auditorias = history_db.list_togroup_item_audits(conn, batch_id, codigo_ingresado)
+            ultima = auditorias[-1] if auditorias else None
+            if ultima is None or ultima["estado"] != "RESPONDIDA" or not item_reanudar["copilot_chat_url"]:
+                # Estado inconsistente -- no debería ocurrir nunca; no se
+                # procesa a ciegas ni se inventa qué enviar.
+                trabajo = None
+            else:
+                with history_db.session(settings.META_DB_PATH) as conn:
+                    history_db.update_togroup_batch_item(
+                        conn, batch_id, codigo_ingresado, estado="PROCESANDO_COPILOT",
+                        copilot_error=None, actualizado_at=_now(),
+                    )
+                st.en_curso.update(batch_id=batch_id, codigo_ingresado=codigo_ingresado)
+                trabajo = (
+                    "reanudar", batch_id, codigo_ingresado, item_reanudar["modelo_resuelto"],
+                    item_reanudar["copilot_chat_url"], ultima["id"], ultima["respuesta"] or "",
+                )
+        elif item_nuevo is not None:
+            batch_id, codigo_ingresado = item_nuevo["batch_id"], item_nuevo["codigo_ingresado"]
+            try:
+                # Red de seguridad: la consulta ya filtra intentos/token, pero el
+                # coordinador nunca debe depender de un solo punto de control
+                # para el único fallo que no tiene vuelta atrás.
+                verificar_apto_para_envio(item_nuevo)
+            except TogroupCopilotEnvioDuplicadoError:
+                trabajo = None
+            else:
+                intentos_previos = int(item_nuevo["copilot_intentos"] or 0)
+                with history_db.session(settings.META_DB_PATH) as conn:
+                    history_db.update_togroup_batch_item(
+                        conn, batch_id, codigo_ingresado, estado="ENVIANDO_COPILOT",
+                        copilot_error=None, actualizado_at=_now(),
+                    )
+                st.en_curso.update(batch_id=batch_id, codigo_ingresado=codigo_ingresado)
+                trabajo = ("nuevo", batch_id, codigo_ingresado, intentos_previos)
+
+    if trabajo is None:
+        _liberar_candado_interproceso(worker_id)
+        st.driver_lock.release()
+        return False
+
+    if trabajo[0] == "reanudar":
+        _, batch_id, codigo_ingresado, modelo, chat_url, audit_id, respuesta = trabajo
         _conducir_reanudacion_auditoria(
-            settings, batch_id, codigo_ingresado, item_reanudar["modelo_resuelto"],
-            item_reanudar["copilot_chat_url"], ultima["id"], ultima["respuesta"] or "",
+            settings, batch_id, codigo_ingresado, modelo, chat_url, audit_id, respuesta, worker_id,
         )
-        return True
-
-    if item_nuevo is not None:
-        batch_id, codigo_ingresado = item_nuevo["batch_id"], item_nuevo["codigo_ingresado"]
-        try:
-            # Red de seguridad: la consulta ya filtra intentos/token, pero el
-            # coordinador nunca debe depender de un solo punto de control
-            # para el único fallo que no tiene vuelta atrás.
-            verificar_apto_para_envio(item_nuevo)
-        except TogroupCopilotEnvioDuplicadoError:
-            _liberar_candado_interproceso()
-            _driver_lock.release()
-            return False
-        intentos_previos = int(item_nuevo["copilot_intentos"] or 0)
-        with history_db.session(settings.META_DB_PATH) as conn:
-            history_db.update_togroup_batch_item(
-                conn, batch_id, codigo_ingresado, estado="ENVIANDO_COPILOT",
-                copilot_error=None, actualizado_at=_now(),
-            )
-        _en_curso.update(batch_id=batch_id, codigo_ingresado=codigo_ingresado)
-        _procesar_envio_inicial(settings, batch_id, codigo_ingresado, intentos_previos)
-        return True
-
-    _liberar_candado_interproceso()
-    _driver_lock.release()
-    return False
+    else:
+        _, batch_id, codigo_ingresado, intentos_previos = trabajo
+        _procesar_envio_inicial(settings, batch_id, codigo_ingresado, intentos_previos, worker_id)
+    return True
 
 
 def cola_pendiente(settings: Settings) -> dict[str, int]:

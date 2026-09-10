@@ -9,6 +9,8 @@ from typing import Optional
 
 from pydantic import BaseModel, Field
 
+from app.services.togroup_copilot_coordinator import MAX_WORKERS as _COPILOT_MAX_WORKERS
+
 #: Estados de un lote. Los de Copilot (`ESPERANDO_COPILOT` en adelante) no se
 #: alcanzan todavía en esta fase (sin Selenium de Copilot integrado): un lote
 #: que terminó de scrapear queda en `ESPERANDO_COPILOT` sin avanzar más.
@@ -53,9 +55,12 @@ class CrearLoteRequest(BaseModel):
     #: Solo para modo "packing" -- ej. "P2026" y 55.
     packing_prefix: Optional[str] = Field(default=None, max_length=20)
     packing_numero: Optional[int] = Field(default=None, ge=0)
-    #: Fijo en 1 en esta fase: el paralelismo de Copilot no existe todavía
-    #: (ver auditoría de alcance del corte 1.1) -- la interfaz no debe poder
-    #: pedir más de un worker.
+    #: Fijo en 1: el paralelismo de Copilot que existe hoy (ver
+    #: `togroup_copilot_coordinator.iniciar(n_workers=...)`) es un pool
+    #: GLOBAL de workers que procesa la cola cross-batch, no una asignación
+    #: por lote -- este campo queda como metadato fijo hasta que (si alguna
+    #: vez hace falta) se diseñe una asignación de workers por lote, que es
+    #: un cambio de arquitectura de la cola, no de este endpoint.
     workers_copilot: int = Field(default=1, ge=1, le=1)
 
 
@@ -342,6 +347,13 @@ class TogroupReutilizarFuentesRequest(BaseModel):
 
 class TogroupEncolarRequest(BaseModel):
     codigos_ingresados: list[str] = Field(min_length=1, max_length=200)
+
+
+class CopilotCoordinadorIniciarRequest(BaseModel):
+    #: Techo real: `togroup_copilot_coordinator.MAX_WORKERS` (reusado acá,
+    #: nunca duplicado a mano). Arranque siempre explícito -- este endpoint
+    #: nunca se llama solo.
+    n_workers: int = Field(default=1, ge=1, le=_COPILOT_MAX_WORKERS)
 
 
 class TogroupEncolarResultadoItem(BaseModel):

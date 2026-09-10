@@ -176,22 +176,23 @@ class FakeCopilotDriver:
         self.cerrado = True
 
 
+def _reset_bridge_workers() -> None:
+    """Los `_WorkerState` (fase de paralelización) son estado de PROCESO real
+    (así es como el bridge garantiza un solo navegador a la vez POR WORKER)
+    -- se resetean entre pruebas para que no se contaminen entre sí, para
+    TODOS los workers (no solo el 0, algunas pruebas de coordinador usan
+    varios)."""
+    for st in bridge._workers.values():
+        if st.driver_lock.locked():
+            st.driver_lock.release()
+    bridge._workers.clear()
+
+
 @pytest.fixture(autouse=True)
 def _reset_bridge_globals():
-    """Los globales de módulo (`_driver`, `_driver_lock`, ...) son estado de
-    PROCESO real (así es como el bridge garantiza un solo navegador a la vez)
-    -- se resetean entre pruebas para que no se contaminen entre sí."""
-    bridge._driver = None
-    bridge._ultimo_error = None
-    bridge._en_curso.clear()
-    if bridge._driver_lock.locked():
-        bridge._driver_lock.release()
+    _reset_bridge_workers()
     yield
-    bridge._driver = None
-    bridge._ultimo_error = None
-    bridge._en_curso.clear()
-    if bridge._driver_lock.locked():
-        bridge._driver_lock.release()
+    _reset_bridge_workers()
 
 
 def _settings(tmp_path: Path, **overrides) -> Settings:
@@ -253,9 +254,9 @@ def _esperar_hilo(timeout: float = 3.0) -> None:
     `Thread.join()` porque el bridge no expone el hilo, a propósito (el
     llamador real es un endpoint HTTP, no una prueba)."""
     fin = time.monotonic() + timeout
-    while bridge._driver_lock.locked() and time.monotonic() < fin:
+    while bridge._estado(0).driver_lock.locked() and time.monotonic() < fin:
         time.sleep(0.01)
-    assert not bridge._driver_lock.locked(), "el hilo de fondo no terminó a tiempo"
+    assert not bridge._estado(0).driver_lock.locked(), "el hilo de fondo no terminó a tiempo"
 
 
 FICHA_VALIDA = (
@@ -309,8 +310,8 @@ def test_cerrar_perfil_no_modifica_items_ni_la_cola(tmp_path, monkeypatch):
 
     item_despues = _item(settings, "b1", "TAC0501")
     assert dict(item_despues) == dict(item_antes)
-    assert bridge._driver is None
-    assert not bridge._driver_lock.locked()
+    assert bridge._estado(0).driver is None
+    assert not bridge._estado(0).driver_lock.locked()
 
 
 def test_sesion_no_iniciada_revierte_a_esperando_copilot(tmp_path, monkeypatch):
@@ -348,12 +349,12 @@ def test_candado_de_un_solo_navegador(tmp_path, monkeypatch):
     # El primer driver nunca "termina" (esperar_respuesta bloquea de verdad)
     # -- se simula reteniendo el lock manualmente en vez de bloquear un hilo.
     monkeypatch.setattr(bridge, "_crear_driver", lambda s: FakeCopilotDriver(respuestas=[FICHA_VALIDA]))
-    assert bridge._driver_lock.acquire(blocking=False)
+    assert bridge._estado(0).driver_lock.acquire(blocking=False)
     try:
         with pytest.raises(TogroupCopilotOcupadoError):
             bridge.iniciar_envio(settings, "b1", "PMST02B")
     finally:
-        bridge._driver_lock.release()
+        bridge._estado(0).driver_lock.release()
 
 
 # --------------------------------------------------------------------------
@@ -527,7 +528,7 @@ def test_audit_answer_no_toca_selenium_ni_el_lock_dentro_del_request(tmp_path, m
     bridge.enviar_respuesta_auditoria(settings, "b1", "TAC0501", "TAC0501", "220V")
 
     assert fake.secuencia == []  # nada de Selenium se llamó todavía
-    assert not bridge._driver_lock.locked()
+    assert not bridge._estado(0).driver_lock.locked()
     item = _item(settings, "b1", "TAC0501")
     assert item["estado"] == "LISTA_PARA_REANUDAR"
     assert item["copilot_queue_enabled"] == 1
@@ -750,7 +751,7 @@ def test_estado_bridge_reporta_candado_interproceso_tomado(tmp_path, monkeypatch
     )
     candado_falso = object.__new__(copilot_process_lock.CandadoAbierto)
     candado_falso.info = info
-    monkeypatch.setattr(bridge, "_candado_interproceso", candado_falso)
+    monkeypatch.setattr(bridge._estado(0), "candado_interproceso", candado_falso)
     estado = bridge.estado_bridge(settings)
     assert estado["candado_interproceso_ocupado"] is True
     assert estado["candado_interproceso_proposito"] == "coordinador"
@@ -1094,7 +1095,7 @@ def test_iniciar_envio_con_candado_interproceso_ocupado_no_modifica_el_item(tmp_
     assert item["estado"] == "ESPERANDO_COPILOT"  # nunca se reservó
     assert item["copilot_intentos"] == 0  # ítem 9: no se incrementó
     assert item["copilot_execution_token"] is None  # ítem 8: no se generó
-    assert not bridge._driver_lock.locked()  # también se liberó el lock en-proceso
+    assert not bridge._estado(0).driver_lock.locked()  # también se liberó el lock en-proceso
 
 
 def test_procesar_siguiente_de_cola_con_candado_ocupado_no_toca_nada(tmp_path, monkeypatch):
@@ -1118,7 +1119,7 @@ def test_procesar_siguiente_de_cola_con_candado_ocupado_no_toca_nada(tmp_path, m
     assert item["estado"] == "ESPERANDO_COPILOT"
     assert item["copilot_intentos"] == 0
     assert item["copilot_execution_token"] is None
-    assert not bridge._driver_lock.locked()
+    assert not bridge._estado(0).driver_lock.locked()
 
 
 def test_reanudacion_de_auditoria_con_candado_ocupado_no_modifica_el_item(tmp_path, monkeypatch):
@@ -1140,7 +1141,7 @@ def test_reanudacion_de_auditoria_con_candado_ocupado_no_modifica_el_item(tmp_pa
     assert fake.secuencia == []  # nunca se tocó Selenium
     item = _item(settings, "b1", "TAC0501")
     assert item["estado"] == "LISTA_PARA_REANUDAR"  # no cambió
-    assert not bridge._driver_lock.locked()
+    assert not bridge._estado(0).driver_lock.locked()
 
 
 def test_procesar_siguiente_de_cola_continua_normal_tras_liberar_el_candado(tmp_path, monkeypatch):
@@ -1277,7 +1278,7 @@ def test_thread_start_fallido_libera_ambos_candados_y_revierte_el_item(tmp_path,
     item = _item(settings, "b1", "TAC0501")
     assert item["estado"] == "ESPERANDO_COPILOT"  # ítem 10: nunca quedó en ENVIANDO_COPILOT
     assert item["copilot_error"]
-    assert not bridge._driver_lock.locked()  # ítem 9: ambos candados liberados
+    assert not bridge._estado(0).driver_lock.locked()  # ítem 9: ambos candados liberados
     lock_path = copilot_process_lock.ruta_lock(settings.LOCK_DIR)
     with copilot_process_lock.adquirir(lock_path, proposito="verificacion", timeout_seconds=1.0):
         pass  # si el candado interproceso hubiera quedado tomado, esto colgaría hasta el timeout
@@ -1302,7 +1303,7 @@ def test_excepcion_al_escribir_estado_antes_del_hilo_libera_ambos_candados(tmp_p
     with pytest.raises(RuntimeError, match="fallo simulado de escritura"):
         bridge.iniciar_envio(settings, "b1", "TAC0501")
 
-    assert not bridge._driver_lock.locked()
+    assert not bridge._estado(0).driver_lock.locked()
     lock_path = copilot_process_lock.ruta_lock(settings.LOCK_DIR)
     with copilot_process_lock.adquirir(lock_path, proposito="verificacion", timeout_seconds=1.0):
         pass

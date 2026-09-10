@@ -176,6 +176,19 @@ def ruta_lock(lock_dir: Path) -> Path:
     return lock_dir / NOMBRE_ARCHIVO_LOCK
 
 
+def ruta_lock_worker(lock_dir: Path, worker_id: int) -> Path:
+    """Fase de paralelización: cada worker (perfil de Chrome distinto, misma
+    cuenta de Copilot) necesita su PROPIO archivo de lock -- son sesiones de
+    navegador independientes, nunca deben competir por el mismo candado.
+    `worker_id=0` devuelve exactamente `ruta_lock()` (mismo nombre de
+    archivo de siempre) -- ningún deploy de un solo worker, ni el script de
+    diagnóstico manual (que sigue usando `ruta_lock` directo, sin
+    `worker_id`), ve un cambio de comportamiento."""
+    if worker_id == 0:
+        return ruta_lock(lock_dir)
+    return lock_dir / f"copilot_process_w{worker_id}.lock"
+
+
 def intentar_adquirir_manual(
     lock_path: Path, *, proposito: str, timeout_seconds: float = 2.0, intervalo_seconds: float = 0.1,
 ) -> Optional[CandadoAbierto]:

@@ -283,7 +283,7 @@ describe('TogroupPipelinePage', () => {
         configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
         ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
         estado_item_activo: null, ultimo_error: null,
-        coordinador_habilitado: false, coordinador_corriendo: false,
+        worker_id: 0, coordinador_habilitado: false, coordinador_corriendo: false, coordinador_n_workers: 0,
         cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
         cola_prompt_version_autorizada: 'v2',
         candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
@@ -329,7 +329,7 @@ describe('TogroupPipelinePage', () => {
         configurado: true, navegador_abierto: true, sesion_aparentemente_iniciada: null,
         ejecucion_activa: true, batch_id_activo: 'abc', modelo_activo: 'PMST02B',
         estado_item_activo: 'PROCESANDO_COPILOT', ultimo_error: null,
-        coordinador_habilitado: false, coordinador_corriendo: false,
+        worker_id: 0, coordinador_habilitado: false, coordinador_corriendo: false, coordinador_n_workers: 0,
         cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
         cola_prompt_version_autorizada: 'v2',
         candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
@@ -535,7 +535,7 @@ describe('TogroupPipelinePage', () => {
         configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
         ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
         estado_item_activo: null, ultimo_error: null,
-        coordinador_habilitado: false, coordinador_corriendo: false,
+        worker_id: 0, coordinador_habilitado: false, coordinador_corriendo: false, coordinador_n_workers: 0,
         cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
         cola_prompt_version_autorizada: 'v2',
         candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
@@ -622,7 +622,7 @@ describe('TogroupPipelinePage', () => {
         configurado: false, navegador_abierto: false, sesion_aparentemente_iniciada: null,
         ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
         estado_item_activo: null, ultimo_error: null,
-        coordinador_habilitado: false, coordinador_corriendo: false,
+        worker_id: 0, coordinador_habilitado: false, coordinador_corriendo: false, coordinador_n_workers: 0,
         cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
         cola_prompt_version_autorizada: 'custom',
         candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
@@ -693,11 +693,12 @@ describe('TogroupPipelinePage', () => {
         configurado: true, navegador_abierto: true, sesion_aparentemente_iniciada: null,
         ejecucion_activa: true, batch_id_activo: 'abc', modelo_activo: 'TAC0501',
         estado_item_activo: 'PROCESANDO_COPILOT', ultimo_error: null,
-        coordinador_habilitado: true, coordinador_corriendo: true,
+        worker_id: 0, coordinador_habilitado: true, coordinador_corriendo: true, coordinador_n_workers: 1,
         cola_lista_para_reanudar: 0, cola_esperando_copilot: 1,
         cola_prompt_version_autorizada: 'custom',
         candado_interproceso_ocupado: true, candado_interproceso_proposito: 'coordinador',
       })
+      vi.mocked(api.copilotEstadoWorkers).mockResolvedValue({ workers: [] })
       vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [] })
 
       renderPage()
@@ -713,7 +714,7 @@ describe('TogroupPipelinePage', () => {
         configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
         ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
         estado_item_activo: null, ultimo_error: null,
-        coordinador_habilitado: false, coordinador_corriendo: false,
+        worker_id: 0, coordinador_habilitado: false, coordinador_corriendo: false, coordinador_n_workers: 0,
         cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
         cola_prompt_version_autorizada: 'custom',
         candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
@@ -733,6 +734,45 @@ describe('TogroupPipelinePage', () => {
       expect(api.copilotAbrirPerfil).not.toHaveBeenCalled()
       expect(api.copilotCerrarPerfil).not.toHaveBeenCalled()
     })
+
+    // Paralelización: selector 1-5 workers + advertencia progresiva + arranque
+    // siempre explícito (nunca dispara solo, exige confirmación).
+    it('subir el selector de workers escala la advertencia y arrancar exige confirmar', async () => {
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
+        estado_item_activo: null, ultimo_error: null,
+        worker_id: 0, coordinador_habilitado: false, coordinador_corriendo: false, coordinador_n_workers: 0,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
+        cola_prompt_version_autorizada: 'custom',
+        candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
+      })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [] })
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+      renderPage()
+      const user = userEvent.setup()
+      const selector = await screen.findByLabelText('Cantidad de workers')
+
+      // Un solo worker: sin advertencia.
+      expect(screen.queryByText(/Cada worker abre su propio Chrome/)).not.toBeInTheDocument()
+
+      await user.selectOptions(selector, '2')
+      expect(await screen.findByText(/Cada worker abre su propio Chrome/)).toBeInTheDocument()
+      expect(screen.queryByText(/No recomendado salvo/)).not.toBeInTheDocument()
+
+      await user.selectOptions(selector, '5')
+      expect(await screen.findByText(/No recomendado salvo/)).toBeInTheDocument()
+
+      await user.click(screen.getByRole('button', { name: 'Iniciar 5 worker(s)' }))
+      expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('No recomendado salvo'))
+      // El usuario canceló el confirm -- nunca se llama al backend.
+      expect(api.copilotCoordinadorIniciar).not.toHaveBeenCalled()
+
+      confirmSpy.mockReturnValue(true)
+      await user.click(screen.getByRole('button', { name: 'Iniciar 5 worker(s)' }))
+      expect(api.copilotCoordinadorIniciar).toHaveBeenCalledWith(5)
+    })
   })
 
   // Fase 2026-09-07: ruta configurable del Excel de packings.
@@ -746,7 +786,7 @@ describe('TogroupPipelinePage', () => {
         configurado: false, navegador_abierto: false, sesion_aparentemente_iniciada: null,
         ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
         estado_item_activo: null, ultimo_error: null,
-        coordinador_habilitado: false, coordinador_corriendo: false,
+        worker_id: 0, coordinador_habilitado: false, coordinador_corriendo: false, coordinador_n_workers: 0,
         cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
         cola_prompt_version_autorizada: 'custom',
         candado_interproceso_ocupado: false, candado_interproceso_proposito: null,

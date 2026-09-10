@@ -326,6 +326,13 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # una consulta idempotente -- por eso son POST y no GET.
         "/api/admin/copilot/profile/open",
         "/api/admin/copilot/profile/close",
+        # Paralelización del bridge (N workers/perfiles, fase posterior a 2C):
+        # arranca/para los hilos del coordinador -- efecto real de servidor
+        # (arranca/mata hilos daemon, cada uno puede terminar abriendo su
+        # propio Chrome), nunca una consulta idempotente. Paso siempre
+        # explícito del usuario -- nunca se llama solo al levantar el backend.
+        "/api/admin/copilot/coordinator/start",
+        "/api/admin/copilot/coordinator/stop",
         # Reprocesamiento manual de una respuesta ya guardada (fase 2B.1).
         # Ninguno de los dos abre Copilot ni envía nada. `-preview` es de
         # solo lectura (no persiste); se declara POST porque recalcula sobre
