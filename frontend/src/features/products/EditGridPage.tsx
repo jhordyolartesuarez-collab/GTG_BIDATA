@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
@@ -53,6 +53,27 @@ export function EditGridPage() {
     if (!resultadosOrigen) return []
     return resultadosOrigen.filter((r) => r.producto).map((r) => productToGridRow(r.producto!))
   }, [resultadosOrigen])
+
+  // `workspace.cambiosLocales` (Modelo -> campos) lo escriben ProductEditPage
+  // (borrador de ficha individual) y "Enviar a grilla" del pipeline TOGroup --
+  // hasta acá nunca se leía del lado de la grilla, así que esos cambios
+  // guardados no se veían nunca al llegar por `?origen=workspace`. Se aplica
+  // UNA sola vez por fila (mismo mecanismo real que `onEditField` de la ficha
+  // técnica: `gridRef.current.setCell`, nunca escribe el Excel) -- guardado
+  // real sigue siendo el botón propio de la grilla.
+  const cambiosPrecargadosRef = useRef(false)
+  useEffect(() => {
+    if (!desdeWorkspace || cambiosPrecargadosRef.current) return
+    if (rows.length === 0 || !metadataQuery.data) return
+    cambiosPrecargadosRef.current = true
+    for (const row of rows) {
+      const cambios = row.modelo ? workspace.cambiosLocales[row.modelo] : undefined
+      if (!cambios) continue
+      for (const [logical, value] of Object.entries(cambios)) {
+        gridRef.current?.setCell(row.rowId, logical, value)
+      }
+    }
+  }, [desdeWorkspace, rows, metadataQuery.data, workspace.cambiosLocales])
 
   const previewMutation = useMutation({
     mutationFn: () =>
