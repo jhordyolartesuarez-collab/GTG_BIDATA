@@ -1,0 +1,135 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as api from '../../api/togroupPipeline'
+import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import type { TogroupBatchItem } from '../../types/api'
+
+const QUERY_KEY_PLANTILLA_PERSONALIZADA = ['togroup-plantilla-personalizada']
+
+/** Fase 2026-09-03: edición de la plantilla de prompt desde la interfaz
+ * (version="custom"). GENERAL -- una sola fila en la base auxiliar, no una
+ * copia por item: se edita acá UNA vez y "Preparar" (por item, o en bloque
+ * para todo un lote) la reusa. Nunca sobrescribe TEMPLATE_V1/V2/V3. */
+export function PlantillaPersonalizadaCard({
+  batchId, items,
+}: {
+  batchId: string | null
+  items: TogroupBatchItem[]
+}) {
+  const queryClient = useQueryClient()
+  const plantillaQuery = useQuery({
+    queryKey: QUERY_KEY_PLANTILLA_PERSONALIZADA,
+    queryFn: ({ signal }) => api.plantillaPersonalizada(signal),
+  })
+  const [texto, setTexto] = useState<string | null>(null)
+  const valor = texto ?? plantillaQuery.data?.texto ?? ''
+  const hayCambiosSinGuardar = texto !== null && texto !== (plantillaQuery.data?.texto ?? '')
+
+  const guardar = useMutation({
+    mutationFn: () => api.guardarPlantillaPersonalizada(valor),
+    onSuccess: (data) => {
+      queryClient.setQueryData(QUERY_KEY_PLANTILLA_PERSONALIZADA, data)
+      setTexto(null)
+    },
+  })
+
+  //: Mismo criterio que habilita "Enviar a Copilot" por item, sin exigir la
+  //: versión autorizada -- acá el objetivo es PREPARAR (recalcular fuentes y
+  //: fijar la plantilla), nunca enviar nada.
+  const elegibles = items.filter(
+    (it) => it.estado === 'ESPERANDO_COPILOT' && it.prompt_preparado && !it.copilot_envio_registrado,
+  )
+  const prepararLote = useMutation({
+    mutationFn: async () => {
+      await api.guardarPlantillaPersonalizada(valor)
+      const resultados = await Promise.allSettled(
+        elegibles.map((it) => api.prepararItemConVersion(batchId as string, it.codigo_ingresado, 'custom')),
+      )
+      return { total: elegibles.length, fallidos: resultados.filter((r) => r.status === 'rejected').length }
+    },
+    onSuccess: () => {
+      setTexto(null)
+      queryClient.invalidateQueries({ queryKey: QUERY_KEY_PLANTILLA_PERSONALIZADA })
+      if (batchId) queryClient.invalidateQueries({ queryKey: ['togroup-pipeline-batch', batchId] })
+    },
+  })
+
+  return (
+    <section className="card-surface space-y-2 text-sm">
+      <h2 className="font-semibold">Plantilla de prompt personalizada</h2>
+      <p className="text-[var(--color-text-muted)]">
+        Plantilla general (version=&quot;custom&quot;), aparte de v1/v2/v3 -- editarla acá la cambia para
+        TODOS los items, no solo el que estés viendo. Aplicala preparando un item puntual (&quot;Ver
+        prompt&quot;) o en bloque con el botón de abajo. Nunca envía nada a Copilot -- eso sigue
+        exigiendo la plantilla que autorice la cola.
+      </p>
+      {plantillaQuery.isLoading && <LoadingBlock label="Cargando plantilla…" />}
+      {plantillaQuery.isError && <ErrorBanner error={plantillaQuery.error} />}
+      {plantillaQuery.data && (
+        <>
+          <p className="text-xs text-[var(--color-text-muted)]">
+            {plantillaQuery.data.personalizada
+              ? `Editada por ${plantillaQuery.data.actualizado_por} · ${plantillaQuery.data.actualizado_at}`
+              : 'Todavía sin editar -- arranca de la plantilla v3.'}
+            {' '}Debe conservar los marcadores <code>&quot;modelo&quot;</code>, <code>&quot;descripcion&quot;</code>,{' '}
+            <code>&quot;especificaciones&quot;</code>, <code>&quot;manual_estado&quot;</code> e{' '}
+            <code>&quot;imagen_estado&quot;</code>.
+          </p>
+          <textarea
+            aria-label="Plantilla de prompt personalizada"
+            className="h-64 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono text-xs"
+            value={valor}
+            onChange={(e) => setTexto(e.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              className="rounded-md border border-[var(--color-border)] px-3 py-1 disabled:opacity-50"
+              disabled={guardar.isPending || !hayCambiosSinGuardar || valor.trim().length === 0}
+              onClick={() => guardar.mutate()}
+            >
+              {guardar.isPending ? 'Guardando…' : 'Guardar plantilla'}
+            </button>
+            {plantillaQuery.data.personalizada && hayCambiosSinGuardar && (
+              <button
+                type="button"
+                className="rounded-md border border-[var(--color-border)] px-3 py-1 disabled:opacity-50"
+                onClick={() => setTexto(null)}
+              >
+                Restaurar cambios no guardados
+              </button>
+            )}
+            <span className="text-xs text-[var(--color-text-muted)]">
+              {guardar.isError
+                ? 'Error al guardar'
+                : hayCambiosSinGuardar
+                  ? 'Cambios sin guardar'
+                  : 'Guardado'}
+            </span>
+            {batchId && (
+              <button
+                type="button"
+                className="rounded-md border border-[var(--color-border)] px-3 py-1 disabled:opacity-50"
+                disabled={elegibles.length === 0 || prepararLote.isPending}
+                title="Guarda la plantilla y recalcula las fuentes de cada item elegible del lote cargado. No envía nada a Copilot; solo toca items que todavía no salieron a Copilot."
+                onClick={() => prepararLote.mutate()}
+              >
+                {prepararLote.isPending
+                  ? 'Preparando…'
+                  : `Guardar y preparar los ${elegibles.length} item(s) elegibles de este lote`}
+              </button>
+            )}
+          </div>
+          {guardar.isError && <ErrorBanner error={guardar.error} />}
+          {prepararLote.isError && <ErrorBanner error={prepararLote.error} />}
+          {prepararLote.isSuccess && prepararLote.data && (
+            <p className="text-xs text-[var(--color-success)]">
+              {prepararLote.data.total - prepararLote.data.fallidos} de {prepararLote.data.total} item(s)
+              preparados ✓{prepararLote.data.fallidos > 0 && ` (${prepararLote.data.fallidos} fallaron)`}
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

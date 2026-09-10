@@ -1,0 +1,198 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as api from '../../api/togroupPipeline'
+import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { advertenciaWorkers } from './togroupPipelineShared'
+
+export function CopilotCard() {
+  const queryClient = useQueryClient()
+  const estadoQuery = useQuery({
+    queryKey: ['copilot-status'],
+    queryFn: ({ signal }) => api.copilotEstado(signal),
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
+  })
+  const invalidar = () => {
+    queryClient.invalidateQueries({ queryKey: ['copilot-status'] })
+    queryClient.invalidateQueries({ queryKey: ['copilot-status-workers'] })
+  }
+  const abrir = useMutation({ mutationFn: () => api.copilotAbrirPerfil(), onSuccess: invalidar })
+  const cerrar = useMutation({ mutationFn: () => api.copilotCerrarPerfil(), onSuccess: invalidar })
+  const estado = estadoQuery.data
+
+  const [nWorkers, setNWorkers] = useState(1)
+  const workersQuery = useQuery({
+    queryKey: ['copilot-status-workers'],
+    queryFn: ({ signal }) => api.copilotEstadoWorkers(signal),
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
+    enabled: Boolean(estado?.coordinador_corriendo),
+  })
+  const iniciarCoordinador = useMutation({
+    mutationFn: () => api.copilotCoordinadorIniciar(nWorkers), onSuccess: invalidar,
+  })
+  const detenerCoordinador = useMutation({
+    mutationFn: () => api.copilotCoordinadorDetener(), onSuccess: invalidar,
+  })
+  const abrirWorker = useMutation({
+    mutationFn: (workerId: number) => api.copilotAbrirPerfil(workerId), onSuccess: invalidar,
+  })
+  const advertencia = advertenciaWorkers(nWorkers)
+
+  return (
+    <section className="card-surface space-y-2 text-sm">
+      <h2 className="font-semibold">Copilot</h2>
+      {estadoQuery.isLoading && <LoadingBlock label="Consultando estado de Copilot…" />}
+      {estadoQuery.isError && <ErrorBanner error={estadoQuery.error} />}
+      {estado && (
+        <ul className="space-y-1 text-[var(--color-text-muted)]">
+          <li>{estado.configurado ? '✅' : '⚠️'} Perfil {estado.configurado ? 'configurado' : 'sin configurar (COPILOT_CHROME_PROFILE_DIR)'}</li>
+          <li>{estado.navegador_abierto ? '✅' : '⬜'} Navegador {estado.navegador_abierto ? 'abierto' : 'cerrado'}</li>
+          {estado.navegador_abierto && (
+            <li>
+              {estado.sesion_aparentemente_iniciada ? '✅' : '⚠️'} Sesión{' '}
+              {estado.sesion_aparentemente_iniciada === null
+                ? 'desconocida (hay una ejecución en curso)'
+                : estado.sesion_aparentemente_iniciada ? 'iniciada' : 'no iniciada'}
+            </li>
+          )}
+          <li>
+            {estado.ejecucion_activa ? '🔄' : '⬜'}{' '}
+            {estado.ejecucion_activa
+              ? `Procesando ${estado.modelo_activo ?? ''} (${estado.estado_item_activo})`
+              : 'Sin ejecución activa'}
+          </li>
+          {estado.ultimo_error && (
+            <li className="text-[var(--color-danger)]">Último error: {estado.ultimo_error}</li>
+          )}
+          <li>
+            {estado.coordinador_habilitado ? '🔄' : '⏸️'}{' '}
+            Coordinador de cola {estado.coordinador_habilitado ? 'habilitado' : 'apagado (fase 2B.1)'}
+            {estado.coordinador_habilitado && ` · ${estado.coordinador_corriendo ? 'corriendo' : 'detenido'}`}
+          </li>
+          <li>
+            En cola: {estado.cola_lista_para_reanudar} auditoría(s) respondida(s) · {estado.cola_esperando_copilot} esperando Copilot
+            {estado.cola_prompt_version_autorizada &&
+              ` · solo plantilla ${estado.cola_prompt_version_autorizada}`}
+          </li>
+          <li>
+            {estado.candado_interproceso_ocupado ? '🔒' : '🔓'}{' '}
+            Candado interproceso {estado.candado_interproceso_ocupado
+              ? `ocupado (${estado.candado_interproceso_proposito ?? 'motivo desconocido'})`
+              : 'libre'}
+          </li>
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs disabled:opacity-50"
+          disabled={!estado?.configurado || estado?.navegador_abierto || abrir.isPending}
+          onClick={() => abrir.mutate()}
+        >
+          {abrir.isPending ? 'Abriendo…' : 'Abrir perfil para iniciar sesión'}
+        </button>
+        {estado?.navegador_abierto && (
+          <button
+            type="button"
+            className="rounded-md border border-[var(--color-danger)] px-3 py-1.5 text-xs text-[var(--color-danger)] disabled:opacity-50"
+            disabled={estado.ejecucion_activa || cerrar.isPending}
+            onClick={() => cerrar.mutate()}
+          >
+            {cerrar.isPending ? 'Cerrando…' : 'Cerrar navegador'}
+          </button>
+        )}
+        <button
+          type="button"
+          className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs disabled:opacity-50"
+          disabled={estadoQuery.isFetching}
+          onClick={() => estadoQuery.refetch()}
+        >
+          {estadoQuery.isFetching ? 'Actualizando…' : 'Actualizar estado'}
+        </button>
+        {estadoQuery.dataUpdatedAt > 0 && (
+          <span className="text-xs text-[var(--color-text-muted)]">
+            Última actualización: {new Date(estadoQuery.dataUpdatedAt).toLocaleTimeString('es')}
+          </span>
+        )}
+      </div>
+      {abrir.isError && <ErrorBanner error={abrir.error} />}
+      {cerrar.isError && <ErrorBanner error={cerrar.error} />}
+
+      <div className="border-t border-[var(--color-border)] pt-2 space-y-2">
+        <h3 className="font-medium text-xs uppercase tracking-wide text-[var(--color-text-muted)]">
+          Workers (paralelización)
+        </h3>
+        <p className="text-xs text-[var(--color-text-muted)]">
+          Cada worker es un perfil de Chrome DISTINTO logueado con la MISMA cuenta de Copilot -- nunca arranca
+          solo, exige este paso explícito.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-xs" htmlFor="copilot-n-workers">Cantidad de workers</label>
+          <select
+            id="copilot-n-workers"
+            className="rounded-md border border-[var(--color-border)] bg-transparent px-2 py-1 text-xs"
+            value={nWorkers}
+            disabled={estado?.coordinador_corriendo}
+            onChange={(e) => setNWorkers(Number(e.target.value))}
+          >
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>{n}</option>
+            ))}
+          </select>
+          {!estado?.coordinador_corriendo ? (
+            <button
+              type="button"
+              className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs disabled:opacity-50"
+              disabled={iniciarCoordinador.isPending}
+              onClick={() => {
+                const mensaje = `¿Iniciar el coordinador con ${nWorkers} worker(s)?` +
+                  (advertencia ? `\n\n${advertencia}` : '')
+                if (window.confirm(mensaje)) iniciarCoordinador.mutate()
+              }}
+            >
+              {iniciarCoordinador.isPending ? 'Iniciando…' : `Iniciar ${nWorkers} worker(s)`}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="rounded-md border border-[var(--color-danger)] px-3 py-1.5 text-xs text-[var(--color-danger)] disabled:opacity-50"
+              disabled={detenerCoordinador.isPending}
+              onClick={() => detenerCoordinador.mutate()}
+            >
+              {detenerCoordinador.isPending ? 'Deteniendo…' : `Detener (${estado.coordinador_n_workers} activo(s))`}
+            </button>
+          )}
+        </div>
+        {advertencia && !estado?.coordinador_corriendo && (
+          <p className="text-xs text-[var(--color-warning)]">{advertencia}</p>
+        )}
+        {iniciarCoordinador.isError && <ErrorBanner error={iniciarCoordinador.error} />}
+        {detenerCoordinador.isError && <ErrorBanner error={detenerCoordinador.error} />}
+        {estado?.coordinador_corriendo && workersQuery.data && (
+          <ul className="grid gap-1 sm:grid-cols-2">
+            {workersQuery.data.workers.map((w) => (
+              <li key={w.worker_id} className="rounded-md border border-[var(--color-border)] p-1.5 text-xs">
+                <span className="font-medium">Worker {w.worker_id}</span>
+                {' -- '}
+                {w.navegador_abierto ? '✅ perfil abierto' : '⬜ perfil cerrado'}
+                {' · '}
+                {w.ejecucion_activa ? `🔄 ${w.estado_item_activo ?? 'activo'}` : 'inactivo'}
+                {!w.navegador_abierto && (
+                  <button
+                    type="button"
+                    className="ml-2 underline disabled:opacity-50"
+                    disabled={abrirWorker.isPending}
+                    onClick={() => abrirWorker.mutate(w.worker_id)}
+                  >
+                    abrir perfil
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  )
+}

@@ -473,7 +473,7 @@ describe('TogroupPipelinePage', () => {
       })
     })
 
-    it('un modelo no encontrado en BD_PRODUCTOS avisa y no se agrega a cambiosLocales', async () => {
+    it('un modelo no encontrado en BD_PRODUCTOS avisa inline con un link a alta desde ZK y no se agrega a cambiosLocales', async () => {
       vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
       vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_LISTO] })
       vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
@@ -484,7 +484,6 @@ describe('TogroupPipelinePage', () => {
           estado: 'NO_ENCONTRADO', tipo_coincidencia: null, producto: null, mensaje: null,
         }],
       })
-      const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {})
 
       renderPage()
       const user = userEvent.setup()
@@ -492,8 +491,8 @@ describe('TogroupPipelinePage', () => {
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
       await user.click(await screen.findByRole('button', { name: 'Enviar a grilla' }))
 
-      await waitFor(() => expect(alertSpy).toHaveBeenCalled())
-      expect(alertSpy.mock.calls[0][0]).toContain('TAC0501')
+      const link = await screen.findByRole('link', { name: /Alta desde ZK: TAC0501/ })
+      expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=TAC0501')
       expect(getSearchWorkspace().cambiosLocales['TAC0501']).toBeUndefined()
     })
 
