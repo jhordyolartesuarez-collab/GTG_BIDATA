@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildProductEditUrl, parseProductEditSearch } from './productRoutes'
+import { buildCreateFromZkUrl, buildProductEditUrl, parseProductEditSearch } from './productRoutes'
 
 describe('buildProductEditUrl', () => {
   it('codifica una barra en el Modelo', () => {
@@ -24,6 +24,26 @@ describe('buildProductEditUrl', () => {
 
   it('un modelo numérico simple produce una URL legible', () => {
     expect(buildProductEditUrl('241208')).toBe('/productos/editar?modelo=241208')
+  })
+})
+
+describe('buildCreateFromZkUrl', () => {
+  it('un solo modelo produce un único parámetro', () => {
+    expect(buildCreateFromZkUrl(['241208'])).toBe('/productos/nuevo-desde-zk?modelo=241208')
+  })
+
+  it('N modelos producen `modelo` repetido, en el mismo orden', () => {
+    expect(buildCreateFromZkUrl(['A', 'B', 'C'])).toBe(
+      '/productos/nuevo-desde-zk?modelo=A&modelo=B&modelo=C',
+    )
+  })
+
+  it('codifica una barra en un modelo del lote', () => {
+    expect(buildCreateFromZkUrl(['8100B-S/24'])).toBe('/productos/nuevo-desde-zk?modelo=8100B-S%2F24')
+  })
+
+  it('sin modelos, ningún parámetro', () => {
+    expect(buildCreateFromZkUrl([])).toBe('/productos/nuevo-desde-zk?')
   })
 })
 

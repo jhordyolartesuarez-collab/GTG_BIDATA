@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
-import { buildProductEditUrl } from '../../utils/productRoutes'
+import { buildCreateFromZkUrl, buildProductEditUrl } from '../../utils/productRoutes'
 import { useDebouncedValue } from '../../utils/useDebouncedValue'
 import { ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente } from '../../components/common/StatusBadge'
@@ -273,6 +273,12 @@ function BulkSearch() {
   const workspace = useSearchWorkspace()
   const seleccionados = workspace.seleccion
   const encontrados = workspace.resultados.filter((r) => r.producto)
+  // T7: mismos "Solo en ZK" que ya cuenta el resumen de abajo, en un lote --
+  // los enlaces por fila (sección "Solo en ZK" de la tabla) se mantienen.
+  const soloEnZkModelos = workspace.resultados
+    .filter((r) => r.zk?.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA')
+    .map((r) => r.zk!.datos?.modelo)
+    .filter((m): m is string => Boolean(m))
   const [texto, setTexto] = useState(workspace.textoOriginal)
   const [tipo, setTipo] = useState<TipoBusqueda>(workspace.tipo)
   const mutation = useMutation({
@@ -404,6 +410,17 @@ function BulkSearch() {
                 {seleccionados.length.toLocaleString('es')} marcado(s) · se conservan al abrir un producto y
                 volver
               </span>
+            </div>
+          )}
+
+          {soloEnZkModelos.length > 0 && (
+            <div className="mt-3">
+              <Link
+                to={buildCreateFromZkUrl(soloEnZkModelos)}
+                className="inline-flex min-h-11 items-center rounded-md border border-[var(--color-info)] px-3 text-sm font-medium text-[var(--color-info)]"
+              >
+                Crear los {soloEnZkModelos.length} "Solo en ZK" en un lote
+              </Link>
             </div>
           )}
 

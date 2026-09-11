@@ -149,7 +149,9 @@ export function CommitPanel({
   const [textoConfirmacion, setTextoConfirmacion] = useState('')
   const mutation = useMutation({
     mutationFn: () => saveApi.commit(previewId, user?.username ?? 'desconocido'),
-    onSuccess: () => onCommitted?.(),
+    onSuccess: (resultado) => {
+      if (resultado.status === 'COMPLETED') onCommitted?.()
+    },
   })
 
   if (!saveApi.REAL_SAVE_ENABLED) {

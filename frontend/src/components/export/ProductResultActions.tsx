@@ -5,7 +5,7 @@
 // y cualquier otro que aparezca).
 import { ExportPanel, type ExportPanelProps } from './ExportPanel'
 
-const LIMITE_GRILLA = 500
+export const LIMITE_GRILLA = 500
 
 export interface ProductResultActionsProps extends ExportPanelProps {
   /** Cuántos productos entrarían a la grilla si se pulsa "Editar en grilla"
@@ -14,12 +14,18 @@ export interface ProductResultActionsProps extends ExportPanelProps {
   totalParaGrilla?: number
   onEditarEnGrilla?: () => void
   editarEnGrillaEnCurso?: boolean
+  /** "Revisar uno por uno": mismo conjunto que la grilla, pero abre el
+   * primero en el editor con Anterior/Siguiente en vez de la grilla. A
+   * diferencia de "Editar en grilla", nunca se deshabilita por superar
+   * LIMITE_GRILLA -- solo avisa que toma los primeros 500. */
+  onRevisarUnoPorUno?: () => void
 }
 
 export function ProductResultActions({
   onEditarEnGrilla,
   totalParaGrilla,
   editarEnGrillaEnCurso,
+  onRevisarUnoPorUno,
   ...exportPanelProps
 }: ProductResultActionsProps) {
   const excedeLimite = (totalParaGrilla ?? 0) > LIMITE_GRILLA
@@ -51,6 +57,18 @@ export function ProductResultActions({
           El conjunto actual tiene {totalParaGrilla!.toLocaleString('es')} productos y el límite para editar
           en grilla es {LIMITE_GRILLA}. Acota los filtros o marca solo los que necesites.
         </p>
+      )}
+      {onRevisarUnoPorUno && (
+        <button
+          type="button"
+          disabled={!totalParaGrilla || editarEnGrillaEnCurso}
+          onClick={onRevisarUnoPorUno}
+          className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm font-medium disabled:opacity-40"
+        >
+          {excedeLimite
+            ? `Revisar uno por uno (primeros ${LIMITE_GRILLA} de ${totalParaGrilla!.toLocaleString('es')})`
+            : `Revisar uno por uno (${(totalParaGrilla ?? 0).toLocaleString('es')})`}
+        </button>
       )}
     </div>
   )

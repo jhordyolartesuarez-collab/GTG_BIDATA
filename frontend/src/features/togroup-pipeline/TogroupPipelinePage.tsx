@@ -7,6 +7,7 @@ import * as productsApi from '../../api/products'
 import { ApiClientError } from '../../api/client'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { saveLocalChanges, setSearchResults } from '../search/searchWorkspace'
+import { buildCreateFromZkUrl } from '../../utils/productRoutes'
 import { mapearTogroupItemAGrilla } from './togroupToGrid'
 import {
   Celda, ESTADO_ITEM, TONOS, ESTADOS_ACTIVOS, ESTADOS_ITEM_COPILOT_ACTIVOS,
@@ -147,6 +148,14 @@ export function TogroupPipelinePage() {
         if (encontrado && r.producto && item) {
           saveLocalChanges(String(r.producto.modelo), mapearTogroupItemAGrilla(item))
         } else {
+          // No está en BD_PRODUCTOS todavía, pero si ZK lo resuelve sin
+          // ambigüedad, precargamos igual bajo el Modelo de ZK (T6) -- es la
+          // clave que va a tener la fila cuando CreateFromZkPage la cree, así
+          // que "Alta desde ZK" ya llega con lo de Copilot puesto. Sigue
+          // yendo a `sinCargar`: falta el paso de creación, esto no lo salta.
+          if (item && r.zk?.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA' && r.zk.datos?.modelo) {
+            saveLocalChanges(r.zk.datos.modelo, mapearTogroupItemAGrilla(item))
+          }
           sinCargar.push(r.entrada_original)
         }
       }
@@ -383,25 +392,21 @@ export function TogroupPipelinePage() {
                 pudieron precargar (todavía no existen en BD_PRODUCTOS). Dalos de alta desde ZK y volvé a
                 intentar, o entrá a la grilla igual con los que sí se precargaron.
               </p>
-              <ul className="flex flex-wrap gap-2">
-                {enviarAGrilla.data.sinCargar.map((modelo) => (
-                  <li key={modelo}>
-                    <Link
-                      to={`/productos/nuevo-desde-zk?modelo=${encodeURIComponent(modelo)}`}
-                      className="inline-block rounded-md border border-[var(--color-info)] px-2 py-1 text-xs text-[var(--color-info)]"
-                    >
-                      Alta desde ZK: {modelo}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              <button
-                type="button"
-                className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs"
-                onClick={() => navigate('/productos-grilla?origen=workspace')}
-              >
-                Ir a la grilla con los que sí se precargaron
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  to={buildCreateFromZkUrl(enviarAGrilla.data.sinCargar)}
+                  className="inline-flex min-h-11 items-center rounded-md border border-[var(--color-info)] px-3 py-1.5 text-xs font-medium text-[var(--color-info)]"
+                >
+                  Dar de alta los {enviarAGrilla.data.sinCargar.length} faltantes (con lo de Copilot)
+                </Link>
+                <button
+                  type="button"
+                  className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs"
+                  onClick={() => navigate('/productos-grilla?origen=workspace')}
+                >
+                  Ir a la grilla con los que sí se precargaron
+                </button>
+              </div>
             </div>
           )}
 

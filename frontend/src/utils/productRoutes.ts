@@ -6,10 +6,20 @@
 // Por eso Modelo viaja como query parameter, nunca como segmento de path.
 const PRODUCT_EDIT_PATH = '/productos/editar'
 const TECHNICAL_SHEET_PATH = '/ficha'
+const CREATE_FROM_ZK_PATH = '/productos/nuevo-desde-zk'
 
 export function buildProductEditUrl(modelo: string): string {
   const params = new URLSearchParams({ modelo })
   return `${PRODUCT_EDIT_PATH}?${params.toString()}`
+}
+
+/** Alta desde ZK en lote (T7 del plan de conexión de pantallas): un Modelo
+ * por parámetro `modelo` repetido -- `CreateFromZkPage` lee `getAll('modelo')`.
+ * Misma regla de Modelo-como-query-parameter que `buildProductEditUrl`. */
+export function buildCreateFromZkUrl(modelos: string[]): string {
+  const params = new URLSearchParams()
+  for (const modelo of modelos) params.append('modelo', modelo)
+  return `${CREATE_FROM_ZK_PATH}?${params.toString()}`
 }
 
 /** Ficha técnica a pantalla completa en su propia pestaña. Misma regla que

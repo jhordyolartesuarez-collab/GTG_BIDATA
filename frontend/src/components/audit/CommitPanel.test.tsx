@@ -124,6 +124,32 @@ describe('CommitPanel', () => {
     expect(screen.queryByRole('button', { name: 'Guardar de verdad' })).not.toBeInTheDocument()
   })
 
+  it('con FILE_IN_USE no llama a onCommitted', async () => {
+    vi.mocked(saveApi.commit).mockResolvedValue({ ...(RESULTADO_OK as object), status: 'FILE_IN_USE' } as never)
+    const onCommitted = vi.fn()
+    renderPanel({ onCommitted })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText(/Escribe/), 'GUARDAR')
+    await user.click(screen.getByRole('button', { name: 'Guardar de verdad' }))
+
+    expect(await screen.findByText('FILE_IN_USE')).toBeInTheDocument()
+    expect(onCommitted).not.toHaveBeenCalled()
+  })
+
+  it('con ROLLED_BACK no llama a onCommitted', async () => {
+    vi.mocked(saveApi.commit).mockResolvedValue({ ...(RESULTADO_OK as object), status: 'ROLLED_BACK' } as never)
+    const onCommitted = vi.fn()
+    renderPanel({ onCommitted })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText(/Escribe/), 'GUARDAR')
+    await user.click(screen.getByRole('button', { name: 'Guardar de verdad' }))
+
+    expect(await screen.findByText('ROLLED_BACK')).toBeInTheDocument()
+    expect(onCommitted).not.toHaveBeenCalled()
+  })
+
   it('muestra el error si el backend rechaza', async () => {
     vi.mocked(saveApi.commit).mockRejectedValue(new Error('WRITE_DISABLED'))
     renderPanel()

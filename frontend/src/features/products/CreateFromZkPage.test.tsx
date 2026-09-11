@@ -94,3 +94,36 @@ describe('CreateFromZkPage — estados bloqueados', () => {
     expect(await screen.findByText('No existe en ningún lado.')).toBeInTheDocument()
   })
 })
+
+describe('CreateFromZkPage — lote N>1 (T5), ninguno creable', () => {
+  afterEach(() => vi.clearAllMocks())
+
+  it('?modelo=A&modelo=B con A EXISTE_EN_BD y B ambiguo: lista los dos motivos, sin grilla', async () => {
+    vi.mocked(productsApi.zkIdentidad).mockImplementation(async ({ modelo }) => {
+      if (modelo === 'A') {
+        return resultado({ clasificacion: 'EXISTE_EN_BD', mensaje: 'El producto ya existe en BD_PRODUCTOS.' })
+      }
+      return resultado({
+        clasificacion: 'MODELO_AMBIGUO_EN_ZK',
+        mensaje: 'El Modelo aparece 2 veces en ZK_ORDENAMIENTO.xlsx.',
+        total_coincidencias: 2,
+        candidatos: [{ sku: '999', descripcion: 'CANDIDATO ÚNICO' }],
+      })
+    })
+    renderConQuery('/productos/nuevo-desde-zk?modelo=A&modelo=B')
+
+    expect(await screen.findByText(/El producto ya existe en BD_PRODUCTOS\./)).toBeInTheDocument()
+    expect(screen.getByText(/El Modelo aparece 2 veces en ZK_ORDENAMIENTO\.xlsx\./)).toBeInTheDocument()
+    // A existe en BD: ofrece Ver/editar. B es ambiguo: NO (no existe en BD).
+    expect(screen.getByRole('link', { name: /Ver \/ editar "A"/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Ver \/ editar "B"/ })).not.toBeInTheDocument()
+    // Candidato de B: enlace de un solo SKU, sin elegir ninguno.
+    expect(screen.getByRole('link', { name: /SKU 999/ })).toHaveAttribute(
+      'href',
+      '/productos/nuevo-desde-zk?sku=999',
+    )
+    // Sin grilla: ninguno de los dos se puede crear.
+    expect(screen.queryByRole('button', { name: 'Generar auditoría previa' })).not.toBeInTheDocument()
+    expect(screen.getByText('Ninguno de los 2 modelos se puede crear todavía:')).toBeInTheDocument()
+  })
+})

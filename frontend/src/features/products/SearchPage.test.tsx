@@ -415,6 +415,41 @@ describe('SearchPage — ALTA DESDE ZK, búsqueda masiva', () => {
     expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=NUEVO241')
   })
 
+  // T7 del plan de conexión de pantallas: además del enlace por fila (arriba),
+  // un botón en lote para crear TODOS los "Solo en ZK" de la búsqueda masiva
+  // de una vez -- CreateFromZkPage ya acepta N modelos desde T5.
+  it('"Crear los N Solo en ZK en un lote" agrupa todos los modelos únicos de ZK', async () => {
+    const user = userEvent.setup()
+    vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
+      total_recibido: 3, total_validas: 3, total_encontrado: 1, total_no_encontrado: 2,
+      total_duplicado: 0, total_ambiguo: 0, total_invalida: 0, tiempo_procesamiento_ms: 1,
+      resultados: [
+        {
+          posicion: 1, entrada_original: '241208', entrada_normalizada: '241208',
+          estado: 'ENCONTRADO_POR_MODELO', tipo_coincidencia: 'MODELO', producto: producto('241208', '10006'),
+          mensaje: null,
+        },
+        {
+          posicion: 2, entrada_original: 'NUEVO241', entrada_normalizada: 'NUEVO241',
+          estado: 'NO_ENCONTRADO', tipo_coincidencia: null, producto: null, mensaje: null,
+          zk: zkUnico({ modelo: 'NUEVO241', sku: '999' }),
+        },
+        {
+          posicion: 3, entrada_original: 'NUEVO242', entrada_normalizada: 'NUEVO242',
+          estado: 'NO_ENCONTRADO', tipo_coincidencia: null, producto: null, mensaje: null,
+          zk: zkUnico({ modelo: 'NUEVO242', sku: '998' }),
+        },
+      ],
+    })
+    renderPageConGrilla()
+
+    await user.type(screen.getByPlaceholderText(/^241208/), '241208\nNUEVO241\nNUEVO242')
+    await user.click(screen.getByRole('button', { name: 'Filtrar' }))
+
+    const link = await screen.findByRole('link', { name: `Crear los 2 "Solo en ZK" en un lote` })
+    expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=NUEVO241&modelo=NUEVO242')
+  })
+
   it('un candidato "Solo en ZK" se marca igual que uno encontrado, y viaja en la MISMA exportación', async () => {
     const user = userEvent.setup()
     vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({

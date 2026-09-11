@@ -72,6 +72,6 @@ test.describe('Workspace de búsqueda masiva + edición', () => {
     await page.goto('/productos/editar?modelo=241208')
     await expect(page.getByRole('heading', { name: '241208' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: '← Anterior' })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '← Volver a búsqueda general' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '← Volver' })).toBeVisible()
   })
 })

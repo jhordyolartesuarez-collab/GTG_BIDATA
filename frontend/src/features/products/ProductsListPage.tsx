@@ -18,7 +18,7 @@ import {
   setSearchResults,
   useSearchWorkspace,
 } from '../search/searchWorkspace'
-import { ProductResultActions } from '../../components/export/ProductResultActions'
+import { ProductResultActions, LIMITE_GRILLA } from '../../components/export/ProductResultActions'
 import { LoadingBlock, ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente, toneForBool } from '../../components/common/StatusBadge'
 
@@ -60,28 +60,37 @@ export function ProductsListPage() {
     placeholderData: (prev) => prev,
   })
 
-  // "Editar resultados en grilla" (sección 13 del encargo): reconstruye el
-  // conjunto FILTRADO completo (nunca solo la página de 25 visibles) pidiendo
-  // todas las filas que coinciden con el filtro actual, y lo hace pasar por
-  // el MISMO camino que una búsqueda masiva pegada a mano (search-bulk) --
-  // así el workspace, ProductExcelGrid y la auditoría no distinguen el
-  // origen. El límite de 500 ya lo aplica ProductResultActions antes de
-  // permitir el clic.
+  // "Editar resultados en grilla" / "Revisar uno por uno" (sección 13 del
+  // encargo): reconstruye el conjunto FILTRADO (nunca solo la página de 25
+  // visibles) pidiendo las filas que coinciden con el filtro actual, y lo
+  // hace pasar por el MISMO camino que una búsqueda masiva pegada a mano
+  // (search-bulk) -- así el workspace, ProductExcelGrid y la auditoría no
+  // distinguen el origen. `page_size` se topa en LIMITE_GRILLA (el backend
+  // no acepta más): "Editar en grilla" ya lo bloquea antes del clic si el
+  // total lo supera, "Revisar uno por uno" en cambio toma los primeros 500
+  // (avisado en el botón) porque ahí no hay una grilla de 500 columnas que
+  // reventar.
   const editarEnGrillaMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (destino: 'grilla' | 'uno-por-uno') => {
       const total = listQuery.data?.total_items ?? 0
       const completo = await productsApi.listarProductos({
         page: 1,
-        page_size: total,
+        page_size: Math.min(total, LIMITE_GRILLA),
         orden: 'excel_row',
         ...filters,
       })
       const modelos = completo.items.map((p) => String(p.modelo))
-      return productsApi.busquedaMasiva({ textoPegado: modelos.join('\n'), tipo: 'modelo' })
+      const data = await productsApi.busquedaMasiva({ textoPegado: modelos.join('\n'), tipo: 'modelo' })
+      return { destino, data }
     },
-    onSuccess: (data) => {
+    onSuccess: ({ destino, data }) => {
       setSearchResults(data.resultados.map((r) => r.entrada_original).join('\n'), 'modelo', data)
-      navigate('/productos-grilla?origen=workspace')
+      if (destino === 'grilla') {
+        navigate('/productos-grilla?origen=workspace')
+        return
+      }
+      const primerEncontrado = data.resultados.find((r) => r.producto)?.producto
+      if (primerEncontrado) navigate(buildProductEditUrl(String(primerEncontrado.modelo)))
     },
   })
 
@@ -272,7 +281,8 @@ export function ProductsListPage() {
             workspaceId={workspace.workspaceId}
             totalParaGrilla={listQuery.data.total_items}
             editarEnGrillaEnCurso={editarEnGrillaMutation.isPending}
-            onEditarEnGrilla={() => editarEnGrillaMutation.mutate()}
+            onEditarEnGrilla={() => editarEnGrillaMutation.mutate('grilla')}
+            onRevisarUnoPorUno={() => editarEnGrillaMutation.mutate('uno-por-uno')}
           />
           {editarEnGrillaMutation.isError && <ErrorBanner error={editarEnGrillaMutation.error} />}
         </>

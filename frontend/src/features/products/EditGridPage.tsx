@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
@@ -10,9 +10,11 @@ import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
 import { DryRunPanel } from '../../components/audit/DryRunPanel'
 import { ProductExcelGrid, type ProductExcelGridHandle } from '../../components/grid/ProductExcelGrid'
 import { buildServerIssuesFromPreview, productToGridRow } from '../../components/grid/gridRowBuilders'
+import { usePrecargarCambiosLocales } from '../../components/grid/usePrecargarCambiosLocales'
 import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from '../../components/technical-sheet/TechnicalSheetPreview'
 import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
-import { useSearchWorkspace } from '../search/searchWorkspace'
+import { discardLocalChanges, useSearchWorkspace } from '../search/searchWorkspace'
+import { useVolver } from '../../utils/useVolver'
 import type { ColumnChange, ProductAuditDetail, TipoBusqueda } from '../../types/api'
 
 const ORIGEN_WORKSPACE = 'workspace'
@@ -30,6 +32,8 @@ const ORIGEN_WORKSPACE = 'workspace'
  * ese modo (una sola fuente de filas a la vez, nunca mezcladas). */
 export function EditGridPage() {
   const { user } = useAuth()
+  const volver = useVolver()
+  const queryClient = useQueryClient()
   const [params] = useSearchParams()
   const desdeWorkspace = params.get('origen') === ORIGEN_WORKSPACE
   const workspace = useSearchWorkspace()
@@ -37,6 +41,7 @@ export function EditGridPage() {
   const [tipo, setTipo] = useState<TipoBusqueda>('auto')
   const gridRef = useRef<ProductExcelGridHandle>(null)
   const [changeSummary, setChangeSummary] = useState({ totalChangedCells: 0, totalDirtyRows: 0 })
+  const [guardado, setGuardado] = useState(false)
 
   const metadataQuery = useQuery({
     queryKey: ['metadata', 'workbook'],
@@ -57,23 +62,14 @@ export function EditGridPage() {
   // `workspace.cambiosLocales` (Modelo -> campos) lo escriben ProductEditPage
   // (borrador de ficha individual) y "Enviar a grilla" del pipeline TOGroup --
   // hasta acá nunca se leía del lado de la grilla, así que esos cambios
-  // guardados no se veían nunca al llegar por `?origen=workspace`. Se aplica
-  // UNA sola vez por fila (mismo mecanismo real que `onEditField` de la ficha
-  // técnica: `gridRef.current.setCell`, nunca escribe el Excel) -- guardado
-  // real sigue siendo el botón propio de la grilla.
-  const cambiosPrecargadosRef = useRef(false)
-  useEffect(() => {
-    if (!desdeWorkspace || cambiosPrecargadosRef.current) return
-    if (rows.length === 0 || !metadataQuery.data) return
-    cambiosPrecargadosRef.current = true
-    for (const row of rows) {
-      const cambios = row.modelo ? workspace.cambiosLocales[row.modelo] : undefined
-      if (!cambios) continue
-      for (const [logical, value] of Object.entries(cambios)) {
-        gridRef.current?.setCell(row.rowId, logical, value)
-      }
-    }
-  }, [desdeWorkspace, rows, metadataQuery.data, workspace.cambiosLocales])
+  // guardados no se veían nunca al llegar por `?origen=workspace`.
+  usePrecargarCambiosLocales({
+    activo: desdeWorkspace,
+    rows,
+    cambiosLocales: workspace.cambiosLocales,
+    gridRef,
+    listo: Boolean(metadataQuery.data),
+  })
 
   const previewMutation = useMutation({
     mutationFn: () =>
@@ -153,6 +149,15 @@ export function EditGridPage() {
     gridRef.current?.focusCell(productoId, `campo${numero}`)
   }
 
+  function handleGuardado() {
+    for (const row of rows) {
+      if (row.modelo) discardLocalChanges(row.modelo)
+    }
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    void queryClient.invalidateQueries({ queryKey: ['products'] })
+    setGuardado(true)
+  }
+
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Editar productos (grilla)</h1>
@@ -162,7 +167,14 @@ export function EditGridPage() {
           <span>
             Editando <strong>{rows.length}</strong> resultado(s) de tu búsqueda.
           </span>
-          <Link to="/buscar" className="font-medium text-[var(--color-info)] underline">
+          <Link
+            to="/buscar"
+            onClick={(e) => {
+              e.preventDefault()
+              volver()
+            }}
+            className="font-medium text-[var(--color-info)] underline"
+          >
             ← Volver a resultados
           </Link>
         </div>
@@ -280,7 +292,23 @@ export function EditGridPage() {
                 puedeGuardarse={previewMutation.data.data.resumen.puede_guardarse}
                 productos={previewMutation.data.data.resumen.total_recibidos}
                 celdas={previewMutation.data.data.resumen.celdas_modificadas}
+                onCommitted={handleGuardado}
               />
+              {guardado && (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-success)] bg-[var(--color-success-bg)] px-3 py-2 text-sm text-[var(--color-success)]"
+                >
+                  <span className="font-medium">Guardado ✓</span>
+                  <button
+                    type="button"
+                    onClick={() => volver()}
+                    className="rounded-md border border-current px-3 py-1.5 font-medium"
+                  >
+                    ← Volver
+                  </button>
+                </div>
+              )}
             </>
           )}
         </>

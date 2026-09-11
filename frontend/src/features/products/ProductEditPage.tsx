@@ -1,11 +1,12 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { reportUnsavedChanges } from '../../app/unsavedChanges'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
 import { useAuth } from '../auth/AuthContext'
 import { parseProductEditSearch, buildProductEditUrl } from '../../utils/productRoutes'
+import { useVolver } from '../../utils/useVolver'
 import {
   discardLocalChanges,
   markRevisado,
@@ -162,10 +163,13 @@ export function ProductEditPage() {
 
 function ProductEditPageInner({ modelo }: { modelo: string }) {
   const navigate = useNavigate()
+  const volver = useVolver()
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const query = useProductoActual(modelo)
   const producto = query.data?.producto ?? null
   const workspace = useSearchWorkspace()
+  const [guardado, setGuardado] = useState(false)
 
   const initialForm = useMemo(() => buildInitialForm(producto), [producto])
   // Semilla perezosa: los cambios acumulados de este Modelo en el workspace
@@ -202,14 +206,14 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
   // sidebar -- se guardan igual los cambios en memoria del workspace, nunca
   // se pierden en silencio. Vía ref porque el cleanup de un efecto montado
   // una sola vez ve variables congeladas del primer render.
-  const latestRef = useRef({ modelo, cambiosLength: cambios.length, effectiveForm })
+  const latestRef = useRef({ modelo, cambiosLength: cambios.length, effectiveForm, guardado })
   useEffect(() => {
-    latestRef.current = { modelo, cambiosLength: cambios.length, effectiveForm }
+    latestRef.current = { modelo, cambiosLength: cambios.length, effectiveForm, guardado }
   })
   useEffect(() => {
     return () => {
-      const { modelo: m, cambiosLength, effectiveForm: ef } = latestRef.current
-      if (!m) return
+      const { modelo: m, cambiosLength, effectiveForm: ef, guardado: g } = latestRef.current
+      if (!m || g) return
       if (cambiosLength > 0) saveLocalChanges(m, ef)
       else discardLocalChanges(m)
     }
@@ -226,21 +230,35 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
     tieneWorkspace && posActual < productosEncontrados.length - 1 ? productosEncontrados[posActual + 1] : null
   const revisado = modelo ? workspace.revisados.includes(modelo) : false
 
+  // Tras un guardado real (guardado=true), initialForm todavía no refleja lo
+  // recién escrito hasta que termine el refetch invalidado en handleGuardado
+  // -- en esa ventana `cambios` puede seguir viendo el mismo diff de antes
+  // del guardado. Sin este guard, Anterior/Siguiente/Volver justo después de
+  // guardar reescribirían ese diff ya guardado en cambiosLocales (hallazgo 3
+  // del plan: "vuelve a guardar el borrador... aunque ya se guardó").
   function persistCurrentChanges() {
-    if (!modelo) return
+    if (!modelo || guardado) return
     if (cambios.length > 0) saveLocalChanges(modelo, effectiveForm)
     else discardLocalChanges(modelo)
+  }
+
+  function handleGuardado() {
+    discardLocalChanges(modelo)
+    void queryClient.invalidateQueries({ queryKey: ['product', modelo] })
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    void queryClient.invalidateQueries({ queryKey: ['products'] })
+    setGuardado(true)
   }
 
   function irA(destinoModelo: string, indice: number) {
     persistCurrentChanges()
     setSelectedIndex(indice)
-    navigate(buildProductEditUrl(destinoModelo))
+    navigate(buildProductEditUrl(destinoModelo), { replace: true })
   }
 
   function volverAResultados() {
     persistCurrentChanges()
-    navigate('/buscar')
+    volver()
   }
 
   function handlePreviewFocusField(_productoId: string, numero: number) {
@@ -379,10 +397,13 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
       ) : (
         <button
           type="button"
-          onClick={() => navigate('/buscar')}
+          onClick={() => {
+            persistCurrentChanges()
+            volver()
+          }}
           className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm"
         >
-          ← Volver a búsqueda general
+          ← Volver
         </button>
       )}
 
@@ -574,7 +595,33 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
             puedeGuardarse={previewMutation.data.data.resumen.puede_guardarse}
             productos={previewMutation.data.data.resumen.total_recibidos}
             celdas={previewMutation.data.data.resumen.celdas_modificadas}
+            onCommitted={handleGuardado}
           />
+          {guardado && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-success)] bg-[var(--color-success-bg)] px-3 py-2 text-sm text-[var(--color-success)]"
+            >
+              <span className="font-medium">Guardado ✓</span>
+              {siguiente ? (
+                <button
+                  type="button"
+                  onClick={() => irA(String(siguiente.modelo), posActual + 1)}
+                  className="rounded-md border border-current px-3 py-1.5 font-medium"
+                >
+                  Siguiente producto →
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => volver()}
+                  className="rounded-md border border-current px-3 py-1.5 font-medium"
+                >
+                  ← Volver
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 

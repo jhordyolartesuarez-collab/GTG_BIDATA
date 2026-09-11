@@ -473,7 +473,7 @@ describe('TogroupPipelinePage', () => {
       })
     })
 
-    it('un modelo no encontrado en BD_PRODUCTOS avisa inline con un link a alta desde ZK y no se agrega a cambiosLocales', async () => {
+    it('un modelo no encontrado en BD_PRODUCTOS avisa inline con un botón de alta en lote y no se agrega a cambiosLocales', async () => {
       vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
       vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_LISTO] })
       vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
@@ -491,8 +491,55 @@ describe('TogroupPipelinePage', () => {
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
       await user.click(await screen.findByRole('button', { name: 'Enviar a grilla' }))
 
-      const link = await screen.findByRole('link', { name: /Alta desde ZK: TAC0501/ })
+      const link = await screen.findByRole('link', { name: 'Dar de alta los 1 faltantes (con lo de Copilot)' })
       expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=TAC0501')
+      expect(getSearchWorkspace().cambiosLocales['TAC0501']).toBeUndefined()
+    })
+
+    // T6 del plan de conexión de pantallas: un no encontrado con ZK única
+    // igual precarga -- bajo el Modelo de ZK, no el texto buscado, porque es
+    // la clave que va a tener la fila cuando CreateFromZkPage cree el
+    // producto. Sigue yendo al banner "Alta desde ZK": T6 no salta ese paso.
+    it('un no encontrado con ZK única deja sus cambiosLocales bajo el Modelo de ZK', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_LISTO] })
+      vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
+        total_recibido: 1, total_validas: 1, total_encontrado: 0, total_no_encontrado: 1,
+        total_duplicado: 0, total_ambiguo: 0, total_invalida: 0, tiempo_procesamiento_ms: 1,
+        resultados: [{
+          posicion: 1, entrada_original: 'TAC0501', entrada_normalizada: 'TAC0501',
+          estado: 'NO_ENCONTRADO', tipo_coincidencia: null, producto: null, mensaje: null,
+          zk: {
+            clasificacion: 'SOLO_EN_ZK_COINCIDENCIA_UNICA',
+            mensaje: 'Se encontró en ZK.',
+            total_coincidencias: null,
+            datos: {
+              modelo: 'TAC-0501-ZK', sku: '99999', descripcion: 'AMOLADORA', marca: 'TILER',
+              codigo_familia: null, familia: null, codigo_subfamilia: null, subfamilia: null,
+              lnegocio: null, orden: null,
+            },
+          },
+        }],
+      })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await user.click(await screen.findByRole('button', { name: 'Enviar a grilla' }))
+
+      // Sigue mostrando el banner -- crear el producto sigue siendo un paso aparte.
+      const link = await screen.findByRole('link', { name: 'Dar de alta los 1 faltantes (con lo de Copilot)' })
+      expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=TAC0501')
+
+      await waitFor(() => {
+        expect(getSearchWorkspace().cambiosLocales['TAC-0501-ZK']).toEqual({
+          descripcion: 'AMOLADORA ANGULAR', aplicacion: 'Corte de metales',
+          recomendaciones: 'Usar EPP', observaciones: 'Ninguna',
+          campo1: 'Voltaje', valor1: '220V', campo2: 'Potencia', valor2: '1100W',
+        })
+      })
+      // La entrada tal como se buscó nunca fue clave -- solo el Modelo de ZK.
       expect(getSearchWorkspace().cambiosLocales['TAC0501']).toBeUndefined()
     })
 
