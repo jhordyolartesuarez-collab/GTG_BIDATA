@@ -117,7 +117,7 @@ test.describe('Sistema de movimiento -- catálogo de capturas (solo lectura)', (
 
   test('Modal (selector de columnas de la grilla, dropdown-enter + focus trap)', async ({ page }, testInfo) => {
     // La grilla de 90 columnas no se ofrece en celular a propósito (mensaje
-    // real de la página: "usa Editar productos" / "Buscar productos") --
+    // real de la página: "usa Lista de productos" / "Buscar productos") --
     // nunca llega a existir el botón "Columnas" ahí. Cubierto en desktop-1440.
     test.skip(testInfo.project.name === 'mobile-390', 'AG Grid no se renderiza en el layout móvil, por diseño')
     await login(page)

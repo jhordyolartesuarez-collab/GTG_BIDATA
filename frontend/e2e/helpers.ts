@@ -150,5 +150,12 @@ export async function navigateViaMenu(page: Page, linkName: string) {
     await page.getByRole('button', { name: 'Abrir menú de navegación' }).click()
     await expect(page.getByRole('dialog', { name: 'Menú de navegación' })).toBeVisible()
   }
-  await nav.getByRole('link', { name: linkName }).click()
+  const link = nav.getByRole('link', { name: linkName })
+  // T8 (conexión de pantallas): los destinos de administración viven
+  // plegados dentro de "Avanzado" salvo que la ruta actual ya sea de ese
+  // grupo -- si el link no es visible todavía, abrir el grupo primero.
+  if (!(await link.isVisible())) {
+    await nav.getByRole('button', { name: 'Avanzado' }).click()
+  }
+  await link.click()
 }

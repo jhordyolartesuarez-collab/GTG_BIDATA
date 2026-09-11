@@ -184,7 +184,7 @@ export function EditGridPage() {
             Pega una lista de Modelos o SKU, filtra, y edita varios productos a la vez en una grilla tipo Excel.
             Para editar un solo producto con el formulario por secciones, usa{' '}
             <Link to="/productos" className="underline">
-              Editar productos
+              Lista de productos
             </Link>
             .
           </p>
@@ -243,7 +243,7 @@ export function EditGridPage() {
           <div className="card-surface text-sm md:hidden">
             La grilla de 90 columnas requiere una pantalla más ancha. En celular, usa{' '}
             <Link to="/productos" className="underline">
-              Editar productos
+              Lista de productos
             </Link>{' '}
             para editar un producto a la vez, o busca cada producto desde{' '}
             <Link to="/buscar" className="underline">

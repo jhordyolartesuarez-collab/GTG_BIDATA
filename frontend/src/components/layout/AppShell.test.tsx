@@ -12,11 +12,11 @@ import type { TechnicalStatus } from '../../types/api'
 vi.mock('../../api/auth')
 vi.mock('../../api/status')
 
-function renderShell() {
+function renderShell(path = '/') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <AuthProvider>
           <AppShell>
             <div>Contenido</div>
@@ -85,5 +85,48 @@ describe('AppShell -- drawer móvil', () => {
     const avisos = await screen.findAllByText('PRODUCCIÓN — ESCRITURA REAL HABILITADA')
     expect(avisos.length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO')).not.toBeInTheDocument()
+  })
+})
+
+describe('AppShell -- menú agrupado (T8: plan de conexión de pantallas)', () => {
+  beforeEach(() => {
+    vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
+    vi.mocked(authApi.me).mockResolvedValue({ username: 'admin', role: 'ADMINISTRADOR' })
+    vi.mocked(statusApi.technicalStatus).mockResolvedValue({
+      commit_habilitado: false,
+    } as TechnicalStatus)
+  })
+
+  it('Conciliación vive dentro del grupo "Avanzado", no en el nivel principal', async () => {
+    renderShell()
+    // `hidden: true` para encontrarlo aunque el <details> esté plegado --
+    // el contenido de un <details> cerrado no entra en el árbol de
+    // accesibilidad por defecto.
+    const link = await screen.findByRole('link', { name: 'Conciliación', hidden: true })
+    expect(link.closest('details')).not.toBeNull()
+  })
+
+  it('el grupo "Avanzado" arranca plegado en una ruta que no es de ese grupo', async () => {
+    renderShell('/')
+    const summary = await screen.findByText('Avanzado')
+    const details = summary.closest('details')
+    expect(details).not.toBeNull()
+    expect(details).not.toHaveAttribute('open')
+  })
+
+  it('el grupo "Avanzado" arranca abierto estando en /administracion/conciliacion', async () => {
+    renderShell('/administracion/conciliacion')
+    const summary = await screen.findByText('Avanzado')
+    expect(summary.closest('details')).toHaveAttribute('open')
+  })
+
+  // Conciliación puede vivir plegada en el menú sin quedar escondida de
+  // verdad: el aviso real sigue en todas las pantallas via ReconciliationBanner.
+  it('"Lista de productos" (antes "Editar productos") y "Ayuda" quedan en el nivel principal, fuera de "Avanzado"', async () => {
+    renderShell()
+    const lista = await screen.findByRole('link', { name: 'Lista de productos' })
+    const ayuda = screen.getByRole('link', { name: 'Ayuda' })
+    expect(lista.closest('details')).toBeNull()
+    expect(ayuda.closest('details')).toBeNull()
   })
 })

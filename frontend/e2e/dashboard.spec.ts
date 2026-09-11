@@ -39,5 +39,5 @@ test('un indicador del dashboard navega al listado filtrado', async ({ page }) =
   await expect(page.getByText('Total de productos')).toBeVisible({ timeout: 30_000 })
   await page.getByRole('link', { name: /Errores Campo\/Valor/ }).click()
   await expect(page).toHaveURL(/con_errores=true/)
-  await expect(page.getByRole('heading', { name: 'Editar productos' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Lista de productos' })).toBeVisible()
 })

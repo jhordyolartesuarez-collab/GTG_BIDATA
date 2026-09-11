@@ -137,7 +137,7 @@ export function ProductsListPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Editar productos</h1>
+      <h1 className="text-xl font-semibold">Lista de productos</h1>
 
       {chips.length > 0 && (
         <div className="rounded-lg border border-[var(--color-info)] bg-[var(--color-info-bg)] p-3">
