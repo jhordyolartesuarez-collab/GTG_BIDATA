@@ -235,3 +235,24 @@ describe('ProductEditPage — después de guardar (T4)', () => {
     expect(screen.getByText('1 cambio(s) sin guardar')).toBeInTheDocument()
   })
 })
+
+describe('ProductEditPage — enlace al historial (T9)', () => {
+  beforeEach(() => {
+    clearSearchWorkspace()
+  })
+  afterEach(() => {
+    clearSearchWorkspace()
+    vi.clearAllMocks()
+  })
+
+  it('ofrece "Historial de este producto" con el Modelo como filtro', async () => {
+    vi.mocked(productsApi.buscarPorModelo).mockImplementation(
+      buscarPorModeloMock({ '241208': [producto('241208', '10006', 'DESCRIPCION')] }),
+    )
+
+    renderPage('/productos/editar?modelo=241208')
+
+    const link = await screen.findByRole('link', { name: 'Historial de este producto' })
+    expect(link).toHaveAttribute('href', '/historial?modelo=241208')
+  })
+})

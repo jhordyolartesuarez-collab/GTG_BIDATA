@@ -152,6 +152,23 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Plan de conexion de ventanas (T1-T8): COMMITEADO.** Objetivo: que las
+pantallas con listas alimenten la lista de trabajo compartida
+(`features/search/searchWorkspace.ts`) y que los editores trabajen sobre
+ella, para reducir clics de navegacion. Detalle completo (hallazgos,
+archivo:linea, pruebas) en `PLAN_CONEXION_VENTANAS.md` (raiz del repo).
+Dos commits sobre `master`: `77fe194` (Fase 1 T1-T4: `onCommitted` solo con
+COMPLETED; "Volver" usa historial del navegador; "Revisar uno por uno" en
+la Lista; tras guardar se refresca/limpia el borrador y ofrece
+"Siguiente" -- y Fase 2 T5-T7: `CreateFromZkPage` acepta N modelos con
+edicion inline por fila; TOGroup precarga lo de Copilot para altas
+pendientes; un botón reemplaza los enlaces por modelo) y `81bb199` (Fase 3
+T8: menu agrupado, herramientas de administracion plegadas bajo
+"Avanzado", `ReconciliationBanner` sigue visible igual). Resuelve el
+pendiente "Alta desde ZK: alta multiple en un solo lote" de mas abajo.
+Quedan sin implementar los opcionales T9 (enlaces de una linea
+Historial<->producto) y T10 (aviso backend de lote TOGroup listo).
+
 **Fase 2C -- candado interproceso de Copilot: COMMITEADA.**
 `backend/app/core/copilot_process_lock.py` implementa un candado real de
 sistema operativo (`msvcrt.locking`/`fcntl.flock`) sobre un archivo
@@ -206,8 +223,8 @@ expirar.
   solo-ZK, panel de detalle de producto con navegacion anterior/siguiente,
   tarjetas moviles dedicadas para el asistente de planes, enlace directo
   Historial -> detalle de plan.
-- Alta desde ZK: alta multiple en un solo lote, exportar filas "Solo en
-  ZK" con el exportador existente.
+- Alta desde ZK: exportar filas "Solo en ZK" con el exportador existente
+  (la alta multiple en un solo lote ya se resolvio, ver T1-T8 mas arriba).
 - Motion system: `button-loading` solo conectado a los botones de mayor
   riesgo (login, CommitPanel), no a todos los botones de envio.
 

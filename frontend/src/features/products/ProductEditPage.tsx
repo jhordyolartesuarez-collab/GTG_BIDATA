@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { reportUnsavedChanges } from '../../app/unsavedChanges'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
 import { useAuth } from '../auth/AuthContext'
@@ -413,6 +413,13 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
           <p className="text-sm text-[var(--color-text-muted)]">
             SKU {String(producto.sku)} · Fila Excel {producto.excel_row}
           </p>
+          <Link
+            to={`/historial?${new URLSearchParams({ modelo }).toString()}`}
+            onClick={persistCurrentChanges}
+            className="text-sm text-[var(--color-info)] underline"
+          >
+            Historial de este producto
+          </Link>
         </div>
         <div className="flex items-center gap-2 text-sm">
           <span>{cambios.length} cambio(s) sin guardar</span>

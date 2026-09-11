@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import * as historyApi from '../../api/history'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { buildProductEditUrl } from '../../utils/productRoutes'
 
 const TONO_SEVERIDAD: Record<string, string> = {
   INFO: 'border-[var(--color-info)] bg-[var(--color-info-bg)] text-[var(--color-info)]',
@@ -139,7 +140,14 @@ export function OperationDetailPage() {
             {cambios.map((c, i) => (
               <li key={i} className="rounded-md border border-[var(--color-border)] p-3 text-sm">
                 <p className="font-medium">
-                  {c.modelo} <span className="text-[var(--color-text-muted)]">· {c.encabezado}</span>
+                  {c.modelo ? (
+                    <Link to={buildProductEditUrl(c.modelo)} className="underline">
+                      {c.modelo}
+                    </Link>
+                  ) : (
+                    c.modelo
+                  )}{' '}
+                  <span className="text-[var(--color-text-muted)]">· {c.encabezado}</span>
                 </p>
                 <p className="text-xs">
                   <span className="text-[var(--color-text-muted)]">{c.valor_anterior || '(vacío)'}</span>
