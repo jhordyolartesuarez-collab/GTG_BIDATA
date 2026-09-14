@@ -39,6 +39,20 @@ def crear(conn: sqlite3.Connection, tipo: str, mensaje: str,
     return conn.execute("SELECT * FROM notifications WHERE id = ?", (id_,)).fetchone()
 
 
+def existe_referencia(conn: sqlite3.Connection, referencia: str) -> bool:
+    """`crear()`/`enviar()` no evitan duplicados por sí solas -- un llamador
+    que quiera enviar una notificación una sola vez por evento (p. ej. un
+    lote que puede quedar "listo" visto por más de un worker a la vez, ver
+    `togroup_pipeline_service.avisar_si_lote_listo`) debe comprobar esto
+    ANTES de llamar a `enviar()`, con el MISMO `conn`/transacción que ya
+    tiene el lock de escritura -- nunca con una conexión nueva, que no
+    cerraría la ventana de carrera entre workers."""
+    fila = conn.execute(
+        "SELECT 1 FROM notifications WHERE referencia = ? LIMIT 1", (referencia,)
+    ).fetchone()
+    return fila is not None
+
+
 def listar(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM notifications ORDER BY creado_at DESC").fetchall()
 

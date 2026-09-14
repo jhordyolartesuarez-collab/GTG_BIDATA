@@ -134,21 +134,38 @@ export function useRangeSelection(colIds: string[], rowCount: number) {
 
   const isMultiCell = !!range && (range.startRow !== range.endRow || range.startCol !== range.endCol)
 
-  return {
-    range,
-    isMultiCell,
-    isInRange,
-    cellCount,
-    beginDrag,
-    dragOver,
-    endDrag,
-    extendWithKeyboard,
-    clearSelection,
-    selectAll,
-    selectColumn,
-    selectRow,
-    focusCell: focus,
-  }
+  // Incidente 2026-09-14: este objeto se devolvía como literal, sin
+  // `useMemo` -- una referencia NUEVA en cada render aunque nada del
+  // contenido cambiara. `ProductExcelGrid` lo pasa entero como dependencia
+  // de `cellClassForCol` (`useCallback`), que a su vez es dependencia de
+  // `columnDefs` (`useMemo`): con `rangeSelection` inestable, `columnDefs`
+  // también lo era, y AG Grid recibía "columnas nuevas" en CADA render y
+  // recalculaba sus controladores de encabezado. Con pocas filas esto es
+  // solo trabajo de más; con varias filas nuevas a la vez (confirmado con
+  // 7, "Alta desde ZK" en lote) ese recálculo dispara un `setState`
+  // síncrono propio de AG Grid (`agFlushSync`) en cada vuelta y termina en
+  // "Maximum update depth exceeded" (React #185) antes de estabilizarse.
+  return useMemo(
+    () => ({
+      range,
+      isMultiCell,
+      isInRange,
+      cellCount,
+      beginDrag,
+      dragOver,
+      endDrag,
+      extendWithKeyboard,
+      clearSelection,
+      selectAll,
+      selectColumn,
+      selectRow,
+      focusCell: focus,
+    }),
+    [
+      range, isMultiCell, isInRange, cellCount, beginDrag, dragOver, endDrag,
+      extendWithKeyboard, clearSelection, selectAll, selectColumn, selectRow, focus,
+    ],
+  )
 }
 
 export type RangeSelection = ReturnType<typeof useRangeSelection>

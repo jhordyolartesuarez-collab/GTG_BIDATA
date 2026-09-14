@@ -71,6 +71,14 @@ export interface ProductExcelGridHandle {
   /** Edición directa desde la ficha técnica (sección 3 del encargo): escribe
    * en el MISMO overlay que ya usa la grilla -- nunca un estado paralelo. */
   setCell: (rowId: string, logical: string, value: string) => void
+  /** Igual que `setCell`, pero TODAS las celdas en un solo commit del overlay
+   * -- ver `usePrecargarCambiosLocales`: llamar a `setCell` una vez por
+   * campo en un loop (varias filas nuevas x varios campos cada una) dispara
+   * esa cantidad de re-renders encadenados y a partir de cierto volumen
+   * (confirmado con 7 filas nuevas de "Alta desde ZK") tumba la grilla con
+   * "Maximum update depth exceeded" (React #185) dentro del recálculo de
+   * columnas de AG Grid. Un solo `setCells` es un solo re-render. */
+  setCells: (edits: { rowId: string; logical: string; value: string }[]) => void
   restoreCell: (rowId: string, logical: string) => void
   restoreCells: (rowId: string, logicals: string[]) => void
   undo: () => void
@@ -711,6 +719,7 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
           })
         },
         setCell: (rowId, logical, value) => editStateRef.current.setCell(rowId, logical, value),
+        setCells: (edits) => editStateRef.current.setCells(edits),
         restoreCell: (rowId, logical) => editStateRef.current.restoreCell(rowId, logical),
         restoreCells: (rowId, logicals) => editStateRef.current.restoreCells(rowId, logicals),
         undo: () => editStateRef.current.undo(),

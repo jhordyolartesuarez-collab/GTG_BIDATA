@@ -385,6 +385,50 @@ def test_envio_inicial_ficha_valida_marca_listo_y_conserva_medida_peso(tmp_path,
     ]
 
 
+def test_envio_inicial_ficha_valida_con_un_solo_item_avisa_lote_listo(tmp_path, monkeypatch):
+    """T10 del plan de conexión de pantallas: único item del lote, llega a
+    LISTO -> ya no queda ningún item activo -> avisa "lote listo" una vez."""
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    bridge.iniciar_envio(settings, "b1", "TAC0501")
+    _esperar_hilo()
+
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notis = conn.execute("SELECT * FROM notifications WHERE tipo = 'TOGROUP_LOTE_LISTO'").fetchall()
+    assert len(notis) == 1
+    assert notis[0]["referencia"] == "b1:lote-listo"
+    assert notis[0]["mensaje"] == "Lote TOGroup listo: 1 ficha(s) para revisar"
+    assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1"
+
+
+def test_envio_inicial_ficha_valida_con_otro_item_esperando_copilot_no_avisa_lote_listo(tmp_path, monkeypatch):
+    """Un segundo item del MISMO lote sigue en ESPERANDO_COPILOT (todavía sin
+    worker que lo tome) -- el lote no está listo de verdad, así que no debe
+    avisarse todavía aunque el primer item ya haya terminado."""
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    ahora = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.insert_togroup_batch_items(conn, "b1", [{
+            "codigo_ingresado": "PMST02B", "modelo_resuelto": "PMST02B", "estado": "ESPERANDO_COPILOT",
+            "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    bridge.iniciar_envio(settings, "b1", "TAC0501")
+    _esperar_hilo()
+
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "LISTO"
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notis = conn.execute("SELECT * FROM notifications WHERE tipo = 'TOGROUP_LOTE_LISTO'").fetchall()
+    assert notis == []
+
+
 def test_envio_inicial_respuesta_auditoria(tmp_path, monkeypatch):
     settings = _settings(tmp_path)
     _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
@@ -1240,6 +1284,28 @@ def test_enviar_respuesta_auditoria_con_candado_ocupado_no_modifica_nada(tmp_pat
     # (`responder_togroup_item_audit`, que marcaría la pregunta RESPONDIDA).
     assert [dict(a) for a in auditorias_despues] == [dict(a) for a in auditorias_antes]
     assert auditorias_despues[-1]["estado"] == "PENDIENTE"
+
+
+def test_enviar_respuesta_auditoria_no_bloquea_si_el_worker_propio_esta_ocupado(tmp_path, monkeypatch):
+    """Incidente 2026-09-14: a diferencia del test de arriba (candado ocupado
+    por un proceso EXTERNO), si `en_curso` de ESTE proceso ya está seteado
+    (el coordinador está mandando otro item real) la respuesta de auditoría
+    NO debe bloquearse -- ni siquiera intenta tomar el candado, así que ni
+    importa que esté ocupado."""
+    settings = _settings(tmp_path)
+    _llevar_a_esperando_auditoria(settings, "b1", "TAC0501", "TAC0501", monkeypatch)
+    lock_path = copilot_process_lock.ruta_lock(settings.LOCK_DIR)
+
+    with copilot_process_lock.adquirir(lock_path, proposito="otro_item_en_curso", timeout_seconds=1.0):
+        bridge._estado(0).en_curso.update(batch_id="b1", codigo_ingresado="OTRO_MODELO")
+        try:
+            bridge.enviar_respuesta_auditoria(settings, "b1", "TAC0501", "TAC0501", "220V")
+        finally:
+            bridge._estado(0).en_curso.clear()
+
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "LISTA_PARA_REANUDAR"
+    assert item["copilot_queue_enabled"] == 1
 
 
 def test_enviar_respuesta_auditoria_con_candado_libre_sigue_funcionando(tmp_path, monkeypatch):

@@ -122,12 +122,14 @@ def test_lote_cancelado_nunca_se_procesa_aunque_este_habilitado(tmp_path, monkey
 # Prioridad y continuidad de la cola.
 # --------------------------------------------------------------------------
 
-def test_auditoria_libera_la_cola_y_el_siguiente_modelo_continua(tmp_path, monkeypatch):
-    """Un item en ESPERANDO_AUDITORIA (sin responder) NO bloquea que el
-    coordinador procese el siguiente ESPERANDO_COPILOT habilitado. Un solo
-    driver simulado -- el WebDriver real queda abierto entre turnos (ver
-    docstring de `copilot_bridge_service`), `_crear_driver` solo se llama
-    una vez por proceso."""
+def test_auditoria_reserva_el_worker_y_no_toma_otro_item(tmp_path, monkeypatch):
+    """Incidente 2026-09-14 (SKU 28036): reabrir la MISMA conversación en una
+    sesión que mientras tanto se reusó para OTRO item rompía la continuidad
+    -- Copilot repetía la misma pregunta de auditoría sin importar la
+    respuesta. Ahora un item en ESPERANDO_AUDITORIA RESERVA su worker: ni
+    siquiera un ESPERANDO_COPILOT habilitado y más viejo lo desplaza. Un
+    worker LIBRE (acá, el 1) sí puede tomar el item nuevo -- la reserva es
+    por worker, no global."""
     settings = _settings(tmp_path)
     _preparar_item_esperando_copilot(settings, "b1", "MOD_AUDIT", "MOD_AUDIT")
     _habilitar_para_cola(settings, "b1", "MOD_AUDIT")
@@ -136,12 +138,26 @@ def test_auditoria_libera_la_cola_y_el_siguiente_modelo_continua(tmp_path, monke
     assert bridge.procesar_siguiente_de_cola(settings) is True
     _esperar_hilo()
     assert _item(settings, "b1", "MOD_AUDIT")["estado"] == "ESPERANDO_AUDITORIA"
+    assert bridge._estado(0).reservado_para == ("b1", "MOD_AUDIT")
 
     _agregar_item_esperando_copilot(settings, "b1", "MOD_SIGUIENTE", "MOD_SIGUIENTE")
     _habilitar_para_cola(settings, "b1", "MOD_SIGUIENTE")
     fake.respuestas.append(FICHA_VALIDA)
+    llamadas_antes = len(fake.secuencia)
 
-    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+    # El MISMO worker (0), reservado, no toca MOD_SIGUIENTE aunque esté
+    # habilitado y sea el único elegible.
+    assert bridge.procesar_siguiente_de_cola(settings, worker_id=0) is False
+    assert _item(settings, "b1", "MOD_SIGUIENTE")["estado"] == "ESPERANDO_COPILOT"
+    assert len(fake.secuencia) == llamadas_antes  # ni se tocó Selenium para MOD_SIGUIENTE
+
+    # Un worker LIBRE (1) sí puede tomarlo.
+    fake_w1 = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    monkeypatch.setattr(
+        bridge, "_crear_driver",
+        lambda s: fake_w1 if str(s.COPILOT_CHROME_PROFILE_DIR).endswith("_w1") else fake,
+    )
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings, worker_id=1)
     _esperar_hilo()
 
     assert tomo_algo is True
@@ -150,24 +166,63 @@ def test_auditoria_libera_la_cola_y_el_siguiente_modelo_continua(tmp_path, monke
     assert _item(settings, "b1", "MOD_AUDIT")["estado"] == "ESPERANDO_AUDITORIA"
 
 
-def test_dos_modelos_en_auditoria_conservan_chats_distintos(tmp_path, monkeypatch):
+def test_dos_modelos_en_auditoria_en_workers_distintos_conservan_chats_distintos(tmp_path, monkeypatch):
+    """Cada worker reservado para SU auditoría propia (ver test de arriba) --
+    dos auditorías simultáneas solo pueden coexistir en workers distintos."""
     settings = _settings(tmp_path)
-    fake = FakeCopilotDriver(respuestas=["AUDITORIA: ¿pregunta de MOD_A?", "AUDITORIA: ¿pregunta de MOD_B?"])
-    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
-    for i, codigo in enumerate(("MOD_A", "MOD_B")):
-        if i == 0:
-            _preparar_item_esperando_copilot(settings, "b1", codigo, codigo)
-        else:
-            _agregar_item_esperando_copilot(settings, "b1", codigo, codigo)
-        _habilitar_para_cola(settings, "b1", codigo)
-        assert bridge.procesar_siguiente_de_cola(settings) is True
-        _esperar_hilo()
+    fake_w0 = FakeCopilotDriver(respuestas=["AUDITORIA: ¿pregunta de MOD_A?"])
+    fake_w1 = FakeCopilotDriver(respuestas=["AUDITORIA: ¿pregunta de MOD_B?"])
+
+    def _crear_driver_por_worker(s):
+        return fake_w1 if str(s.COPILOT_CHROME_PROFILE_DIR).endswith("_w1") else fake_w0
+
+    monkeypatch.setattr(bridge, "_crear_driver", _crear_driver_por_worker)
+
+    _preparar_item_esperando_copilot(settings, "b1", "MOD_A", "MOD_A")
+    _habilitar_para_cola(settings, "b1", "MOD_A")
+    assert bridge.procesar_siguiente_de_cola(settings, worker_id=0) is True
+    _esperar_hilo()
+
+    _agregar_item_esperando_copilot(settings, "b1", "MOD_B", "MOD_B")
+    _habilitar_para_cola(settings, "b1", "MOD_B")
+    assert bridge.procesar_siguiente_de_cola(settings, worker_id=1) is True
+    _esperar_hilo()
 
     url_a = _item(settings, "b1", "MOD_A")["copilot_chat_url"]
     url_b = _item(settings, "b1", "MOD_B")["copilot_chat_url"]
     assert url_a and url_b and url_a != url_b
     assert _item(settings, "b1", "MOD_A")["estado"] == "ESPERANDO_AUDITORIA"
     assert _item(settings, "b1", "MOD_B")["estado"] == "ESPERANDO_AUDITORIA"
+    assert bridge._estado(0).reservado_para == ("b1", "MOD_A")
+    assert bridge._estado(1).reservado_para == ("b1", "MOD_B")
+
+
+def test_responder_auditoria_libera_la_reserva_al_llegar_a_listo(tmp_path, monkeypatch):
+    """La reserva no es para siempre: se libera apenas el item deja de
+    necesitar esta sesión (LISTO), y el worker vuelve a tomar cola normal."""
+    settings = _settings(tmp_path)
+    fake = FakeCopilotDriver(respuestas=["AUDITORIA: ¿220V o 110V?"])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+    _preparar_item_esperando_copilot(settings, "b1", "MOD_AUDIT", "MOD_AUDIT")
+    _habilitar_para_cola(settings, "b1", "MOD_AUDIT")
+    bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+    assert bridge._estado(0).reservado_para == ("b1", "MOD_AUDIT")
+
+    fake.respuestas.append(FICHA_VALIDA)
+    bridge.enviar_respuesta_auditoria(settings, "b1", "MOD_AUDIT", "MOD_AUDIT", "220V")
+    tomo_algo = bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    assert tomo_algo is True
+    assert _item(settings, "b1", "MOD_AUDIT")["estado"] == "LISTO"
+    assert bridge._estado(0).reservado_para is None
+
+    # Libre de nuevo: toma un item nuevo sin problema.
+    _agregar_item_esperando_copilot(settings, "b1", "MOD_SIGUIENTE", "MOD_SIGUIENTE")
+    _habilitar_para_cola(settings, "b1", "MOD_SIGUIENTE")
+    fake.respuestas.append(FICHA_VALIDA)
+    assert bridge.procesar_siguiente_de_cola(settings) is True
 
 
 def test_respuesta_de_auditoria_entra_en_cola_prioritaria_antes_que_esperando_copilot(tmp_path, monkeypatch):
@@ -281,10 +336,10 @@ def test_el_arranque_solo_inicia_el_hilo_si_el_flag_esta_encendido(tmp_path, mon
     import app.main as main
 
     llamadas = []
-    monkeypatch.setattr(coordinator, "iniciar", lambda s: llamadas.append(s))
+    monkeypatch.setattr(coordinator, "iniciar", lambda s, n_workers=1: llamadas.append(s))
     fuente = __import__("inspect").getsource(main)
     assert "if settings.COPILOT_COORDINATOR_ENABLED:" in fuente
-    assert "togroup_copilot_coordinator.iniciar(settings)" in fuente
+    assert "togroup_copilot_coordinator.iniciar(settings, n_workers=settings.COPILOT_COORDINATOR_WORKERS)" in fuente
     assert llamadas == []  # nada arrancó por importar el módulo
 
 

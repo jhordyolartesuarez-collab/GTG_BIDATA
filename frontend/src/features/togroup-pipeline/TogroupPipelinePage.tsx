@@ -31,7 +31,13 @@ export function TogroupPipelinePage() {
   const [packingPrefijo, setPackingPrefijo] = useState('')
   const [packingNumero, setPackingNumero] = useState('')
   const [searchParams, setSearchParams] = useSearchParams()
-  const [batchId, setBatchId] = useState<string | null>(searchParams.get('batch'))
+  // Derivado de `searchParams`, nunca duplicado en su propio useState: un
+  // click en una notificación (`navigate(enlace)` desde `NotificationBell`)
+  // cambia la URL sin desmontar esta página -- un batchId propio en useState
+  // se queda con el valor viejo para siempre, así que el click "no llevaba a
+  // nada" cuando la pestaña ya estaba abierta en otro lote (incidente
+  // 2026-09-14).
+  const batchId = searchParams.get('batch')
   const [panelAbierto, setPanelAbierto] = useState<{ codigo: string; modo: ModoPanel } | null>(null)
   const [panelReprocesar, setPanelReprocesar] = useState<string | null>(null)
   const [seleccionados, setSeleccionados] = useState<Set<string>>(new Set())
@@ -51,7 +57,6 @@ export function TogroupPipelinePage() {
       return api.crearLoteModelos(codigos)
     },
     onSuccess: (res) => {
-      setBatchId(res.batch_id)
       setSearchParams({ batch: res.batch_id }, { replace: true })
     },
   })
@@ -66,7 +71,6 @@ export function TogroupPipelinePage() {
   })
   useEffect(() => {
     if (batchId === null && ultimoLoteQuery.data) {
-      setBatchId(ultimoLoteQuery.data.batch_id)
       setSearchParams({ batch: ultimoLoteQuery.data.batch_id }, { replace: true })
     }
   }, [batchId, ultimoLoteQuery.data, setSearchParams])
@@ -214,7 +218,7 @@ export function TogroupPipelinePage() {
           setModo('modelos')
           setCodigosTexto(modelo)
         }}
-        onReutilizado={(nuevoBatchId) => setBatchId(nuevoBatchId)}
+        onReutilizado={(nuevoBatchId) => setSearchParams({ batch: nuevoBatchId }, { replace: true })}
       />
 
       <section className="card-surface space-y-3">

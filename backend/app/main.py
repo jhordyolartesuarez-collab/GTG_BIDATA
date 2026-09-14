@@ -95,8 +95,11 @@ async def lifespan(app: FastAPI):
     # `togroup_copilot_coordinator.py` (hay items reales en ESPERANDO_COPILOT
     # que un coordinador activo enviaría sin autorización).
     if settings.COPILOT_COORDINATOR_ENABLED:
-        togroup_copilot_coordinator.iniciar(settings)
-        logger.warning("Copilot: coordinador de cola no bloqueante INICIADO (COPILOT_COORDINATOR_ENABLED=true).")
+        togroup_copilot_coordinator.iniciar(settings, n_workers=settings.COPILOT_COORDINATOR_WORKERS)
+        logger.warning(
+            "Copilot: coordinador de cola no bloqueante INICIADO (COPILOT_COORDINATOR_ENABLED=true, "
+            "workers=%d).", settings.COPILOT_COORDINATOR_WORKERS,
+        )
     yield
     if togroup_copilot_coordinator.esta_corriendo():
         togroup_copilot_coordinator.detener()

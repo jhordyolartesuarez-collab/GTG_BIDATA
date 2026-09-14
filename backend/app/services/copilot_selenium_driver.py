@@ -17,6 +17,7 @@ from typing import Optional
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.remote.remote_connection import RemoteConnection
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -109,6 +110,15 @@ class SeleniumCopilotDriver:
             opciones.add_argument("--headless=new")
         opciones.add_argument("--start-maximized")
         self._webdriver = webdriver.Chrome(options=opciones)
+        # `set_timeout` es deprecado pero global y de una sola línea -- recién
+        # DESPUÉS de crear el driver, porque `RemoteConnection._client_config`
+        # no existe hasta que se construye la primera conexión (si se llama
+        # antes: `AttributeError: 'NoneType' object has no attribute
+        # 'timeout'`). Sin esto, un chromedriver.exe cuya ventana se cerró por
+        # fuera de Selenium (ver COPILOT_COMMAND_TIMEOUT_SECONDS) deja
+        # cualquier comando HTTP posterior colgado sin límite, nunca una
+        # excepción.
+        RemoteConnection.set_timeout(self._settings.COPILOT_COMMAND_TIMEOUT_SECONDS)
         self._webdriver.get(self._settings.COPILOT_URL)
 
     def cerrar(self) -> None:
@@ -163,12 +173,25 @@ class SeleniumCopilotDriver:
         HISTORIAL de la conversación reabierta. `tiene_mensaje_usuario` sola,
         sin espera, es una condición de carrera real: la conversación sí tenía
         el mensaje, pero el DOM todavía no lo había pintado. Mismo patrón de
-        polling que `esperar_adjuntos_listos`, nunca un solo intento."""
+        polling que `esperar_adjuntos_listos`, nunca un solo intento.
+
+        Incidente 2026-09-14 (SKU 28036/TIDLI209689): `_baseline_respuestas`
+        de `abrir_chat` se calculaba ANTES de esta espera -- si el historial
+        todavía no había pintado nada, quedaba en 0. Cuando el historial SÍ
+        terminaba de pintarse (acá abajo), ya incluía el turno de Copilot con
+        la pregunta de auditoría original sin responder. `esperar_respuesta`
+        veía `len(turnos) > 0` de inmediato y devolvía ESE turno viejo como
+        si fuera la respuesta nueva -- la pregunta "se repetía" en 1-4
+        segundos, nunca los minutos reales de razonamiento. Re-tomar acá el
+        conteo, una vez confirmado que el historial ya pintó, es la solución:
+        mismo momento que ya usa `esperar_mensaje_usuario` como señal de
+        "el DOM está listo", ahora también para el lado de Copilot."""
         assert self._webdriver is not None
         limite = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS if timeout is None else timeout
         fin = time.monotonic() + limite
         while True:
             if self.tiene_mensaje_usuario():
+                self._baseline_respuestas = len(_localizar_todos(self._webdriver, MENSAJE_COPILOT_ULTIMO))
                 return True
             if time.monotonic() >= fin:
                 return False

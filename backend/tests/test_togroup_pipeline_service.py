@@ -1209,6 +1209,16 @@ def test_confirmar_reprocesamiento_persiste_y_registra_auditoria(tmp_path, setti
     assert len(log) == 1
     assert log[0]["usuario"] == "qa-admin"
     assert log[0]["resultado_tipo"] == "CONFIRMADO"
+    # T10 del plan de conexión de pantallas: único item del lote, llegó a
+    # LISTO -> ya no queda ningún item activo -> avisa "lote listo".
+    with history_db.session(s.META_DB_PATH) as conn:
+        notis = conn.execute(
+            "SELECT * FROM notifications WHERE tipo = 'TOGROUP_LOTE_LISTO'"
+        ).fetchall()
+    assert len(notis) == 1
+    assert notis[0]["referencia"] == "b1:lote-listo"
+    assert notis[0]["mensaje"] == "Lote TOGroup listo: 1 ficha(s) para revisar"
+    assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1"
 
 
 def test_confirmar_reprocesamiento_de_respuesta_invalida_conserva_error(tmp_path, settings):
@@ -1220,6 +1230,99 @@ def test_confirmar_reprocesamiento_de_respuesta_invalida_conserva_error(tmp_path
     assert resultado["resultado_tipo"] == "INVALIDA"
     item = pipeline.get_estado(s, "b1")["items"][0]
     assert item["estado"] == "ERROR"  # nunca se inventa una ficha
+
+
+# --------------------------------------------------------------------------
+# T10 del plan de conexión de pantallas (backend): aviso "lote TOGroup
+# listo". `avisar_si_lote_listo` se prueba directo (sin pasar por Selenium
+# ni por el coordinador) para poder controlar con precisión qué estados
+# quedan "activos" en el lote.
+# --------------------------------------------------------------------------
+
+def _crear_lote_con_items(db_path, batch_id, items, *, estado_lote="ESPERANDO_COPILOT"):
+    """`items`: lista de (codigo, estado). Crea el lote y sus items
+    directamente en la base, sin pasar por scraping ni Copilot real."""
+    ahora = datetime.now().isoformat()
+    with history_db.session(db_path) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id=batch_id, usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado=estado_lote, paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, batch_id, [
+            {"codigo_ingresado": codigo, "modelo_resuelto": codigo, "estado": estado,
+             "observacion_resolucion": None, "actualizado_at": ahora}
+            for codigo, estado in items
+        ])
+
+
+def _notis_lote_listo(db_path):
+    with history_db.session(db_path) as conn:
+        return conn.execute("SELECT * FROM notifications WHERE tipo = 'TOGROUP_LOTE_LISTO'").fetchall()
+
+
+def test_avisar_si_lote_listo_notifica_cuando_no_queda_ningun_item_activo(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    _crear_lote_con_items(s.META_DB_PATH, "b1", [("A", "LISTO"), ("B", "ERROR")])
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        pipeline.avisar_si_lote_listo(s, conn, "b1")
+
+    notis = _notis_lote_listo(s.META_DB_PATH)
+    assert len(notis) == 1
+    assert notis[0]["referencia"] == "b1:lote-listo"
+    # Cuenta solo LISTO (1), no el que terminó en ERROR.
+    assert notis[0]["mensaje"] == "Lote TOGroup listo: 1 ficha(s) para revisar"
+    assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1"
+
+
+@pytest.mark.parametrize("estado_activo", [
+    "ESPERANDO_COPILOT", "ENVIANDO_COPILOT", "PROCESANDO_COPILOT",
+    "ESPERANDO_AUDITORIA", "LISTA_PARA_REANUDAR",
+])
+def test_avisar_si_lote_listo_no_notifica_si_queda_un_item_activo(tmp_path, settings, estado_activo):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    _crear_lote_con_items(s.META_DB_PATH, "b1", [("A", "LISTO"), ("B", estado_activo)])
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        pipeline.avisar_si_lote_listo(s, conn, "b1")
+
+    assert _notis_lote_listo(s.META_DB_PATH) == []
+
+
+def test_avisar_si_lote_listo_no_notifica_mientras_el_lote_sigue_scrapeando(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    # Caso borde: un item ya en LISTO (p. ej. reenviado a mano) mientras el
+    # LOTE en sí sigue en una etapa activa -- no debería poder pasar en la
+    # práctica, pero si pasara, el lote-level check tiene que ganar igual.
+    _crear_lote_con_items(s.META_DB_PATH, "b1", [("A", "LISTO")], estado_lote="SCRAPEANDO")
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        pipeline.avisar_si_lote_listo(s, conn, "b1")
+
+    assert _notis_lote_listo(s.META_DB_PATH) == []
+
+
+def test_avisar_si_lote_listo_no_duplica_entre_dos_workers(tmp_path, settings):
+    """El bridge corre N workers en paralelo (commit 3233d9f): dos pueden
+    terminar el último item activo casi al mismo tiempo, cada uno con su
+    propia conexión -- como haría cada worker real. La segunda llamada debe
+    ver ya la notificación de la primera (misma referencia) y no reenviar."""
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    _crear_lote_con_items(s.META_DB_PATH, "b1", [("A", "LISTO")])
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        pipeline.avisar_si_lote_listo(s, conn, "b1")
+    with history_db.session(s.META_DB_PATH) as conn:
+        pipeline.avisar_si_lote_listo(s, conn, "b1")
+
+    assert len(_notis_lote_listo(s.META_DB_PATH)) == 1
+
+
+def test_avisar_si_lote_listo_lote_inexistente_no_falla(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    with history_db.session(s.META_DB_PATH) as conn:
+        pipeline.avisar_si_lote_listo(s, conn, "no-existe")
+    assert _notis_lote_listo(s.META_DB_PATH) == []
 
 
 # --------------------------------------------------------------------------

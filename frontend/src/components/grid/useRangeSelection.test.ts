@@ -9,6 +9,29 @@ function montar(cols = COLS, filas = FILAS) {
   return renderHook(() => useRangeSelection(cols, filas))
 }
 
+describe('useRangeSelection — estabilidad de referencia', () => {
+  // Incidente 2026-09-14: el objeto devuelto era un literal sin `useMemo` --
+  // una referencia nueva en cada render aunque nada cambiara. Como
+  // `ProductExcelGrid` lo pasa entero como dependencia de un `useCallback`
+  // (`cellClassForCol`), eso rompía la memoización de `columnDefs` y AG Grid
+  // recalculaba columnas en cada render -- con varias filas nuevas a la vez
+  // ("Alta desde ZK" en lote), terminaba en "Maximum update depth exceeded"
+  // (React #185).
+  it('devuelve la MISMA referencia entre renders si nada del estado cambió', () => {
+    const { result, rerender } = montar()
+    const primero = result.current
+    rerender()
+    expect(result.current).toBe(primero)
+  })
+
+  it('devuelve una referencia NUEVA cuando el estado sí cambia', () => {
+    const { result } = montar()
+    const antes = result.current
+    act(() => result.current.selectAll(FILAS))
+    expect(result.current).not.toBe(antes)
+  })
+})
+
 describe('useRangeSelection — seleccionar todo', () => {
   it('cubre todas las filas mostradas por todas las columnas visibles', () => {
     const { result } = montar()

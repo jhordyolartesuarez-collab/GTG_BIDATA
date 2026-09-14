@@ -308,12 +308,29 @@ class Settings(BaseSettings):
     # exige habilitación explícita item por item incluso con el coordinador
     # encendido).
     COPILOT_COORDINATOR_ENABLED: bool = False
+    # Cuántos workers arrancan solos al levantar el backend con el
+    # coordinador encendido -- 1 por defecto (mismo criterio conservador de
+    # COPILOT_COORDINATOR_ENABLED). Subir esto es decisión del usuario: más
+    # perfiles de Chrome simultáneos de la MISMA cuenta de Copilot (ver
+    # `togroup_copilot_coordinator.MAX_WORKERS`).
+    COPILOT_COORDINATOR_WORKERS: int = 1
     COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS: float = 5.0
     # Fase 2C: candado interproceso real (app.core.copilot_process_lock) sobre
     # la sesión/perfil de Copilot -- corto a propósito, para que un intento
     # ocupado falle rápido (nunca bloquea la petición HTTP de forma notable)
     # en vez de esperar un timeout largo de arranque de Chrome.
     COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS: float = 2.0
+    # Incidente 2026-09-14: cerrar la ventana de Chrome de Copilot a mano
+    # mientras un item estaba PROCESANDO_COPILOT dejó chromedriver.exe vivo
+    # pero sin respuesta -- cada llamada HTTP de Selenium a chromedriver
+    # colgó indefinidamente (nunca una excepción, nunca timeout propio de
+    # `esperar_respuesta`, que nunca vuelve a evaluar su reloj porque está
+    # bloqueada DENTRO de una sola llamada). El item quedó "procesando" para
+    # siempre y el candado interproceso, sin liberar, hasta que alguien mató
+    # el proceso a mano. Este timeout es el límite por comando HTTP
+    # individual (no el de negocio `COPILOT_RESPONSE_TIMEOUT_SECONDS`, que
+    # nunca llega a evaluarse si el comando de adentro no vuelve).
+    COPILOT_COMMAND_TIMEOUT_SECONDS: float = 30.0
 
     # --- Procesamiento de fondo de imágenes (fase 2026-08-29) --------------
     # Carpeta PROPIA para los derivados (fondo procesado) -- nunca dentro de

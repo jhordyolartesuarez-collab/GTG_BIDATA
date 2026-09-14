@@ -171,6 +171,20 @@ class _WorkerState:
     #: un hilo de fondo. Nunca se reserva un item, se cambia su estado, se
     #: genera un token ni se incrementan intentos sin haberlo adquirido.
     candado_interproceso: Optional[copilot_process_lock.CandadoAbierto] = None
+    #: Incidente 2026-09-14 (SKU 28036/TIDLI209689): mientras un item de ESTE
+    #: worker está ESPERANDO_AUDITORIA, nada más debe tocar su sesión de
+    #: Copilot -- ni un item nuevo de la cola, ni otro worker. Reabrir la
+    #: MISMA conversación en una sesión reusada por OTRO trabajo mientras
+    #: tanto es justo lo que rompía la continuidad y hacía que Copilot
+    #: repitiera la misma pregunta sin importar la respuesta. `(batch_id,
+    #: codigo_ingresado)` mientras el worker está "reservado" para esa
+    #: auditoría -- nunca toma otro item (nuevo o reanudado de OTRO item)
+    #: hasta que ESTE se resuelva (LISTO/ERROR/ERROR_REQUIERE_REVISION).
+    #: En memoria a propósito: si el backend se reinicia con una auditoría
+    #: pendiente, la reserva se pierde y cualquier worker libre puede
+    #: retomarla cuando el usuario responda -- mejor eso que un item varado
+    #: para siempre esperando un worker que ya no existe.
+    reservado_para: Optional[tuple[str, str]] = None
 
 
 _workers: dict[int, _WorkerState] = {}
@@ -238,6 +252,34 @@ def _crear_driver(settings: Settings) -> CopilotDriverPort:
     return SeleniumCopilotDriver(settings)
 
 
+def _liberar_reserva_si_es_este_item(worker_id: int, batch_id: str, codigo_ingresado: str) -> None:
+    """Libera `reservado_para` SOLO si sigue apuntando a este mismo item --
+    nunca pisa la reserva de un item distinto que este worker haya tomado
+    mientras tanto (no debería poder pasar dado `_claim_lock`, pero es una
+    guarda barata contra pisar la reserva equivocada)."""
+    st = _estado(worker_id)
+    if st.reservado_para == (batch_id, codigo_ingresado):
+        st.reservado_para = None
+
+
+def _descartar_driver_roto(worker_id: int = 0) -> None:
+    """Se llama SOLO tras un fallo que puede significar que la ventana/sesión
+    de Chrome ya no sirve (excepción genérica de Selenium, resultado
+    incierto, URL de conversación no disponible) -- NUNCA tras un rechazo
+    limpio de Copilot (adjunto rechazado, composer no vacío), donde la
+    sesión sigue sana y descartarla sería puro desperdicio. Sin esto, un
+    driver roto se reintenta contra CADA item siguiente de la cola y todos
+    fallan igual hasta que alguien reinicie el backend a mano (incidente
+    2026-09-14)."""
+    st = _estado(worker_id)
+    if st.driver is not None:
+        try:
+            st.driver.cerrar()
+        except Exception:  # noqa: BLE001 -- best-effort, ya se está descartando
+            pass
+        st.driver = None
+
+
 def _asegurar_driver_listo(settings: Settings, worker_id: int = 0) -> None:
     st = _estado(worker_id)
     if st.driver is None:
@@ -292,6 +334,14 @@ def cerrar_perfil(settings: Settings, worker_id: int = 0) -> None:
     try:
         if st.driver is None:
             raise TogroupCopilotNavegadorNoAbiertoError("No hay ningún navegador de Copilot abierto.")
+        if st.reservado_para is not None:
+            # Incidente 2026-09-14: cerrar el navegador acá destruiría la
+            # MISMA sesión que una auditoría pendiente necesita reabrir tal
+            # cual -- ver `_WorkerState.reservado_para`.
+            raise TogroupCopilotOcupadoError(
+                "Este worker tiene una auditoría pendiente de respuesta -- no se puede cerrar "
+                "el navegador hasta que se responda (perdería la conversación)."
+            )
         st.driver.cerrar()
         st.driver = None
     finally:
@@ -341,6 +391,11 @@ def estado_bridge(settings: Settings, worker_id: int = 0) -> dict[str, Any]:
         # Fase 2B.2: qué plantilla acepta hoy la cola. Es la barrera que
         # mantiene fuera a todo item histórico (todos preparados con v1).
         "cola_prompt_version_autorizada": togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
+        # Incidente 2026-09-14: si no es None, este worker está reservado
+        # para una auditoría pendiente -- no toma nada más hasta resolverla
+        # (ver `_WorkerState.reservado_para`).
+        "reservado_para_batch_id": st.reservado_para[0] if st.reservado_para else None,
+        "reservado_para_codigo": st.reservado_para[1] if st.reservado_para else None,
         # Fase 2C: lectura en memoria, nunca toca el archivo de lock.
         "candado_interproceso_ocupado": st.candado_interproceso is not None,
         "candado_interproceso_proposito": (
@@ -452,6 +507,14 @@ def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str, work
             "COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."
         )
     st = _estado(worker_id)
+    if st.reservado_para is not None:
+        # Incidente 2026-09-14: este worker tiene una auditoría propia
+        # pendiente -- nunca se le da otro item, ni siquiera un envío manual,
+        # hasta que esa se resuelva (ver `_WorkerState.reservado_para`).
+        raise TogroupCopilotOcupadoError(
+            "Este worker está reservado para una auditoría pendiente de otro item -- "
+            "esperá a que se responda antes de enviar otro."
+        )
     # Fase de paralelización: el check (leer estado del item) y la transición
     # (marcarlo ENVIANDO_COPILOT) tienen que ser atómicos frente al
     # coordinador -- con un solo worker esta ventana nunca se disparaba en la
@@ -677,6 +740,11 @@ def _procesar_envio_inicial(
             _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
         except Exception as exc:
+            # Genérico -- a diferencia del rechazo de adjunto de arriba, acá
+            # no se sabe si la ventana/sesión sigue sana (ver
+            # `_descartar_driver_roto`): se descarta para que el próximo
+            # intento abra un Chrome nuevo en vez de heredar uno roto.
+            _descartar_driver_roto(worker_id)
             _revertir_a_esperando(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
 
@@ -734,7 +802,7 @@ def _procesar_envio_inicial(
             return
 
         st.ultimo_error = None
-        _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo_resuelto, crudo)
+        _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo_resuelto, crudo, worker_id)
     finally:
         st.en_curso.clear()
         _liberar_candado_interproceso(worker_id)
@@ -767,6 +835,7 @@ def _revertir_a_error_requiere_revision(
             conn, batch_id, codigo_ingresado, estado="ERROR_REQUIERE_REVISION",
             copilot_error=motivo, actualizado_at=_now(),
         )
+    _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
 
 
 def _marcar_incierto(
@@ -781,6 +850,8 @@ def _marcar_incierto(
             conn, batch_id, codigo_ingresado, estado="ERROR_REQUIERE_REVISION",
             copilot_error=mensaje, actualizado_at=_now(),
         )
+    _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
+    _descartar_driver_roto(worker_id)
 
 
 def _marcar_url_no_disponible(
@@ -812,10 +883,12 @@ def _marcar_url_no_disponible(
             campos["respuesta_cruda_copilot"] = crudo
             campos["copilot_respondido_en"] = _now()
         history_db.update_togroup_batch_item(conn, batch_id, codigo_ingresado, **campos)
+    _descartar_driver_roto(worker_id)
 
 
 def _aplicar_respuesta(
     settings: Settings, batch_id: str, codigo_ingresado: str, modelo: Optional[str], crudo: str,
+    worker_id: int = 0,
 ) -> None:
     """Interpreta con el parser puro ya existente y persiste según la
     categoría -- nunca reimplementa las reglas de `togroup_prompt_parser`.
@@ -826,7 +899,13 @@ def _aplicar_respuesta(
     de parsear se le aplican las dos redes de seguridad de
     `togroup_response_normalizer` (encabezado de razonamiento y etiquetas
     pegadas), que en el camino normal no deberían tener nada que corregir; si
-    sí corrigieron algo, se registra cada una en su propia columna."""
+    sí corrigieron algo, se registra cada una en su propia columna.
+
+    Incidente 2026-09-14: `ResultadoAuditoria` RESERVA este worker para este
+    item (`reservado_para`, ver `_WorkerState`) -- ningún item nuevo ni de
+    otra auditoría lo toca hasta que ESTE se resuelva. Los otros dos
+    resultados son terminales para el ciclo de auditoría (si lo había):
+    liberan la reserva."""
     sin_razonamiento, razonamiento_aplicado = normalizar_encabezado_razonamiento(crudo)
     normalizado, etiquetas_aplicado = normalizar_etiquetas_sin_salto_de_linea(sin_razonamiento)
     resultado = togroup_prompt_parser.parsear_respuesta_copilot(normalizado)
@@ -844,6 +923,7 @@ def _aplicar_respuesta(
                 normalizacion_reasoning_aplicada=int(razonamiento_aplicado),
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
+            _estado(worker_id).reservado_para = (batch_id, codigo_ingresado)
             notification_service.enviar(
                 settings, conn, "COPILOT_ESPERANDO_AUDITORIA",
                 f"Copilot necesita auditoría: {codigo_ingresado}",
@@ -861,6 +941,8 @@ def _aplicar_respuesta(
                 normalizacion_reasoning_aplicada=int(razonamiento_aplicado),
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
+            _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
+            pipeline.avisar_si_lote_listo(settings, conn, batch_id)
         else:  # ResultadoInvalido -- respuesta real, pero mal formada. Nunca se inventa ni completa.
             history_db.update_togroup_batch_item(
                 conn, batch_id, codigo_ingresado, estado="ERROR",
@@ -869,6 +951,7 @@ def _aplicar_respuesta(
                 normalizacion_reasoning_aplicada=int(razonamiento_aplicado),
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
+            _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
 
 
 # --------------------------------------------------------------------------
@@ -888,31 +971,35 @@ def enviar_respuesta_auditoria(
     if not respuesta:
         raise TogroupCopilotItemEstadoInvalidoError("La respuesta de auditoría no puede estar vacía.")
 
-    # Fase 2C.1: aunque esta función nunca toca Selenium, SÍ escribe en
+    # Incidente 2026-09-14: esta función nunca toca Selenium, solo escribe en
     # SQLite (`estado="LISTA_PARA_REANUDAR"` prepara trabajo real para el
-    # coordinador). El candado interproceso se adquiere ANTES de la sesión de
-    # BD que hace esa escritura -- "el coordinador está bloqueado" no basta
-    # si la preparación de su próximo item queda sin proteger. Función
-    # síncrona (sin hilo de fondo): adquiere y libera en el mismo `try/finally`.
+    # coordinador) -- pero estaba atada SIEMPRE al candado INTERPROCESO del
+    # worker 0, el MISMO que un envío real sostiene durante minutos
+    # (razonamiento profundo). Con el coordinador corriendo, responder una
+    # auditoría mientras el worker 0 procesaba OTRO item fallaba en bucle con
+    # "candado ocupado" -- nunca alcanzaba a escribir la respuesta.
     #
-    # ponytail: con N workers/perfiles ya no hay "el" candado de Copilot --
-    # esta función se ata al candado del worker 0 nada más (el diagnóstico
-    # manual externo solo pega contra el perfil default). No cubre una
-    # colisión contra el diagnóstico si corriera apuntando a los perfiles
-    # 1-4 (hoy no ocurre: ese script usa Settings por defecto). Techo:
-    # ceguera ante un diagnóstico manual corriendo sobre un perfil >=1.
-    # Upgrade si hiciera falta: adquirir el candado de TODOS los workers
-    # activos antes de responder, no solo el de 0.
-    candado = copilot_process_lock.intentar_adquirir_manual(
-        _ruta_candado_copilot(settings, 0), proposito="respuesta_auditoria",
-        timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
-    )
-    if candado is None:
-        raise TogroupCopilotOcupadoError(
-            "El candado interproceso de Copilot está en uso por otro proceso (por ejemplo, un "
-            "diagnóstico manual) -- no se guarda la respuesta de auditoría."
+    # `st.en_curso` (memoria de ESTE proceso) distingue los dos casos que el
+    # candado por sí solo no separa: si ESTE proceso ya tiene el worker 0
+    # ocupado (coordinador o un envío manual propio), no hace falta el
+    # candado para escribir SQLite -- alcanza con `_claim_lock`, la misma
+    # sección que usan `iniciar_envio`/`procesar_siguiente_de_cola` para su
+    # reclamo de item. Si en cambio `en_curso` está vacío, cualquier candado
+    # ocupado es un proceso EXTERNO de verdad (ej. diagnóstico manual, Fase
+    # 2C.1) -- ahí sí se bloquea, igual que antes.
+    if not _estado(0).en_curso:
+        candado = copilot_process_lock.intentar_adquirir_manual(
+            _ruta_candado_copilot(settings, 0), proposito="respuesta_auditoria",
+            timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
         )
-    try:
+        if candado is None:
+            raise TogroupCopilotOcupadoError(
+                "El candado interproceso de Copilot está en uso por otro proceso (por ejemplo, un "
+                "diagnóstico manual) -- no se guarda la respuesta de auditoría."
+            )
+        candado.liberar()  # solo confirma que no hay un proceso externo -- no hace falta sostenerlo para escribir SQLite
+
+    with _claim_lock:
         with history_db.session(settings.META_DB_PATH) as conn:
             if history_db.get_togroup_batch(conn, batch_id) is None:
                 raise TogroupBatchNotFoundError(f"No existe el lote '{batch_id}'.")
@@ -939,9 +1026,10 @@ def enviar_respuesta_auditoria(
                 )
             audit_id = pendiente["id"]
 
-            # Bajo el candado (Fase 2C.1): responder la pregunta es una
-            # escritura de datos, no una acción sobre el navegador -- pero
-            # sigue siendo una escritura que debe respetar la exclusión.
+            # Bajo `_claim_lock`: responder la pregunta es una escritura de
+            # datos, no una acción sobre el navegador -- pero sigue siendo
+            # una escritura que debe quedar serializada contra el reclamo de
+            # item del coordinador.
             ahora = _now()
             history_db.responder_togroup_item_audit(conn, audit_id, respuesta=respuesta, respondido_en=ahora)
             # `copilot_queue_enabled`/`copilot_queued_at`: la habilitación es
@@ -956,8 +1044,6 @@ def enviar_respuesta_auditoria(
                 conn, batch_id, codigo_ingresado, estado="LISTA_PARA_REANUDAR",
                 copilot_error=None, copilot_queue_enabled=1, copilot_queued_at=ahora, actualizado_at=ahora,
             )
-    finally:
-        candado.liberar()
 
 
 def _conducir_reanudacion_auditoria(
@@ -1042,7 +1128,7 @@ def _conducir_reanudacion_auditoria(
             return
 
         st.ultimo_error = None
-        _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo, crudo)
+        _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo, crudo, worker_id)
     finally:
         st.en_curso.clear()
         _liberar_candado_interproceso(worker_id)
@@ -1077,7 +1163,11 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0) -> bool:
     (`_conducir_reanudacion_auditoria`/`_procesar_envio_inicial`) corre
     DESPUÉS de soltar `_claim_lock`, bajo el `driver_lock`/candado propios de
     este worker únicamente -- nunca bloquea a los demás workers mientras
-    Copilot responde."""
+    Copilot responde.
+
+    Incidente 2026-09-14: si `st.reservado_para` está seteado, este worker
+    SOLO considera ese item específico (ni un item nuevo, ni el reanudar de
+    otro) hasta que se resuelva -- ver `_WorkerState.reservado_para`."""
     st = _estado(worker_id)
     if not st.driver_lock.acquire(blocking=False):
         return False
@@ -1093,13 +1183,33 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0) -> bool:
 
     trabajo: Optional[tuple] = None
     with _claim_lock:
+        reserva = st.reservado_para
         with history_db.session(settings.META_DB_PATH) as conn:
-            item_reanudar = history_db.get_togroup_item_lista_para_reanudar(conn)
-            item_nuevo = None
-            if item_reanudar is None:
-                item_nuevo = history_db.get_togroup_item_esperando_copilot_mas_antiguo(
-                    conn, prompt_version_autorizada=togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
-                )
+            if reserva is not None:
+                # Incidente 2026-09-14: este worker está reservado para una
+                # auditoría propia (ver `_WorkerState.reservado_para`) --
+                # nunca toma un item nuevo NI el de otra auditoría mientras
+                # tanto, así nada más reabre/reutiliza su sesión de Copilot.
+                # Si el item reservado ya no existe (borrado a mano) se
+                # libera la reserva sola -- nunca queda un worker varado
+                # esperando algo que ya no está.
+                reservado_batch_id, reservado_codigo = reserva
+                candidato = history_db.get_togroup_batch_item(conn, reservado_batch_id, reservado_codigo)
+                if candidato is None:
+                    st.reservado_para = None
+                    item_reanudar = None
+                elif candidato["estado"] == "LISTA_PARA_REANUDAR":
+                    item_reanudar = candidato
+                else:
+                    item_reanudar = None  # todavía ESPERANDO_AUDITORIA -- nada que hacer este tick
+                item_nuevo = None
+            else:
+                item_reanudar = history_db.get_togroup_item_lista_para_reanudar(conn)
+                item_nuevo = None
+                if item_reanudar is None:
+                    item_nuevo = history_db.get_togroup_item_esperando_copilot_mas_antiguo(
+                        conn, prompt_version_autorizada=togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
+                    )
 
         if item_reanudar is not None:
             batch_id, codigo_ingresado = item_reanudar["batch_id"], item_reanudar["codigo_ingresado"]

@@ -37,6 +37,15 @@ def test_crear_listar_marcar_leida(db):
         assert leida["leido_por"] == "JOLARTE"
 
 
+def test_existe_referencia(db):
+    with history_db.session(db) as conn:
+        assert notification_service.existe_referencia(conn, "batch1:lote-listo") is False
+        notification_service.crear(conn, "TIPO", "mensaje", referencia="batch1:lote-listo")
+        assert notification_service.existe_referencia(conn, "batch1:lote-listo") is True
+        # Otra referencia, aunque el mismo batch, no cuenta como existente.
+        assert notification_service.existe_referencia(conn, "batch1:otra-cosa") is False
+
+
 def test_enviar_sin_suscripciones_solo_crea_notificacion(db):
     with history_db.session(db) as conn:
         with patch("app.services.notification_service.webpush") as mock_webpush:

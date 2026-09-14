@@ -3,13 +3,20 @@ import type { ProductExcelGridHandle } from './ProductExcelGrid'
 import type { GridRow } from './types'
 
 /** Aplica UNA sola vez los `cambiosLocales` (Modelo -> campos) del workspace
- * sobre las filas ya cargadas en la grilla, vía `gridRef.current.setCell` --
+ * sobre las filas ya cargadas en la grilla, vía `gridRef.current.setCells` --
  * mismo mecanismo que "Editar en ficha" (`onEditField`), nunca escribe el
  * Excel. Cualquier borrador guardado antes bajo el Modelo de una fila (ficha
  * individual, "Enviar a grilla" o "Alta desde ZK" del pipeline TOGroup) se
  * ve reflejado apenas la grilla está lista. Un `ref` interno evita
  * reaplicar en cada render -- correr esto dos veces reescribiría una
- * edición manual del usuario hecha después de la primera pasada. */
+ * edición manual del usuario hecha después de la primera pasada.
+ *
+ * Incidente 2026-09-14: `setCell` (una llamada por campo) tumbaba la grilla
+ * con "Maximum update depth exceeded" (React #185) al precargar 7 filas
+ * nuevas de una vez desde "Alta desde ZK" -- cada llamada suelta es un
+ * commit propio del overlay, y esa cantidad de re-renders encadenados
+ * termina en el recálculo de columnas de AG Grid entrando en bucle. Un solo
+ * `setCells` con TODAS las celdas junta todo en un único commit. */
 export function usePrecargarCambiosLocales({
   activo,
   rows,
@@ -32,12 +39,14 @@ export function usePrecargarCambiosLocales({
     if (!activo || precargadoRef.current) return
     if (rows.length === 0 || !listo) return
     precargadoRef.current = true
+    const edits: { rowId: string; logical: string; value: string }[] = []
     for (const row of rows) {
       const cambios = row.modelo ? cambiosLocales[row.modelo] : undefined
       if (!cambios) continue
       for (const [logical, value] of Object.entries(cambios)) {
-        gridRef.current?.setCell(row.rowId, logical, value)
+        edits.push({ rowId: row.rowId, logical, value })
       }
     }
+    if (edits.length > 0) gridRef.current?.setCells(edits)
   }, [activo, rows, listo, cambiosLocales, gridRef])
 }

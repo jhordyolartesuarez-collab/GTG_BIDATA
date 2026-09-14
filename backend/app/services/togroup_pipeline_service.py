@@ -39,6 +39,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -1508,6 +1509,54 @@ def _reprocesar_respuesta_pura(crudo: str) -> dict[str, Any]:
     }
 
 
+#: Mismo criterio de "activo" que el polling del frontend (`ESTADOS_ACTIVOS`
+#: + `ESTADOS_ITEM_COPILOT_ACTIVOS` + `ESPERANDO_AUDITORIA`, en
+#: `features/togroup-pipeline/togroupPipelineShared.tsx`), MÁS
+#: `ESPERANDO_COPILOT`: ese estado no está en `ESTADOS_ITEM_COPILOT_ACTIVOS`
+#: del frontend (que solo controla la frecuencia del polling), pero acá sí
+#: importa -- un item en `ESPERANDO_COPILOT` todavía no lo tomó ningún
+#: worker (el coordinador lo reclama recién en su propio tick,
+#: `togroup_copilot_coordinator._bucle`), así que excluirlo dejaría "listo"
+#: un lote con trabajo real todavía sin arrancar.
+_ESTADOS_ITEM_ACTIVOS = frozenset({
+    "ESPERANDO_COPILOT", "ENVIANDO_COPILOT", "PROCESANDO_COPILOT",
+    "ESPERANDO_AUDITORIA", "LISTA_PARA_REANUDAR",
+})
+
+
+def avisar_si_lote_listo(settings: Settings, conn: sqlite3.Connection, batch_id: str) -> None:
+    """Tras una transición de item a LISTO que puede dejar el lote entero sin
+    trabajo pendiente, revisa si ya no queda ningún item activo y, de ser
+    así, avisa una sola vez.
+
+    DEBE llamarse con el MISMO `conn` -- y dentro de la MISMA transacción --
+    que ya hizo el UPDATE del item que motivó la revisión, nunca con una
+    conexión nueva. El bridge corre N workers en paralelo (commit 3233d9f):
+    dos pueden terminar el último item activo casi al mismo tiempo. Como ese
+    UPDATE anterior ya le exige a SQLite el lock de escritura sobre esta
+    conexión, un segundo worker que llegue acá con SU propio UPDATE (de OTRO
+    item) queda bloqueado (`PRAGMA busy_timeout`, `history_db.connect`)
+    hasta que esta transacción haga commit -- así el chequeo de
+    `notification_service.existe_referencia` que sigue ve siempre el estado
+    ya confirmado del primero en llegar, nunca uno a medio escribir."""
+    lote = history_db.get_togroup_batch(conn, batch_id)
+    if lote is None or lote["estado"] in ("CREANDO", "RESOLVIENDO", "SCRAPEANDO"):
+        return
+    items = history_db.list_togroup_batch_items(conn, batch_id)
+    if any(it["estado"] in _ESTADOS_ITEM_ACTIVOS for it in items):
+        return
+    referencia = f"{batch_id}:lote-listo"
+    if notification_service.existe_referencia(conn, referencia):
+        return
+    n = sum(1 for it in items if it["estado"] == "LISTO")
+    notification_service.enviar(
+        settings, conn, "TOGROUP_LOTE_LISTO",
+        f"Lote TOGroup listo: {n} ficha(s) para revisar",
+        f"/administracion/fichas-togroup?batch={batch_id}",
+        referencia=referencia,
+    )
+
+
 def reprocesar_respuesta_guardada(settings: Settings, batch_id: str, codigo_ingresado: str) -> dict[str, Any]:
     """Vista previa de solo lectura -- NUNCA persiste, nunca abre Copilot,
     nunca toca `copilot_intentos`. Exige que el item tenga una
@@ -1550,6 +1599,7 @@ def confirmar_reprocesamiento(
                 normalizacion_etiquetas_aplicada=int(preview["normalizacion_etiquetas_aplicada"]),
                 actualizado_at=ahora,
             )
+            avisar_si_lote_listo(settings, conn, batch_id)
         elif preview["resultado_tipo"] == "AUDITORIA":
             history_db.insert_togroup_item_audit(
                 conn, batch_id=batch_id, codigo_ingresado=codigo_ingresado,
