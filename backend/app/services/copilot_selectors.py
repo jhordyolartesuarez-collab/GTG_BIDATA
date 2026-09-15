@@ -312,6 +312,56 @@ INDICADOR_ERROR_ADJUNTO = Selector(
     error="",  # nunca se lanza: se consulta por presencia/ausencia
 )
 
+#: --------------------------------------------------------------------------
+#: Borrado de chats (fase 2026-09-15). Confirmado por inspección DOM de solo
+#: lectura (`https://m365.cloud.microsoft/chat`, sesión real, sin borrar
+#: nada): cada fila de la lista lateral de chats es un enlace cuyo `href`
+#: termina en `/chat/conversation/{id}` -- se escopa SIEMPRE por ese id
+#: (nunca "la primera fila" ni por texto de título: hay títulos truncados
+#: repetidos). Al pasar el mouse sobre la fila aparece un botón "..." con
+#: `aria-label="Más"` (Fluent UI no lo deja clickeable en reposo); su menú
+#: tiene tres `role="menuitem"`: "Cambiar nombre", "Agregar al cuaderno",
+#: "Eliminar". NO CONFIRMADO todavía si "Eliminar" pide un segundo clic de
+#: confirmación -- deliberadamente no probado contra Copilot real para no
+#: borrar un chat sin autorización explícita (ver
+#: `SeleniumCopilotDriver.eliminar_chat`).
+#: --------------------------------------------------------------------------
+
+
+def fila_chat_por_id(id_conversacion: str) -> Selector:
+    """Fila de la lista lateral de chats para una conversación específica,
+    identificada por su id real -- nunca por posición ni por título."""
+    valor = _escapar_css(id_conversacion)
+    return Selector(
+        nombre="fila_chat_por_id",
+        proposito=f"Fila de la lista de chats para la conversación {id_conversacion}.",
+        candidatos=(
+            Candidato("css", f'a[href$="/chat/conversation/{valor}"]'),
+        ),
+        error=(
+            f"No se encontró en la lista de chats la conversación {id_conversacion} -- puede que ya "
+            "no aparezca en la lista o que Microsoft haya cambiado el DOM."
+        ),
+    )
+
+
+BOTON_MAS_CHAT = Selector(
+    nombre="boton_mas_chat",
+    proposito='Botón "Más" (menú de opciones) de una fila de la lista de chats -- se busca DENTRO de la fila.',
+    candidatos=(Candidato("css", 'button[aria-label="Más"]'),),
+    error='No se encontró el botón "Más" en la fila del chat -- puede que Microsoft haya renombrado el menú.',
+)
+
+OPCION_ELIMINAR_CHAT = Selector(
+    nombre="opcion_eliminar_chat",
+    proposito='Ítem "Eliminar" del menú de opciones de un chat.',
+    candidatos=(
+        Candidato("xpath", '//*[@role="menuitem"][normalize-space()="Eliminar"]'),
+    ),
+    error='No se encontró la opción "Eliminar" en el menú del chat -- puede que Microsoft haya renombrado la acción.',
+)
+
+
 MENSAJE_COPILOT_ACCION_COPIAR = Selector(
     nombre="mensaje_copilot_accion_copiar",
     proposito=(

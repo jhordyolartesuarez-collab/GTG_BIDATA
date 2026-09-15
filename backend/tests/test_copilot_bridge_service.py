@@ -66,6 +66,8 @@ class FakeCopilotDriver:
         self.adjuntos_esperados_en_ultima_espera: list[str] = []
         #: Secuencia completa de llamadas, en orden -- ver docstring de la clase.
         self.secuencia: list[str] = []
+        #: Fase 2026-09-15: chats "borrados" (mejor esfuerzo) -- ver `eliminar_chat`.
+        self.chats_eliminados: list[str] = []
 
     def _quizas_fallar(self, metodo: str) -> None:
         if metodo in self.fallar_en:
@@ -174,6 +176,11 @@ class FakeCopilotDriver:
 
     def cerrar(self) -> None:
         self.cerrado = True
+
+    def eliminar_chat(self, chat_url: str) -> None:
+        self.secuencia.append("eliminar_chat")
+        self._quizas_fallar("eliminar_chat")
+        self.chats_eliminados.append(chat_url)
 
 
 def _reset_bridge_workers() -> None:
@@ -383,6 +390,8 @@ def test_envio_inicial_ficha_valida_marca_listo_y_conserva_medida_peso(tmp_path,
     assert fake.enviados == [
         (bridge.pipeline.obtener_prompt(settings, "b1", "TAC0501"))["prompt"]
     ]
+    # Fase 2026-09-15: LISTO es terminal de verdad -- borra el chat (mejor esfuerzo).
+    assert fake.chats_eliminados == [item["copilot_chat_url"]]
 
 
 def test_envio_inicial_ficha_valida_con_un_solo_item_avisa_lote_listo(tmp_path, monkeypatch):
@@ -454,6 +463,28 @@ def test_envio_inicial_respuesta_auditoria(tmp_path, monkeypatch):
     # El enlace tiene que apuntar a la ruta real registrada (con el batch_id
     # correcto) -- nunca a "/togroup", que no existe (404).
     assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1"
+    # Fase 2026-09-15: ESPERANDO_AUDITORIA reabre la MISMA conversación más
+    # tarde (`_conducir_reanudacion_auditoria`) -- nunca se borra el chat acá.
+    assert fake.chats_eliminados == []
+
+
+def test_fallo_al_borrar_el_chat_no_afecta_el_resultado_ya_guardado(tmp_path, monkeypatch):
+    """Fase 2026-09-15: `eliminar_chat` es mejor esfuerzo, nunca bloqueante --
+    mismo criterio que las notificaciones push (CLAUDE.md sección 2). Un
+    fallo real de Selenium ahí (elemento no encontrado, timeout) no debe
+    tumbar el LISTO ya persistido."""
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA], fallar_en={"eliminar_chat"})
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    bridge.iniciar_envio(settings, "b1", "TAC0501")
+    _esperar_hilo()
+
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "LISTO"
+    assert item["especificaciones"] == "Tipo;Taladro;Voltaje;220V"
+    assert fake.chats_eliminados == []  # el intento falló, nunca se registró
 
 
 def test_envio_inicial_respuesta_invalida_marca_error_certero(tmp_path, monkeypatch):
@@ -486,6 +517,9 @@ def test_timeout_tras_enviar_marca_error_requiere_revision_no_reenvia(tmp_path, 
     # antes de esperar_respuesta).
     assert item["copilot_chat_url"].startswith("https://m365.cloud.microsoft/chat/conversation/")
     assert fake.enviados, "el prompt sí se llegó a enviar -- por eso NO se reintenta solo"
+    # Fase 2026-09-15: la URL específica SÍ se confirmó antes del timeout de
+    # esperar_respuesta -- ERROR_REQUIERE_REVISION es terminal, borra el chat.
+    assert fake.chats_eliminados == [item["copilot_chat_url"]]
 
     # Un segundo intento de /start debe rechazarse -- nunca reenvío automático.
     with pytest.raises(TogroupCopilotItemEstadoInvalidoError):
@@ -609,6 +643,9 @@ def test_audit_answer_reabre_el_mismo_chat_y_marca_listo(tmp_path, monkeypatch):
     assert len(auditorias) == 1
     assert auditorias[0]["estado"] == "RESPONDIDA"
     assert auditorias[0]["respuesta"] == "220V"
+    # Fase 2026-09-15: la reanudación SÍ conoce el chat_url (es la conversación
+    # reabierta) -- LISTO al final de una auditoría también borra el chat.
+    assert fake.chats_eliminados == [chat_url_original]
 
 
 def test_auditorias_consecutivas_crean_una_fila_por_ronda(tmp_path, monkeypatch):

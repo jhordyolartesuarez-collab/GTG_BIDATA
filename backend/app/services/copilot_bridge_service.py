@@ -74,6 +74,7 @@ from typing import Any, Optional, Protocol
 
 from app.core import copilot_process_lock
 from app.core.config import Settings
+from app.core.logging import get_logger
 from app.core.exceptions import (
     TogroupBatchNotFoundError,
     TogroupCopilotAdjuntoCargaFallidaError,
@@ -102,6 +103,8 @@ from app.services.togroup_response_normalizer import (
     normalizar_etiquetas_sin_salto_de_linea,
 )
 
+logger = get_logger()
+
 
 # --------------------------------------------------------------------------
 # Puerto: lo único que el resto de este archivo necesita del navegador. Las
@@ -128,6 +131,8 @@ class CopilotDriverPort(Protocol):
     def esperar_adjuntos_listos(self, nombres_esperados: list[str]) -> None: ...
     def hay_error_carga(self) -> bool: ...
     def textos_error_carga(self) -> list[str]: ...
+    # --- fase 2026-09-15 (borrado de chats terminados) ---
+    def eliminar_chat(self, chat_url: str) -> None: ...
 
 
 def _now() -> str:
@@ -260,6 +265,26 @@ def _liberar_reserva_si_es_este_item(worker_id: int, batch_id: str, codigo_ingre
     st = _estado(worker_id)
     if st.reservado_para == (batch_id, codigo_ingresado):
         st.reservado_para = None
+
+
+def _eliminar_chat_best_effort(worker_id: int, chat_url: Optional[str]) -> None:
+    """Fase 2026-09-15: borra de la lista de Copilot el chat de un item que
+    ya llegó a un estado terminal de verdad (LISTO/ERROR_REQUIERE_REVISION --
+    nunca ESPERANDO_AUDITORIA, que reabre esta MISMA conversación más tarde
+    vía `_conducir_reanudacion_auditoria`). Mejor esfuerzo, nunca bloqueante
+    (mismo criterio que las notificaciones push, CLAUDE.md sección 2): si
+    falla, el resultado ya guardado en SQLite no se toca, solo se registra
+    acá para diagnóstico. Se llama SIEMPRE antes de `_descartar_driver_roto`
+    -- después de eso el driver puede estar cerrado."""
+    if not chat_url:
+        return
+    st = _estado(worker_id)
+    if st.driver is None:
+        return
+    try:
+        st.driver.eliminar_chat(chat_url)
+    except Exception as exc:  # noqa: BLE001 -- best-effort, nunca tumba el resultado ya guardado
+        logger.warning("No se pudo borrar el chat de Copilot (%s): %s", chat_url, exc)
 
 
 def _descartar_driver_roto(worker_id: int = 0) -> None:
@@ -798,11 +823,11 @@ def _procesar_envio_inicial(
             assert st.driver is not None
             crudo = st.driver.esperar_respuesta()
         except Exception as exc:
-            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id)
+            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id, chat_url=chat_url)
             return
 
         st.ultimo_error = None
-        _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo_resuelto, crudo, worker_id)
+        _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo_resuelto, crudo, worker_id, chat_url=chat_url)
     finally:
         st.en_curso.clear()
         _liberar_candado_interproceso(worker_id)
@@ -840,9 +865,16 @@ def _revertir_a_error_requiere_revision(
 
 def _marcar_incierto(
     settings: Settings, batch_id: str, codigo_ingresado: str, exc: Exception, worker_id: int = 0,
+    chat_url: Optional[str] = None,
 ) -> None:
     """Fallo DESPUÉS de hacer clic en Enviar -- no se sabe si Copilot recibió
-    el mensaje. Nunca se reintenta solo (ver docstring del módulo)."""
+    el mensaje. Nunca se reintenta solo (ver docstring del módulo).
+
+    `chat_url`: solo se conoce con certeza cuando este fallo ocurre al
+    reanudar una auditoría (`_conducir_reanudacion_auditoria` ya tenía la URL
+    de la conversación reabierta) -- en un envío inicial nuevo (`_procesar_
+    envio_inicial`) la URL específica todavía no se confirmó en este punto,
+    así que se pasa `None` y el borrado del chat queda como no-op."""
     mensaje = f"Resultado incierto tras enviar/procesar: {exc}"
     _estado(worker_id).ultimo_error = mensaje
     with history_db.session(settings.META_DB_PATH) as conn:
@@ -851,6 +883,7 @@ def _marcar_incierto(
             copilot_error=mensaje, actualizado_at=_now(),
         )
     _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
+    _eliminar_chat_best_effort(worker_id, chat_url)
     _descartar_driver_roto(worker_id)
 
 
@@ -883,12 +916,21 @@ def _marcar_url_no_disponible(
             campos["respuesta_cruda_copilot"] = crudo
             campos["copilot_respondido_en"] = _now()
         history_db.update_togroup_batch_item(conn, batch_id, codigo_ingresado, **campos)
+    # `chat_url` nunca se confirmó (por eso se llegó acá) -- se usa la URL
+    # actual del navegador como mejor esfuerzo: puede ser la conversación real
+    # que tardó en confirmarse, o puede no serlo; `eliminar_chat` valida el id
+    # antes de tocar nada y no hace nada si no es una URL de conversación.
+    try:
+        chat_url_mejor_esfuerzo = st.driver.url_actual() if st.driver is not None else None
+    except Exception:  # noqa: BLE001 -- best-effort, nunca bloquea el resultado ya guardado
+        chat_url_mejor_esfuerzo = None
+    _eliminar_chat_best_effort(worker_id, chat_url_mejor_esfuerzo)
     _descartar_driver_roto(worker_id)
 
 
 def _aplicar_respuesta(
     settings: Settings, batch_id: str, codigo_ingresado: str, modelo: Optional[str], crudo: str,
-    worker_id: int = 0,
+    worker_id: int = 0, chat_url: Optional[str] = None,
 ) -> None:
     """Interpreta con el parser puro ya existente y persiste según la
     categoría -- nunca reimplementa las reglas de `togroup_prompt_parser`.
@@ -910,6 +952,11 @@ def _aplicar_respuesta(
     normalizado, etiquetas_aplicado = normalizar_etiquetas_sin_salto_de_linea(sin_razonamiento)
     resultado = togroup_prompt_parser.parsear_respuesta_copilot(normalizado)
     ahora = _now()
+    #: Fase 2026-09-15: se decide DENTRO del `with` (según la categoría real
+    #: del resultado) pero se ejecuta DESPUÉS de cerrarlo -- borrar un chat es
+    #: una acción de Selenium que puede tardar segundos, y nunca debe
+    #: mantener la conexión SQLite abierta mientras tanto.
+    eliminar_chat_al_terminar = False
     with history_db.session(settings.META_DB_PATH) as conn:
         if isinstance(resultado, ResultadoAuditoria):
             history_db.insert_togroup_item_audit(
@@ -943,6 +990,10 @@ def _aplicar_respuesta(
             )
             _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
             pipeline.avisar_si_lote_listo(settings, conn, batch_id)
+            # LISTO es un estado terminal de verdad -- este chat nunca se
+            # reabre (a diferencia de ESPERANDO_AUDITORIA, que sí lo hace vía
+            # `_conducir_reanudacion_auditoria`).
+            eliminar_chat_al_terminar = True
         else:  # ResultadoInvalido -- respuesta real, pero mal formada. Nunca se inventa ni completa.
             history_db.update_togroup_batch_item(
                 conn, batch_id, codigo_ingresado, estado="ERROR",
@@ -952,6 +1003,9 @@ def _aplicar_respuesta(
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
             _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
+
+    if eliminar_chat_al_terminar:
+        _eliminar_chat_best_effort(worker_id, chat_url)
 
 
 # --------------------------------------------------------------------------
@@ -1119,16 +1173,16 @@ def _conducir_reanudacion_auditoria(
             _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
         except Exception as exc:
-            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id)
+            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id, chat_url=chat_url)
             return
         try:
             crudo = st.driver.esperar_respuesta()
         except Exception as exc:
-            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id)
+            _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id, chat_url=chat_url)
             return
 
         st.ultimo_error = None
-        _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo, crudo, worker_id)
+        _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo, crudo, worker_id, chat_url=chat_url)
     finally:
         st.en_curso.clear()
         _liberar_candado_interproceso(worker_id)

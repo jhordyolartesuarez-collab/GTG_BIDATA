@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.services.copilot_url_utils import es_url_conversacion_especifica
+from app.services.copilot_url_utils import es_url_conversacion_especifica, id_conversacion
 
 _UUID = "67f18a66-e868-458e-972d-741ff2d9fff2"
 _URL_VALIDA = f"https://m365.cloud.microsoft/chat/conversation/{_UUID}"
@@ -79,3 +79,29 @@ def test_url_de_otra_conversacion_no_coincide_con_la_esperada():
     otra_url = f"https://m365.cloud.microsoft/chat/conversation/{otra_uuid}"
     assert es_url_conversacion_especifica(otra_url) is True  # es válida en sí misma...
     assert otra_url != _URL_VALIDA  # ...pero no es la MISMA conversación (comparación por igualdad, no por este validador)
+
+
+# --------------------------------------------------------------------------
+# id_conversacion (fase 2026-09-15, borrado de chats): extrae el uuid de una
+# URL YA validada -- nunca de una que no pasó `es_url_conversacion_especifica`.
+# --------------------------------------------------------------------------
+
+def test_id_conversacion_url_valida():
+    assert id_conversacion(_URL_VALIDA) == _UUID
+
+
+def test_id_conversacion_con_slash_final():
+    assert id_conversacion(_URL_VALIDA + "/") == _UUID
+
+
+def test_id_conversacion_con_query_ssr():
+    assert id_conversacion(_URL_VALIDA + "?es=SSR") == _UUID
+
+
+def test_id_conversacion_url_base_es_none():
+    assert id_conversacion("https://m365.cloud.microsoft/chat") is None
+
+
+def test_id_conversacion_url_invalida_es_none():
+    assert id_conversacion("https://evil.example.com/chat/conversation/" + _UUID) is None
+    assert id_conversacion("") is None

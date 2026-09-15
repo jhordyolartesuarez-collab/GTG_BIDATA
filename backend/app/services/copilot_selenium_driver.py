@@ -35,6 +35,7 @@ from app.core.exceptions import (
 from app.services import copilot_composer_verification as verification
 from app.services.copilot_selectors import (
     BOTON_ENVIAR,
+    BOTON_MAS_CHAT,
     CAJA_MENSAJE,
     INDICADOR_ERROR_ADJUNTO,
     INDICADOR_PROGRESO_ADJUNTO,
@@ -44,14 +45,16 @@ from app.services.copilot_selectors import (
     MENSAJE_COPILOT_RESPUESTA_FINAL,
     MENSAJE_COPILOT_ULTIMO,
     MENSAJE_USUARIO_ULTIMO,
+    OPCION_ELIMINAR_CHAT,
     SELECTOR_MODELOS_BOTON,
     SELECTOR_MODELOS_SUBMENU_GPT,
     Selector,
     boton_quitar_adjunto,
     chip_adjunto_por_nombre,
+    fila_chat_por_id,
     opcion_modelo_objetivo,
 )
-from app.services.copilot_url_utils import es_url_conversacion_especifica
+from app.services.copilot_url_utils import es_url_conversacion_especifica, id_conversacion
 
 _BY = {"css": By.CSS_SELECTOR, "xpath": By.XPATH}
 
@@ -482,3 +485,33 @@ class SeleniumCopilotDriver:
         raise RuntimeError(
             f"Copilot no terminó de responder dentro de {settings.COPILOT_RESPONSE_TIMEOUT_SECONDS:.0f}s."
         )
+
+    # --- borrado de chats (fase 2026-09-15) ---------------------------------
+
+    def eliminar_chat(self, chat_url: str) -> None:
+        """Borra de la lista lateral el chat de esta conversación,
+        identificada por su id real (nunca por título -- se repiten, ver
+        `copilot_selectors.fila_chat_por_id`). El llamador (`copilot_bridge_
+        service`) lo trata siempre como mejor esfuerzo: una excepción acá
+        nunca debe tumbar el guardado de un resultado ya obtenido.
+
+        ponytail: no se confirmó contra Copilot real si "Eliminar" pide un
+        segundo clic de confirmación (deliberadamente no probado sin
+        autorización explícita) -- si Microsoft lo agrega, este método se
+        queda esperando el clic siguiente y falla por timeout del `_localizar`
+        de `OPCION_ELIMINAR_CHAT`; upgrade cuando se confirme contra Copilot
+        real (ver docs/HISTORIAL_TECNICO_2026.md)."""
+        assert self._webdriver is not None
+        id_conv = id_conversacion(chat_url)
+        if id_conv is None:
+            raise RuntimeError(f"'{chat_url}' no es una URL de conversación específica -- no se busca en la lista de chats.")
+        timeout = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS
+        fila = _localizar(self._webdriver, fila_chat_por_id(id_conv), timeout)
+        # El botón "Más" solo aparece sobre la fila con foco/hover (Fluent UI
+        # no lo deja clickeable en reposo) -- mismo mecanismo de hover que ya
+        # usa `seleccionar_modelo` para el submenú GPT.
+        ActionChains(self._webdriver).move_to_element(fila).perform()
+        boton_mas = _localizar(fila, BOTON_MAS_CHAT, timeout)
+        boton_mas.click()
+        opcion_eliminar = _localizar(self._webdriver, OPCION_ELIMINAR_CHAT, timeout)
+        opcion_eliminar.click()

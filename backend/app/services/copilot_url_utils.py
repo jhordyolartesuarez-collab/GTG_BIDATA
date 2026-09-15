@@ -69,3 +69,17 @@ def es_url_conversacion_especifica(url: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def id_conversacion(url: str) -> "str | None":
+    """El uuid de conversación de una URL específica ya validada por
+    `es_url_conversacion_especifica`, o `None` si no lo es -- nunca se
+    extrae un id de una URL que no pasó esa validación (fase 2026-09-15,
+    borrado de chats: identifica la fila exacta en la lista, nunca por
+    posición ni por título)."""
+    if not es_url_conversacion_especifica(url):
+        return None
+    path = urlparse(url).path
+    if path.endswith("/"):
+        path = path[:-1]
+    return path[len(_PREFIJO_PATH):]
