@@ -461,8 +461,9 @@ def test_envio_inicial_respuesta_auditoria(tmp_path, monkeypatch):
     assert auditorias[0]["estado"] == "PENDIENTE"
     assert notis and notis[0]["referencia"] == "b1:TAC0501"
     # El enlace tiene que apuntar a la ruta real registrada (con el batch_id
-    # correcto) -- nunca a "/togroup", que no existe (404).
-    assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1"
+    # correcto) -- nunca a "/togroup", que no existe (404). Fase 2026-09-15:
+    # apunta además al item exacto, no solo al lote entero.
+    assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1&item=TAC0501"
     # Fase 2026-09-15: ESPERANDO_AUDITORIA reabre la MISMA conversación más
     # tarde (`_conducir_reanudacion_auditoria`) -- nunca se borra el chat acá.
     assert fake.chats_eliminados == []
@@ -520,6 +521,10 @@ def test_timeout_tras_enviar_marca_error_requiere_revision_no_reenvia(tmp_path, 
     # Fase 2026-09-15: la URL específica SÍ se confirmó antes del timeout de
     # esperar_respuesta -- ERROR_REQUIERE_REVISION es terminal, borra el chat.
     assert fake.chats_eliminados == [item["copilot_chat_url"]]
+    # Único item del lote, terminó en ERROR_REQUIERE_REVISION -- avisa igual.
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notis = conn.execute("SELECT * FROM notifications WHERE tipo = 'TOGROUP_LOTE_LISTO'").fetchall()
+    assert len(notis) == 1
 
     # Un segundo intento de /start debe rechazarse -- nunca reenvío automático.
     with pytest.raises(TogroupCopilotItemEstadoInvalidoError):
@@ -783,6 +788,12 @@ def test_recuperacion_marca_enviando_y_procesando_como_error_requiere_revision(t
     assert _item(settings, "b1", "TAC0501")["estado"] == "ERROR_REQUIERE_REVISION"
     assert _item(settings, "b1", "PMST02B")["estado"] == "ERROR_REQUIERE_REVISION"
     assert _item(settings, "b1", "YA_LISTO")["estado"] == "LISTO"  # nunca tocado
+    # Fase 2026-09-15: tras la recuperación no queda ningún item activo en
+    # b1 -- avisa, igual que si hubiera terminado por el camino normal.
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notis = conn.execute("SELECT * FROM notifications WHERE tipo = 'TOGROUP_LOTE_LISTO'").fetchall()
+    assert len(notis) == 1
+    assert notis[0]["referencia"] == "b1:lote-listo"
 
 
 def test_recuperacion_conserva_esperando_auditoria(tmp_path):
@@ -1017,6 +1028,12 @@ def test_texto_tecnico_faltante_bloquea_el_envio(tmp_path, monkeypatch):
     assert item["estado"] == "ERROR_REQUIERE_REVISION"
     assert fake.secuencia == []  # nunca se tocó Selenium
     assert "texto técnico" in item["copilot_error"]
+    # Fase 2026-09-15: único item del lote, terminó en ERROR_REQUIERE_REVISION
+    # -- antes nadie avisaba que el lote ya no tenía nada activo.
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notis = conn.execute("SELECT * FROM notifications WHERE tipo = 'TOGROUP_LOTE_LISTO'").fetchall()
+    assert len(notis) == 1
+    assert notis[0]["mensaje"] == "Lote TOGroup terminado: 1 ficha(s) requieren revisión"
 
 
 def test_manual_faltante_se_declara_sin_inventar(tmp_path, monkeypatch):

@@ -12,6 +12,12 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
 }
 
+// jsdom no implementa Element.scrollIntoView -- TogroupResultadosLista lo usa
+// para llevar a la vista el item resaltado por `?item=` en la URL.
+if (typeof Element.prototype.scrollIntoView === 'undefined') {
+  Element.prototype.scrollIntoView = function scrollIntoView() {}
+}
+
 // jsdom no calcula layout real (offsetWidth/clientWidth siempre 0) -- AG
 // Grid usa esas medidas para decidir la virtualización HORIZONTAL de
 // columnas, y con 0px solo "ve" la primera. Se fija un ancho amplio para que

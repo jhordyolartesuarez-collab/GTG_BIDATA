@@ -20,10 +20,10 @@ vi.mock('../../api/togroupPipeline')
 // Fase 2026-09-09: "Enviar a grilla" reusa productsApi.busquedaMasiva.
 vi.mock('../../api/products')
 
-function renderPage() {
+function renderPage(ruta?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={ruta ? [ruta] : undefined}>
       <QueryClientProvider client={client}>
         <TogroupPipelinePage />
       </QueryClientProvider>
@@ -1185,6 +1185,36 @@ describe('TogroupPipelinePage', () => {
 
       await user.click(tarjeta.getByRole('button', { name: 'Enviar a Copilot' }))
       expect(api.copilotIniciarEnvio).toHaveBeenCalledWith('abc', 'TAC0501')
+    })
+  })
+
+  // Fase 2026-09-15: hallazgo de la auditoría de conexión de pantallas --
+  // la notificación de un item puntual (auditoría pendiente) ahora manda
+  // ?item=<codigo> además de ?batch=, para no dejar al usuario buscando a
+  // mano cuál fila es en un lote grande.
+  describe('?item= en la URL resalta el item puntual', () => {
+    it('resalta la fila correcta en la tabla de escritorio', async () => {
+      vi.mocked(api.estado).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [ITEM_BASE, { ...ITEM_BASE, codigo_ingresado: 'PMST02B', modelo_resuelto: 'PMST02B' }],
+      })
+
+      renderPage('/administracion/fichas-togroup?batch=abc&item=PMST02B')
+
+      const filas = await screen.findAllByRole('row')
+      const filaDestacada = filas.find((f) => within(f).queryAllByText('PMST02B').length > 0) as HTMLElement
+      const filaNoDestacada = filas.find((f) => within(f).queryAllByText('TAC0501').length > 0) as HTMLElement
+      expect(filaDestacada).toHaveClass('bg-[var(--color-info-bg)]')
+      expect(filaNoDestacada).not.toHaveClass('bg-[var(--color-info-bg)]')
+    })
+
+    it('sin ?item=, ninguna fila queda resaltada', async () => {
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+
+      renderPage('/administracion/fichas-togroup?batch=abc')
+
+      const filas = await screen.findAllByRole('row')
+      for (const fila of filas) expect(fila).not.toHaveClass('bg-[var(--color-info-bg)]')
     })
   })
 

@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, useEffect, useRef } from 'react'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import { AuditoriaForm } from './AuditoriaForm'
 import { Celda, ESTADO_ITEM, TONOS } from './togroupPipelineShared'
@@ -13,6 +13,9 @@ interface Mutacion<TVar> {
 interface Props {
   batchId: string
   items: TogroupBatchItem[]
+  //: Código a resaltar/scrollear al cargar (viene de `?item=` en la URL --
+  //: click en la notificación de un item puntual, ver TogroupPipelinePage).
+  itemDestacado?: string | null
   versionAutorizada: string | null
   copilotOcupado: boolean
   seleccionados: Set<string>
@@ -72,7 +75,7 @@ type Fila = ReturnType<typeof calcularFila>
  * "Enviar a Copilot", ...) que romperían cualquier query por rol+nombre. */
 export function TogroupResultadosLista(props: Props) {
   const {
-    batchId, items, versionAutorizada, copilotOcupado,
+    batchId, items, itemDestacado, versionAutorizada, copilotOcupado,
     seleccionados, onToggleSeleccionado, elegiblesParaEncolar, onSeleccionarTodos,
     onVerFuentes, onVerPrompt,
     enviarACopilot, onEnviarACopilot,
@@ -83,6 +86,14 @@ export function TogroupResultadosLista(props: Props) {
 
   const angosta = usePantallaAngosta()
   const filas = items.map((it) => calcularFila(it, versionAutorizada, enviarACopilot, prepararConVersion, enviarAGrilla))
+
+  const refDestacada = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (itemDestacado) refDestacada.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [itemDestacado, angosta])
+  const asignarRefSiEsDestacada = (codigo: string) => (el: HTMLElement | null) => {
+    if (codigo === itemDestacado) refDestacada.current = el
+  }
 
   const seleccionCasilla = (f: Fila) =>
     f.puedeEnviar && (
@@ -219,7 +230,12 @@ export function TogroupResultadosLista(props: Props) {
           return (
             <li
               key={f.it.codigo_ingresado}
-              className="space-y-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm"
+              ref={asignarRefSiEsDestacada(f.it.codigo_ingresado)}
+              className={`space-y-2 rounded-lg border p-3 text-sm ${
+                f.it.codigo_ingresado === itemDestacado
+                  ? 'border-[var(--color-info)] bg-[var(--color-info-bg)]'
+                  : 'border-[var(--color-border)] bg-[var(--color-surface)]'
+              }`}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -319,7 +335,12 @@ export function TogroupResultadosLista(props: Props) {
             const info = ESTADO_ITEM[f.it.estado]
             return (
               <Fragment key={f.it.codigo_ingresado}>
-                <tr className="border-t border-[var(--color-border)]">
+                <tr
+                  ref={asignarRefSiEsDestacada(f.it.codigo_ingresado)}
+                  className={`border-t border-[var(--color-border)] ${
+                    f.it.codigo_ingresado === itemDestacado ? 'bg-[var(--color-info-bg)]' : ''
+                  }`}
+                >
                   <td className="p-2">{seleccionCasilla(f)}</td>
                   <td className="p-2 font-mono">{f.it.codigo_ingresado}</td>
                   <td className="p-2 font-mono"><Celda texto={f.it.sku_ingresado} /></td>

@@ -1548,10 +1548,24 @@ def avisar_si_lote_listo(settings: Settings, conn: sqlite3.Connection, batch_id:
     referencia = f"{batch_id}:lote-listo"
     if notification_service.existe_referencia(conn, referencia):
         return
-    n = sum(1 for it in items if it["estado"] == "LISTO")
+    n_listo = sum(1 for it in items if it["estado"] == "LISTO")
+    #: Fase 2026-09-15: un lote puede terminar sin ningún item LISTO (todos en
+    #: ERROR_REQUIERE_REVISION/ERROR/otro terminal) -- antes nadie avisaba en
+    #: ese caso (ver docstring de la función: ahora se llama también desde
+    #: las transiciones a ERROR_REQUIERE_REVISION). El mensaje con al menos
+    #: un LISTO queda EXACTO como antes (ya cubierto por tests existentes,
+    #: incluso mezclado con items en ERROR); solo se agrega un mensaje nuevo
+    #: para el caso que antes ni siquiera llegaba a revisarse.
+    if n_listo > 0:
+        mensaje = f"Lote TOGroup listo: {n_listo} ficha(s) para revisar"
+    else:
+        n_revision = sum(1 for it in items if it["estado"] in ("ERROR_REQUIERE_REVISION", "ERROR"))
+        mensaje = (
+            f"Lote TOGroup terminado: {n_revision} ficha(s) requieren revisión"
+            if n_revision > 0 else "Lote TOGroup terminado sin ninguna ficha lista"
+        )
     notification_service.enviar(
-        settings, conn, "TOGROUP_LOTE_LISTO",
-        f"Lote TOGroup listo: {n} ficha(s) para revisar",
+        settings, conn, "TOGROUP_LOTE_LISTO", mensaje,
         f"/administracion/fichas-togroup?batch={batch_id}",
         referencia=referencia,
     )
@@ -1615,7 +1629,7 @@ def confirmar_reprocesamiento(
             notification_service.enviar(
                 settings, conn, "COPILOT_ESPERANDO_AUDITORIA",
                 f"Copilot necesita auditoría: {codigo_ingresado}",
-                f"/administracion/fichas-togroup?batch={batch_id}",
+                f"/administracion/fichas-togroup?batch={batch_id}&item={codigo_ingresado}",
                 referencia=f"{batch_id}:{codigo_ingresado}",
             )
         else:  # INVALIDA -- se conserva en ERROR, nunca se inventa una ficha

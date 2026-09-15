@@ -38,6 +38,10 @@ export function TogroupPipelinePage() {
   // nada" cuando la pestaña ya estaba abierta en otro lote (incidente
   // 2026-09-14).
   const batchId = searchParams.get('batch')
+  //: Fase 2026-09-15: click en la notificación de un item puntual (auditoría
+  //: pendiente) -- ver TogroupResultadosLista, hace scroll y resalta esa
+  //: fila/tarjeta en vez de dejar al usuario buscarla a mano en el lote.
+  const itemDestacado = searchParams.get('item')
   const [panelAbierto, setPanelAbierto] = useState<{ codigo: string; modo: ModoPanel } | null>(null)
   const [panelReprocesar, setPanelReprocesar] = useState<string | null>(null)
   const [seleccionados, setSeleccionados] = useState<Set<string>>(new Set())
@@ -463,6 +467,7 @@ export function TogroupPipelinePage() {
           <TogroupResultadosLista
             batchId={estadoLote.batch_id}
             items={estadoLote.items}
+            itemDestacado={itemDestacado}
             versionAutorizada={versionAutorizada}
             copilotOcupado={copilotOcupado}
             seleccionados={seleccionados}

@@ -860,6 +860,7 @@ def _revertir_a_error_requiere_revision(
             conn, batch_id, codigo_ingresado, estado="ERROR_REQUIERE_REVISION",
             copilot_error=motivo, actualizado_at=_now(),
         )
+        pipeline.avisar_si_lote_listo(settings, conn, batch_id)
     _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
 
 
@@ -882,6 +883,7 @@ def _marcar_incierto(
             conn, batch_id, codigo_ingresado, estado="ERROR_REQUIERE_REVISION",
             copilot_error=mensaje, actualizado_at=_now(),
         )
+        pipeline.avisar_si_lote_listo(settings, conn, batch_id)
     _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
     _eliminar_chat_best_effort(worker_id, chat_url)
     _descartar_driver_roto(worker_id)
@@ -916,6 +918,7 @@ def _marcar_url_no_disponible(
             campos["respuesta_cruda_copilot"] = crudo
             campos["copilot_respondido_en"] = _now()
         history_db.update_togroup_batch_item(conn, batch_id, codigo_ingresado, **campos)
+        pipeline.avisar_si_lote_listo(settings, conn, batch_id)
     # `chat_url` nunca se confirmó (por eso se llegó acá) -- se usa la URL
     # actual del navegador como mejor esfuerzo: puede ser la conversación real
     # que tardó en confirmarse, o puede no serlo; `eliminar_chat` valida el id
@@ -974,7 +977,7 @@ def _aplicar_respuesta(
             notification_service.enviar(
                 settings, conn, "COPILOT_ESPERANDO_AUDITORIA",
                 f"Copilot necesita auditoría: {codigo_ingresado}",
-                f"/administracion/fichas-togroup?batch={batch_id}",
+                f"/administracion/fichas-togroup?batch={batch_id}&item={codigo_ingresado}",
                 referencia=f"{batch_id}:{codigo_ingresado}",
             )
         elif isinstance(resultado, ResultadoFicha):
@@ -1341,6 +1344,7 @@ def recuperar_copilot_interrumpidos(settings: Settings) -> list[str]:
     persistidos para retomarla."""
     ahora = _now()
     recuperados: list[str] = []
+    lotes_afectados: set[str] = set()
     with history_db.session(settings.META_DB_PATH) as conn:
         for it in history_db.list_togroup_items_copilot_activos(conn):
             history_db.update_togroup_batch_item(
@@ -1352,4 +1356,10 @@ def recuperar_copilot_interrumpidos(settings: Settings) -> list[str]:
                 actualizado_at=ahora,
             )
             recuperados.append(f"{it['batch_id']}/{it['codigo_ingresado']}")
+            lotes_afectados.add(it["batch_id"])
+        # DESPUÉS del loop -- recién ahí todos los items de cada lote afectado
+        # ya están actualizados; revisarlo a mitad del loop vería items de ESE
+        # MISMO lote todavía sin recuperar y se saltaría el aviso.
+        for batch_id in lotes_afectados:
+            pipeline.avisar_si_lote_listo(settings, conn, batch_id)
     return recuperados

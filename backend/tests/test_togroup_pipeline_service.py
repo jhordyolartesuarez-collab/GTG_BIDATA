@@ -1289,6 +1289,23 @@ def test_avisar_si_lote_listo_no_notifica_si_queda_un_item_activo(tmp_path, sett
     assert _notis_lote_listo(s.META_DB_PATH) == []
 
 
+def test_avisar_si_lote_listo_notifica_aunque_no_haya_ningun_listo(tmp_path, settings):
+    """Fase 2026-09-15: un lote que termina 100% en ERROR_REQUIERE_REVISION
+    (nunca llega a LISTO) antes no avisaba nada -- ver hallazgo de la
+    auditoría de conexión de pantallas. El mensaje no puede decir "0 fichas
+    para revisar" (confuso): usa la redacción de "terminado" en su lugar."""
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    _crear_lote_con_items(s.META_DB_PATH, "b1", [("A", "ERROR_REQUIERE_REVISION"), ("B", "ERROR_REQUIERE_REVISION")])
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        pipeline.avisar_si_lote_listo(s, conn, "b1")
+
+    notis = _notis_lote_listo(s.META_DB_PATH)
+    assert len(notis) == 1
+    assert notis[0]["mensaje"] == "Lote TOGroup terminado: 2 ficha(s) requieren revisión"
+    assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1"
+
+
 def test_avisar_si_lote_listo_no_notifica_mientras_el_lote_sigue_scrapeando(tmp_path, settings):
     s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
     # Caso borde: un item ya en LISTO (p. ej. reenviado a mano) mientras el
