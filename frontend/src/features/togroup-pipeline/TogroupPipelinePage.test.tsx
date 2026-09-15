@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -622,6 +622,40 @@ describe('TogroupPipelinePage', () => {
       expect(api.copilotIniciarEnvio).not.toHaveBeenCalled()
     })
 
+    // Tarea 2026-09-15: botón en bloque, mismo criterio por item que el
+    // botón individual (`puedePreparar`) -- recorre todos los pendientes de
+    // una vez, sin UI de selección nueva.
+    it('el botón en bloque prepara todos los pendientes con la plantilla autorizada', async () => {
+      const itemsV1: TogroupBatchItem[] = [
+        { ...ITEM_BASE, prompt_version: 'v1' },
+        { ...ITEM_BASE, codigo_ingresado: 'PMST02B', modelo_resuelto: 'PMST02B', prompt_version: 'v1' },
+      ]
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: itemsV1 })
+      vi.mocked(api.prepararItemConVersion).mockResolvedValue({
+        prompt: 'INICIO DE FUENTES DEL MODELO…', prompt_version: 'v2',
+        preparado_en: '2026-09-03T00:00:00', fuentes: FUENTES_BASE,
+      })
+
+      const user = await abrirLote()
+      const boton = await screen.findByRole(
+        'button', { name: 'Preparar los 2 pendientes con plantilla v2' },
+      )
+      await user.click(boton)
+
+      expect(api.prepararItemConVersion).toHaveBeenCalledWith('abc', 'TAC0501', 'v2')
+      expect(api.prepararItemConVersion).toHaveBeenCalledWith('abc', 'PMST02B', 'v2')
+      expect(api.copilotIniciarEnvio).not.toHaveBeenCalled()
+      expect(await screen.findByText('2 de 2 item(s) preparados ✓')).toBeInTheDocument()
+    })
+
+    it('sin pendientes, no ofrece el botón en bloque de preparar', async () => {
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+
+      await abrirLote()
+
+      expect(screen.queryByRole('button', { name: /Preparar los \d+ pendientes/ })).not.toBeInTheDocument()
+    })
+
     it('un item que ya salió a Copilot no ofrece prepararlo ni reenviarlo', async () => {
       const itemEnviado: TogroupBatchItem = {
         ...ITEM_BASE, prompt_version: 'v1', estado: 'ERROR_REQUIERE_REVISION',
@@ -1048,6 +1082,109 @@ describe('TogroupPipelinePage', () => {
       expect(celdas2[2]).toHaveTextContent('28040')
       expect(celdas1[3]).toHaveTextContent('BK-GS800Y-SP-001')
       expect(celdas2[3]).toHaveTextContent('BK-GS800Y-SP-001')
+    })
+  })
+
+  // Fase 2026-09-15: la tabla de 19 columnas se veía descuadrada en celular
+  // (scroll horizontal forzado). Por debajo de 768px se usa una lista de
+  // tarjetas -- mismo array `estadoLote.items`, nunca una query aparte --
+  // que tiene que mostrar EXACTAMENTE los mismos datos que la tabla.
+  describe('vista mobile (tarjetas)', () => {
+    function mockMatchMedia(anchoAngosto: boolean) {
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: !anchoAngosto,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as unknown as typeof window.matchMedia
+    }
+
+    afterEach(() => {
+      // @ts-expect-error -- limpia el stub para no afectar otros tests del archivo.
+      delete window.matchMedia
+    })
+
+    const ITEM_COMPLETO: TogroupBatchItem = {
+      ...ITEM_BASE, sku_ingresado: '24679', descripcion: 'AMOLADORA ANGULAR',
+      especificaciones: 'Voltaje;220V', aplicacion: 'Corte de metales',
+      recomendacion: 'Usar EPP', observacion: 'Ninguna', accesorios: 'Disco de corte',
+      empaque: 'Caja individual', pregunta_auditoria: '¿110V o 220V?',
+    }
+
+    it('no muestra la tabla de escritorio en pantalla angosta, sino la lista de tarjetas', async () => {
+      mockMatchMedia(true)
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_COMPLETO] })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      expect(await screen.findByTestId('togroup-resultados-tarjetas')).toBeInTheDocument()
+      expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    })
+
+    it('la tarjeta muestra todos los campos que la tabla de escritorio, sin omitir ninguno', async () => {
+      mockMatchMedia(true)
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_COMPLETO] })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      const tarjeta = within(await screen.findByTestId('togroup-resultados-tarjetas'))
+      // "TAC0501" aparece dos veces a propósito: Código ingresado y Modelo.
+      expect(tarjeta.getAllByText('TAC0501').length).toBe(2)
+      expect(tarjeta.getByText('24679')).toBeInTheDocument() // SKU
+      expect(tarjeta.getByText('AMOLADORA ANGULAR')).toBeInTheDocument() // Descripción
+      expect(tarjeta.getByText('Voltaje;220V')).toBeInTheDocument() // Especificaciones
+      expect(tarjeta.getByText('Corte de metales')).toBeInTheDocument() // Aplicación
+      expect(tarjeta.getByText('Usar EPP')).toBeInTheDocument() // Recomendación
+      expect(tarjeta.getByText('Ninguna')).toBeInTheDocument() // Observación
+      expect(tarjeta.getByText('Disco de corte')).toBeInTheDocument() // Accesorios
+      expect(tarjeta.getByText('Caja individual')).toBeInTheDocument() // Empaque
+      expect(tarjeta.getByText('42x28x22 cm')).toBeInTheDocument() // Medida
+      expect(tarjeta.getByText('1,64 kg')).toBeInTheDocument() // Peso
+      expect(tarjeta.getByText('Encontrado')).toBeInTheDocument() // Estado scraping
+      expect(tarjeta.getByText(/Esperando/)).toBeInTheDocument() // Estado Copilot
+      expect(tarjeta.getByRole('button', { name: 'Ver fuentes' })).toBeInTheDocument() // Fuentes
+      expect(tarjeta.getByText('Sí')).toBeInTheDocument() // Auditoría pendiente
+    })
+
+    it('la casilla de selección y "Enviar a Copilot" en la tarjeta funcionan igual que en la tabla', async () => {
+      mockMatchMedia(true)
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: false, batch_id_activo: null, modelo_activo: null,
+        estado_item_activo: null, ultimo_error: null,
+        worker_id: 0, coordinador_habilitado: false, coordinador_corriendo: false, coordinador_n_workers: 0,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 0,
+        cola_prompt_version_autorizada: 'v2',
+        candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
+      })
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      const tarjeta = within(await screen.findByTestId('togroup-resultados-tarjetas'))
+      const casilla = tarjeta.getByRole('checkbox', { name: 'Seleccionar TAC0501 para encolar' })
+      await user.click(casilla)
+      expect(casilla).toBeChecked()
+
+      await user.click(tarjeta.getByRole('button', { name: 'Enviar a Copilot' }))
+      expect(api.copilotIniciarEnvio).toHaveBeenCalledWith('abc', 'TAC0501')
     })
   })
 

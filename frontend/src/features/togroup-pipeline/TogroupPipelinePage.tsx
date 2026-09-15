@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import * as api from '../../api/togroupPipeline'
@@ -10,15 +10,15 @@ import { saveLocalChanges, setSearchResults } from '../search/searchWorkspace'
 import { buildCreateFromZkUrl } from '../../utils/productRoutes'
 import { mapearTogroupItemAGrilla } from './togroupToGrid'
 import {
-  Celda, ESTADO_ITEM, TONOS, ESTADOS_ACTIVOS, ESTADOS_ITEM_COPILOT_ACTIVOS,
+  ESTADOS_ACTIVOS, ESTADOS_ITEM_COPILOT_ACTIVOS,
   CODIGO_PACKING_SIN_NEW, PackingSinNewBanner, type ModoPanel,
 } from './togroupPipelineShared'
 import { PackingRutaCard } from './PackingRutaCard'
 import { PlantillaPersonalizadaCard } from './PlantillaPersonalizadaCard'
 import { FuentesPromptModal } from './FuentesPromptModal'
 import { CopilotCard } from './CopilotCard'
-import { AuditoriaForm } from './AuditoriaForm'
 import { ReprocesarModal } from './ReprocesarModal'
+import { TogroupResultadosLista } from './TogroupResultadosLista'
 import { FuentesReutilizablesCard } from './FuentesReutilizablesCard'
 import type {
   TogroupBatchItem,
@@ -127,6 +127,22 @@ export function TogroupPipelinePage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['togroup-pipeline-batch', batchId] }),
   })
 
+  // Tarea 2026-09-15: preparar en masivo todos los pendientes con la
+  // plantilla que ya autoriza la cola -- mismo criterio por item que
+  // `puedePreparar` (ver TogroupResultadosLista), nunca envía nada a
+  // Copilot, así que no hay problema de concurrencia en hacerlo en lote.
+  const prepararLoteConVersion = useMutation({
+    mutationFn: async (items: TogroupBatchItem[]) => {
+      const resultados = await Promise.allSettled(
+        items.map((it) => api.prepararItemConVersion(batchId as string, it.codigo_ingresado, versionAutorizada as string)),
+      )
+      return { total: items.length, fallidos: resultados.filter((r) => r.status === 'rejected').length }
+    },
+    onSuccess: () => {
+      if (batchId) queryClient.invalidateQueries({ queryKey: ['togroup-pipeline-batch', batchId] })
+    },
+  })
+
   const encolarLote = useMutation({
     mutationFn: (codigos: string[]) => api.copilotEncolar(batchId as string, codigos),
     onSuccess: () => {
@@ -190,6 +206,15 @@ export function TogroupPipelinePage() {
     )
     .map((it) => it.codigo_ingresado)
   const itemsListo = (estadoLote?.items ?? []).filter((it) => it.estado === 'LISTO')
+  //: Mismo criterio que `puedePreparar` por fila (TogroupResultadosLista) --
+  //: recalculado acá aparte solo para poder ofrecer el botón "preparar todos".
+  const itemsParaPreparar = (estadoLote?.items ?? []).filter((it) => {
+    const versionOk = versionAutorizada != null && it.prompt_version === versionAutorizada
+    return (
+      it.estado === 'ESPERANDO_COPILOT' && versionAutorizada != null && !versionOk &&
+      it.copilot_intentos === 0 && !it.copilot_envio_registrado
+    )
+  })
   const loteActivo = estadoLote ? ESTADOS_ACTIVOS.includes(estadoLote.estado) : false
   const puedeIniciar =
     modo === 'packing' ? packingPrefijo.trim() !== '' && packingNumero.trim() !== '' : codigosTexto.trim() !== ''
@@ -367,6 +392,19 @@ export function TogroupPipelinePage() {
                     : `Enviar los ${itemsListo.length} Listo a grilla`}
                 </button>
               )}
+              {itemsParaPreparar.length > 0 && (
+                <button
+                  type="button"
+                  className={`rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm disabled:opacity-50 ${prepararLoteConVersion.isPending ? 'button-loading' : ''}`}
+                  disabled={prepararLoteConVersion.isPending}
+                  title={`Recalcula las fuentes y fija la plantilla ${versionAutorizada} para cada item pendiente. No envía nada a Copilot.`}
+                  onClick={() => prepararLoteConVersion.mutate(itemsParaPreparar)}
+                >
+                  {prepararLoteConVersion.isPending
+                    ? 'Preparando…'
+                    : `Preparar los ${itemsParaPreparar.length} pendientes con plantilla ${versionAutorizada}`}
+                </button>
+              )}
             </div>
             <a
               className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm"
@@ -389,6 +427,14 @@ export function TogroupPipelinePage() {
             </p>
           )}
           {enviarAGrilla.isError && <ErrorBanner error={enviarAGrilla.error} />}
+          {prepararLoteConVersion.isError && <ErrorBanner error={prepararLoteConVersion.error} />}
+          {prepararLoteConVersion.isSuccess && prepararLoteConVersion.data && (
+            <p className="text-xs text-[var(--color-success)]">
+              {prepararLoteConVersion.data.total - prepararLoteConVersion.data.fallidos} de{' '}
+              {prepararLoteConVersion.data.total} item(s) preparados ✓
+              {prepararLoteConVersion.data.fallidos > 0 && ` (${prepararLoteConVersion.data.fallidos} fallaron)`}
+            </p>
+          )}
           {enviarAGrilla.isSuccess && enviarAGrilla.data.sinCargar.length > 0 && (
             <div role="alert" className="card-surface space-y-2 border-[var(--color-warning)] text-sm">
               <p className="text-[var(--color-warning)]">
@@ -414,232 +460,32 @@ export function TogroupPipelinePage() {
             </div>
           )}
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1000px] text-sm">
-              <thead>
-                <tr className="text-left text-[var(--color-text-muted)]">
-                  <th className="p-2">
-                    <input
-                      type="checkbox"
-                      aria-label="Seleccionar todos los elegibles"
-                      checked={elegiblesParaEncolar.length > 0 && seleccionados.size === elegiblesParaEncolar.length}
-                      disabled={elegiblesParaEncolar.length === 0}
-                      onChange={(e) => setSeleccionados(e.target.checked ? new Set(elegiblesParaEncolar) : new Set())}
-                    />
-                  </th>
-                  <th className="p-2">Código ingresado</th>
-                  <th className="p-2">SKU</th>
-                  <th className="p-2">Modelo</th>
-                  <th className="p-2">Descripción</th>
-                  <th className="p-2">Estado scraping</th>
-                  <th className="p-2">Estado Copilot</th>
-                  <th className="p-2">Fuentes</th>
-                  <th className="p-2">Especificaciones</th>
-                  <th className="p-2">Aplicación</th>
-                  <th className="p-2">Recomendación</th>
-                  <th className="p-2">Observación</th>
-                  <th className="p-2">Accesorios</th>
-                  <th className="p-2">Empaque</th>
-                  <th className="p-2">Medida</th>
-                  <th className="p-2">Peso</th>
-                  <th className="p-2">Auditoría pendiente</th>
-                  <th className="p-2">Error</th>
-                  <th className="p-2">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {estadoLote.items.map((it: TogroupBatchItem) => {
-                  const info = ESTADO_ITEM[it.estado]
-                  // El backend exige `prompt_preparado` para servir fuentes/prompt
-                  // (obtener_fuentes/obtener_prompt) -- sin este chequeo el botón
-                  // quedaba clickeable antes de "Preparar" y siempre fallaba con
-                  // TOGROUP_FUENTES_NO_DISPONIBLES (items con fuentes reutilizadas
-                  // en particular, que nunca pasan por "preparar" automáticamente).
-                  const puedeVerFuentes = it.estado === 'ESPERANDO_COPILOT' && it.prompt_preparado
-                  //: El envío exige la plantilla autorizada (fase 2B.2): el
-                  //: backend rechaza cualquier otra, así que la interfaz no
-                  //: ofrece un botón que va a fallar.
-                  const versionOk = versionAutorizada != null && it.prompt_version === versionAutorizada
-                  const puedeEnviar =
-                    it.estado === 'ESPERANDO_COPILOT' && it.prompt_preparado && versionOk
-                  const puedePreparar =
-                    it.estado === 'ESPERANDO_COPILOT' &&
-                    versionAutorizada != null &&
-                    !versionOk &&
-                    it.copilot_intentos === 0 &&
-                    !it.copilot_envio_registrado
-                  const preparandoEsteItem =
-                    prepararConVersion.isPending && prepararConVersion.variables === it.codigo_ingresado
-                  const enviandoEsteItem = enviarACopilot.isPending && enviarACopilot.variables === it.codigo_ingresado
-                  const tieneError = it.estado === 'ERROR' || it.estado === 'ERROR_REQUIERE_REVISION'
-                  const puedeReprocesar = it.estado === 'ERROR' && Boolean(it.respuesta_cruda_copilot)
-                  const puedeEnviarAGrilla = it.estado === 'LISTO'
-                  const enviandoEsteAGrilla =
-                    enviarAGrilla.isPending && enviarAGrilla.variables?.length === 1 &&
-                    enviarAGrilla.variables[0].codigo_ingresado === it.codigo_ingresado
-                  return (
-                    <Fragment key={it.codigo_ingresado}>
-                      <tr className="border-t border-[var(--color-border)]">
-                        <td className="p-2">
-                          {puedeEnviar && (
-                            <input
-                              type="checkbox"
-                              aria-label={`Seleccionar ${it.codigo_ingresado} para encolar`}
-                              checked={seleccionados.has(it.codigo_ingresado)}
-                              onChange={(e) =>
-                                setSeleccionados((prev) => {
-                                  const next = new Set(prev)
-                                  if (e.target.checked) next.add(it.codigo_ingresado)
-                                  else next.delete(it.codigo_ingresado)
-                                  return next
-                                })
-                              }
-                            />
-                          )}
-                        </td>
-                        <td className="p-2 font-mono">{it.codigo_ingresado}</td>
-                        <td className="p-2 font-mono"><Celda texto={it.sku_ingresado} /></td>
-                        <td className="p-2 font-mono">{it.modelo_resuelto ?? '—'}</td>
-                        <td className="p-2"><Celda texto={it.descripcion} /></td>
-                        <td className="p-2">
-                          <span className="text-xs" title={it.observacion_resolucion ?? undefined}>
-                            {it.estado_scraping}
-                          </span>
-                        </td>
-                        <td className="p-2">
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${TONOS[info.tono]}`}
-                            title={it.observacion_resolucion ?? undefined}
-                          >
-                            {info.icono} {it.estado_copilot}
-                          </span>
-                        </td>
-                        <td className="p-2">
-                          {puedeVerFuentes ? (
-                            <div className="flex gap-1">
-                              <button
-                                type="button"
-                                className="rounded-md border border-[var(--color-border)] px-2 py-1 text-xs"
-                                onClick={() => setPanelAbierto({ codigo: it.codigo_ingresado, modo: 'fuentes' })}
-                              >
-                                Ver fuentes
-                              </button>
-                              <button
-                                type="button"
-                                className="rounded-md border border-[var(--color-border)] px-2 py-1 text-xs"
-                                onClick={() => setPanelAbierto({ codigo: it.codigo_ingresado, modo: 'prompt' })}
-                              >
-                                Ver prompt
-                              </button>
-                            </div>
-                          ) : (
-                            <em className="text-xs text-[var(--color-text-muted)]">—</em>
-                          )}
-                        </td>
-                        <td className="p-2"><Celda texto={it.especificaciones} /></td>
-                        <td className="p-2"><Celda texto={it.aplicacion} /></td>
-                        <td className="p-2"><Celda texto={it.recomendacion} /></td>
-                        <td className="p-2"><Celda texto={it.observacion} /></td>
-                        <td className="p-2"><Celda texto={it.accesorios} /></td>
-                        <td className="p-2"><Celda texto={it.empaque} /></td>
-                        <td className="p-2"><Celda texto={it.medida} /></td>
-                        <td className="p-2"><Celda texto={it.peso} /></td>
-                        <td className="p-2">
-                          {it.estado === 'ESPERANDO_AUDITORIA' || it.pregunta_auditoria ? (
-                            <span className="text-xs" title={it.pregunta_auditoria ?? undefined}>Sí</span>
-                          ) : (
-                            <em className="text-xs text-[var(--color-text-muted)]">No</em>
-                          )}
-                        </td>
-                        <td className="p-2">
-                          {tieneError && it.respuesta_cruda_copilot && (
-                            <details className="text-xs">
-                              <summary className="cursor-pointer text-[var(--color-danger)]">
-                                {it.copilot_error ?? 'Ver error'}
-                              </summary>
-                              <pre className="mt-1 max-h-32 max-w-xs overflow-auto whitespace-pre-wrap rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2">
-                                {it.respuesta_cruda_copilot}
-                              </pre>
-                            </details>
-                          )}
-                          {tieneError && !it.respuesta_cruda_copilot && it.copilot_error && (
-                            <span className="text-xs text-[var(--color-danger)]">{it.copilot_error}</span>
-                          )}
-                          {!tieneError && <em className="text-xs text-[var(--color-text-muted)]">—</em>}
-                        </td>
-                        <td className="p-2">
-                          {puedeEnviar && (
-                            <button
-                              type="button"
-                              className={`rounded-md bg-[var(--color-info)] px-2 py-1 text-xs font-semibold text-white disabled:opacity-50 ${enviandoEsteItem ? 'button-loading' : ''}`}
-                              disabled={copilotOcupado || enviarACopilot.isPending}
-                              title={`Prompt versión ${it.prompt_version ?? '?'}`}
-                              onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `¿Enviar el prompt preparado de "${it.codigo_ingresado}" (${it.modelo_resuelto}) a Copilot? ` +
-                                      'Esto abre un chat nuevo y envía el mensaje de verdad.',
-                                  )
-                                ) {
-                                  enviarACopilot.mutate(it.codigo_ingresado)
-                                }
-                              }}
-                            >
-                              {enviandoEsteItem ? 'Enviando…' : 'Enviar a Copilot'}
-                            </button>
-                          )}
-                          {puedePreparar && (
-                            <button
-                              type="button"
-                              className={`rounded-md border border-[var(--color-border)] px-2 py-1 text-xs ${preparandoEsteItem ? 'button-loading' : ''}`}
-                              disabled={prepararConVersion.isPending}
-                              title={`Recalcula las fuentes y fija la plantilla ${versionAutorizada}. No envía nada a Copilot.`}
-                              onClick={() => prepararConVersion.mutate(it.codigo_ingresado)}
-                            >
-                              {preparandoEsteItem
-                                ? 'Preparando…'
-                                : `Preparar con plantilla ${versionAutorizada}`}
-                            </button>
-                          )}
-                          {puedeReprocesar && (
-                            <button
-                              type="button"
-                              className="rounded-md border border-[var(--color-border)] px-2 py-1 text-xs"
-                              onClick={() => setPanelReprocesar(it.codigo_ingresado)}
-                            >
-                              Reprocesar respuesta guardada
-                            </button>
-                          )}
-                          {puedeEnviarAGrilla && (
-                            <button
-                              type="button"
-                              className={`rounded-md border border-[var(--color-border)] px-2 py-1 text-xs disabled:opacity-50 ${enviandoEsteAGrilla ? 'button-loading' : ''}`}
-                              disabled={enviarAGrilla.isPending}
-                              title="Precarga en /productos-grilla los campos que Copilot completó. No guarda nada."
-                              onClick={() => enviarAGrilla.mutate([it])}
-                            >
-                              {enviandoEsteAGrilla ? 'Enviando…' : 'Enviar a grilla'}
-                            </button>
-                          )}
-                          {it.copilot_envio_registrado && it.estado !== 'LISTO' && (
-                            <p className="mt-1 text-xs text-[var(--color-text-muted)]">
-                              Ya tuvo un envío: no se reenvía automáticamente.
-                            </p>
-                          )}
-                          {!puedeEnviar && !puedePreparar && !puedeReprocesar && !puedeEnviarAGrilla && (
-                            <em className="text-xs text-[var(--color-text-muted)]">—</em>
-                          )}
-                        </td>
-                      </tr>
-                      {it.estado === 'ESPERANDO_AUDITORIA' && (
-                        <AuditoriaForm batchId={estadoLote.batch_id} item={it} />
-                      )}
-                    </Fragment>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+          <TogroupResultadosLista
+            batchId={estadoLote.batch_id}
+            items={estadoLote.items}
+            versionAutorizada={versionAutorizada}
+            copilotOcupado={copilotOcupado}
+            seleccionados={seleccionados}
+            onToggleSeleccionado={(codigo, marcado) =>
+              setSeleccionados((prev) => {
+                const next = new Set(prev)
+                if (marcado) next.add(codigo)
+                else next.delete(codigo)
+                return next
+              })
+            }
+            elegiblesParaEncolar={elegiblesParaEncolar}
+            onSeleccionarTodos={(marcado) => setSeleccionados(marcado ? new Set(elegiblesParaEncolar) : new Set())}
+            onVerFuentes={(codigo) => setPanelAbierto({ codigo, modo: 'fuentes' })}
+            onVerPrompt={(codigo) => setPanelAbierto({ codigo, modo: 'prompt' })}
+            enviarACopilot={enviarACopilot}
+            onEnviarACopilot={(codigo) => enviarACopilot.mutate(codigo)}
+            prepararConVersion={prepararConVersion}
+            onPrepararConVersion={(codigo) => prepararConVersion.mutate(codigo)}
+            onReprocesar={(codigo) => setPanelReprocesar(codigo)}
+            enviarAGrilla={enviarAGrilla}
+            onEnviarAGrilla={(item) => enviarAGrilla.mutate([item])}
+          />
           {enviarACopilot.isError && <ErrorBanner error={enviarACopilot.error} />}
         </section>
       )}
