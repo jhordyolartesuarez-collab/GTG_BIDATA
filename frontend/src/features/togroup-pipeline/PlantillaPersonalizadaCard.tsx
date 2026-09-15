@@ -79,6 +79,7 @@ export function PlantillaPersonalizadaCard({
             aria-label="Plantilla de prompt personalizada"
             className="h-64 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono text-xs"
             value={valor}
+            maxLength={100000}
             onChange={(e) => setTexto(e.target.value)}
           />
           <div className="flex flex-wrap items-center gap-2">
@@ -105,6 +106,9 @@ export function PlantillaPersonalizadaCard({
                 : hayCambiosSinGuardar
                   ? 'Cambios sin guardar'
                   : 'Guardado'}
+            </span>
+            <span className={`text-xs ${valor.length >= 100000 ? 'text-[var(--color-danger)]' : 'text-[var(--color-text-muted)]'}`}>
+              {valor.length} / 100000 caracteres
             </span>
             {batchId && (
               <button

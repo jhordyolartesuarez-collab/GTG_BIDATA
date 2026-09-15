@@ -297,7 +297,7 @@ class TogroupRepararPromptRequest(BaseModel):
 # --------------------------------------------------------------------------
 
 class TogroupPlantillaPersonalizadaRequest(BaseModel):
-    texto: str = Field(min_length=1, max_length=20000)
+    texto: str = Field(min_length=1, max_length=100000)
 
 
 # --------------------------------------------------------------------------
