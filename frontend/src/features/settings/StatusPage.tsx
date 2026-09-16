@@ -8,7 +8,7 @@ const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
   { id: 'sol', label: 'Sol' },
   { id: 'terra', label: 'Terra' },
   { id: 'luna', label: 'Luna' },
-  { id: 'auto', label: 'Usar el modo de la computadora' },
+  { id: 'auto', label: 'Predeterminado del dispositivo' },
 ]
 
 function ThemeCard() {
