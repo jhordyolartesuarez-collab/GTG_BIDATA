@@ -66,14 +66,14 @@ export function FuentesPromptModal({
         <div className="mt-3 flex gap-2 text-sm">
           <button
             type="button"
-            className={`rounded-md border px-3 py-1 ${modo === 'fuentes' ? 'bg-[var(--color-surface-hover)]' : ''}`}
+            className={`rounded-md border px-3 py-1 ${modo === 'fuentes' ? 'bg-[var(--color-neutral-bg)]' : ''}`}
             onClick={() => setModo('fuentes')}
           >
             Ver fuentes
           </button>
           <button
             type="button"
-            className={`rounded-md border px-3 py-1 ${modo === 'prompt' ? 'bg-[var(--color-surface-hover)]' : ''}`}
+            className={`rounded-md border px-3 py-1 ${modo === 'prompt' ? 'bg-[var(--color-neutral-bg)]' : ''}`}
             onClick={() => setModo('prompt')}
           >
             Ver prompt

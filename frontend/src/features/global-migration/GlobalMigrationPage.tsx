@@ -170,7 +170,7 @@ function Diferencias({ estado }: { estado: GlobalMigrationStatus }) {
       <ul className="mt-3 space-y-2">
         {filas.map((f) => (
           <li key={`${f.columna}-${f.clave}`} className="flex flex-wrap items-baseline gap-2 text-sm">
-            <span className="rounded bg-[var(--color-surface-alt)] px-2 py-0.5 font-mono text-xs">
+            <span className="rounded bg-[var(--color-neutral-bg)] px-2 py-0.5 font-mono text-xs">
               {f.columna}
             </span>
             <span className="font-semibold tabular-nums">{f.cantidad}</span>
@@ -271,7 +271,7 @@ function FilaProducto({ fila, columnas }: { fila: GlobalMigrationRow; columnas: 
             return (
               <div key={col} className="border-t border-[var(--color-border)] pt-2">
                 <dt className="flex flex-wrap items-baseline gap-2 text-xs text-[var(--color-text-muted)]">
-                  <span className="rounded bg-[var(--color-surface-alt)] px-1.5 py-0.5 font-mono">{col}</span>
+                  <span className="rounded bg-[var(--color-neutral-bg)] px-1.5 py-0.5 font-mono">{col}</span>
                   <span>{celda.tipo.replaceAll('_', ' ').toLowerCase()}</span>
                   {celda.naturaleza !== 'SIN_DIFERENCIA' && (
                     <span>· {NATURALEZA[celda.naturaleza] ?? celda.naturaleza}</span>
@@ -339,7 +339,7 @@ function ListaFilas({ estado }: { estado: GlobalMigrationStatus }) {
             }}
             className={`min-h-11 rounded border px-3 text-sm ${
               filtro === f.valor
-                ? 'border-[var(--color-primary)] bg-[var(--color-primary)] text-white'
+                ? 'border-[var(--color-info)] bg-[var(--color-info)] text-white'
                 : 'border-[var(--color-border)]'
             }`}
           >
@@ -510,7 +510,7 @@ export function GlobalMigrationPage() {
           type="button"
           onClick={() => auditoria.mutate()}
           disabled={auditoria.isPending || candidata.isPending}
-          className="min-h-11 rounded bg-[var(--color-primary)] px-4 font-medium text-white disabled:opacity-50"
+          className="min-h-11 rounded bg-[var(--color-info)] px-4 font-medium text-white disabled:opacity-50"
         >
           {auditoria.isPending ? 'Auditando… (puede tardar)' : '📋 Ejecutar auditoría'}
         </button>
@@ -518,7 +518,7 @@ export function GlobalMigrationPage() {
           type="button"
           onClick={() => candidata.mutate()}
           disabled={!puedeGenerar || candidata.isPending || auditoria.isPending}
-          className="min-h-11 rounded border-2 border-[var(--color-primary)] px-4 font-medium disabled:opacity-40"
+          className="min-h-11 rounded border-2 border-[var(--color-info)] px-4 font-medium disabled:opacity-40"
         >
           {candidata.isPending ? 'Generando copia… (puede tardar un minuto)' : '📄 Generar copia para validar'}
         </button>

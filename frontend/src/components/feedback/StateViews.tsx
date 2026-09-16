@@ -68,7 +68,7 @@ export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?: () =
         <button
           type="button"
           onClick={onRetry}
-          className="mt-3 rounded-md border border-current px-3 py-1.5 text-sm font-medium hover:bg-white/40"
+          className="mt-3 rounded-md border border-current px-3 py-1.5 text-sm font-medium hover:bg-[var(--color-neutral-bg)]"
         >
           Reintentar
         </button>
