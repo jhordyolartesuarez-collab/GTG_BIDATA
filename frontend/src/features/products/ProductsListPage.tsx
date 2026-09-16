@@ -256,7 +256,7 @@ export function ProductsListPage() {
             <button
               type="button"
               onClick={() => agregarASeleccion(listQuery.data.items.map((p) => p.modelo))}
-              className="min-h-11 rounded-md border border-[var(--color-border)] px-3"
+              className="btn-secondary"
             >
               Marcar los {listQuery.data.items.length} de esta página
             </button>
@@ -264,7 +264,7 @@ export function ProductsListPage() {
               type="button"
               disabled={seleccionados.length === 0}
               onClick={() => limpiarSeleccion()}
-              className="min-h-11 rounded-md border border-[var(--color-border)] px-3 disabled:opacity-40"
+              className="btn-secondary"
             >
               Desmarcar todo
             </button>
@@ -298,7 +298,7 @@ export function ProductsListPage() {
       {listQuery.data && listQuery.data.items.length > 0 && (
         <>
           {/* Escritorio: tabla con scroll horizontal y encabezados fijos */}
-          <div className="hidden overflow-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] md:block md:max-h-[60vh]">
+          <div className="table-shell hidden overflow-auto md:block md:max-h-[60vh]">
             <table className="table-sticky-header w-full min-w-[900px] text-sm">
               <thead>
                 <tr className="text-left text-[var(--color-text-muted)]">
@@ -405,7 +405,7 @@ export function ProductsListPage() {
             {listQuery.data.items.map((p) => (
               <li
                 key={p.excel_row}
-                className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3"
+                className="card-surface"
               >
                 <div className="flex items-center justify-between gap-2">
                   <label className="flex items-center gap-2 font-semibold">
@@ -451,7 +451,7 @@ export function ProductsListPage() {
                 type="button"
                 disabled={page <= 1}
                 onClick={() => goToPage(page - 1)}
-                className="min-h-11 rounded-md border border-[var(--color-border)] px-3 disabled:opacity-40"
+                className="btn-secondary"
               >
                 Anterior
               </button>
@@ -459,7 +459,7 @@ export function ProductsListPage() {
                 type="button"
                 disabled={page >= listQuery.data.total_pages}
                 onClick={() => goToPage(page + 1)}
-                className="min-h-11 rounded-md border border-[var(--color-border)] px-3 disabled:opacity-40"
+                className="btn-secondary"
               >
                 Siguiente
               </button>

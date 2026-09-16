@@ -60,7 +60,7 @@ export function ExportPanel({
   }
 
   return (
-    <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+    <div className="card-surface">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">Exportar a Excel</span>
 

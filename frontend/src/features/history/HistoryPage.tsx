@@ -100,7 +100,7 @@ export function HistoryPage() {
       )}
 
       {query.data && query.data.items.length > 0 && (
-        <div className="overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+        <div className="table-shell overflow-x-auto">
           <table className="w-full min-w-[820px] text-sm">
             <thead>
               <tr className="text-left text-[var(--color-text-muted)]">

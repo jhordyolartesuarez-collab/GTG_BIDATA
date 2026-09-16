@@ -367,6 +367,24 @@ textarea,
   border-color: var(--color-warning);
 }
 
+/* Botón secundario compartido (hallazgo #2, auditoría visual 2026-09-16):
+   sustituye el mismo Tailwind escrito a mano en DashboardPage/AppShell/
+   ProductEditPage/ProductsListPage, que variaba entre sitios en min-h-11,
+   py-1 vs py-1.5, text-sm y disabled: presentes o no. */
+.btn-secondary {
+  @apply min-h-11 rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium
+    hover:bg-[var(--color-neutral-bg)] disabled:opacity-40;
+}
+
+/* Shell de tabla (hallazgo #3): mismo trío borde+radio+superficie que
+   .card-surface de arriba, pero SIN padding ni sombra -- para contenedores
+   de <table> que no quieren el acolchado de una tarjeta de contenido. */
+.table-shell {
+  border-radius: 0.5rem;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
 /* Entrada escalonada MUY acotada (dashboard: unas pocas tarjetas de estado,
    nunca cientos de filas -- regla "no escalonar más de 8 elementos"). Se usa
    con la clase .stagger-in en el contenedor; cada hijo directo hasta el 8º

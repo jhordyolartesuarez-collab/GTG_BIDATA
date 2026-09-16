@@ -86,7 +86,7 @@ function Section({
 }) {
   const [open, setOpen] = useState(!!defaultOpen)
   return (
-    <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
+    <div className="table-shell">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -357,7 +357,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
             <button
               type="button"
               onClick={volverAResultados}
-              className="rounded-md border border-[var(--color-border)] px-3 py-1.5"
+              className="btn-secondary"
             >
               ← Volver a resultados
             </button>
@@ -371,7 +371,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
               disabled={!anterior}
               onClick={() => anterior && irA(String(anterior.modelo), posActual - 1)}
               title={anterior ? `${String(anterior.modelo)} / SKU ${String(anterior.sku)}` : undefined}
-              className="rounded-md border border-[var(--color-border)] px-3 py-1.5 disabled:opacity-40"
+              className="btn-secondary"
             >
               ← Anterior
             </button>
@@ -380,7 +380,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
               disabled={!siguiente}
               onClick={() => siguiente && irA(String(siguiente.modelo), posActual + 1)}
               title={siguiente ? `${String(siguiente.modelo)} / SKU ${String(siguiente.sku)}` : undefined}
-              className="rounded-md border border-[var(--color-border)] px-3 py-1.5 disabled:opacity-40"
+              className="btn-secondary"
             >
               Siguiente →
             </button>
@@ -388,7 +388,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
               type="button"
               onClick={() => markRevisado(modelo)}
               disabled={revisado}
-              className="rounded-md border border-[var(--color-border)] px-3 py-1.5 disabled:opacity-60"
+              className="btn-secondary"
             >
               {revisado ? 'Revisado ✓' : 'Marcar como revisado'}
             </button>
@@ -401,7 +401,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
             persistCurrentChanges()
             volver()
           }}
-          className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm"
+          className="btn-secondary"
         >
           ← Volver
         </button>
@@ -427,7 +427,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
             <button
               type="button"
               onClick={discardAll}
-              className="rounded-md border border-[var(--color-border)] px-3 py-1.5"
+              className="btn-secondary"
             >
               Descartar cambios
             </button>
@@ -435,7 +435,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
           <button
             type="button"
             onClick={() => setPreviewOpen(true)}
-            className="rounded-md border border-[var(--color-border)] px-3 py-1.5"
+            className="btn-secondary"
           >
             Vista previa de ficha
           </button>

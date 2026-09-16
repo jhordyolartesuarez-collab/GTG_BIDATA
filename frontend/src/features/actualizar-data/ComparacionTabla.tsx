@@ -152,7 +152,7 @@ export function ComparacionTabla({
   seleccion: SeleccionState
 }) {
   return (
-    <div className="hidden overflow-x-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] md:block">
+    <div className="table-shell hidden overflow-x-auto md:block">
       <table className="w-full text-sm">
         <caption className="sr-only">
           Comparación entre BD_PRODUCTOS y ZK: valor actual, valor propuesto y origen de cada campo.
@@ -204,7 +204,7 @@ export function ComparacionTarjetas({
         return (
           <li
             key={p.clave + p.excel_row}
-            className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3"
+            className="card-surface"
           >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">

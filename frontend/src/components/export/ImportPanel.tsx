@@ -261,7 +261,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
 
   return (
     <div className="space-y-4" ref={contenedor}>
-      <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+      <div className="card-surface">
         <p className="text-sm font-medium">Volver a subir un archivo exportado</p>
         <p className="mt-1 text-sm text-[var(--color-text-muted)]">
           Se compara cada celda contra lo que se exportó y contra lo que hay ahora en el sistema. Nada se
@@ -365,7 +365,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
             {filasVisibles.map(({ fila, celdas }) => (
               <article
                 key={fila.posicion}
-                className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3"
+                className="card-surface"
               >
                 <header className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
@@ -630,7 +630,7 @@ function ResumenImportacionVista({
   ]
 
   return (
-    <section className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+    <section className="card-surface">
       <div className="flex flex-wrap items-center gap-2">
         <StatusBadge label={etiqueta} tone={tono} />
         {manifiesto.exportado_por && (

@@ -451,7 +451,7 @@ export function CreateFromZkPage() {
 
       {metadataQuery.data && (
         <>
-          <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm md:hidden">
+          <div className="card-surface text-sm md:hidden">
             La grilla de 90 columnas requiere una pantalla más ancha. En celular, usa "Vista previa de ficha"
             para completar los datos y luego "Generar auditoría" desde una pantalla más ancha.
           </div>

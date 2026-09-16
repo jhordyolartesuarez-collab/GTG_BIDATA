@@ -162,7 +162,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={() => void logout()}
-            className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium hover:bg-[var(--color-neutral-bg)]"
+            className="btn-secondary"
           >
             Cerrar sesión
           </button>

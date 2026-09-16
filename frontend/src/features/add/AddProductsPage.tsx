@@ -115,7 +115,7 @@ export function AddProductsPage() {
 
           {metadataQuery.data && (
             <>
-              <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm md:hidden">
+              <div className="card-surface text-sm md:hidden">
                 La grilla de 90 columnas requiere una pantalla más ancha. En celular, usa el botón "Generar
                 auditoría previa" de arriba con el texto pegado directamente.
               </div>

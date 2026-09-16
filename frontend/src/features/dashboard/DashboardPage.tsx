@@ -136,7 +136,7 @@ function PendientesPorAgrupacion() {
         <button
           type="button"
           onClick={() => setAbierto((v) => !v)}
-          className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm font-medium"
+          className="btn-secondary"
         >
           {abierto ? 'Ocultar' : 'Ver pendientes por Marca, Familia, Subfamilia y Línea'}
         </button>
@@ -317,7 +317,7 @@ function CampoValorDetallePanel({ onClose }: { onClose: () => void }) {
         <button
           type="button"
           onClick={onClose}
-          className="rounded-md border border-[var(--color-border)] px-3 py-1 text-sm"
+          className="btn-secondary"
         >
           Ocultar desglose
         </button>
