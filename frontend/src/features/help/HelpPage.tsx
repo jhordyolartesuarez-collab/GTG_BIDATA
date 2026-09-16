@@ -22,6 +22,16 @@ const ITEMS: HelpItem[] = [
       'Búscalo, entra a su detalle y modifica los campos que necesites. Una celda que dejas vacía borra el valor anterior. Al terminar, genera la auditoría previa antes de continuar -- nunca se guarda nada automáticamente.',
   },
   {
+    question: '¿Cómo hago zoom en la vista previa de la ficha técnica?',
+    answer:
+      'Usa los botones +/− o "Ajustar al ancho"/"Ajustar a página" de la barra de herramientas. En el celular también podés pellizcar con dos dedos sobre el documento para acercar o alejar.',
+  },
+  {
+    question: '¿Qué es "Editar en ficha"?',
+    answer:
+      'Permite editar los campos directamente sobre el documento de la vista previa, en vez del formulario. Solo se puede editar la Propuesta -- nunca cambia el producto real hasta que generes la auditoría previa y guardes.',
+  },
+  {
     question: '¿Cómo agrego productos nuevos?',
     answer:
       'En "Agregar productos", pega una tabla completa copiada desde Excel (con encabezados en la primera fila). No incluyas Nº ORDEN, AVANCE, VIGENTE ni FT.WEB -- la aplicación los calcula. Si el Modelo no está en ZK_ORDENAMIENTO.xlsx, el alta queda bloqueada: la aplicación no crea registros ahí, solo los consulta.',

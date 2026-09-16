@@ -21,6 +21,7 @@ import { usePinchZoom } from './usePinchZoom'
 import { useInitialMobileFit } from './useInitialMobileFit'
 import { useElementSize } from './useElementSize'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
+import { useVentanaApaisadaBaja } from './useVentanaApaisadaBaja'
 import { buildTechnicalSheetUrl } from '../../utils/productRoutes'
 
 /** Handlers de "Editar en ficha" (sección 3 del encargo). El llamador
@@ -116,6 +117,17 @@ export function TechnicalSheetPreview({
   const esMobil = usePantallaAngosta(640)
   useInitialMobileFit(esMobil, viewportSize.width, fitToWidth)
 
+  // Ventana ancha y baja (celular en landscape, o una ventana de escritorio
+  // poco alta): apilar toolbar + documento + avisos en 3 franjas deja al
+  // documento sin alto util (reportado por Jhordy sobre e7ff935 en
+  // landscape real). Layout de dos columnas en su lugar -- ver el render
+  // más abajo. La barra usa su variante de escritorio (envuelve en varias
+  // filas) DENTRO de la columna angosta: ahí envolver es barato porque la
+  // columna scrollea sola y no le quita alto al documento, a diferencia de
+  // la barra apilada arriba del documento (esa sí necesita ser compacta).
+  const apaisadoBajo = useVentanaApaisadaBaja()
+  const toolbarCompacto = !apaisadoBajo && esMobil
+
   const { ref: sheetRef, size: sheetSize } = useElementSize<HTMLDivElement>()
   const overflowsA4 = sheetSize.height > SHEET_HEIGHT_PX + 1
 
@@ -200,6 +212,133 @@ export function TechnicalSheetPreview({
 
   if (!producto || !data) return null
 
+  // Tarjetas externas del encabezado: solo en modo revisión. En ficha
+  // limpia devuelven su altura al documento, sin dejar de existir.
+  const cabecera = modo === 'REVISION' && (
+    <>
+      <div className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-warning-bg)] px-3 py-1 text-xs font-medium text-[var(--color-warning)]">
+        <span>VISTA PREVIA — DATOS AÚN NO GUARDADOS</span>
+      </div>
+
+      <PreviewProductSelector
+        opciones={productos.map((p) => ({ id: p.id, etiqueta: p.etiqueta }))}
+        indiceActual={indice}
+        onSelect={setIndice}
+      />
+    </>
+  )
+
+  const barra = (
+    <PreviewToolbar
+      esMobil={toolbarCompacto}
+      vista={vistaEfectiva}
+      onVistaChange={setVista}
+      tieneCambios={tieneCambios}
+      modo={modo}
+      onModoChange={setModo}
+      zoom={zoom}
+      onZoomIn={zoomIn}
+      onZoomOut={zoomOut}
+      onZoomTo100={zoomTo100}
+      onFitToWidth={fitToWidth}
+      onFitToPage={fitToPage}
+      canZoomIn={canZoomIn}
+      canZoomOut={canZoomOut}
+      fullscreen={fullscreen}
+      onToggleFullscreen={() => setFullscreen((f) => !f)}
+      onOpenInNewTab={abrirEnNuevaPestana}
+      motivoNuevaPestanaDeshabilitada={motivoNuevaPestanaDeshabilitada}
+      onClose={handleClose}
+      edicionDisponible={!!producto.edicion}
+      modoEdicion={modoEdicion}
+      onToggleModoEdicion={handleToggleModoEdicion}
+      cambiosPendientes={producto.edicion?.cambiosPendientes}
+      onUndo={producto.edicion?.onUndo}
+      onRedo={producto.edicion?.onRedo}
+      canUndo={producto.edicion?.canUndo}
+      canRedo={producto.edicion?.canRedo}
+    />
+  )
+
+  // overflow-auto da el pan nativo del visor (arrastre/scroll táctil); el
+  // pinch-to-zoom lo intercepta `usePinchZoom` sobre `viewportRef` y lo
+  // mapea al `zoom` de arriba (ver ese hook: el zoom nativo de página no se
+  // nota en un modal `fixed inset-0` en celular real). `transition` solo
+  // suaviza el zoom disparado por los botones -- el pinch en curso no la
+  // necesita (ver el estilo en línea de abajo).
+  const documento = (
+    <div ref={viewportRef} className="flex-1 overflow-auto bg-[var(--color-neutral-bg)] p-4">
+      <div
+        style={{
+          width: SHEET_WIDTH_PX * zoom,
+          height: sheetSize.height * zoom,
+          transition: isPinching ? 'none' : 'width 150ms ease, height 150ms ease',
+        }}
+      >
+        <div
+          style={{
+            transform: `scale(${zoom})`,
+            transformOrigin: 'top left',
+            width: SHEET_WIDTH_PX,
+            transition: isPinching ? 'none' : 'transform 150ms ease',
+          }}
+        >
+          <TechnicalSheetDocument
+            data={data}
+            ref={sheetRef}
+            especificacionesIssues={especificacionesIssues}
+            revisionActiva={revisionActiva}
+            highlightNumero={highlightNumero}
+            editable={editable}
+            original={producto.actual}
+            onEditField={producto.edicion?.onEditField}
+            onRestoreField={producto.edicion?.onRestoreField}
+            onRestoreFields={producto.edicion?.onRestoreFields}
+            leftColumnExtra={
+              producto.edicion && !editable ? (
+                <button
+                  type="button"
+                  onClick={handleToggleModoEdicion}
+                  className="mt-3 w-full rounded border border-dashed border-[var(--color-border)] py-2 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-accent-gold)] hover:text-[var(--color-accent-gold)]"
+                >
+                  + Editar en ficha
+                </button>
+              ) : undefined
+            }
+          />
+        </div>
+      </div>
+    </div>
+  )
+
+  const avisos =
+    modo === 'REVISION' ? (
+      <PreviewReviewOverlay
+        especificacionesIssues={especificacionesIssues}
+        imageStatus={imageStatusQuery.data?.status}
+        imageAdvertencia={imageStatusQuery.data?.advertencia}
+        overflowsA4={overflowsA4}
+        sinDiferencias={sinDiferencias}
+        errores={producto.errores}
+        advertencias={producto.advertencias}
+        onFocusEspecificacion={handleFocusEspecificacion}
+        revisionActiva={revisionActiva}
+        onToggleRevision={setRevisionActiva}
+      />
+    ) : (
+      // En ficha limpia el panel de avisos se oculta, pero nunca en
+      // silencio: si hay incidencias se dice cuántas y cómo volver a verlas.
+      especificacionesIssues.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setModo('REVISION')}
+          className="border-t border-[var(--color-border)] bg-[var(--color-warning-bg)] px-3 py-1.5 text-left text-xs font-medium text-[var(--color-warning)] underline"
+        >
+          {especificacionesIssues.length} incidencia(s) de Campo/Valor — volver al modo revisión para verlas
+        </button>
+      )
+    )
+
   return (
     <div
       role="dialog"
@@ -208,126 +347,26 @@ export function TechnicalSheetPreview({
       ref={dialogRef}
       className={`modal-enter fixed inset-0 z-40 flex flex-col bg-[var(--color-bg)] ${fullscreen ? '' : 'sm:inset-4 sm:rounded-lg sm:border sm:border-[var(--color-border)] sm:shadow-2xl'}`}
     >
-      {/* Tarjetas externas del encabezado: solo en modo revisión. En ficha
-          limpia devuelven su altura al documento, sin dejar de existir. */}
-      {modo === 'REVISION' && (
-        <>
-          <div className="flex items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-warning-bg)] px-3 py-1 text-xs font-medium text-[var(--color-warning)]">
-            <span>VISTA PREVIA — DATOS AÚN NO GUARDADOS</span>
+      {apaisadoBajo ? (
+        // Ventana ancha y baja: dos columnas en vez de 3 franjas apiladas --
+        // ver el comentario junto a `apaisadoBajo` de arriba. La izquierda
+        // (angosta, scrollea sola) agrupa todo lo que NO es el documento; la
+        // derecha es el documento a toda la altura disponible.
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <div className="flex w-64 shrink-0 flex-col overflow-y-auto border-r border-[var(--color-border)]">
+            {cabecera}
+            {barra}
+            {avisos}
           </div>
-
-          <PreviewProductSelector
-            opciones={productos.map((p) => ({ id: p.id, etiqueta: p.etiqueta }))}
-            indiceActual={indice}
-            onSelect={setIndice}
-          />
-        </>
-      )}
-
-      <PreviewToolbar
-        esMobil={esMobil}
-        vista={vistaEfectiva}
-        onVistaChange={setVista}
-        tieneCambios={tieneCambios}
-        modo={modo}
-        onModoChange={setModo}
-        zoom={zoom}
-        onZoomIn={zoomIn}
-        onZoomOut={zoomOut}
-        onZoomTo100={zoomTo100}
-        onFitToWidth={fitToWidth}
-        onFitToPage={fitToPage}
-        canZoomIn={canZoomIn}
-        canZoomOut={canZoomOut}
-        fullscreen={fullscreen}
-        onToggleFullscreen={() => setFullscreen((f) => !f)}
-        onOpenInNewTab={abrirEnNuevaPestana}
-        motivoNuevaPestanaDeshabilitada={motivoNuevaPestanaDeshabilitada}
-        onClose={handleClose}
-        edicionDisponible={!!producto.edicion}
-        modoEdicion={modoEdicion}
-        onToggleModoEdicion={handleToggleModoEdicion}
-        cambiosPendientes={producto.edicion?.cambiosPendientes}
-        onUndo={producto.edicion?.onUndo}
-        onRedo={producto.edicion?.onRedo}
-        canUndo={producto.edicion?.canUndo}
-        canRedo={producto.edicion?.canRedo}
-      />
-
-      {/* overflow-auto da el pan nativo del visor (arrastre/scroll táctil);
-          el pinch-to-zoom lo intercepta `usePinchZoom` sobre `viewportRef` y
-          lo mapea al `zoom` de arriba (ver ese hook: el zoom nativo de
-          página no se nota en un modal `fixed inset-0` en celular real).
-          `transition` solo suaviza el zoom disparado por los botones -- el
-          pinch en curso no la necesita (ver el estilo en línea de abajo). */}
-      <div ref={viewportRef} className="flex-1 overflow-auto bg-[var(--color-neutral-bg)] p-4">
-        <div
-          style={{
-            width: SHEET_WIDTH_PX * zoom,
-            height: sheetSize.height * zoom,
-            transition: isPinching ? 'none' : 'width 150ms ease, height 150ms ease',
-          }}
-        >
-          <div
-            style={{
-              transform: `scale(${zoom})`,
-              transformOrigin: 'top left',
-              width: SHEET_WIDTH_PX,
-              transition: isPinching ? 'none' : 'transform 150ms ease',
-            }}
-          >
-            <TechnicalSheetDocument
-              data={data}
-              ref={sheetRef}
-              especificacionesIssues={especificacionesIssues}
-              revisionActiva={revisionActiva}
-              highlightNumero={highlightNumero}
-              editable={editable}
-              original={producto.actual}
-              onEditField={producto.edicion?.onEditField}
-              onRestoreField={producto.edicion?.onRestoreField}
-              onRestoreFields={producto.edicion?.onRestoreFields}
-              leftColumnExtra={
-                producto.edicion && !editable ? (
-                  <button
-                    type="button"
-                    onClick={handleToggleModoEdicion}
-                    className="mt-3 w-full rounded border border-dashed border-[var(--color-border)] py-2 text-xs font-medium text-[var(--color-text-muted)] transition-colors hover:border-[var(--color-accent-gold)] hover:text-[var(--color-accent-gold)]"
-                  >
-                    + Editar en ficha
-                  </button>
-                ) : undefined
-              }
-            />
-          </div>
+          {documento}
         </div>
-      </div>
-
-      {modo === 'REVISION' ? (
-        <PreviewReviewOverlay
-          especificacionesIssues={especificacionesIssues}
-          imageStatus={imageStatusQuery.data?.status}
-          imageAdvertencia={imageStatusQuery.data?.advertencia}
-          overflowsA4={overflowsA4}
-          sinDiferencias={sinDiferencias}
-          errores={producto.errores}
-          advertencias={producto.advertencias}
-          onFocusEspecificacion={handleFocusEspecificacion}
-          revisionActiva={revisionActiva}
-          onToggleRevision={setRevisionActiva}
-        />
       ) : (
-        // En ficha limpia el panel de avisos se oculta, pero nunca en
-        // silencio: si hay incidencias se dice cuántas y cómo volver a verlas.
-        especificacionesIssues.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setModo('REVISION')}
-            className="border-t border-[var(--color-border)] bg-[var(--color-warning-bg)] px-3 py-1.5 text-left text-xs font-medium text-[var(--color-warning)] underline"
-          >
-            {especificacionesIssues.length} incidencia(s) de Campo/Valor — volver al modo revisión para verlas
-          </button>
-        )
+        <>
+          {cabecera}
+          {barra}
+          {documento}
+          {avisos}
+        </>
       )}
     </div>
   )

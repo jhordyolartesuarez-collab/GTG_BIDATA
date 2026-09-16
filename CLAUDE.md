@@ -152,6 +152,36 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Auditoria visual (2026-09-16): RESUELTA Y DESPLEGADA.** 8 hallazgos
+raiz encontrados comparando todas las pantallas entre si (ninguno
+especifico de una sola pantalla), resueltos en 3 tandas chicas verificadas
+una por una: `8cd38ae` (tokens de color inexistentes que rompian botones
+en produccion + hover hardcodeado), `92f4e1f` (`.btn-secondary` y
+`.table-shell` nuevos en `index.css`, adoptados en 27 sitios), `a4e999b`
+(sticky header en HistoryPage, `EmptyState` compartido en
+ReconciliationPage, espaciado vertical homogeneizado, `Section` de
+ProductEditPage a `<details>` nativo). Las 3 tandas desplegadas,
+verificado por hash de bundle cambiando (no solo por el comando
+terminando sin error).
+
+**Ficha tecnica en celular (2026-09-16).** Pinch-zoom real + barra de
+toolbar movil compacta + fix de zoom inicial: commiteado y desplegado en
+`e7ff935`. Zoom real con dos dedos mapeado al estado `zoom` existente
+(`usePinchZoom.ts`) en vez de depender del zoom nativo de pagina (no se
+nota dentro de un modal `fixed inset-0` en celular real). La ficha
+tambien arrancaba siempre a zoom fijo 100% -- en un celular angosto la
+columna derecha (imagen del producto) quedaba fuera de pantalla; ahora se
+ajusta al ancho automaticamente en el breakpoint movil
+(`useInitialMobileFit.ts`). Layout de dos columnas para ventana apaisada
+baja (celular en landscape O ventana de escritorio poco alta, disparado
+por `(max-height: 500px) and (orientation: landscape)` sin tope de ancho,
+`useVentanaApaisadaBaja.ts`) -- toolbar+avisos en columna izquierda de
+256px, ficha a toda altura en la columna derecha. Efecto secundario
+encontrado y corregido en el camino: `usePantallaAngosta` tenia la
+polaridad invertida en su fallback sin `matchMedia`, rompia 5 tests de
+TogroupPipelinePage. Tambien se agregaron 2 entradas a la Ayuda in-app
+(`HelpPage.tsx`) sobre zoom/pinch y "Editar en ficha".
+
 **Plan de conexion de ventanas (T1-T8): COMMITEADO.** Objetivo: que las
 pantallas con listas alimenten la lista de trabajo compartida
 (`features/search/searchWorkspace.ts`) y que los editores trabajen sobre
@@ -219,14 +249,24 @@ requerir intervencion -- fue superado por su propio sucesor antes de
 expirar.
 
 **Pendientes documentados de fases anteriores, sin resolver:**
-- ACTUALIZAR DATA: chips removibles para filtros duplicado/colision/
-  solo-ZK, panel de detalle de producto con navegacion anterior/siguiente,
-  tarjetas moviles dedicadas para el asistente de planes, enlace directo
-  Historial -> detalle de plan.
+- ACTUALIZAR DATA: panel de detalle de producto con navegacion
+  anterior/siguiente, tarjetas moviles dedicadas para el asistente de
+  planes. (Chips removibles de filtros duplicado/colision/solo-ZK, seccion
+  de solo lectura "Solo en ZK" con detalle+paginacion, y enlace directo
+  Historial -> detalle de plan ya se resolvieron en `9e9169f`.)
 - Alta desde ZK: exportar filas "Solo en ZK" con el exportador existente
   (la alta multiple en un solo lote ya se resolvio, ver T1-T8 mas arriba).
 - Motion system: `button-loading` solo conectado a los botones de mayor
   riesgo (login, CommitPanel), no a todos los botones de envio.
+- Bridge de Copilot: un item que cae en `ERROR_REQUIERE_REVISION` por
+  resultado incierto (timeout tras hacer clic en Enviar, ver seccion 3)
+  no tiene forma manual de recuperarse desde la interfaz -- `encolar_items`
+  rechaza cualquier item que no este en `ESPERANDO_COPILOT`. Falta una
+  accion explicita (nunca automatica) que lo regrese a `ESPERANDO_COPILOT`,
+  mas notificacion inmediata en el momento del fallo (hoy `avisar_si_lote_
+  listo` solo avisa cuando TODO el lote termina).
+- Fichas TOGroup: la pagina (`TogroupPipelinePage.tsx`, `mx-auto
+  max-w-6xl`) no usa el ancho completo de la pantalla en monitores anchos.
 
 ## 5. Referencias
 

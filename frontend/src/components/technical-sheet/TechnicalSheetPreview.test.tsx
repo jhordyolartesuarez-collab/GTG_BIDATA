@@ -529,6 +529,59 @@ describe('TechnicalSheetPreview — barra móvil (<640px)', () => {
 })
 
 // ---------------------------------------------------------------------------
+// Layout de dos columnas (ventana ancha y baja -- celular en landscape real
+// o una ventana de escritorio poco alta, sin importar el ancho): reportado
+// por Jhordy sobre e7ff935, donde un celular en landscape (650-900px de
+// ancho lógico) no disparaba ningún tratamiento móvil porque el corte era
+// solo de ANCHO (<640px). Acá se mockea `matchMedia` para que la query de
+// `useVentanaApaisadaBaja` (altura + orientación) SÍ coincida.
+// ---------------------------------------------------------------------------
+describe('TechnicalSheetPreview — layout partido (ventana apaisada baja)', () => {
+  beforeEach(() => {
+    vi.mocked(imagesApi.obtenerEstadoImagen).mockResolvedValue({
+      sku: '24928', status: 'ENCONTRADA', content_type: 'image/png', size_bytes: 1000, advertencia: null,
+    })
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        // Ancho de escritorio (>=640px) PERO bajo: exactamente el caso real
+        // de un celular en landscape que el corte de ancho solo no detecta.
+        matches: query.includes('orientation: landscape'),
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('agrupa toolbar y avisos en una columna angosta, separada del documento', () => {
+    renderPreview([makeProduct('a', '10006', { propuesta: {} })])
+
+    // La barra de escritorio (no la compacta con "⋯"): envolver es barato
+    // en la columna angosta, que scrollea sola.
+    expect(screen.getByRole('button', { name: 'Ajustar al ancho' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Más opciones' })).not.toBeInTheDocument()
+
+    const toolbarColumn = screen.getByRole('button', { name: 'Ajustar al ancho' }).closest('div.w-64')
+    expect(toolbarColumn).not.toBeNull()
+    // El documento (su Modelo, p. ej.) vive fuera de la columna angosta.
+    expect(within(toolbarColumn as HTMLElement).queryByText('MODELO-a')).not.toBeInTheDocument()
+    expect(screen.getByText('MODELO-a')).toBeInTheDocument()
+  })
+
+  it('sigue mostrando el panel de avisos dentro de la misma columna', () => {
+    renderPreview([makeProduct('a', '10006')])
+    const toolbarColumn = screen.getByRole('button', { name: 'Ajustar al ancho' }).closest('div.w-64')
+    expect(toolbarColumn).not.toBeNull()
+    expect(within(toolbarColumn as HTMLElement).getByText(/DATOS AÚN NO GUARDADOS/i)).toBeInTheDocument()
+  })
+})
+
+// ---------------------------------------------------------------------------
 // "Editar en ficha" (sección 3 del encargo): apagado por defecto, solo edita
 // PROPUESTA, escribe en el estado del LLAMADOR (aquí simulado con mocks) --
 // nunca un estado propio del componente.
