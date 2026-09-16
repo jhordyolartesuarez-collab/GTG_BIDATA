@@ -306,6 +306,22 @@ def copilot_encolar(
 
 
 @router.post(
+    "/batches/{batch_id}/items/{codigo_ingresado}/copilot/reintentar-manual",
+    dependencies=[Depends(rate_limit("togroup-copilot-reintentar-manual", limit=20, window_seconds=60))],
+)
+def copilot_reintentar_manual(
+    batch_id: str, codigo_ingresado: str,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Recuperación manual de un item ERROR_REQUIERE_REVISION -- exige este
+    clic explícito, nunca se dispara sola. Ver el docstring de
+    `bridge.reintentar_manualmente_tras_revision` para el riesgo aceptado
+    (posible envío duplicado a Copilot)."""
+    bridge.reintentar_manualmente_tras_revision(settings, batch_id, codigo_ingresado, user["username"])
+    return success_response(pipeline.get_estado(settings, batch_id))
+
+
+@router.post(
     "/batches/{batch_id}/audit-answer",
     dependencies=[Depends(rate_limit("togroup-copilot-audit-answer", limit=20, window_seconds=60))],
 )

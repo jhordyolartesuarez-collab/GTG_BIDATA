@@ -31,6 +31,8 @@ interface Props {
   onReprocesar: (codigo: string) => void
   enviarAGrilla: Mutacion<TogroupBatchItem[]>
   onEnviarAGrilla: (item: TogroupBatchItem) => void
+  reintentarManual: Mutacion<string>
+  onReintentarManual: (codigo: string) => void
 }
 
 /** Estado derivado por item, calculado UNA sola vez y compartido por la
@@ -42,6 +44,7 @@ function calcularFila(
   enviarACopilot: Mutacion<string>,
   prepararConVersion: Mutacion<string>,
   enviarAGrilla: Mutacion<TogroupBatchItem[]>,
+  reintentarManual: Mutacion<string>,
 ) {
   const puedeVerFuentes = it.estado === 'ESPERANDO_COPILOT' && it.prompt_preparado
   const versionOk = versionAutorizada != null && it.prompt_version === versionAutorizada
@@ -51,15 +54,19 @@ function calcularFila(
     it.copilot_intentos === 0 && !it.copilot_envio_registrado
   const tieneError = it.estado === 'ERROR' || it.estado === 'ERROR_REQUIERE_REVISION'
   const puedeReprocesar = it.estado === 'ERROR' && Boolean(it.respuesta_cruda_copilot)
+  //: Recuperación manual (2026-09-16): solo desde ERROR_REQUIERE_REVISION --
+  //: nunca automática, exige este clic explícito (ver copilotReintentarManual).
+  const puedeReintentar = it.estado === 'ERROR_REQUIERE_REVISION'
   const puedeEnviarAGrilla = it.estado === 'LISTO'
   const preparandoEsteItem = prepararConVersion.isPending && prepararConVersion.variables === it.codigo_ingresado
   const enviandoEsteItem = enviarACopilot.isPending && enviarACopilot.variables === it.codigo_ingresado
   const enviandoEsteAGrilla =
     enviarAGrilla.isPending && enviarAGrilla.variables?.length === 1 &&
     enviarAGrilla.variables[0].codigo_ingresado === it.codigo_ingresado
+  const reintentandoEsteItem = reintentarManual.isPending && reintentarManual.variables === it.codigo_ingresado
   return {
-    it, puedeVerFuentes, puedeEnviar, puedePreparar, tieneError, puedeReprocesar, puedeEnviarAGrilla,
-    preparandoEsteItem, enviandoEsteItem, enviandoEsteAGrilla,
+    it, puedeVerFuentes, puedeEnviar, puedePreparar, tieneError, puedeReprocesar, puedeReintentar,
+    puedeEnviarAGrilla, preparandoEsteItem, enviandoEsteItem, enviandoEsteAGrilla, reintentandoEsteItem,
   }
 }
 
@@ -82,10 +89,13 @@ export function TogroupResultadosLista(props: Props) {
     prepararConVersion, onPrepararConVersion,
     onReprocesar,
     enviarAGrilla, onEnviarAGrilla,
+    reintentarManual, onReintentarManual,
   } = props
 
   const angosta = usePantallaAngosta()
-  const filas = items.map((it) => calcularFila(it, versionAutorizada, enviarACopilot, prepararConVersion, enviarAGrilla))
+  const filas = items.map((it) =>
+    calcularFila(it, versionAutorizada, enviarACopilot, prepararConVersion, enviarAGrilla, reintentarManual),
+  )
 
   const refDestacada = useRef<HTMLElement | null>(null)
   useEffect(() => {
@@ -205,6 +215,26 @@ export function TogroupResultadosLista(props: Props) {
       )}
       {f.tieneError && !f.it.respuesta_cruda_copilot && f.it.copilot_error && (
         <span className="text-xs text-[var(--color-danger)]">{f.it.copilot_error}</span>
+      )}
+      {f.puedeReintentar && (
+        <button
+          type="button"
+          className={`mt-1 block rounded-md border border-[var(--color-danger)] px-2 py-1 text-xs text-[var(--color-danger)] disabled:opacity-50 ${f.reintentandoEsteItem ? 'button-loading' : ''}`}
+          disabled={reintentarManual.isPending}
+          title="Limpia el rastro de este envío y lo vuelve a habilitar para Copilot desde cero."
+          onClick={() => {
+            if (
+              window.confirm(
+                `¿Reintentar "${f.it.codigo_ingresado}" manualmente? Si el mensaje original SÍ llegó a ` +
+                  'Copilot, esto puede generar un envío duplicado en una conversación nueva. Nunca se hace solo.',
+              )
+            ) {
+              onReintentarManual(f.it.codigo_ingresado)
+            }
+          }}
+        >
+          {f.reintentandoEsteItem ? 'Reintentando…' : 'Reintentar manualmente'}
+        </button>
       )}
       {!f.tieneError && <em className="text-xs text-[var(--color-text-muted)]">—</em>}
     </>

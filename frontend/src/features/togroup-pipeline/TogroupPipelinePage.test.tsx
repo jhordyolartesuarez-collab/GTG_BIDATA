@@ -401,7 +401,7 @@ describe('TogroupPipelinePage', () => {
       expect(api.copilotResponderAuditoria).toHaveBeenCalledWith('abc', 'TAC0501', '220V')
     })
 
-    it('muestra el error resumido de un item ERROR_REQUIERE_REVISION sin ofrecer reenvío', async () => {
+    it('muestra el error resumido de un item ERROR_REQUIERE_REVISION, sin "Enviar a Copilot" pero con reintento manual', async () => {
       vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
       const itemError: TogroupBatchItem = {
         ...ITEM_BASE, estado: 'ERROR_REQUIERE_REVISION', estado_copilot: 'Requiere revisión',
@@ -416,7 +416,51 @@ describe('TogroupPipelinePage', () => {
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
 
       expect(await screen.findByText(/Resultado incierto tras enviar\/procesar/)).toBeInTheDocument()
+      // "Enviar a Copilot" (el envío normal) nunca reaparece para un item ya
+      // enviado -- la única vía de vuelta es el reintento manual explícito.
       expect(screen.queryByRole('button', { name: 'Enviar a Copilot' })).not.toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Reintentar manualmente' })).toBeInTheDocument()
+    })
+
+    it('reintento manual: pide confirmación explícita y, si se cancela, no llama a la API', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      const itemError: TogroupBatchItem = {
+        ...ITEM_BASE, estado: 'ERROR_REQUIERE_REVISION', estado_copilot: 'Requiere revisión',
+        copilot_error: 'Resultado incierto tras enviar/procesar: timeout', respuesta_cruda_copilot: null,
+      }
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemError] })
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente' }))
+
+      expect(confirmSpy).toHaveBeenCalled()
+      expect(api.copilotReintentarManual).not.toHaveBeenCalled()
+    })
+
+    it('reintento manual: tras confirmar, llama a la API con el código correcto', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      const itemError: TogroupBatchItem = {
+        ...ITEM_BASE, estado: 'ERROR_REQUIERE_REVISION', estado_copilot: 'Requiere revisión',
+        copilot_error: 'Resultado incierto tras enviar/procesar: timeout', respuesta_cruda_copilot: null,
+      }
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemError] })
+      vi.mocked(api.copilotReintentarManual).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [{ ...itemError, estado: 'ESPERANDO_COPILOT', estado_copilot: 'Esperando' }],
+      })
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+      await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente' }))
+
+      expect(api.copilotReintentarManual).toHaveBeenCalledWith('abc', 'TAC0501')
     })
   })
 

@@ -125,6 +125,11 @@ export function TogroupPipelinePage() {
     onSuccess: (res) => queryClient.setQueryData(['togroup-pipeline-batch', batchId], res),
   })
 
+  const reintentarManual = useMutation({
+    mutationFn: (codigoIngresado: string) => api.copilotReintentarManual(batchId as string, codigoIngresado),
+    onSuccess: (res) => queryClient.setQueryData(['togroup-pipeline-batch', batchId], res),
+  })
+
   const prepararConVersion = useMutation({
     mutationFn: (codigoIngresado: string) =>
       api.prepararItemConVersion(batchId as string, codigoIngresado, versionAutorizada as string),
@@ -227,7 +232,8 @@ export function TogroupPipelinePage() {
     crear.isError && crear.error instanceof ApiClientError && crear.error.codigo === CODIGO_PACKING_SIN_NEW
 
   return (
-    <div className="page-enter mx-auto max-w-6xl space-y-6 p-4">
+    <div className="page-enter space-y-6 p-4">
+      <div className="mx-auto w-full max-w-6xl space-y-6">
       <header>
         <h1 className="text-xl font-semibold">Fichas técnicas TOGroup</h1>
         <p className="text-sm text-[var(--color-text-muted)]">
@@ -373,9 +379,11 @@ export function TogroupPipelinePage() {
 
       {batchId && consulta.isLoading && <LoadingBlock label="Cargando estado del lote…" />}
       {batchId && consulta.isError && <ErrorBanner error={consulta.error} onRetry={() => consulta.refetch()} />}
+      </div>
 
       {estadoLote && (
-        <section className="space-y-4">
+        <>
+        <div className="mx-auto w-full max-w-6xl space-y-4">
           <div className="card-surface">
             <p className="font-semibold">
               Estado del lote: {estadoLote.estado}
@@ -496,7 +504,9 @@ export function TogroupPipelinePage() {
               </div>
             </div>
           )}
+        </div>
 
+        <section className="space-y-3">
           <TogroupResultadosLista
             batchId={estadoLote.batch_id}
             items={estadoLote.items}
@@ -523,9 +533,13 @@ export function TogroupPipelinePage() {
             onReprocesar={(codigo) => setPanelReprocesar(codigo)}
             enviarAGrilla={enviarAGrilla}
             onEnviarAGrilla={(item) => enviarAGrilla.mutate([item])}
+            reintentarManual={reintentarManual}
+            onReintentarManual={(codigo) => reintentarManual.mutate(codigo)}
           />
           {enviarACopilot.isError && <ErrorBanner error={enviarACopilot.error} />}
+          {reintentarManual.isError && <ErrorBanner error={reintentarManual.error} />}
         </section>
+        </>
       )}
 
       {panelAbierto && estadoLote && (

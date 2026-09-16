@@ -526,6 +526,45 @@ def encolar_items(
     return resultados
 
 
+def reintentar_manualmente_tras_revision(
+    settings: Settings, batch_id: str, codigo_ingresado: str, usuario: str,
+) -> None:
+    """Recuperación MANUAL de un item en ERROR_REQUIERE_REVISION -- exige un
+    clic explícito del usuario, nunca se dispara sola (misma regla dura que
+    el resto del coordinador, sección 1 del encargo). `verificar_apto_para_
+    envio` (arriba) rechaza de forma absoluta cualquier item con rastro de
+    un envío anterior y ese chequeo "nunca caduca" -- así que solo mover el
+    `estado` de vuelta a ESPERANDO_COPILOT no alcanza, el item volvería a
+    rebotar la próxima vez que se intente encolar. Esta función limpia esos
+    4 rastros (`copilot_intentos`, `copilot_execution_token`,
+    `copilot_chat_url`, `respuesta_cruda_copilot`) para ESE item puntual.
+
+    Decisión EXPLÍCITA de Jhordy (2026-09-16): acepta el riesgo real de que
+    el mensaje original SÍ haya llegado a Copilot y este reintento genere un
+    envío duplicado en una conversación nueva -- lo prefiere sobre no tener
+    ninguna forma de recuperar el item. `copilot_error` queda con quién y
+    cuándo hizo la limpieza manual y el motivo con el que venía el item, así
+    queda trazable si algún día hay que investigar un duplicado real en
+    Copilot."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+        if item is None:
+            raise TogroupBatchNotFoundError(f"No existe el item '{codigo_ingresado}' en el lote '{batch_id}'.")
+        if item["estado"] != "ERROR_REQUIERE_REVISION":
+            raise TogroupCopilotItemEstadoInvalidoError(
+                f"El item '{codigo_ingresado}' no está en ERROR_REQUIERE_REVISION "
+                f"(estado actual: {item['estado']}) -- no hay nada que reintentar."
+            )
+        motivo_anterior = item["copilot_error"] or "(sin motivo registrado)"
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo_ingresado, estado="ESPERANDO_COPILOT",
+            copilot_intentos=0, copilot_execution_token=None, copilot_chat_url=None,
+            respuesta_cruda_copilot=None,
+            copilot_error=f"Reenviado a mano por {usuario} ({_now()}) tras: {motivo_anterior}",
+            actualizado_at=_now(),
+        )
+
+
 def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str, worker_id: int = 0) -> None:
     if settings.COPILOT_CHROME_PROFILE_DIR is None:
         raise TogroupCopilotNoConfiguradoError(
@@ -847,6 +886,25 @@ def _revertir_a_esperando(
         )
 
 
+def _avisar_item_requiere_revision(
+    settings: Settings, conn: Any, batch_id: str, codigo_ingresado: str, motivo: str,
+) -> None:
+    """Notificación INMEDIATA de un fallo puntual -- a diferencia de
+    `avisar_si_lote_listo` (que solo avisa cuando el LOTE ENTERO termina),
+    en un lote grande el usuario podía no enterarse de un fallo puntual
+    hasta mucho después. Mismo `conn`/misma transacción que ya hizo el
+    UPDATE del item (ver el docstring de `avisar_si_lote_listo` para el
+    porqué). `motivo` ya es texto curado por las excepciones de dominio de
+    este módulo (nunca un traceback crudo -- ver el docstring del archivo),
+    así que se muestra tal cual, sin traducir de nuevo."""
+    notification_service.enviar(
+        settings, conn, "COPILOT_ITEM_REQUIERE_REVISION",
+        f"Copilot: {codigo_ingresado} requiere revisión manual -- {motivo}",
+        f"/administracion/fichas-togroup?batch={batch_id}&item={codigo_ingresado}",
+        referencia=f"{batch_id}:{codigo_ingresado}:revision",
+    )
+
+
 def _revertir_a_error_requiere_revision(
     settings: Settings, batch_id: str, codigo_ingresado: str, motivo: str, worker_id: int = 0,
 ) -> None:
@@ -861,6 +919,7 @@ def _revertir_a_error_requiere_revision(
             copilot_error=motivo, actualizado_at=_now(),
         )
         pipeline.avisar_si_lote_listo(settings, conn, batch_id)
+        _avisar_item_requiere_revision(settings, conn, batch_id, codigo_ingresado, motivo)
     _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
 
 
@@ -884,6 +943,10 @@ def _marcar_incierto(
             copilot_error=mensaje, actualizado_at=_now(),
         )
         pipeline.avisar_si_lote_listo(settings, conn, batch_id)
+        # El más confuso de los tres casos (ver docstring de más arriba): el
+        # usuario no sabe si el mensaje llegó a Copilot o no -- se avisa
+        # apenas pasa, nunca solo al terminar el lote entero.
+        _avisar_item_requiere_revision(settings, conn, batch_id, codigo_ingresado, mensaje)
     _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
     _eliminar_chat_best_effort(worker_id, chat_url)
     _descartar_driver_roto(worker_id)
@@ -919,6 +982,7 @@ def _marcar_url_no_disponible(
             campos["copilot_respondido_en"] = _now()
         history_db.update_togroup_batch_item(conn, batch_id, codigo_ingresado, **campos)
         pipeline.avisar_si_lote_listo(settings, conn, batch_id)
+        _avisar_item_requiere_revision(settings, conn, batch_id, codigo_ingresado, mensaje)
     # `chat_url` nunca se confirmó (por eso se llegó acá) -- se usa la URL
     # actual del navegador como mejor esfuerzo: puede ser la conversación real
     # que tardó en confirmarse, o puede no serlo; `eliminar_chat` valida el id

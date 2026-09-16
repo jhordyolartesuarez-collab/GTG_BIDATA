@@ -176,6 +176,18 @@ export function copilotEncolar(batchId: string, codigosIngresados: string[]) {
   )
 }
 
+/** Recuperación manual de un item ERROR_REQUIERE_REVISION (2026-09-16):
+ * limpia los rastros de envío anterior y lo vuelve a ESPERANDO_COPILOT.
+ * Exige este clic explícito -- nunca se dispara sola. Riesgo aceptado
+ * explícitamente por Jhordy: si el mensaje original SÍ llegó a Copilot,
+ * puede generar un envío duplicado en una conversación nueva. */
+export function copilotReintentarManual(batchId: string, codigoIngresado: string) {
+  return apiRequest<TogroupBatchEstado>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/copilot/reintentar-manual`,
+    { method: 'POST' },
+  )
+}
+
 export function copilotResponderAuditoria(batchId: string, modelo: string, respuesta: string) {
   return apiRequest<TogroupBatchEstado>(`${BASE}/batches/${encodeURIComponent(batchId)}/audit-answer`, {
     method: 'POST',

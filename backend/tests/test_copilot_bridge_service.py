@@ -541,6 +541,18 @@ def test_navegador_cerrado_durante_espera_marca_incierto(tmp_path, monkeypatch):
     _esperar_hilo()
 
     assert _item(settings, "b1", "TAC0501")["estado"] == "ERROR_REQUIERE_REVISION"
+    # Notificación inmediata (a diferencia de "lote listo", que solo avisa al
+    # terminar el lote entero) -- el caso más confuso de los tres, porque no
+    # se sabe si el mensaje llegó a Copilot.
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notis = conn.execute(
+            "SELECT * FROM notifications WHERE tipo = 'COPILOT_ITEM_REQUIERE_REVISION'"
+        ).fetchall()
+    assert len(notis) == 1
+    assert notis[0]["referencia"] == "b1:TAC0501:revision"
+    assert "TAC0501" in notis[0]["mensaje"]
+    assert "Resultado incierto" in notis[0]["mensaje"]
+    assert notis[0]["enlace"] == "/administracion/fichas-togroup?batch=b1&item=TAC0501"
 
 
 def test_falla_antes_de_enviar_por_seleccionar_modelo_es_reintentable(tmp_path, monkeypatch):
