@@ -28,3 +28,11 @@ self.addEventListener('notificationclick', (event) => {
   const enlace = (event.notification.data as { enlace?: string } | undefined)?.enlace ?? '/'
   event.waitUntil(self.clients.openWindow(enlace))
 })
+
+// `injectManifest` (a diferencia de `generateSW`) no agrega esto solo --
+// sin escuchar este mensaje, `updateServiceWorker(true)` de UpdatePrompt.tsx
+// nunca logra activar el SW nuevo: se queda esperando para siempre y el
+// aviso de "nueva versión" vuelve a aparecer en cada refresh.
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting()
+})
