@@ -17,7 +17,10 @@ import { PreviewToolbar, type ModoPreview, type VistaSeleccionada } from './Prev
 import { PreviewProductSelector } from './PreviewProductSelector'
 import { PreviewReviewOverlay } from './PreviewReviewOverlay'
 import { useZoom, SHEET_WIDTH_PX, SHEET_HEIGHT_PX } from './useZoom'
+import { usePinchZoom } from './usePinchZoom'
+import { useInitialMobileFit } from './useInitialMobileFit'
 import { useElementSize } from './useElementSize'
+import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import { buildTechnicalSheetUrl } from '../../utils/productRoutes'
 
 /** Handlers de "Editar en ficha" (sección 3 del encargo). El llamador
@@ -103,10 +106,16 @@ export function TechnicalSheetPreview({
     vistaEfectiva === 'PROPUESTA' && producto?.propuesta ? producto.propuesta : producto?.actual
 
   const { ref: viewportRef, size: viewportSize } = useElementSize<HTMLDivElement>()
-  const { zoom, zoomIn, zoomOut, zoomTo100, fitToWidth, fitToPage, canZoomIn, canZoomOut } = useZoom(
-    viewportSize.width,
-    viewportSize.height,
-  )
+  const { zoom, zoomIn, zoomOut, zoomTo100, fitToWidth, fitToPage, setZoomClamped, canZoomIn, canZoomOut } =
+    useZoom(viewportSize.width, viewportSize.height)
+  const { isPinching } = usePinchZoom(viewportRef, zoom, setZoomClamped)
+
+  // Mismo corte móvil que PreviewToolbar (<640px). Ver useInitialMobileFit.ts
+  // para el porqué del fitToWidth inicial (la columna de la imagen queda
+  // fuera de pantalla al 100% en un celular en portrait).
+  const esMobil = usePantallaAngosta(640)
+  useInitialMobileFit(esMobil, viewportSize.width, fitToWidth)
+
   const { ref: sheetRef, size: sheetSize } = useElementSize<HTMLDivElement>()
   const overflowsA4 = sheetSize.height > SHEET_HEIGHT_PX + 1
 
@@ -216,6 +225,7 @@ export function TechnicalSheetPreview({
       )}
 
       <PreviewToolbar
+        esMobil={esMobil}
         vista={vistaEfectiva}
         onVistaChange={setVista}
         tieneCambios={tieneCambios}
@@ -244,16 +254,18 @@ export function TechnicalSheetPreview({
         canRedo={producto.edicion?.canRedo}
       />
 
-      {/* overflow-auto + pinch-zoom nativo (sin restricción de touch-action ni
-          user-scalable en index.html) ya dan las mecánicas de un visor de PDF
-          -- pan por arrastre y zoom por gesto -- sin reimplementarlas.
-          `transition` solo suaviza el zoom disparado por los botones. */}
+      {/* overflow-auto da el pan nativo del visor (arrastre/scroll táctil);
+          el pinch-to-zoom lo intercepta `usePinchZoom` sobre `viewportRef` y
+          lo mapea al `zoom` de arriba (ver ese hook: el zoom nativo de
+          página no se nota en un modal `fixed inset-0` en celular real).
+          `transition` solo suaviza el zoom disparado por los botones -- el
+          pinch en curso no la necesita (ver el estilo en línea de abajo). */}
       <div ref={viewportRef} className="flex-1 overflow-auto bg-[var(--color-neutral-bg)] p-4">
         <div
           style={{
             width: SHEET_WIDTH_PX * zoom,
             height: sheetSize.height * zoom,
-            transition: 'width 150ms ease, height 150ms ease',
+            transition: isPinching ? 'none' : 'width 150ms ease, height 150ms ease',
           }}
         >
           <div
@@ -261,7 +273,7 @@ export function TechnicalSheetPreview({
               transform: `scale(${zoom})`,
               transformOrigin: 'top left',
               width: SHEET_WIDTH_PX,
-              transition: 'transform 150ms ease',
+              transition: isPinching ? 'none' : 'transform 150ms ease',
             }}
           >
             <TechnicalSheetDocument

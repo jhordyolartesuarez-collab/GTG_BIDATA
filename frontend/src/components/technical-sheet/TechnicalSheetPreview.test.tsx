@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -482,6 +482,49 @@ describe('TechnicalSheetPreview — modo revisión / ficha limpia', () => {
     const boton = screen.getByRole('button', { name: /pestaña nueva/i })
     expect(boton).toBeDisabled()
     expect(boton).toHaveAttribute('title', expect.stringContaining('sin guardar'))
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Barra móvil compacta (<640px, PreviewToolbar.tsx): jsdom no implementa
+// `matchMedia`, así que `usePantallaAngosta` lo asume ausente y por defecto
+// se comporta como escritorio (ver ese hook) -- todo lo de arriba prueba
+// exactamente ese camino, sin tocarlo. Acá se mockea `matchMedia` para
+// probar el otro: que `esMobil` realmente llega hasta PreviewToolbar y
+// cambia qué se monta.
+// ---------------------------------------------------------------------------
+describe('TechnicalSheetPreview — barra móvil (<640px)', () => {
+  beforeEach(() => {
+    vi.mocked(imagesApi.obtenerEstadoImagen).mockResolvedValue({
+      sku: '24928', status: 'ENCONTRADA', content_type: 'image/png', size_bytes: 1000, advertencia: null,
+    })
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false, // "(min-width: 640px)" no matches -- pantalla angosta
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('monta la barra compacta (con "Más opciones") en vez de la de escritorio', () => {
+    renderPreview([makeProduct('a', '10006')])
+    expect(screen.getByRole('button', { name: 'Más opciones' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ajustar al ancho' })).not.toBeInTheDocument()
+  })
+
+  it('el menú "⋯" sigue dando acceso a Ajustar al ancho/página', async () => {
+    const user = userEvent.setup()
+    renderPreview([makeProduct('a', '10006')])
+    await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+    expect(screen.getByRole('menuitem', { name: 'Ajustar al ancho' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Ajustar a página' })).toBeInTheDocument()
   })
 })
 

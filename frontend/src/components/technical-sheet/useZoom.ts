@@ -22,6 +22,10 @@ export function useZoom(containerWidthPx: number, containerHeightPx = 0) {
   const zoomIn = useCallback(() => setZoom((z) => clamp(z + ZOOM_STEP)), [clamp])
   const zoomOut = useCallback(() => setZoom((z) => clamp(z - ZOOM_STEP)), [clamp])
   const zoomTo100 = useCallback(() => setZoom(1), [])
+  // Para gestos continuos (pinch): el valor propuesto puede pasarse de los
+  // límites en cualquier frame, así que se recorta acá en vez de exigirle
+  // el clamp a cada llamador.
+  const setZoomClamped = useCallback((z: number) => setZoom(clamp(z)), [clamp])
   const fitToWidth = useCallback(() => {
     if (containerWidthPx <= 0) return
     setZoom(clamp(containerWidthPx / SHEET_WIDTH_PX))
@@ -36,7 +40,7 @@ export function useZoom(containerWidthPx: number, containerHeightPx = 0) {
   }, [containerWidthPx, containerHeightPx, clamp])
 
   return {
-    zoom, zoomIn, zoomOut, zoomTo100, fitToWidth, fitToPage,
+    zoom, zoomIn, zoomOut, zoomTo100, fitToWidth, fitToPage, setZoomClamped,
     canZoomIn: zoom < ZOOM_MAX, canZoomOut: zoom > ZOOM_MIN,
   }
 }
