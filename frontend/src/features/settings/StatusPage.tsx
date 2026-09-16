@@ -2,6 +2,41 @@ import { useQuery } from '@tanstack/react-query'
 import * as statusApi from '../../api/status'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { useTheme, type ThemePreference } from '../../hooks/useThemePreference'
+
+const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
+  { id: 'sol', label: 'Sol' },
+  { id: 'terra', label: 'Terra' },
+  { id: 'luna', label: 'Luna' },
+  { id: 'auto', label: 'Usar el modo de la computadora' },
+]
+
+function ThemeCard() {
+  const { preference, setPreference } = useTheme()
+  return (
+    <div className="card-surface">
+      <h2 className="font-semibold">Preferencias</h2>
+      <p className="mt-1 text-sm text-[var(--color-text-muted)]">Tema visual, guardado solo en este dispositivo.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {THEME_OPTIONS.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            aria-pressed={preference === opt.id}
+            onClick={() => setPreference(opt.id)}
+            className={`min-h-11 rounded-md border px-3 text-sm ${
+              preference === opt.id
+                ? 'border-[var(--color-info)] bg-[var(--color-info-bg)] font-medium text-[var(--color-info)]'
+                : 'border-[var(--color-border)]'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 function Row({
   label,
@@ -39,6 +74,8 @@ export function StatusPage() {
         Solo informativo. Las rutas, `WRITE_ENABLED`, `ALLOW_ORIGINAL_REPLACEMENT` y la ruta de producción son
         configuración administrativa del servidor -- no se pueden cambiar desde aquí.
       </p>
+
+      <ThemeCard />
 
       <div className="card-surface">
         <h2 className="font-semibold">Backend</h2>

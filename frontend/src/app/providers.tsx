@@ -4,14 +4,17 @@ import { queryClient } from './queryClient'
 import { AuthProvider } from '../features/auth/AuthContext'
 import { ToastProvider } from '../components/feedback/ToastProvider'
 import { UpdatePrompt } from '../components/pwa/UpdatePrompt'
+import { ThemeProvider } from '../hooks/useThemePreference'
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
-    <QueryClientProvider client={queryClient}>
-      <ToastProvider>
-        <AuthProvider>{children}</AuthProvider>
-        <UpdatePrompt />
-      </ToastProvider>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <ToastProvider>
+          <AuthProvider>{children}</AuthProvider>
+          <UpdatePrompt />
+        </ToastProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   )
 }

@@ -68,39 +68,73 @@
   --grid-line: rgba(28, 60, 94, 0.05);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    /* "no agresivamente oscuro": gris azulado profundo, nunca negro puro. */
-    --color-bg: #17191c;
-    --color-surface: #1e2124;
-    --color-border: #34363a;
-    --color-text: #e9e5da;
-    --color-text-muted: #a6a094;
+/* Tema "Terra" (terracota/arcilla) -- selección manual únicamente, nunca
+   resultado de "auto" (auto solo resuelve a sol o luna según el SO; ver
+   useThemePreference.tsx). success/danger/warning/info/neutral/calculated
+   reusan EXACTOS los mismos valores de foreground de Sol -- ambos son temas
+   claros de luminosidad similar y ya tienen buen contraste sobre fondo claro;
+   solo sus variantes `-bg` se entibian mezclándolas hacia --color-surface de
+   este tema. */
+:root[data-theme='terra'] {
+  --color-bg: #f2e4d8;
+  --color-surface: #faf1e9;
+  --color-border: #ddb99a;
+  --color-text: #382a20;
+  /* Deriva de la misma proporción de luminancia (WCAG) que Sol tiene entre su
+     --color-text y --color-text-muted -- no es un tono elegido a ojo. */
+  --color-text-muted: #8b6656;
 
-    --color-success: #4fb39f;
-    --color-danger-bg: #3a1f1e;
-    --color-danger: #d98a80;
-    --color-warning: #e4b568;
-    --color-warning-bg: #3a2e17;
-    --color-success-bg: #123430;
-    --color-info: #7ea3c7;
-    --color-info-bg: #1c2a38;
-    --color-neutral: #a6a094;
-    --color-neutral-bg: #26292d;
-    --color-calculated: #ab9bc4;
-    --color-calculated-bg: #2a2534;
+  --color-success: #29796a;
+  --color-success-bg: #eef1ea;
+  --color-danger: #8f2f34;
+  --color-danger-bg: #f6e7e3;
+  --color-warning: #b9812a;
+  --color-warning-bg: #f8eddb;
+  --color-info: #1c3c5e;
+  --color-info-bg: #efedec;
+  --color-neutral: #6d6656;
+  --color-neutral-bg: #f2ebde;
+  --color-calculated: #6a5a7a;
+  --color-calculated-bg: #f3eced;
 
-    --color-accent-gold: #c9a44f;
+  --color-accent-gold: #b5562e;
+}
 
-    --glass-bg: rgba(30, 33, 36, 0.68);
-    --glass-border: rgba(52, 54, 58, 0.65);
-    --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
-    --gradient-app: radial-gradient(circle at 12% 8%, #1c2a38 0%, transparent 45%),
-      radial-gradient(circle at 88% 18%, #241f16 0%, transparent 48%),
-      radial-gradient(circle at 50% 100%, #16241f 0%, transparent 55%), var(--color-bg);
+/* Tema "Luna" -- antes vivía en @media (prefers-color-scheme: dark), ahora es
+   un tema seleccionable a mano (useThemePreference.tsx resuelve "auto" a este
+   valor cuando el SO pide oscuro, pero también se puede elegir aunque el SO
+   esté en claro). */
+:root[data-theme='luna'] {
+  /* "no agresivamente oscuro": gris azulado profundo, nunca negro puro. */
+  --color-bg: #17191c;
+  --color-surface: #1e2124;
+  --color-border: #34363a;
+  --color-text: #e9e5da;
+  --color-text-muted: #a6a094;
 
-    --grid-line: rgba(126, 163, 199, 0.07);
-  }
+  --color-success: #4fb39f;
+  --color-danger-bg: #3a1f1e;
+  --color-danger: #d98a80;
+  --color-warning: #e4b568;
+  --color-warning-bg: #3a2e17;
+  --color-success-bg: #123430;
+  --color-info: #7ea3c7;
+  --color-info-bg: #1c2a38;
+  --color-neutral: #a6a094;
+  --color-neutral-bg: #26292d;
+  --color-calculated: #ab9bc4;
+  --color-calculated-bg: #2a2534;
+
+  --color-accent-gold: #c9a44f;
+
+  --glass-bg: rgba(30, 33, 36, 0.68);
+  --glass-border: rgba(52, 54, 58, 0.65);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --gradient-app: radial-gradient(circle at 12% 8%, #1c2a38 0%, transparent 45%),
+    radial-gradient(circle at 88% 18%, #241f16 0%, transparent 48%),
+    radial-gradient(circle at 50% 100%, #16241f 0%, transparent 55%), var(--color-bg);
+
+  --grid-line: rgba(126, 163, 199, 0.07);
 }
 
 /* Superficie translúcida moderada -- ver comentario de --glass-* arriba. */
@@ -155,11 +189,9 @@
   --card-shadow-hover: 0 6px 20px rgba(42, 40, 35, 0.1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --card-shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.25);
-    --card-shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.4);
-  }
+:root[data-theme='luna'] {
+  --card-shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --card-shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.4);
 }
 
 /* Fluidez global -- transición base en TODO elemento interactivo nativo, para
@@ -531,6 +563,18 @@ h1 {
    usuario -- una sola declaración, sin duplicar el bloque de modo oscuro. */
 :root {
   color-scheme: light dark;
+}
+
+/* Una vez que useThemePreference.tsx resuelve y aplica data-theme, el control
+   nativo debe seguir ESE tema, no el del sistema operativo -- si no, vuelve
+   el mismo bug de blanco-sobre-blanco de la nota de arriba en cuanto alguien
+   elige Luna con el SO en claro (o Sol/Terra con el SO en oscuro). */
+:root[data-theme='sol'],
+:root[data-theme='terra'] {
+  color-scheme: light;
+}
+:root[data-theme='luna'] {
+  color-scheme: dark;
 }
 
 /* Firefox no siempre deriva el fondo del popup de `color-scheme`, así que
