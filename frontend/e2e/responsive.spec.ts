@@ -26,3 +26,21 @@ test('no hay desbordamiento horizontal de la página en el viewport de la prueba
   const hasHorizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)
   expect(hasHorizontalOverflow).toBe(false)
 })
+
+// Regresión real (2026-09-15, reportada con captura de celular): el panel de
+// NotificationBell se anclaba con `absolute right-0` al wrapper angosto del
+// propio botón campana (no al header ni al viewport) -- en celular la
+// campana no está pegada al borde derecho real (Instalar/usuario/Cerrar
+// sesión van después), así que el panel de 320px se salía por la izquierda
+// de la pantalla. El chequeo genérico de arriba no lo detecta porque nunca
+// abre el panel.
+test('el panel de notificaciones no se desborda al abrirse en celular', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'mobile-390', 'Anclaje específico de celular -- en escritorio el panel siempre entró.')
+  await login(page)
+  await page.getByRole('button', { name: 'Notificaciones' }).click()
+  await expect(page.getByRole('dialog', { name: 'Notificaciones' })).toBeVisible()
+  const hasHorizontalOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1)
+  expect(hasHorizontalOverflow).toBe(false)
+  const box = await page.getByRole('dialog', { name: 'Notificaciones' }).boundingBox()
+  expect(box?.x).toBeGreaterThanOrEqual(0)
+})

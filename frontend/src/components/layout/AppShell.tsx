@@ -104,7 +104,7 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-label="Menú de navegación"
       >
-        <div className="flex h-14 items-center justify-between border-b border-[var(--color-border)] px-4">
+        <div className="flex min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] items-center justify-between border-b border-[var(--color-border)] px-4 pt-[env(safe-area-inset-top,0px)]">
           <span className="flex items-center gap-2 font-editorial font-semibold">
             <Logo size={22} />
             Menú
@@ -134,7 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       className="flex min-h-screen flex-col text-[var(--color-text)]"
       style={{ background: 'var(--gradient-app)' }}
     >
-      <header className="glass-surface sticky top-0 z-20 flex h-14 items-center justify-between px-4">
+      <header className="glass-surface sticky top-0 z-20 flex min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] items-center justify-between px-4 pt-[env(safe-area-inset-top,0px)]">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -153,7 +153,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {banner.text}
           </span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3">
           <NotificationBell />
           <InstallPwaButton />
           {user && (
@@ -176,7 +176,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <ReconciliationBanner />
 
       <div className="flex flex-1">
-        <aside className="glass-surface sticky top-14 hidden h-[calc(100vh-3.5rem)] w-64 shrink-0 flex-col md:flex">
+        <aside className="glass-surface sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] hidden h-[calc(100vh-3.5rem-env(safe-area-inset-top,0px))] w-64 shrink-0 flex-col md:flex">
           <div className="flex-1 overflow-y-auto">
             <NavList />
           </div>

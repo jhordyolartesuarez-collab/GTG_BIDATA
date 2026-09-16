@@ -385,6 +385,11 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/notifications/{id}/leer",
         "/api/notifications/push-subscription",
         "/api/notifications/push-unsubscribe",
+        # `/descartar` (2026-09-15) borra la fila propia de `notifications` --
+        # mismo criterio POST que los tres de arriba. Nunca toca `operations`
+        # ni el estado de conciliación/Copilot que haya originado la
+        # notificación, solo la fila de aviso.
+        "/api/notifications/{id}/descartar",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (

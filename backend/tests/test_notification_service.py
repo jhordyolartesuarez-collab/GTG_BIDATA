@@ -26,6 +26,10 @@ class _RespuestaFalsa:
 
 def test_crear_listar_marcar_leida(db):
     with history_db.session(db) as conn:
+        history_db.create_operation(
+            conn, operation_id="op1", usuario="JOLARTE", modo="EDIT", inicio="2026-09-15T10:00:00",
+            estado="UNCERTAIN_REQUIRES_RECONCILIATION", source_path="X.xlsm",
+        )
         fila = notification_service.crear(conn, "RECONCILIACION_PENDIENTE", "mensaje", "/ruta", referencia="op1")
         assert fila["leido_at"] is None
 
@@ -35,6 +39,68 @@ def test_crear_listar_marcar_leida(db):
         leida = notification_service.marcar_leida(conn, fila["id"], usuario="JOLARTE")
         assert leida["leido_at"] is not None
         assert leida["leido_por"] == "JOLARTE"
+
+
+def test_listar_oculta_reconciliacion_pendiente_ya_resuelta(db):
+    with history_db.session(db) as conn:
+        history_db.create_operation(
+            conn, operation_id="op1", usuario="JOLARTE", modo="EDIT", inicio="2026-09-15T10:00:00",
+            estado="UNCERTAIN_REQUIRES_RECONCILIATION", source_path="X.xlsm",
+        )
+        history_db.create_operation(
+            conn, operation_id="op2", usuario="JOLARTE", modo="EDIT", inicio="2026-09-15T10:00:00",
+            estado="UNCERTAIN_REQUIRES_RECONCILIATION", source_path="X.xlsm",
+        )
+        notification_service.crear(conn, "RECONCILIACION_PENDIENTE", "sigue pendiente", referencia="op1")
+        notification_service.crear(conn, "RECONCILIACION_PENDIENTE", "ya se resolvió", referencia="op2")
+
+        # op2 se resuelve por fuera (conciliación real, no esta prueba) -- la
+        # notificación de op1 sigue listada, la de op2 ya no.
+        history_db.update_operation(conn, "op2", estado="COMPLETED")
+
+        listado = notification_service.listar(conn)
+        mensajes = {f["mensaje"] for f in listado}
+        assert mensajes == {"sigue pendiente"}
+
+
+def test_listar_oculta_copilot_esperando_auditoria_ya_resuelto(db):
+    with history_db.session(db) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id="b1", usuario="JOLARTE", creado_at="2026-09-15T10:00:00",
+            codigos_json="[]", estado="ESPERANDO_COPILOT", actualizado_at="2026-09-15T10:00:00",
+        )
+        history_db.insert_togroup_batch_items(conn, "b1", [
+            {"codigo_ingresado": "TAC1", "estado": "ESPERANDO_AUDITORIA", "actualizado_at": "2026-09-15T10:00:00"},
+            {"codigo_ingresado": "TAC2", "estado": "ESPERANDO_AUDITORIA", "actualizado_at": "2026-09-15T10:00:00"},
+        ])
+        notification_service.crear(conn, "COPILOT_ESPERANDO_AUDITORIA", "sigue pendiente", referencia="b1:TAC1")
+        notification_service.crear(conn, "COPILOT_ESPERANDO_AUDITORIA", "ya se auditó", referencia="b1:TAC2")
+
+        # TAC2 avanza de estado por fuera (auditoría real, no esta prueba).
+        history_db.update_togroup_batch_item(conn, "b1", "TAC2", estado="LISTO")
+
+        listado = notification_service.listar(conn)
+        mensajes = {f["mensaje"] for f in listado}
+        assert mensajes == {"sigue pendiente"}
+
+
+def test_listar_no_toca_tipos_sin_estado_externo(db):
+    """Un tipo fuera de _TIPOS_CON_ESTADO_EXTERNO (o sin referencia) nunca se
+    oculta -- el filtro es solo para los dos tipos que de verdad tienen un
+    estado externo consultable."""
+    with history_db.session(db) as conn:
+        notification_service.crear(conn, "PRUEBA_MANUAL", "mensaje sin referencia")
+        assert len(notification_service.listar(conn)) == 1
+
+
+def test_descartar_borra_la_fila_y_es_idempotente(db):
+    with history_db.session(db) as conn:
+        fila = notification_service.crear(conn, "TIPO", "mensaje")
+        notification_service.descartar(conn, fila["id"])
+        assert notification_service.listar(conn) == []
+        # Un id que ya no existe (o que nunca existió) no es error.
+        notification_service.descartar(conn, fila["id"])
+        notification_service.descartar(conn, "no-existe")
 
 
 def test_existe_referencia(db):

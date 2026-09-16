@@ -53,6 +53,11 @@ export function NotificationBell() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   })
 
+  const descartar = useMutation({
+    mutationFn: notificationsApi.descartarNotificacion,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['notifications'] }),
+  })
+
   const activarPush = useMutation({
     mutationFn: async () => {
       const permiso = await Notification.requestPermission()
@@ -100,6 +105,7 @@ export function NotificationBell() {
             setAbierto(false)
             if (enlace) navigate(enlace)
           }}
+          onDescartar={(id) => descartar.mutate(id)}
         />
       )}
     </div>
@@ -112,12 +118,14 @@ function NotificationPanel({
   activarPush,
   onClose,
   onAbrirNotificacion,
+  onDescartar,
 }: {
   datos: NotificationList
   pushActivo: boolean | null
   activarPush: UseMutationResult<void, Error, void>
   onClose: () => void
   onAbrirNotificacion: (id: string, enlace: string | null) => void
+  onDescartar: (id: string) => void
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
   useFocusTrap(panelRef, onClose)
@@ -127,7 +135,7 @@ function NotificationPanel({
       role="dialog"
       aria-label="Notificaciones"
       ref={panelRef}
-      className="dropdown-enter absolute right-0 top-full z-30 mt-1 max-h-[28rem] w-80 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-xl"
+      className="dropdown-enter fixed inset-x-2 top-[calc(3.5rem+env(safe-area-inset-top,0px)+0.25rem)] z-30 max-h-[28rem] overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-1 sm:w-80"
     >
       <div className="flex items-center justify-between gap-2">
         <h3 className="font-semibold">Notificaciones</h3>
@@ -141,7 +149,7 @@ function NotificationPanel({
           type="button"
           onClick={() => activarPush.mutate()}
           disabled={activarPush.isPending}
-          className="button-loading mt-2 w-full rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs font-medium hover:bg-[var(--color-neutral-bg)]"
+          className={`mt-2 w-full rounded-md border border-[var(--color-border)] px-2 py-1.5 text-xs font-medium hover:bg-[var(--color-neutral-bg)] ${activarPush.isPending ? 'button-loading' : ''}`}
         >
           {activarPush.isPending ? 'Activando…' : 'Activar notificaciones en este dispositivo'}
         </button>
@@ -155,16 +163,24 @@ function NotificationPanel({
       ) : (
         <ul className="mt-2 space-y-1">
           {datos.notificaciones.map((n: Notification) => (
-            <li key={n.id}>
+            <li key={n.id} className="flex items-start gap-1">
               <button
                 type="button"
                 onClick={() => onAbrirNotificacion(n.id, n.enlace)}
-                className={`w-full rounded-md p-2 text-left text-sm hover:bg-[var(--color-neutral-bg)] ${
+                className={`min-w-0 flex-1 rounded-md p-2 text-left text-sm hover:bg-[var(--color-neutral-bg)] ${
                   n.leido_at ? 'text-[var(--color-text-muted)]' : 'font-medium'
                 }`}
               >
                 <span className="block">{n.mensaje}</span>
                 <span className="block text-xs text-[var(--color-text-muted)]">{fecha(n.creado_at)}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onDescartar(n.id)}
+                aria-label={`Descartar notificación: ${n.mensaje}`}
+                className="rounded-md p-2 text-sm text-[var(--color-text-muted)] hover:bg-[var(--color-neutral-bg)]"
+              >
+                ×
               </button>
             </li>
           ))}

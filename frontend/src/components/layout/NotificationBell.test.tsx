@@ -32,6 +32,7 @@ describe('NotificationBell', () => {
   beforeEach(() => {
     vi.mocked(notificationsApi.listarNotificaciones).mockResolvedValue(LISTA)
     vi.mocked(notificationsApi.marcarLeida).mockResolvedValue({ ok: true })
+    vi.mocked(notificationsApi.descartarNotificacion).mockResolvedValue({ ok: true })
   })
 
   it('muestra el conteo de no leídas en la campana', async () => {
@@ -66,5 +67,34 @@ describe('NotificationBell', () => {
 
     expect(vi.mocked(notificationsApi.marcarLeida).mock.calls[0][0]).toBe('n1')
     expect(screen.queryByRole('dialog', { name: 'Notificaciones' })).not.toBeInTheDocument()
+  })
+
+  it('descartar una notificación la borra sin marcarla leída ni navegar', async () => {
+    renderBell()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Notificaciones' }))
+    await user.click(screen.getByRole('button', { name: /Descartar notificación: Guardado incierto/ }))
+
+    expect(vi.mocked(notificationsApi.descartarNotificacion).mock.calls[0][0]).toBe('n1')
+    expect(screen.getByRole('dialog', { name: 'Notificaciones' })).toBeInTheDocument()
+  })
+
+  // Regresión real (2026-09-15): `button-loading` estaba puesto SIEMPRE en
+  // este botón en vez de solo mientras `activarPush.isPending` -- esa clase
+  // fija `color: transparent !important; pointer-events: none` de forma
+  // permanente (ver .button-loading en index.css), así que el botón nunca
+  // fue visible ni clickeable para nadie desde que se implementó push. Mismo
+  // patrón de guardia que ya existe en TogroupPipelinePage.test.tsx. El stub
+  // de navigator.serviceWorker/PushManager vive en src/tests/setup.ts (tiene
+  // que existir ANTES del import estático de arriba, ya que `PUSH_SOPORTADO`
+  // se calcula una sola vez al cargar el módulo).
+  it('el botón "Activar notificaciones" es visible y clickeable (sin button-loading) antes de activar', async () => {
+    renderBell()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Notificaciones' }))
+
+    const boton = await screen.findByRole('button', { name: 'Activar notificaciones en este dispositivo' })
+    expect(boton).not.toHaveClass('button-loading')
+    expect(boton).not.toBeDisabled()
   })
 })

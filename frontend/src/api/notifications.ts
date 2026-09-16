@@ -22,6 +22,10 @@ export function marcarLeida(id: string) {
   return apiRequest<{ ok: boolean }>(`/api/notifications/${encodeURIComponent(id)}/leer`, { method: 'POST' })
 }
 
+export function descartarNotificacion(id: string) {
+  return apiRequest<{ ok: boolean }>(`/api/notifications/${encodeURIComponent(id)}/descartar`, { method: 'POST' })
+}
+
 export function obtenerClavePublicaVapid(signal?: AbortSignal) {
   return apiRequest<{ public_key: string }>('/api/notifications/vapid-public-key', { signal })
 }

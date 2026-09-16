@@ -26,3 +26,20 @@ Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true
 Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, value: 800 })
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 2000 })
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 800 })
+
+// jsdom no implementa Service Worker/Push -- `NotificationBell` calcula
+// `PUSH_SOPORTADO` UNA sola vez al importar el módulo, así que el stub tiene
+// que existir antes de que cualquier archivo de prueba lo importe (por eso
+// va acá, no en un `beforeEach` de ese test file: `vi.resetModules()` ahí
+// filtraba estado de módulos hacia OTROS archivos de prueba en la misma
+// corrida -- confirmado reproduciendo una falla real en LoginFlow.test.tsx).
+// `getSubscription` resuelve `null` (sin suscripción activa) por defecto.
+if (typeof navigator.serviceWorker === 'undefined') {
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: { ready: Promise.resolve({ pushManager: { getSubscription: () => Promise.resolve(null) } }) },
+  })
+}
+if (typeof (globalThis as { PushManager?: unknown }).PushManager === 'undefined') {
+  Object.defineProperty(globalThis, 'PushManager', { configurable: true, value: function PushManager() {} })
+}

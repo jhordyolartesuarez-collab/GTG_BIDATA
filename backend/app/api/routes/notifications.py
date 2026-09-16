@@ -49,6 +49,15 @@ def marcar_leida(id: str, user=Depends(require_admin), settings: Settings = Depe
     return success_response({"ok": True})
 
 
+@router.post("/{id}/descartar", dependencies=[_rate])
+def descartar(id: str, user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    # POST, no DELETE: mismo criterio que /push-unsubscribe (ver comentario
+    # abajo) -- `allow_methods` de CORS queda acotado a GET/POST/PATCH.
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notification_service.descartar(conn, id)
+    return success_response({"ok": True})
+
+
 @router.get("/vapid-public-key", dependencies=[_rate])
 def vapid_public_key(settings: Settings = Depends(get_settings)):
     return success_response(VapidPublicKeyResponse(public_key=settings.VAPID_PUBLIC_KEY))
