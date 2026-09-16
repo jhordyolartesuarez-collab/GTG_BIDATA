@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as reconciliationApi from '../../api/reconciliation'
-import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import type {
   Classification,
   FileEvidence,
@@ -201,11 +201,7 @@ export function ReconciliationCenterPage() {
           Pendientes ({sinConciliar.length})
         </h2>
         {sinConciliar.length === 0 ? (
-          <Tarjeta>
-            <p className="text-sm text-[var(--color-text-muted)]">
-              No hay operaciones pendientes de conciliación.
-            </p>
-          </Tarjeta>
+          <EmptyState title="No hay operaciones pendientes de conciliación." />
         ) : (
           sinConciliar.map((c) => <TarjetaPendiente key={c.operation_id} card={c} />)
         )}

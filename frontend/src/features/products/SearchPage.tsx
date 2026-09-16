@@ -540,7 +540,7 @@ function BulkSearch() {
 
 export function SearchPage() {
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <h1 className="text-xl font-semibold">Buscar productos</h1>
       <IndividualSearch />
       <BulkSearch />

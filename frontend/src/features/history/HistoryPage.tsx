@@ -101,7 +101,7 @@ export function HistoryPage() {
 
       {query.data && query.data.items.length > 0 && (
         <div className="table-shell overflow-x-auto">
-          <table className="w-full min-w-[820px] text-sm">
+          <table className="table-sticky-header w-full min-w-[820px] text-sm">
             <thead>
               <tr className="text-left text-[var(--color-text-muted)]">
                 <th scope="col" className="px-3 py-2">

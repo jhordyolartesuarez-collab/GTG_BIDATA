@@ -84,20 +84,11 @@ function Section({
   defaultOpen?: boolean
   children: ReactNode
 }) {
-  const [open, setOpen] = useState(!!defaultOpen)
   return (
-    <div className="table-shell">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between px-4 py-3 text-left font-semibold"
-      >
-        {title}
-        <span aria-hidden="true">{open ? '▲' : '▼'}</span>
-      </button>
-      {open && <div className="border-t border-[var(--color-border)] p-4">{children}</div>}
-    </div>
+    <details className="table-shell" open={defaultOpen}>
+      <summary className="cursor-pointer px-4 py-3 font-semibold">{title}</summary>
+      <div className="border-t border-[var(--color-border)] p-4">{children}</div>
+    </details>
   )
 }
 

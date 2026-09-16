@@ -158,7 +158,7 @@ export function ActualizarDataPage() {
   const page = productosQuery.data
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <header className="space-y-2">
         <h1 className="text-xl font-semibold">Actualizar DATA</h1>
         <p className="max-w-3xl text-sm text-[var(--color-text-muted)]">

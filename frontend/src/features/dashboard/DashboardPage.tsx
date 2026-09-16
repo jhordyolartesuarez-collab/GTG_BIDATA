@@ -463,7 +463,7 @@ export function DashboardPage() {
   const filasPendientes = (catalogoQuery.data ?? []).filter((f) => f.grupo === 'seccion')
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-semibold">Dashboard</h1>
         <div className="flex items-center gap-3 text-sm text-[var(--color-text-muted)]">
