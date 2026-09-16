@@ -19,11 +19,13 @@ from app.models.togroup_pipeline import (
     CrearLoteRequest,
     TogroupEncolarRequest,
     TogroupPackingRutaRequest,
+    TogroupPipelineDirRutaRequest,
     TogroupPlantillaPersonalizadaRequest,
     TogroupRepararPromptRequest,
     TogroupReprocesarConfirmarRequest,
     TogroupReutilizarFuentesLoteRequest,
     TogroupReutilizarFuentesRequest,
+    TogroupSpecsLineasRutaRequest,
 )
 from app.services import copilot_bridge_service as bridge
 from app.services import togroup_copilot_coordinator as coordinator
@@ -215,6 +217,52 @@ def guardar_packing_source(
 ):
     return success_response(
         pipeline.actualizar_ruta_packing(settings, ruta=body.ruta, usuario=user["username"])
+    )
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-16: ruta configurable del Excel de medida/peso (`config.json`
+# del pipeline, misma clave que packings) y de TOGROUP_PIPELINE_DIR (override
+# en la base auxiliar -- ver docstring de `actualizar_ruta_pipeline_dir`).
+# --------------------------------------------------------------------------
+
+@router.get(
+    "/specs-lineas-source",
+    dependencies=[Depends(rate_limit("togroup-specs-lineas-source-get", limit=60, window_seconds=60))],
+)
+def specs_lineas_source(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.obtener_ruta_specs_lineas(settings))
+
+
+@router.post(
+    "/specs-lineas-source",
+    dependencies=[Depends(rate_limit("togroup-specs-lineas-source-put", limit=20, window_seconds=60))],
+)
+def guardar_specs_lineas_source(
+    body: TogroupSpecsLineasRutaRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(
+        pipeline.actualizar_ruta_specs_lineas(settings, ruta=body.ruta, usuario=user["username"])
+    )
+
+
+@router.get(
+    "/pipeline-dir-source",
+    dependencies=[Depends(rate_limit("togroup-pipeline-dir-source-get", limit=60, window_seconds=60))],
+)
+def pipeline_dir_source(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.obtener_ruta_pipeline_dir(settings))
+
+
+@router.post(
+    "/pipeline-dir-source",
+    dependencies=[Depends(rate_limit("togroup-pipeline-dir-source-put", limit=20, window_seconds=60))],
+)
+def guardar_pipeline_dir_source(
+    body: TogroupPipelineDirRutaRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(
+        pipeline.actualizar_ruta_pipeline_dir(settings, ruta=body.ruta, usuario=user["username"])
     )
 
 

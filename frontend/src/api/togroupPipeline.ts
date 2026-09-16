@@ -131,6 +131,32 @@ export function guardarPackingSource(ruta: string) {
   })
 }
 
+// --- Fase 2026-09-16: ruta configurable del Excel de medida/peso (mismo
+// config.json que packings) y de TOGROUP_PIPELINE_DIR (override en la base
+// auxiliar). Mismo formato de respuesta que packing-source. ---
+
+export function specsLineasSource(signal?: AbortSignal) {
+  return apiRequest<TogroupPackingRuta>(`${BASE}/specs-lineas-source`, { signal })
+}
+
+export function guardarSpecsLineasSource(ruta: string) {
+  return apiRequest<TogroupPackingRuta>(`${BASE}/specs-lineas-source`, {
+    method: 'POST',
+    body: { ruta },
+  })
+}
+
+export function pipelineDirSource(signal?: AbortSignal) {
+  return apiRequest<TogroupPackingRuta>(`${BASE}/pipeline-dir-source`, { signal })
+}
+
+export function guardarPipelineDirSource(ruta: string) {
+  return apiRequest<TogroupPackingRuta>(`${BASE}/pipeline-dir-source`, {
+    method: 'POST',
+    body: { ruta },
+  })
+}
+
 // --- Fase 2B: bridge Selenium de Copilot ---
 
 export function copilotIniciarEnvio(batchId: string, codigoIngresado: string) {

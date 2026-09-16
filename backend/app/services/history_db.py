@@ -511,6 +511,18 @@ CREATE TABLE IF NOT EXISTS togroup_prompt_custom_template (
     actualizado_por TEXT NOT NULL
 );
 
+-- Override de TOGROUP_PIPELINE_DIR editable desde la interfaz (fase
+-- 2026-09-16), fila única (id=1). A diferencia de packings/specs_lineas (que
+-- viven en config.json DENTRO de esa carpeta) esto tiene que estar en la base
+-- auxiliar: config.json está en la ubicación VIEJA mientras se reconfigura
+-- la carpeta misma.
+CREATE TABLE IF NOT EXISTS togroup_pipeline_dir_override (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    ruta TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    actualizado_por TEXT NOT NULL
+);
+
 -- Notificaciones (fase 2026-09-04): in-app + push real. `enlace` es la ruta
 -- del frontend a la que navega la campana al hacer click; `referencia` es
 -- texto libre (operation_id, o "batch_id:codigo_ingresado") solo para
@@ -1569,4 +1581,18 @@ def set_togroup_prompt_custom_template(conn: sqlite3.Connection, *, texto: str, 
         "ON CONFLICT(id) DO UPDATE SET "
         "texto = excluded.texto, actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
         (texto, ahora, usuario),
+    )
+
+
+def get_togroup_pipeline_dir_override(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM togroup_pipeline_dir_override WHERE id = 1").fetchone()
+
+
+def set_togroup_pipeline_dir_override(conn: sqlite3.Connection, *, ruta: str, usuario: str, ahora: str) -> None:
+    conn.execute(
+        "INSERT INTO togroup_pipeline_dir_override (id, ruta, actualizado_at, actualizado_por) "
+        "VALUES (1, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET "
+        "ruta = excluded.ruta, actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
+        (ruta, ahora, usuario),
     )

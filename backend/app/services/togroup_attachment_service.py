@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from app.core.config import Settings
 from app.core.exceptions import TogroupCopilotAdjuntoInvalidoError
+from app.services import history_db
 from app.utils.normalization import normalize_modelo
 
 EXTENSIONES_IMAGEN = {".png", ".jpg", ".jpeg", ".webp"}
@@ -68,13 +69,25 @@ def hash_archivo(ruta: Path) -> Optional[str]:
         return None
 
 
+def _pipeline_dir(settings: Settings) -> Optional[Path]:
+    """Mismo override de TOGROUP_PIPELINE_DIR que resuelve
+    `togroup_pipeline_service._pipeline_dir_override` (duplicado a
+    propósito: ese módulo ya importa este, así que importarlo de vuelta
+    sería un import circular) -- fila única en la base auxiliar, cae a
+    `settings.TOGROUP_PIPELINE_DIR` si nadie guardó un override."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = history_db.get_togroup_pipeline_dir_override(conn)
+    return Path(fila["ruta"]) if fila is not None else settings.TOGROUP_PIPELINE_DIR
+
+
 def resolver_adjunto_seguro(
     settings: Settings, *, modelo: str, ruta_relativa: str, extensiones_permitidas: set[str],
     tipo: str = "", regla_seleccion: str = "",
 ) -> AdjuntoSeguro:
-    if not settings.TOGROUP_PIPELINE_DIR:
+    pipeline_dir = _pipeline_dir(settings)
+    if not pipeline_dir:
         raise TogroupCopilotAdjuntoInvalidoError("TOGROUP_PIPELINE_DIR no está configurado.")
-    base = settings.TOGROUP_PIPELINE_DIR / "BASURA_UI"
+    base = pipeline_dir / "BASURA_UI"
     candidato = (base / ruta_relativa)
     if ".." in Path(ruta_relativa).parts or not _ruta_segura_dentro_de(base, candidato):
         raise TogroupCopilotAdjuntoInvalidoError("Ruta de adjunto fuera de BASURA_UI (rechazado).")

@@ -555,6 +555,12 @@ def _settings_con_pipeline_dir(tmp_path, settings):
     return settings.model_copy(update={
         "TOGROUP_PIPELINE_DIR": pipeline_dir,
         "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
+        # Aislada (fase 2026-09-16): el override de TOGROUP_PIPELINE_DIR vive
+        # en la base auxiliar (nunca en config.json) -- sin esto, las pruebas
+        # que lo guardan escribirían en la base auxiliar REAL del proyecto
+        # (data/bd_mejorada_meta.sqlite3, el default de `settings` real) en
+        # vez de en una descartable.
+        "META_DB_PATH": tmp_path / "meta.sqlite3",
     }), pipeline_dir
 
 
@@ -623,6 +629,113 @@ def test_actualizar_ruta_packing_avisa_si_es_una_carpeta_temporal(tmp_path, sett
     resultado = pipeline.actualizar_ruta_packing(s, ruta=str(archivo_temporal), usuario="qa")
 
     assert resultado["advertencia"] is not None
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-16: ruta configurable del Excel de medida/peso (mismo patrón
+# que packings) + override de TOGROUP_PIPELINE_DIR (base auxiliar, no
+# config.json -- ese archivo vive DENTRO de la carpeta que se reconfigura).
+# --------------------------------------------------------------------------
+
+def test_obtener_ruta_specs_lineas_cae_al_valor_de_env_sin_override(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    specs = tmp_path / "specs.xlsx"
+    specs.write_bytes(b"contenido")
+    s = s.model_copy(update={"TOGROUP_SPECS_LINEAS_XLSX": specs})
+
+    info = pipeline.obtener_ruta_specs_lineas(s)
+
+    assert info["ruta"] == str(specs)
+    assert info["existe"] is True
+    assert info["actualizado_at"] is None
+
+
+def test_actualizar_ruta_specs_lineas_guarda_en_config_json_sin_pisar_packings(tmp_path, settings):
+    s, pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    nuevo = tmp_path / "specs_nuevo.xlsx"
+    nuevo.write_bytes(b"contenido")
+
+    resultado = pipeline.actualizar_ruta_specs_lineas(s, ruta=str(nuevo), usuario="jolarte")
+
+    assert resultado["ruta"] == str(nuevo)
+    assert resultado["actualizado_por"] == "jolarte"
+    info = pipeline.obtener_ruta_specs_lineas(s)
+    assert info["ruta"] == str(nuevo)
+    datos = json.loads((pipeline_dir / "config.json").read_text(encoding="utf-8"))
+    assert datos["packings"]["source_excel"] == str(tmp_path / "contenedores.xlsx")
+
+
+def test_ruta_specs_lineas_prioriza_el_override_de_config_sobre_env(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    override = tmp_path / "specs_override.xlsx"
+    override.write_bytes(b"contenido")
+    pipeline.actualizar_ruta_specs_lineas(s, ruta=str(override), usuario="qa")
+
+    s = s.model_copy(update={"TOGROUP_SPECS_LINEAS_XLSX": tmp_path / "specs_env.xlsx"})
+
+    assert pipeline._ruta_specs_lineas(s) == override
+
+
+def test_actualizar_ruta_specs_lineas_rechaza_extension_invalida(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    otro = tmp_path / "otro.csv"
+    otro.write_text("x")
+    with pytest.raises(pipeline.TogroupSpecsLineasInvalidoError):
+        pipeline.actualizar_ruta_specs_lineas(s, ruta=str(otro), usuario="qa")
+
+
+def test_requerir_pipeline_configurado_usa_env_sin_override(tmp_path, settings):
+    s, pipeline_dir_env = _settings_con_pipeline_dir(tmp_path, settings)
+
+    resuelto, _venv = pipeline._requerir_pipeline_configurado(s)
+
+    assert resuelto == pipeline_dir_env
+
+
+def test_requerir_pipeline_configurado_prioriza_el_override_de_la_base_auxiliar(tmp_path, settings):
+    s, pipeline_dir_env = _settings_con_pipeline_dir(tmp_path, settings)
+    pipeline_dir_nuevo = tmp_path / "pipeline_nuevo"
+    pipeline_dir_nuevo.mkdir()
+    pipeline.actualizar_ruta_pipeline_dir(s, ruta=str(pipeline_dir_nuevo), usuario="jolarte")
+
+    resuelto, _venv = pipeline._requerir_pipeline_configurado(s)
+
+    assert resuelto == pipeline_dir_nuevo
+    assert resuelto != pipeline_dir_env
+
+
+def test_actualizar_ruta_pipeline_dir_rechaza_un_archivo(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    archivo = tmp_path / "no_es_carpeta.txt"
+    archivo.write_text("x")
+    with pytest.raises(pipeline.TogroupPipelineDirInvalidoError):
+        pipeline.actualizar_ruta_pipeline_dir(s, ruta=str(archivo), usuario="qa")
+
+
+def test_actualizar_ruta_pipeline_dir_rechaza_relativa(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    with pytest.raises(pipeline.TogroupPipelineDirInvalidoError):
+        pipeline.actualizar_ruta_pipeline_dir(s, ruta="relativo", usuario="qa")
+
+
+def test_actualizar_ruta_pipeline_dir_avisa_si_no_tiene_basura_ui_todavia(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    carpeta_nueva = tmp_path / "carpeta_sin_basura_ui"
+    carpeta_nueva.mkdir()
+
+    resultado = pipeline.actualizar_ruta_pipeline_dir(s, ruta=str(carpeta_nueva), usuario="qa")
+
+    assert resultado["advertencia"] is not None
+
+
+def test_actualizar_ruta_pipeline_dir_sin_advertencia_si_ya_tiene_basura_ui(tmp_path, settings):
+    s, _pipeline_dir = _settings_con_pipeline_dir(tmp_path, settings)
+    carpeta_nueva = tmp_path / "carpeta_con_basura_ui"
+    (carpeta_nueva / "BASURA_UI").mkdir(parents=True)
+
+    resultado = pipeline.actualizar_ruta_pipeline_dir(s, ruta=str(carpeta_nueva), usuario="qa")
+
+    assert resultado["advertencia"] is None
 
 
 # --------------------------------------------------------------------------

@@ -1,35 +1,45 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import type { TogroupPackingRuta } from '../../types/api'
 
-const QUERY_KEY_PACKING_SOURCE = ['togroup-packing-source']
+interface RutaConfigCardProps {
+  titulo: string
+  loadingLabel: string
+  /** "archivo" o "carpeta" -- para el mensaje "El {tipo} existe/no existe". */
+  tipo: 'archivo' | 'carpeta'
+  inputId: string
+  inputLabel: string
+  queryKey: unknown[]
+  queryFn: (signal?: AbortSignal) => Promise<TogroupPackingRuta>
+  mutationFn: (ruta: string) => Promise<TogroupPackingRuta>
+}
 
-/** Fase 2026-09-07: ruta del Excel de packings (`packings.source_excel` de
- * config.json) -- visible y editable solo mientras el modo "Packing" está
- * elegido. Nunca copia/mueve/lee el contenido del archivo; solo cambia dónde
- * el backend lo busca la próxima vez que se filtre un packing. */
-export function PackingRutaCard() {
+/** Card genérica para una ruta configurable desde la interfaz (fase
+ * 2026-09-07: Excel de packings; fase 2026-09-16: Excel de medida/peso y
+ * TOGROUP_PIPELINE_DIR) -- mismo patrón ver/editar/guardar/cancelar para las
+ * tres. Nunca copia, mueve ni lee el contenido de lo apuntado: solo cambia
+ * dónde el backend lo busca la próxima vez. */
+export function RutaConfigCard({
+  titulo, loadingLabel, tipo, inputId, inputLabel, queryKey, queryFn, mutationFn,
+}: RutaConfigCardProps) {
   const queryClient = useQueryClient()
-  const rutaQuery = useQuery({
-    queryKey: QUERY_KEY_PACKING_SOURCE,
-    queryFn: ({ signal }) => api.packingSource(signal),
-  })
+  const rutaQuery = useQuery({ queryKey, queryFn: ({ signal }) => queryFn(signal) })
   const [rutaNueva, setRutaNueva] = useState<string | null>(null)
   const editando = rutaNueva !== null
 
   const guardar = useMutation({
-    mutationFn: () => api.guardarPackingSource((rutaNueva ?? '').trim()),
+    mutationFn: () => mutationFn((rutaNueva ?? '').trim()),
     onSuccess: (data) => {
-      queryClient.setQueryData(QUERY_KEY_PACKING_SOURCE, data)
+      queryClient.setQueryData(queryKey, data)
       setRutaNueva(null)
     },
   })
 
   return (
     <section className="card-surface space-y-2 text-sm">
-      <h2 className="font-semibold">Archivo de packings</h2>
-      {rutaQuery.isLoading && <LoadingBlock label="Consultando la ruta configurada…" />}
+      <h2 className="font-semibold">{titulo}</h2>
+      {rutaQuery.isLoading && <LoadingBlock label={loadingLabel} />}
       {rutaQuery.isError && <ErrorBanner error={rutaQuery.error} />}
       {rutaQuery.data && !editando && (
         <>
@@ -37,8 +47,10 @@ export function PackingRutaCard() {
             {rutaQuery.data.ruta ?? '(sin configurar)'}
           </p>
           <p className="text-xs text-[var(--color-text-muted)]">
-            {rutaQuery.data.ruta && (rutaQuery.data.existe ? '✅ El archivo existe.' : '⚠️ El archivo no existe en esa ruta.')}
-            {rutaQuery.data.actualizado_at && ` · Cambiada el ${rutaQuery.data.actualizado_at} por ${rutaQuery.data.actualizado_por}`}
+            {rutaQuery.data.ruta &&
+              (rutaQuery.data.existe ? `✅ El ${tipo} existe.` : `⚠️ El ${tipo} no existe en esa ruta.`)}
+            {rutaQuery.data.actualizado_at &&
+              ` · Cambiada el ${rutaQuery.data.actualizado_at} por ${rutaQuery.data.actualizado_por}`}
           </p>
           {rutaQuery.data.advertencia && (
             <p className="text-xs text-[var(--color-warning)]">{rutaQuery.data.advertencia}</p>
@@ -54,11 +66,11 @@ export function PackingRutaCard() {
       )}
       {editando && (
         <>
-          <label className="block text-xs font-medium" htmlFor="togroup-packing-ruta">
-            Ruta nueva (archivo .xlsx, local o UNC)
+          <label className="block text-xs font-medium" htmlFor={inputId}>
+            {inputLabel}
           </label>
           <input
-            id="togroup-packing-ruta"
+            id={inputId}
             type="text"
             className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 font-mono text-xs"
             value={rutaNueva}

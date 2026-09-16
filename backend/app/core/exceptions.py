@@ -216,6 +216,20 @@ class TogroupPackingInvalidoError(DomainError):
     status_code = 400
 
 
+class TogroupSpecsLineasInvalidoError(DomainError):
+    """Ruta inválida para el Excel de medida/peso (`specs_lineas.source_excel`
+    de `config.json`) -- mismas reglas de validación que packing."""
+    codigo = "TOGROUP_SPECS_LINEAS_INVALIDO"
+    status_code = 400
+
+
+class TogroupPipelineDirInvalidoError(DomainError):
+    """Ruta inválida para TOGROUP_PIPELINE_DIR (override en la base auxiliar,
+    no en config.json -- ese archivo vive DENTRO de esta carpeta)."""
+    codigo = "TOGROUP_PIPELINE_DIR_INVALIDO"
+    status_code = 400
+
+
 class TogroupPackingSinColumnaNewError(DomainError):
     """El archivo real de contenedores no tiene columna 'NEW' hoy (corte 1.1,
     confirmado corriendo el propio extraer_modelos_packing_new.py original:

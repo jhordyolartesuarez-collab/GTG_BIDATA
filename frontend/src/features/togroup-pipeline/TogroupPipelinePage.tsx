@@ -13,7 +13,7 @@ import {
   ESTADOS_ACTIVOS, ESTADOS_ITEM_COPILOT_ACTIVOS,
   CODIGO_PACKING_SIN_NEW, PackingSinNewBanner, type ModoPanel,
 } from './togroupPipelineShared'
-import { PackingRutaCard } from './PackingRutaCard'
+import { RutaConfigCard } from './RutaConfigCard'
 import { PlantillaPersonalizadaCard } from './PlantillaPersonalizadaCard'
 import { FuentesPromptModal } from './FuentesPromptModal'
 import { CopilotCard } from './CopilotCard'
@@ -242,6 +242,28 @@ export function TogroupPipelinePage() {
 
       <PlantillaPersonalizadaCard batchId={batchId} items={estadoLote?.items ?? []} />
 
+      <RutaConfigCard
+        titulo="Excel de medida/peso"
+        loadingLabel="Consultando la ruta configurada…"
+        tipo="archivo"
+        inputId="togroup-specs-lineas-ruta"
+        inputLabel="Ruta nueva (archivo .xlsx, local o UNC)"
+        queryKey={['togroup-specs-lineas-source']}
+        queryFn={api.specsLineasSource}
+        mutationFn={api.guardarSpecsLineasSource}
+      />
+
+      <RutaConfigCard
+        titulo="Carpeta del pipeline (BASURA_UI)"
+        loadingLabel="Consultando la ruta configurada…"
+        tipo="carpeta"
+        inputId="togroup-pipeline-dir-ruta"
+        inputLabel="Ruta nueva (carpeta, local o UNC)"
+        queryKey={['togroup-pipeline-dir-source']}
+        queryFn={api.pipelineDirSource}
+        mutationFn={api.guardarPipelineDirSource}
+      />
+
       <FuentesReutilizablesCard
         onScrapearDeNuevo={(modelo) => {
           setModo('modelos')
@@ -311,7 +333,18 @@ export function TogroupPipelinePage() {
             </label>
           </div>
         )}
-        {modo === 'packing' && <PackingRutaCard />}
+        {modo === 'packing' && (
+          <RutaConfigCard
+            titulo="Archivo de packings"
+            loadingLabel="Consultando la ruta configurada…"
+            tipo="archivo"
+            inputId="togroup-packing-ruta"
+            inputLabel="Ruta nueva (archivo .xlsx, local o UNC)"
+            queryKey={['togroup-packing-source']}
+            queryFn={api.packingSource}
+            mutationFn={api.guardarPackingSource}
+          />
+        )}
 
         <div className="flex flex-wrap items-end gap-4">
           <button

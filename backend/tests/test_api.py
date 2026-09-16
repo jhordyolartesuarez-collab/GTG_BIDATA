@@ -375,6 +375,13 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # (fase 2026-09-07). POST porque persiste `config.json` del pipeline
         # -- nunca toca `settings.EXCEL_PATH`/ZK ni ningún archivo productivo.
         "/api/admin/togroup-pipeline/packing-source",
+        # Mismo patrón (fase 2026-09-16) para el Excel de medida/peso -- POST
+        # persiste `specs_lineas.source_excel` en el mismo `config.json`.
+        "/api/admin/togroup-pipeline/specs-lineas-source",
+        # Override de TOGROUP_PIPELINE_DIR (fase 2026-09-16) -- POST persiste
+        # en la base auxiliar SQLite (nunca en config.json: ese archivo vive
+        # DENTRO de la carpeta que acá se reconfigura), nunca toca `.env`.
+        "/api/admin/togroup-pipeline/pipeline-dir-source",
         # Notificaciones in-app + push real (fase 2026-09-04). Los tres son
         # POST porque escriben en la base auxiliar SQLite (nunca XLSM/ZK):
         # `/leer` marca una notificación propia como leída; `/push-subscription`

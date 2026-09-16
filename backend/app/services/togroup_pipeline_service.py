@@ -58,10 +58,12 @@ from app.core.exceptions import (
     TogroupFuentesNoDisponiblesError,
     TogroupPackingInvalidoError,
     TogroupPackingSinColumnaNewError,
+    TogroupPipelineDirInvalidoError,
     TogroupPipelineNoConfiguradoError,
     TogroupPlantillaInvalidaError,
     TogroupPromptVersionInvalidaError,
     TogroupReprocesoInvalidoError,
+    TogroupSpecsLineasInvalidoError,
 )
 from app.services import togroup_attachment_service as attachments
 from app.services import togroup_estado_presentacion as estado_presentacion
@@ -131,12 +133,39 @@ def resolver_codigo(
     return None, "NO_ENCONTRADO", f"'{codigo}' no aparece como Modelo ni como SKU en ZK_ORDENAMIENTO.xlsx."
 
 
+def _pipeline_dir_override(settings: Settings) -> Optional[Path]:
+    """Override de TOGROUP_PIPELINE_DIR guardado desde la interfaz -- vive en
+    la base auxiliar, no en config.json (ese archivo está DENTRO de la
+    carpeta que acá se está reconfigurando)."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = history_db.get_togroup_pipeline_dir_override(conn)
+    return Path(fila["ruta"]) if fila is not None else None
+
+
 def _requerir_pipeline_configurado(settings: Settings) -> tuple[Path, Path]:
-    if not settings.TOGROUP_PIPELINE_DIR or not settings.TOGROUP_PIPELINE_VENV_PYTHON:
+    pipeline_dir = _pipeline_dir_override(settings) or settings.TOGROUP_PIPELINE_DIR
+    if not pipeline_dir or not settings.TOGROUP_PIPELINE_VENV_PYTHON:
         raise TogroupPipelineNoConfiguradoError(
             "TOGROUP_PIPELINE_DIR/TOGROUP_PIPELINE_VENV_PYTHON no están configurados (ver .env.example)."
         )
-    return settings.TOGROUP_PIPELINE_DIR, settings.TOGROUP_PIPELINE_VENV_PYTHON
+    return pipeline_dir, settings.TOGROUP_PIPELINE_VENV_PYTHON
+
+
+def _ruta_specs_lineas(settings: Settings) -> Optional[Path]:
+    """Resuelve TOGROUP_SPECS_LINEAS_XLSX: primero busca un override en
+    `config.json` (`specs_lineas.source_excel`, mismo patrón que packings);
+    si no hay nada ahí, cae a `settings.TOGROUP_SPECS_LINEAS_XLSX` (para no
+    romper instalaciones que ya la tienen solo en `.env`)."""
+    try:
+        pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+    except TogroupPipelineNoConfiguradoError:
+        return settings.TOGROUP_SPECS_LINEAS_XLSX
+    config_path = pipeline_dir / "config.json"
+    if not config_path.is_file():
+        return settings.TOGROUP_SPECS_LINEAS_XLSX
+    datos = json.loads(config_path.read_text(encoding="utf-8"))
+    ruta = (datos.get("specs_lineas") or {}).get("source_excel")
+    return Path(ruta) if ruta else settings.TOGROUP_SPECS_LINEAS_XLSX
 
 
 # --------------------------------------------------------------------------
@@ -224,6 +253,142 @@ def actualizar_ruta_packing(settings: Settings, *, ruta: str, usuario: str) -> d
     packings["source_excel_actualizado_at"] = ahora
     packings["source_excel_actualizado_por"] = usuario
     config_path.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return {
+        "ruta": str(path), "existe": True, "advertencia": advertencia,
+        "actualizado_at": ahora, "actualizado_por": usuario,
+    }
+
+
+def obtener_ruta_specs_lineas(settings: Settings) -> dict[str, Any]:
+    """Ruta hoy configurada para el Excel de medida/peso (`specs_lineas.source_excel`
+    de `config.json`, mismo archivo que ya usa packings) -- solo lectura. Si
+    nadie guardó un override, informa el valor que sigue viniendo de `.env`
+    (compatibilidad, ver `_ruta_specs_lineas`)."""
+    pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+    config_path = pipeline_dir / "config.json"
+    datos = json.loads(config_path.read_text(encoding="utf-8"))
+    specs = datos.get("specs_lineas") or {}
+    ruta = specs.get("source_excel")
+    if not ruta and settings.TOGROUP_SPECS_LINEAS_XLSX:
+        ruta = str(settings.TOGROUP_SPECS_LINEAS_XLSX)
+    existe = bool(ruta) and Path(ruta).is_file()
+    return {
+        "ruta": ruta,
+        "existe": existe,
+        "actualizado_at": specs.get("source_excel_actualizado_at"),
+        "actualizado_por": specs.get("source_excel_actualizado_por"),
+    }
+
+
+def actualizar_ruta_specs_lineas(settings: Settings, *, ruta: str, usuario: str) -> dict[str, Any]:
+    """Valida y persiste una ruta nueva para `specs_lineas.source_excel` en
+    `config.json` -- misma validación que packing. Nunca copia, mueve ni
+    modifica el archivo apuntado: solo actualiza dónde buscarlo."""
+    ruta_limpia = ruta.strip()
+    if not ruta_limpia:
+        raise TogroupSpecsLineasInvalidoError("La ruta no puede estar vacía.")
+    if "://" in ruta_limpia:
+        raise TogroupSpecsLineasInvalidoError("La ruta debe ser una ruta de archivo local o UNC, no una URL.")
+    if not ruta_limpia.lower().endswith(".xlsx"):
+        raise TogroupSpecsLineasInvalidoError("La ruta debe apuntar a un archivo .xlsx.")
+
+    path = Path(ruta_limpia)
+    if not path.is_absolute():
+        raise TogroupSpecsLineasInvalidoError(
+            "La ruta debe ser absoluta (o UNC, ej. \\\\servidor\\recurso\\archivo.xlsx)."
+        )
+    try:
+        es_archivo = path.is_file()
+    except OSError as exc:
+        raise TogroupSpecsLineasInvalidoError(
+            f"No se pudo acceder a la ruta indicada ({exc.__class__.__name__})."
+        ) from exc
+    if not es_archivo:
+        raise TogroupSpecsLineasInvalidoError(f"No existe el archivo indicado: '{path}'.")
+    try:
+        with path.open("rb"):
+            pass
+    except OSError as exc:
+        raise TogroupSpecsLineasInvalidoError(
+            f"El backend no puede leer el archivo indicado ({exc.__class__.__name__})."
+        ) from exc
+
+    advertencia = None
+    if Path(tempfile.gettempdir()) in path.parents:
+        advertencia = "La ruta está dentro de una carpeta temporal; puede desaparecer sin aviso."
+
+    pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+    config_path = pipeline_dir / "config.json"
+    datos = json.loads(config_path.read_text(encoding="utf-8"))
+    specs = datos.setdefault("specs_lineas", {})
+    specs["source_excel"] = str(path)
+    ahora = _now()
+    specs["source_excel_actualizado_at"] = ahora
+    specs["source_excel_actualizado_por"] = usuario
+    config_path.write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return {
+        "ruta": str(path), "existe": True, "advertencia": advertencia,
+        "actualizado_at": ahora, "actualizado_por": usuario,
+    }
+
+
+def obtener_ruta_pipeline_dir(settings: Settings) -> dict[str, Any]:
+    """Ruta hoy efectiva de TOGROUP_PIPELINE_DIR: el override de la base
+    auxiliar si existe, si no el valor de `.env` -- solo lectura."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = history_db.get_togroup_pipeline_dir_override(conn)
+    if fila is not None:
+        ruta = fila["ruta"]
+        return {
+            "ruta": ruta,
+            "existe": Path(ruta).is_dir(),
+            "actualizado_at": fila["actualizado_at"],
+            "actualizado_por": fila["actualizado_por"],
+        }
+    ruta = str(settings.TOGROUP_PIPELINE_DIR) if settings.TOGROUP_PIPELINE_DIR else None
+    return {
+        "ruta": ruta,
+        "existe": bool(ruta) and Path(ruta).is_dir(),
+        "actualizado_at": None,
+        "actualizado_por": None,
+    }
+
+
+def actualizar_ruta_pipeline_dir(settings: Settings, *, ruta: str, usuario: str) -> dict[str, Any]:
+    """Valida y persiste un override de TOGROUP_PIPELINE_DIR en la base
+    auxiliar (nunca en `config.json`: ese archivo vive DENTRO de la carpeta
+    que se está reconfigurando). Si `BASURA_UI` no existe todavía dentro de
+    la carpeta indicada no bloquea el guardado -- es solo informativo, el
+    scraper externo puede crearla después."""
+    ruta_limpia = ruta.strip()
+    if not ruta_limpia:
+        raise TogroupPipelineDirInvalidoError("La ruta no puede estar vacía.")
+    if "://" in ruta_limpia:
+        raise TogroupPipelineDirInvalidoError("La ruta debe ser una ruta local o UNC, no una URL.")
+
+    path = Path(ruta_limpia)
+    if not path.is_absolute():
+        raise TogroupPipelineDirInvalidoError(
+            "La ruta debe ser absoluta (o UNC, ej. \\\\servidor\\recurso\\carpeta)."
+        )
+    try:
+        es_directorio = path.is_dir()
+    except OSError as exc:
+        raise TogroupPipelineDirInvalidoError(
+            f"No se pudo acceder a la ruta indicada ({exc.__class__.__name__})."
+        ) from exc
+    if not es_directorio:
+        raise TogroupPipelineDirInvalidoError(f"No existe (o no es una carpeta) la ruta indicada: '{path}'.")
+
+    advertencia = None
+    if not (path / "BASURA_UI").is_dir():
+        advertencia = "La carpeta 'BASURA_UI' todavía no existe dentro de esta ruta."
+
+    ahora = _now()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.set_togroup_pipeline_dir_override(conn, ruta=str(path), usuario=usuario, ahora=ahora)
 
     return {
         "ruta": str(path), "existe": True, "advertencia": advertencia,
@@ -1027,10 +1192,11 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
     medida: Optional[str] = None
     peso: Optional[str] = None
     archivo_specs_nombre: Optional[str] = None
-    if settings.TOGROUP_SPECS_LINEAS_XLSX and settings.TOGROUP_SPECS_LINEAS_XLSX.exists():
-        archivo_specs_nombre = settings.TOGROUP_SPECS_LINEAS_XLSX.name
-        especificaciones, hoja_specs = _cargar_especificaciones(settings.TOGROUP_SPECS_LINEAS_XLSX, modelo)
-        mp = _cargar_medida_peso(settings.TOGROUP_SPECS_LINEAS_XLSX).get(modelo.upper())
+    ruta_specs = _ruta_specs_lineas(settings)
+    if ruta_specs and ruta_specs.exists():
+        archivo_specs_nombre = ruta_specs.name
+        especificaciones, hoja_specs = _cargar_especificaciones(ruta_specs, modelo)
+        mp = _cargar_medida_peso(ruta_specs).get(modelo.upper())
         if mp is not None:
             medida, peso = mp
 
@@ -1331,8 +1497,9 @@ def repreparar_con_version(
 
 def _finalizar_scraping(settings: Settings, batch_id: str, modelos: list[str]) -> None:
     medida_peso: dict[str, tuple[str, str]] = {}
-    if settings.TOGROUP_SPECS_LINEAS_XLSX and settings.TOGROUP_SPECS_LINEAS_XLSX.exists():
-        medida_peso = _cargar_medida_peso(settings.TOGROUP_SPECS_LINEAS_XLSX)
+    ruta_specs = _ruta_specs_lineas(settings)
+    if ruta_specs and ruta_specs.exists():
+        medida_peso = _cargar_medida_peso(ruta_specs)
 
     ahora = _now()
     listos_para_preparar: list[str] = []

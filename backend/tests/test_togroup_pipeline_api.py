@@ -607,6 +607,89 @@ def test_packing_source_exige_administrador(togroup_client, tmp_path):
     assert r.status_code == 401
 
 
+# --------------------------------------------------------------------------
+# Fase 2026-09-16: ruta configurable del Excel de medida/peso + override de
+# TOGROUP_PIPELINE_DIR -- mismo patrón que packing-source de arriba.
+# --------------------------------------------------------------------------
+
+def test_specs_lineas_source_get_devuelve_la_ruta_configurada(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+    specs = tmp_path / "specs.xlsx"
+    specs.write_bytes(b"contenido")
+    r_post = tc.post("/api/admin/togroup-pipeline/specs-lineas-source", json={"ruta": str(specs)})
+    assert r_post.status_code == 200
+
+    r = tc.get("/api/admin/togroup-pipeline/specs-lineas-source")
+    assert r.status_code == 200
+    assert r.json()["data"]["ruta"] == str(specs)
+
+
+def test_specs_lineas_source_post_rechaza_archivo_inexistente(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+
+    r = tc.post(
+        "/api/admin/togroup-pipeline/specs-lineas-source",
+        json={"ruta": str(tmp_path / "no_existe.xlsx")},
+    )
+    assert r.status_code == 400
+    assert r.json()["success"] is False
+
+
+def test_specs_lineas_source_exige_administrador(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.get("/api/admin/togroup-pipeline/specs-lineas-source")
+    assert r.status_code == 401
+
+
+def test_pipeline_dir_source_get_sin_override_devuelve_el_valor_de_env(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    s, _contenedores = _con_pipeline_dir(settings, tmp_path)
+
+    r = tc.get("/api/admin/togroup-pipeline/pipeline-dir-source")
+    assert r.status_code == 200
+    assert r.json()["data"]["ruta"] == str(s.TOGROUP_PIPELINE_DIR)
+
+
+def test_pipeline_dir_source_post_guarda_override_y_lo_devuelve_el_get(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+    carpeta_nueva = tmp_path / "pipeline_nuevo"
+    carpeta_nueva.mkdir()
+
+    r = tc.post("/api/admin/togroup-pipeline/pipeline-dir-source", json={"ruta": str(carpeta_nueva)})
+    assert r.status_code == 200
+    assert r.json()["data"]["ruta"] == str(carpeta_nueva)
+    assert r.json()["data"]["advertencia"] is not None  # sin BASURA_UI todavía
+
+    r2 = tc.get("/api/admin/togroup-pipeline/pipeline-dir-source")
+    assert r2.json()["data"]["ruta"] == str(carpeta_nueva)
+
+
+def test_pipeline_dir_source_post_rechaza_un_archivo(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+    archivo = tmp_path / "no_es_carpeta.txt"
+    archivo.write_text("x")
+
+    r = tc.post("/api/admin/togroup-pipeline/pipeline-dir-source", json={"ruta": str(archivo)})
+    assert r.status_code == 400
+    assert r.json()["success"] is False
+
+
+def test_pipeline_dir_source_exige_administrador(togroup_client, tmp_path):
+    tc, settings = togroup_client
+    _con_pipeline_dir(settings, tmp_path)
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.get("/api/admin/togroup-pipeline/pipeline-dir-source")
+    assert r.status_code == 401
+
+
 def test_batches_ultimo_no_lo_tapa_el_path_param_batch_id(togroup_client):
     """`/batches/ultimo` es una ruta literal -- si quedara registrada después
     de `/batches/{batch_id}`, FastAPI la resolvería como batch_id="ultimo" y

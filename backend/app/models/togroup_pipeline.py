@@ -316,6 +316,14 @@ class TogroupPackingRutaRequest(BaseModel):
     ruta: str = Field(min_length=1, max_length=1000)
 
 
+class TogroupSpecsLineasRutaRequest(BaseModel):
+    ruta: str = Field(min_length=1, max_length=1000)
+
+
+class TogroupPipelineDirRutaRequest(BaseModel):
+    ruta: str = Field(min_length=1, max_length=1000)
+
+
 # --------------------------------------------------------------------------
 # Fase 2B.3: catálogo de ítems ya scrapeados (con fuentes guardadas) para
 # reutilizarlos sin repetir el scraping de TOGroup.
