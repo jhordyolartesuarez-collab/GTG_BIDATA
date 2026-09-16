@@ -1,9 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import * as historyApi from '../../api/history'
+import * as actualizarDataApi from '../../api/actualizarData'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { buildProductEditUrl } from '../../utils/productRoutes'
+
+const MODO_PLAN_LABEL: Record<actualizarDataApi.ModoPlan, string> = {
+  SOLO_CAMBIOS_SUSTANTIVOS: 'Solo cambios sustantivos',
+  SOLO_NORMALIZACIONES: 'Solo normalizaciones',
+  CAMBIOS_Y_NORMALIZACIONES: 'Cambios y normalizaciones',
+}
 
 const TONO_SEVERIDAD: Record<string, string> = {
   INFO: 'border-[var(--color-info)] bg-[var(--color-info-bg)] text-[var(--color-info)]',
@@ -22,6 +29,16 @@ export function OperationDetailPage() {
   const query = useQuery({
     queryKey: ['history', 'detail', operationId],
     queryFn: ({ signal }) => historyApi.detalleOperacion(operationId ?? '', signal),
+  })
+  const previewId = query.data?.operacion.preview_id ?? null
+  // No toda operación viene de ACTUALIZAR DATA: si `preview_id` no corresponde
+  // a ningún plan (400 del backend), no hay nada que mostrar -- no es un error
+  // real de esta pantalla, así que el fallo se ignora en silencio.
+  const planQuery = useQuery({
+    queryKey: ['actualizar-data', 'plan', previewId],
+    queryFn: () => actualizarDataApi.obtenerPlan(previewId as string),
+    enabled: previewId !== null,
+    retry: false,
   })
 
   if (query.isLoading) return <LoadingBlock label="Cargando operación…" />
@@ -49,6 +66,20 @@ export function OperationDetailPage() {
           {operacion.operation_id.slice(0, 12)}…
         </p>
       </header>
+
+      {planQuery.data && (
+        <div className="rounded-md border border-[var(--color-info)] bg-[var(--color-info-bg)] p-3 text-sm">
+          <p className="font-medium">Esta operación viene de un plan de ACTUALIZAR DATA.</p>
+          <p className="text-[var(--color-text-muted)]">
+            {MODO_PLAN_LABEL[planQuery.data.modo]} · {planQuery.data.productos.toLocaleString('es')} productos ·{' '}
+            {planQuery.data.celdas.toLocaleString('es')} celdas
+            {planQuery.data.excluidas > 0 ? ` · ${planQuery.data.excluidas} excluidas` : ''}
+          </p>
+          <Link to="/administracion/actualizar-data" className="mt-1 inline-block underline">
+            Ir a ACTUALIZAR DATA
+          </Link>
+        </div>
+      )}
 
       {diagnostico && (
         <div className={`rounded-lg border-2 p-4 ${TONO_SEVERIDAD[diagnostico.severidad] ?? ''}`}>

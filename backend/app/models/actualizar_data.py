@@ -138,6 +138,23 @@ class ProductosPage(BaseModel):
     items: list[ProductoComparado]
 
 
+class SoloEnZkItem(BaseModel):
+    """Una clave presente en TOTAL_ZK y ausente de BD_PRODUCTOS. Solo lectura:
+    no hay fila en BD_PRODUCTOS que comparar ni actualizar -- para darla de
+    alta existe el flujo «Alta desde ZK» (`/productos/nuevo-desde-zk`)."""
+    clave: str
+    sku: Optional[str] = None
+    descripcion: Optional[str] = None
+
+
+class SoloEnZkPage(BaseModel):
+    analisis_id: str
+    total: int
+    offset: int
+    limit: int
+    items: list[SoloEnZkItem]
+
+
 class SeleccionProducto(BaseModel):
     """Selección explícita: qué campos de qué producto se quieren aplicar."""
     clave: str

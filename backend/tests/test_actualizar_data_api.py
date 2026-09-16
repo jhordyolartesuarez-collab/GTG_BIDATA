@@ -92,6 +92,7 @@ def _analizar(tc) -> str:
     ("post", "/api/actualizar-data/analizar"),
     ("get", "/api/actualizar-data/abc/resumen"),
     ("get", "/api/actualizar-data/abc/productos"),
+    ("get", "/api/actualizar-data/abc/solo-en-zk"),
     ("get", "/api/actualizar-data/abc/seleccionables"),
     ("get", "/api/actualizar-data/abc/exportar"),
     ("post", "/api/actualizar-data/preview"),
@@ -197,6 +198,20 @@ def test_limit_maximo_esta_acotado(ad_client):
     tc, _ = ad_client
     aid = _analizar(tc)
     assert tc.get(f"/api/actualizar-data/{aid}/productos", params={"limit": 5000}).status_code == 422
+
+
+def test_solo_en_zk_lista_clave_sku_descripcion_y_busca(ad_client):
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    todos = tc.get(f"/api/actualizar-data/{aid}/solo-en-zk").json()["data"]
+    assert todos["total"] == 1
+    assert todos["items"][0] == {"clave": "SOLOZK", "sku": "9", "descripcion": "Z"}
+
+    encontrado = tc.get(f"/api/actualizar-data/{aid}/solo-en-zk", params={"buscar": "solozk"}).json()["data"]
+    assert encontrado["total"] == 1
+
+    vacio = tc.get(f"/api/actualizar-data/{aid}/solo-en-zk", params={"buscar": "no-existe"}).json()["data"]
+    assert vacio["total"] == 0
 
 
 def test_seleccionables_lista_claves_y_campos(ad_client):

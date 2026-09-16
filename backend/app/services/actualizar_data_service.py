@@ -39,10 +39,17 @@ from app.models.actualizar_data import (
     CampoComparado,
     FuenteEstado,
     ProductoComparado,
+    SoloEnZkItem,
 )
 from app.services import integrity_service, update_data_fields, vigente_service, zk_consulta_service
 from app.services.excel_reader import BDProductosCache, get_bd_productos_cache
-from app.services.zk_consulta_service import AUTHORIZED_FIELDS, CONSULTA_FIELD_SOURCES, ZKConsultaCache
+from app.services.zk_consulta_service import (
+    AUTHORIZED_FIELDS,
+    CONSULTA_FIELD_SOURCES,
+    TOTAL_ZK_DESCRIPCION_HEADER as _TOTAL_ZK_DESCRIPCION_HEADER,
+    TOTAL_ZK_SKU_HEADER as _TOTAL_ZK_SKU_HEADER,
+    ZKConsultaCache,
+)
 from app.utils.column_mapping import ColumnMap
 from app.utils.editable_columns import build_logical_to_header
 from app.utils.normalization import normalize_modelo
@@ -118,6 +125,9 @@ class Analisis:
     productos: list[ProductoComparado]
     #: clave normalizada -> posición en `productos` (para resolver la selección)
     indice: dict[str, int]
+    #: Presentes en TOTAL_ZK y ausentes de BD_PRODUCTOS -- solo lectura, sin
+    #: candidatas de plan (no hay fila que actualizar). Sección "Solo en ZK".
+    solo_en_zk: list[SoloEnZkItem] = field(default_factory=list)
     #: clave normalizada -> fila completa actual de BD_PRODUCTOS por nombre lógico
     filas_actuales: dict[str, dict[str, Optional[str]]] = field(default_factory=dict)
     duracion_ms: float = 0.0
@@ -240,7 +250,15 @@ def analizar(settings: Settings, usuario: Optional[str] = None) -> Analisis:
     # agregan automáticamente (sección 9): se cuentan y se listan aparte para
     # que el usuario decida usar el flujo existente «Agregar productos».
     claves_bd = set(conteo_bd)
-    solo_en_zk = [k for k in zk.total_zk if k not in claves_bd]
+    solo_en_zk = [
+        SoloEnZkItem(
+            clave=k,
+            sku=_text(zk.total_zk[k][1].get(_TOTAL_ZK_SKU_HEADER)),
+            descripcion=_text(zk.total_zk[k][1].get(_TOTAL_ZK_DESCRIPCION_HEADER)),
+        )
+        for k in zk.total_zk
+        if k not in claves_bd
+    ]
 
     resumen = _build_resumen(productos, zk, solo_en_zk, cambios_por_campo)
     duracion = (time.perf_counter() - t0) * 1000
@@ -256,6 +274,7 @@ def analizar(settings: Settings, usuario: Optional[str] = None) -> Analisis:
         resumen=resumen,
         productos=productos,
         indice=indice,
+        solo_en_zk=solo_en_zk,
         filas_actuales=filas_actuales,
         duracion_ms=duracion,
     )

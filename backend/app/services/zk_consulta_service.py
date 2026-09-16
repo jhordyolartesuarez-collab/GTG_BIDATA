@@ -89,6 +89,13 @@ _SISTEMAS_KEY_HEADER = "modelo"
 #: EXACTA por SKU en ambas, no solo en TOTAL_ZK.
 _TOTAL_ZK_SKU_HEADER = "SKU"
 _SISTEMAS_SKU_HEADER = "sku"
+_TOTAL_ZK_DESCRIPCION_HEADER = "NOMBRE"
+
+#: Alias públicos de SKU/Descripción de TOTAL_ZK, para consumidores fuera de
+#: este módulo (ACTUALIZAR DATA quiere mostrar «Solo en ZK» sin reconstruir
+#: la lógica de `_read_sheet`).
+TOTAL_ZK_SKU_HEADER = _TOTAL_ZK_SKU_HEADER
+TOTAL_ZK_DESCRIPCION_HEADER = _TOTAL_ZK_DESCRIPCION_HEADER
 
 
 @dataclass(frozen=True)
@@ -470,7 +477,7 @@ def candidatos_por_codigo(cache: ZKConsultaCache, codigo: str) -> list[dict[str,
     return [
         {
             "sku": _cell_to_text(fila.valores.get(_TOTAL_ZK_SKU_HEADER)),
-            "descripcion": _cell_to_text(fila.valores.get("NOMBRE")),
+            "descripcion": _cell_to_text(fila.valores.get(_TOTAL_ZK_DESCRIPCION_HEADER)),
         }
         for fila in cache.filas_por_codigo_total_zk.get(codigo, [])
     ]

@@ -41,6 +41,7 @@ from app.models.actualizar_data import (
     ProductosPage,
     RevalidacionResponse,
     SeleccionProducto,
+    SoloEnZkPage,
 )
 from app.models.audit import AuditPreviewRequest
 from app.services import actualizar_data_service, audit_service, history_db, preview_service
@@ -146,6 +147,33 @@ def productos(
         subfamilia=subfamilia, lnegocio=lnegocio, ck_cambia=ck_cambia, cl_cambia=cl_cambia,
     )
     page = ProductosPage(
+        analisis_id=analisis_id, total=len(items), offset=offset, limit=limit,
+        items=items[offset:offset + limit],
+    )
+    return success_response(page)
+
+
+@router.get("/{analisis_id}/solo-en-zk", response_model=None)
+def solo_en_zk(
+    analisis_id: str,
+    buscar: str | None = Query(default=None),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+):
+    """Claves presentes en TOTAL_ZK y ausentes de BD_PRODUCTOS. Solo lectura:
+    no hay candidatas de plan porque no hay fila en BD_PRODUCTOS que
+    actualizar (para eso existe «Alta desde ZK»)."""
+    analisis = actualizar_data_service.get_analisis(analisis_id)
+    items = analisis.solo_en_zk
+    if buscar:
+        needle = buscar.strip().upper()
+        items = [
+            it for it in items
+            if needle in it.clave
+            or needle in (it.sku or "").upper()
+            or needle in (it.descripcion or "").upper()
+        ]
+    page = SoloEnZkPage(
         analisis_id=analisis_id, total=len(items), offset=offset, limit=limit,
         items=items[offset:offset + limit],
     )

@@ -18,6 +18,7 @@ vi.mock('../../api/actualizarData', async (importOriginal) => {
     obtenerCampos: vi.fn(),
     analizar: vi.fn(),
     obtenerProductos: vi.fn(),
+    obtenerSoloEnZk: vi.fn(),
     obtenerSeleccionables: vi.fn(),
     crearPreview: vi.fn(),
     obtenerModos: vi.fn(),
@@ -183,6 +184,10 @@ describe('ActualizarDataPage', () => {
     vi.mocked(api.obtenerCampos).mockResolvedValue(CAMPOS)
     vi.mocked(api.analizar).mockResolvedValue(makeAnalisis())
     vi.mocked(api.obtenerProductos).mockResolvedValue(makePage([PRODUCTO_CON_CAMBIO]))
+    vi.mocked(api.obtenerSoloEnZk).mockResolvedValue({
+      analisis_id: 'analisis-1', total: 1, offset: 0, limit: 100,
+      items: [{ clave: 'SOLOZK', sku: '9', descripcion: 'PIEZA SOLO EN ZK' }],
+    })
     vi.mocked(api.obtenerSeleccionables).mockResolvedValue([
       { clave: 'L100 RD', campos: ['descripcion'] },
     ])
@@ -339,10 +344,38 @@ describe('ActualizarDataPage', () => {
     renderPage()
     const user = userEvent.setup()
     await analizar(user)
-    await user.click(screen.getByRole('tab', { name: 'Solo en BD_PRODUCTOS' }))
+    await user.click(screen.getByRole('button', { name: 'Solo en BD_PRODUCTOS' }))
     expect(api.obtenerProductos).toHaveBeenLastCalledWith(
       'analisis-1',
       expect.objectContaining({ seccion: 'solo-bd', offset: 0 }),
+    )
+  })
+
+  it('el chip activo es removible: un segundo click lo quita y deja de filtrar', async () => {
+    renderPage()
+    const user = userEvent.setup()
+    await analizar(user)
+    const chip = screen.getByRole('button', { name: /Cambios propuestos/ })
+    expect(chip).toHaveAttribute('aria-pressed', 'true')
+    await user.click(chip)
+    expect(chip).toHaveAttribute('aria-pressed', 'false')
+    expect(api.obtenerProductos).toHaveBeenLastCalledWith(
+      'analisis-1',
+      expect.objectContaining({ seccion: undefined }),
+    )
+  })
+
+  it('«Solo en ZK» consulta el endpoint de solo lectura, no /productos', async () => {
+    renderPage()
+    const user = userEvent.setup()
+    await analizar(user)
+    await user.click(screen.getByRole('button', { name: 'Solo en ZK' }))
+    expect(await screen.findByText('SOLOZK')).toBeInTheDocument()
+    expect(screen.getByText(/SKU 9/)).toBeInTheDocument()
+    expect(api.obtenerSoloEnZk).toHaveBeenCalledWith('analisis-1', expect.objectContaining({ offset: 0 }))
+    expect(screen.getByRole('link', { name: 'Crear desde ZK' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('modelo=SOLOZK'),
     )
   })
 

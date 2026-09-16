@@ -152,6 +152,32 @@ export function obtenerProductos(analisisId: string, params: ProductosParams = {
   return apiRequest<ProductosPage>(`/api/actualizar-data/${analisisId}/productos`, { query: params })
 }
 
+/** Clave presente en TOTAL_ZK y ausente de BD_PRODUCTOS: no hay fila que
+ * actualizar, solo lectura. Para darla de alta existe «Alta desde ZK». */
+export interface SoloEnZkItem {
+  clave: string
+  sku: string | null
+  descripcion: string | null
+}
+
+export interface SoloEnZkPage {
+  analisis_id: string
+  total: number
+  offset: number
+  limit: number
+  items: SoloEnZkItem[]
+}
+
+export interface SoloEnZkParams {
+  buscar?: string
+  offset?: number
+  limit?: number
+}
+
+export function obtenerSoloEnZk(analisisId: string, params: SoloEnZkParams = {}) {
+  return apiRequest<SoloEnZkPage>(`/api/actualizar-data/${analisisId}/solo-en-zk`, { query: params })
+}
+
 export function obtenerSeleccionables(analisisId: string) {
   return apiRequest<SeleccionProducto[]>(`/api/actualizar-data/${analisisId}/seleccionables`)
 }
