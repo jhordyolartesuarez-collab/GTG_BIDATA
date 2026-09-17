@@ -53,7 +53,7 @@ export function FuentesPromptModal({
         role="dialog"
         aria-modal="true"
         aria-label={`Fuentes y prompt de ${codigoIngresado}`}
-        className="card-surface modal-enter max-h-[85vh] w-full max-w-2xl overflow-y-auto"
+        className="card-surface modal-enter max-h-[85vh] w-full max-w-2xl overflow-y-auto break-words"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-2">

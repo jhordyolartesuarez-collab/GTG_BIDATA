@@ -79,7 +79,14 @@ type Fila = ReturnType<typeof calcularFila>
  * tener su propia lógica de qué botón mostrar. Se elige UNA vista con
  * `usePantallaAngosta` (nunca las dos en el DOM a la vez): además de evitar
  * el doble scroll, evita nombres accesibles duplicados ("Ver fuentes",
- * "Enviar a Copilot", ...) que romperían cualquier query por rol+nombre. */
+ * "Enviar a Copilot", ...) que romperían cualquier query por rol+nombre.
+ *
+ * Fase 2026-09-17: breakpoint propio, mucho más alto que el default de
+ * `usePantallaAngosta` (768px) -- medido en vivo, la tabla de 19 columnas
+ * sigue forzando scroll horizontal y columnas de una palabra por línea
+ * incluso a 1600px de ancho disponible (Especificaciones/Observación
+ * empujan la tabla a >2100px). Por debajo de este breakpoint, tarjetas. */
+const BREAKPOINT_TABLA_PX = 2000
 export function TogroupResultadosLista(props: Props) {
   const {
     batchId, items, itemDestacado, versionAutorizada, copilotOcupado,
@@ -92,7 +99,7 @@ export function TogroupResultadosLista(props: Props) {
     reintentarManual, onReintentarManual,
   } = props
 
-  const angosta = usePantallaAngosta()
+  const angosta = usePantallaAngosta(BREAKPOINT_TABLA_PX)
   const filas = items.map((it) =>
     calcularFila(it, versionAutorizada, enviarACopilot, prepararConVersion, enviarAGrilla, reintentarManual),
   )
@@ -279,7 +286,7 @@ export function TogroupResultadosLista(props: Props) {
                   {info.icono} {f.it.estado_copilot}
                 </span>
               </div>
-              <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-xs">
+              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
                 <dt className="text-[var(--color-text-muted)]">SKU</dt>
                 <dd className="font-mono"><Celda texto={f.it.sku_ingresado} /></dd>
                 <dt className="text-[var(--color-text-muted)]">Modelo</dt>

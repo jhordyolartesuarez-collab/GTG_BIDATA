@@ -113,7 +113,7 @@ export function DetalleProductoPlan({
               <span className="font-medium">{celda.campo}</span>
               <StatusBadge label={celda.clasificacion} tone="info" />
             </div>
-            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
+            <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs">
               <dt className="text-[var(--color-text-muted)]">Actual</dt>
               <dd>
                 <Valor valor={celda.valor_actual} />

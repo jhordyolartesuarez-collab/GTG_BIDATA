@@ -250,7 +250,7 @@ export function ComparacionTarjetas({
                           {c.encabezado}
                         </label>
                       </div>
-                      <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
+                      <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs">
                         <dt className="text-[var(--color-text-muted)]">Antes</dt>
                         <dd className="break-words">
                           <Valor valor={c.valor_antes} />
