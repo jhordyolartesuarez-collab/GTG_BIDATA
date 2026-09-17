@@ -100,6 +100,25 @@ export function TogroupPipelinePage() {
     refetchIntervalInBackground: true,
   })
 
+  // Sincronización entre dispositivos (fase 2026-09-17): SSE por encima del
+  // polling de arriba, no en su reemplazo -- si el stream no conecta (red
+  // restrictiva, reinicio del backend) el polling de `consulta` sigue
+  // funcionando igual que siempre. EventSource reconecta solo ante un corte;
+  // no hace falta lógica de reintento acá.
+  useEffect(() => {
+    if (batchId === null) return
+    const stream = new EventSource(api.streamUrl(batchId))
+    stream.onmessage = (ev) => {
+      try {
+        const sobre = JSON.parse(ev.data) as { data?: unknown }
+        if (sobre.data) queryClient.setQueryData(['togroup-pipeline-batch', batchId], sobre.data)
+      } catch {
+        // Mensaje mal formado: se ignora, el próximo tick del backend corrige solo.
+      }
+    }
+    return () => stream.close()
+  }, [batchId, queryClient])
+
   const cancelar = useMutation({
     mutationFn: () => api.cancelarLote(batchId as string),
     onSuccess: (res) => queryClient.setQueryData(['togroup-pipeline-batch', batchId], res),

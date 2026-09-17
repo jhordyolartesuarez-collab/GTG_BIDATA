@@ -709,3 +709,37 @@ def test_batches_ultimo_no_lo_tapa_el_path_param_batch_id(togroup_client):
     r = tc.get("/api/admin/togroup-pipeline/batches/ultimo")
     assert r.status_code == 200
     assert r.json()["data"]["batch_id"] == "b_ultimo"
+
+
+# --------------------------------------------------------------------------
+# Fase 2026-09-17: SSE de sincronización entre dispositivos. Solo se cubren
+# acá los chequeos previos (autenticación, batch_id inexistente) -- ninguno
+# de los dos llega a devolver un StreamingResponse real. Leer el cuerpo de un
+# stream real con `TestClient.stream()` se probó y quedó descartado: cuelga
+# de forma reproducible (ver `httpx`/`starlette.testclient` -- el propio
+# `testclient.py` avisa que esa combinación está deprecada), no es un bug de
+# esta ruta. La sincronización en tiempo real en sí se verificó en vivo, con
+# dos pestañas reales del navegador sobre el mismo lote.
+# --------------------------------------------------------------------------
+
+def test_stream_exige_administrador(togroup_client):
+    tc, settings = togroup_client
+    _crear_batch_directo(settings, "b_stream_auth", [{
+        "codigo_ingresado": "MOD1", "modelo_resuelto": "MOD1",
+        "estado": "ESPERANDO_COPILOT", "observacion_resolucion": None,
+        "actualizado_at": "2026-01-01T00:00:00",
+    }])
+    fastapi_app.dependency_overrides[get_current_user] = lambda: None
+
+    r = tc.get("/api/admin/togroup-pipeline/batches/b_stream_auth/stream")
+    assert r.status_code == 401
+
+
+def test_stream_lote_inexistente_da_404_normal_antes_de_streamear(togroup_client):
+    """`get_estado` se llama sincrónicamente ANTES de devolver el
+    StreamingResponse -- un batch_id inexistente da el mismo 404 de siempre,
+    nunca un stream vacío que el cliente no sabría interpretar."""
+    tc, _ = togroup_client
+    r = tc.get("/api/admin/togroup-pipeline/batches/no-existe/stream")
+    assert r.status_code == 404
+    assert r.json()["success"] is False

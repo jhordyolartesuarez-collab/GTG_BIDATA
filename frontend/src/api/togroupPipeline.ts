@@ -54,6 +54,13 @@ export function urlExportar(batchId: string) {
   return `${BASE}/batches/${encodeURIComponent(batchId)}/export.xlsx`
 }
 
+/** URL del stream SSE del lote (sincronización entre dispositivos, fase
+ * 2026-09-17) -- para pasarle a `new EventSource(...)`, nunca a `apiRequest`
+ * (esto no es JSON de una sola vez, es un stream). */
+export function streamUrl(batchId: string) {
+  return `${BASE}/batches/${encodeURIComponent(batchId)}/stream`
+}
+
 // --- Fase 2B.3: reutilizar fuentes ya scrapeadas, sin repetir el scraping
 // de TOGroup. ---
 

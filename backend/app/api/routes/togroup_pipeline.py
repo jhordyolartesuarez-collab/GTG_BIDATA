@@ -6,7 +6,13 @@ Feature 100% aislada de BD_PRODUCTOS/XLSM/ZK: solo lee ZK_ORDENAMIENTO.xlsx
 """
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
+import time
+
 from fastapi import APIRouter, Depends, Response
+from fastapi.responses import StreamingResponse
 
 from app.api.deps import require_admin
 from app.core.config import Settings, get_settings
@@ -58,6 +64,63 @@ def ultimo_lote(settings: Settings = Depends(get_settings)):
 @router.get("/batches/{batch_id}", dependencies=[Depends(rate_limit("togroup-estado", limit=120, window_seconds=60))])
 def estado(batch_id: str, settings: Settings = Depends(get_settings)):
     return success_response(pipeline.get_estado(settings, batch_id))
+
+
+#: Cada cuánto revisa el hilo del stream si el estado cambió.
+_SSE_INTERVALO_SEG = 0.7
+#: Duración máxima de UNA conexión SSE -- EventSource del navegador reconecta
+#: solo apenas se corta, así que esto no interrumpe la sincronización; solo
+#: evita dejar un hilo/conexión SQLite colgado para siempre con una pestaña
+#: olvidada abierta.
+_SSE_DURACION_MAXIMA_SEG = 600
+
+
+@router.get(
+    "/batches/{batch_id}/stream",
+    dependencies=[Depends(rate_limit("togroup-stream", limit=20, window_seconds=60))],
+)
+async def stream_estado(
+    batch_id: str, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Server-Sent Events: empuja el estado del lote apenas cambia (fase
+    2026-09-17, sincronización entre dispositivos -- dos pestañas mirando el
+    mismo lote se ven reflejadas sin recargar). Se llama sincrónicamente acá
+    ANTES de abrir el stream para que un batch_id inexistente siga dando el
+    404 normal (DomainError) en vez de un stream vacío.
+
+    Reusa `get_estado()` tal cual y compara un hash del JSON para decidir si
+    hay algo nuevo que mandar, en vez de instrumentar cada punto de escritura
+    -- hay demasiados y dispersos (pipeline_service, bridge, el coordinador
+    de cola en su propio hilo de fondo) para garantizar que ninguno se
+    olvide. Misma idea que CJ/CK/CL: una sola fuente de verdad leída, nunca
+    la regla duplicada en varios lugares.
+
+    Nunca llama a `request.is_disconnected()`: no hace falta -- si el
+    cliente ya se fue, el próximo `yield` falla al escribir sobre la
+    conexión cerrada y el servidor ASGI cancela el generador solo. Un
+    `is_disconnected()` explícito además se cuelga bajo `TestClient`
+    (comprobado en la fase 2026-09-17: el chequeo espera un mensaje de
+    desconexión que el transporte de pruebas nunca manda)."""
+    estado_inicial = pipeline.get_estado(settings, batch_id)
+
+    async def eventos():
+        estado_actual = estado_inicial
+        ultimo_hash: str | None = None
+        inicio = time.monotonic()
+        while time.monotonic() - inicio < _SSE_DURACION_MAXIMA_SEG:
+            hash_actual = hashlib.sha256(
+                json.dumps(estado_actual, sort_keys=True, default=str).encode()
+            ).hexdigest()
+            if hash_actual != ultimo_hash:
+                ultimo_hash = hash_actual
+                yield f"data: {json.dumps(success_response(estado_actual), default=str)}\n\n"
+            await asyncio.sleep(_SSE_INTERVALO_SEG)
+            try:
+                estado_actual = await asyncio.to_thread(pipeline.get_estado, settings, batch_id)
+            except TogroupBatchNotFoundError:
+                break
+
+    return StreamingResponse(eventos(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 # --------------------------------------------------------------------------
