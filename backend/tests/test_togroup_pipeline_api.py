@@ -712,13 +712,18 @@ def test_batches_ultimo_no_lo_tapa_el_path_param_batch_id(togroup_client):
 
 
 # --------------------------------------------------------------------------
-# Fase 2026-09-17: SSE de sincronización entre dispositivos. Solo se cubren
-# acá los chequeos previos (autenticación, batch_id inexistente) -- ninguno
-# de los dos llega a devolver un StreamingResponse real. Leer el cuerpo de un
-# stream real con `TestClient.stream()` se probó y quedó descartado: cuelga
-# de forma reproducible (ver `httpx`/`starlette.testclient` -- el propio
+# Fase 2026-09-17: SSE de sincronización entre dispositivos. Los chequeos
+# previos (autenticación, batch_id inexistente) se prueban vía HTTP normal
+# más abajo -- ninguno de los dos llega a devolver un StreamingResponse real,
+# así que no pisan el problema de abajo. Para el cuerpo del stream en sí,
+# `TestClient.stream()` se probó y quedó descartado: cuelga de forma
+# reproducible (ver `httpx`/`starlette.testclient` -- el propio
 # `testclient.py` avisa que esa combinación está deprecada), no es un bug de
-# esta ruta. La sincronización en tiempo real en sí se verificó en vivo, con
+# esta ruta -- por eso `test_stream_empuja_evento_nuevo_sin_pasar_por_http`
+# llama al generador async directamente (`stream_estado` es una función
+# Python común; `Depends(...)` en la firma no estorba si se le pasan los
+# argumentos ya resueltos a mano), evitando esa capa por completo. La
+# sincronización en tiempo real end-to-end también se verificó en vivo, con
 # dos pestañas reales del navegador sobre el mismo lote.
 # --------------------------------------------------------------------------
 
@@ -743,3 +748,50 @@ def test_stream_lote_inexistente_da_404_normal_antes_de_streamear(togroup_client
     r = tc.get("/api/admin/togroup-pipeline/batches/no-existe/stream")
     assert r.status_code == 404
     assert r.json()["success"] is False
+
+
+def test_stream_empuja_evento_nuevo_sin_pasar_por_http(tmp_path, monkeypatch):
+    """El corazón del mecanismo: sin que nadie vuelva a pedir nada, un
+    cambio real en la base (acá vía `update_togroup_batch_item`, el mismo
+    helper que usa la capa de servicio -- nunca un UPDATE de SQL suelto)
+    dispara un SEGUNDO evento por el mismo generador. Ver la nota de arriba
+    sobre por qué esto llama a `stream_estado` directo en vez de pasar por
+    `TestClient`."""
+    import asyncio
+
+    from app.api.routes import togroup_pipeline as route_module
+
+    monkeypatch.setattr(route_module, "_SSE_INTERVALO_SEG", 0.01)
+
+    excel = tmp_path / "excel.xlsm"
+    excel.write_bytes(b"sintetico")
+    zk = tmp_path / "zk.xlsx"
+    build_zk(zk, total_zk_rows=[], sistemas_rows=[])
+    settings = Settings(EXCEL_PATH=excel, ZK_PATH=zk, META_DB_PATH=tmp_path / "meta.sqlite3", SESSION_SECRET="pytest")
+    ahora = "2026-01-01T00:00:00"
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.create_togroup_batch(
+            conn, batch_id="bg1", usuario="qa", creado_at=ahora, codigos_json="[]",
+            workers_copilot=1, estado="ESPERANDO_COPILOT", paso_actual=None, error=None, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, "bg1", [{
+            "codigo_ingresado": "MOD1", "modelo_resuelto": "MOD1",
+            "estado": "ESPERANDO_COPILOT", "observacion_resolucion": None, "actualizado_at": ahora,
+        }])
+
+    async def correr():
+        response = await route_module.stream_estado("bg1", user={"username": "qa"}, settings=settings)
+        gen = response.body_iterator
+        primero = await gen.__anext__()
+        # Muta DESPUÉS del primer evento (estado inicial) y ANTES de pedir
+        # el segundo -- si mutara antes, el "estado inicial" ya sería el
+        # nuevo y esta prueba no distinguiría un push real de una casualidad.
+        with history_db.session(settings.META_DB_PATH) as conn:
+            history_db.update_togroup_batch_item(conn, "bg1", "MOD1", estado="LISTO")
+        segundo = await gen.__anext__()
+        await gen.aclose()
+        return primero, segundo
+
+    primero, segundo = asyncio.run(correr())
+    assert json.loads(primero.removeprefix("data: ").strip())["data"]["items"][0]["estado"] == "ESPERANDO_COPILOT"
+    assert json.loads(segundo.removeprefix("data: ").strip())["data"]["items"][0]["estado"] == "LISTO"
