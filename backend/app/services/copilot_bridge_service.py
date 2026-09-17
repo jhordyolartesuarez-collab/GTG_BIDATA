@@ -1070,6 +1070,9 @@ def _aplicar_respuesta(
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
             _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
+            # ERROR es terminal igual que LISTO -- nunca se reanuda (solo
+            # LISTA_PARA_REANUDAR lo hace) -- así que el chat también se borra acá.
+            eliminar_chat_al_terminar = True
 
     if eliminar_chat_al_terminar:
         _eliminar_chat_best_effort(worker_id, chat_url)

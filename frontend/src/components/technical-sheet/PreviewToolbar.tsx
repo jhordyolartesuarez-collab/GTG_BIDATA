@@ -232,7 +232,7 @@ export function PreviewToolbar({
         </button>
       </div>
 
-      <div className="flex items-center gap-1" role="group" aria-label="Controles de zoom">
+      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Controles de zoom">
         <button type="button" aria-label="Alejar" disabled={!canZoomOut} onClick={onZoomOut} className="rounded-md border border-[var(--color-border)] px-2 py-1 disabled:opacity-50">
           −
         </button>
@@ -277,7 +277,7 @@ export function PreviewToolbar({
       </div>
 
       {edicionDisponible && onToggleModoEdicion && (
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             aria-pressed={!!modoEdicion}

@@ -61,12 +61,19 @@ describe('mapearTogroupItemAGrilla', () => {
     expect(campos.campo32).toBeUndefined()
   })
 
-  it('nunca incluye accesorios/empaque/medida/peso: sin convención confirmada', () => {
+  it('mapea accesorios/medida/peso/empaque a Carac1-4/Valor.1-4 (convención confirmada 2026-09-17)', () => {
     const campos = mapearTogroupItemAGrilla({
       ...ITEM_BASE, accesorios: 'Batería y cargador', empaque: 'Caja individual',
       medida: '42x28x22 cm', peso: '1,64 kg',
     })
-    expect(campos).toEqual({})
+    expect(campos.carac1).toBe('Accesorio')
+    expect(campos.valorpunto1).toBe('Batería y cargador')
+    expect(campos.carac2).toBe('Medida')
+    expect(campos.valorpunto2).toBe('42x28x22 cm')
+    expect(campos.carac3).toBe('Peso')
+    expect(campos.valorpunto3).toBe('1,64 kg')
+    expect(campos.carac4).toBe('Empaque')
+    expect(campos.valorpunto4).toBe('Caja individual')
   })
 
   it('campos ausentes/vacíos no se incluyen (nunca sobrescribe con string vacío)', () => {

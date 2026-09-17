@@ -38,12 +38,33 @@ export function CopilotCard() {
     mutationFn: (workerId: number) => api.copilotAbrirPerfil(workerId), onSuccess: invalidar,
   })
   const advertencia = advertenciaWorkers(nWorkers)
+  // Ningún envío se puede "pausar" a mitad de camino (punto de no retorno,
+  // ver copilot_bridge_service.py) -- lo único seguro es dejar de tomar
+  // items nuevos (coordinator/stop) y esperar a que el que ya está en curso
+  // termine solo antes de reiniciar el backend. Sin esto, reiniciar deja el
+  // item en ERROR_REQUIERE_REVISION (recuperar_copilot_interrumpidos).
+  const algunaEjecucionActiva = Boolean(
+    estado?.ejecucion_activa || workersQuery.data?.workers.some((w) => w.ejecucion_activa),
+  )
 
   return (
     <section className="card-surface space-y-2 text-sm">
       <h2 className="font-semibold">Copilot</h2>
       {estadoQuery.isLoading && <LoadingBlock label="Consultando estado de Copilot…" />}
       {estadoQuery.isError && <ErrorBanner error={estadoQuery.error} />}
+      {estado && (
+        <p
+          className={
+            algunaEjecucionActiva
+              ? 'rounded-md border border-[var(--color-warning)] bg-[var(--color-warning-bg)] px-2 py-1 text-xs text-[var(--color-warning)]'
+              : 'rounded-md border border-[var(--color-success)] bg-[var(--color-success-bg)] px-2 py-1 text-xs text-[var(--color-success)]'
+          }
+        >
+          {algunaEjecucionActiva
+            ? '🔄 Hay un envío en curso -- esperá a que termine antes de reiniciar el backend (reiniciar ahora lo deja en revisión manual).'
+            : '✅ Sin envíos en curso -- es seguro reiniciar el backend.'}
+        </p>
+      )}
       {estado && (
         <ul className="space-y-1 text-[var(--color-text-muted)]">
           <li>{estado.configurado ? '✅' : '⚠️'} Perfil {estado.configurado ? 'configurado' : 'sin configurar (COPILOT_CHROME_PROFILE_DIR)'}</li>
@@ -159,8 +180,9 @@ export function CopilotCard() {
               className="rounded-md border border-[var(--color-danger)] px-3 py-1.5 text-xs text-[var(--color-danger)] disabled:opacity-50"
               disabled={detenerCoordinador.isPending}
               onClick={() => detenerCoordinador.mutate()}
+              title="Deja de tomar items nuevos de la cola -- el envío que ya está en curso sigue hasta terminar solo."
             >
-              {detenerCoordinador.isPending ? 'Deteniendo…' : `Detener (${estado.coordinador_n_workers} activo(s))`}
+              {detenerCoordinador.isPending ? 'Pausando…' : `Pausar cola (${estado.coordinador_n_workers} activo(s))`}
             </button>
           )}
         </div>

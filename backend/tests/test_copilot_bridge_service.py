@@ -501,6 +501,9 @@ def test_envio_inicial_respuesta_invalida_marca_error_certero(tmp_path, monkeypa
     assert item["estado"] == "ERROR"
     assert item["respuesta_cruda_copilot"] == "esto no tiene ninguna etiqueta reconocida"
     assert item["copilot_error"]
+    # ERROR es terminal igual que LISTO -- nunca se reanuda, así que el chat
+    # se borra igual que en el camino de ResultadoFicha.
+    assert fake.chats_eliminados == [item["copilot_chat_url"]]
 
 
 def test_timeout_tras_enviar_marca_error_requiere_revision_no_reenvia(tmp_path, monkeypatch):
