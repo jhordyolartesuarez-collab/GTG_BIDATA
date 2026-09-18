@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef } from 'react'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import { AuditoriaForm } from './AuditoriaForm'
+import { CorreccionForm } from './CorreccionForm'
 import { Celda, ESTADO_ITEM, TONOS } from './togroupPipelineShared'
 import type { TogroupBatchItem } from '../../types/api'
 
@@ -57,6 +58,10 @@ function calcularFila(
   //: Recuperación manual (2026-09-16): solo desde ERROR_REQUIERE_REVISION --
   //: nunca automática, exige este clic explícito (ver copilotReintentarManual).
   const puedeReintentar = it.estado === 'ERROR_REQUIERE_REVISION'
+  //: Corrección manual (2026-09-18): solo desde ERROR con conversación
+  //: confirmada -- a diferencia de puedeReintentar, acá SÍ hubo respuesta
+  //: real de Copilot, solo mal formada (ver CorreccionForm).
+  const puedeCorregir = it.estado === 'ERROR' && Boolean(it.copilot_chat_url)
   const puedeEnviarAGrilla = it.estado === 'LISTO'
   const preparandoEsteItem = prepararConVersion.isPending && prepararConVersion.variables === it.codigo_ingresado
   const enviandoEsteItem = enviarACopilot.isPending && enviarACopilot.variables === it.codigo_ingresado
@@ -65,7 +70,7 @@ function calcularFila(
     enviarAGrilla.variables[0].codigo_ingresado === it.codigo_ingresado
   const reintentandoEsteItem = reintentarManual.isPending && reintentarManual.variables === it.codigo_ingresado
   return {
-    it, puedeVerFuentes, puedeEnviar, puedePreparar, tieneError, puedeReprocesar, puedeReintentar,
+    it, puedeVerFuentes, puedeEnviar, puedePreparar, tieneError, puedeReprocesar, puedeReintentar, puedeCorregir,
     puedeEnviarAGrilla, preparandoEsteItem, enviandoEsteItem, enviandoEsteAGrilla, reintentandoEsteItem,
   }
 }
@@ -326,6 +331,7 @@ export function TogroupResultadosLista(props: Props) {
               </dl>
               <div className="flex flex-wrap gap-2">{accionesBotones(f)}</div>
               {f.it.estado === 'ESPERANDO_AUDITORIA' && <AuditoriaForm batchId={batchId} item={f.it} />}
+              {f.puedeCorregir && <CorreccionForm batchId={batchId} item={f.it} />}
             </li>
           )
         })}
@@ -416,6 +422,7 @@ export function TogroupResultadosLista(props: Props) {
                   <td className="p-2">{accionesBotones(f)}</td>
                 </tr>
                 {f.it.estado === 'ESPERANDO_AUDITORIA' && <AuditoriaForm batchId={batchId} item={f.it} />}
+                {f.puedeCorregir && <CorreccionForm batchId={batchId} item={f.it} />}
               </Fragment>
             )
           })}

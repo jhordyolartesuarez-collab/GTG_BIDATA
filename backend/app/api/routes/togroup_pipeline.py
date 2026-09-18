@@ -23,6 +23,7 @@ from app.models.togroup_pipeline import (
     AuditAnswerRequest,
     CopilotCoordinadorIniciarRequest,
     CrearLoteRequest,
+    TogroupCorreccionRequest,
     TogroupEncolarRequest,
     TogroupPackingRutaRequest,
     TogroupPipelineDirRutaRequest,
@@ -381,6 +382,22 @@ def copilot_reintentar_manual(
     `bridge.reintentar_manualmente_tras_revision` para el riesgo aceptado
     (posible envío duplicado a Copilot)."""
     bridge.reintentar_manualmente_tras_revision(settings, batch_id, codigo_ingresado, user["username"])
+    return success_response(pipeline.get_estado(settings, batch_id))
+
+
+@router.post(
+    "/batches/{batch_id}/items/{codigo_ingresado}/copilot/corregir",
+    dependencies=[Depends(rate_limit("togroup-copilot-corregir", limit=20, window_seconds=60))],
+)
+def copilot_corregir(
+    batch_id: str, codigo_ingresado: str, body: TogroupCorreccionRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Recuperación manual de un item ERROR por respuesta mal formada --
+    reabre la MISMA conversación de Copilot con un mensaje escrito a mano,
+    a diferencia de reintentar-manual (que arranca una conversación nueva).
+    Ver el docstring de `bridge.enviar_correccion_manual`."""
+    bridge.enviar_correccion_manual(settings, batch_id, codigo_ingresado, body.mensaje, user["username"])
     return success_response(pipeline.get_estado(settings, batch_id))
 
 

@@ -258,15 +258,26 @@ expirar.
   (la alta multiple en un solo lote ya se resolvio, ver T1-T8 mas arriba).
 - Motion system: `button-loading` solo conectado a los botones de mayor
   riesgo (login, CommitPanel), no a todos los botones de envio.
-- Bridge de Copilot: un item que cae en `ERROR_REQUIERE_REVISION` por
-  resultado incierto (timeout tras hacer clic en Enviar, ver seccion 3)
-  no tiene forma manual de recuperarse desde la interfaz -- `encolar_items`
-  rechaza cualquier item que no este en `ESPERANDO_COPILOT`. Falta una
-  accion explicita (nunca automatica) que lo regrese a `ESPERANDO_COPILOT`,
-  mas notificacion inmediata en el momento del fallo (hoy `avisar_si_lote_
-  listo` solo avisa cuando TODO el lote termina).
-- Fichas TOGroup: la pagina (`TogroupPipelinePage.tsx`, `mx-auto
-  max-w-6xl`) no usa el ancho completo de la pantalla en monitores anchos.
+- Bridge de Copilot: recuperacion manual de items varados -- RESUELTA en dos
+  tandas (la primera no habia quedado documentada acá). `84defc8`
+  (2026-09-16): `reintentar_manualmente_tras_revision`/boton "Reintentar
+  manualmente", solo para `ERROR_REQUIERE_REVISION` (resultado incierto tras
+  hacer clic en Enviar) -- limpia los 4 rastros de envio y arranca una
+  conversacion NUEVA, riesgo de duplicado aceptado explicitamente. Falta
+  todavia la notificacion inmediata en el momento del fallo (hoy
+  `avisar_si_lote_listo` solo avisa cuando TODO el lote termina). Sesion
+  2026-09-18: `enviar_correccion_manual`/boton "Enviar correccion" (
+  `CorreccionForm.tsx`), para el otro caso -- item en `ERROR` porque Copilot
+  SI respondio pero sin las seis etiquetas (`ResultadoInvalido`). A
+  diferencia del anterior, reabre la MISMA conversacion (`copilot_chat_url`,
+  que `_aplicar_respuesta` dejo de borrar en este caso especifico) con un
+  mensaje escrito a mano, sin perder la discusion ya tenida; reusa el mismo
+  mecanismo de reanudacion que responder una auditoria
+  (`LISTA_PARA_REANUDAR` + fila en `togroup_item_audits`).
+- Fichas TOGroup: la seccion de resultados (`TogroupResultadosLista` + su
+  barra de acciones) ya usa el ancho completo desde `84defc8`
+  (2026-09-16) -- el `max-w-6xl` de `TogroupPipelinePage.tsx` sigue aplicado
+  solo al header/formulario/configuracion, a proposito.
 
 ## 5. Referencias
 

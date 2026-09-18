@@ -195,6 +195,18 @@ export function copilotReintentarManual(batchId: string, codigoIngresado: string
   )
 }
 
+/** Recuperación manual de un item ERROR por respuesta mal formada
+ * (2026-09-18): reabre la MISMA conversación de Copilot con un mensaje
+ * escrito a mano -- a diferencia de reintentar-manual, acá la respuesta
+ * anterior sí llegó, solo estaba mal formada, así que no hace falta perder
+ * la conversación. */
+export function copilotEnviarCorreccion(batchId: string, codigoIngresado: string, mensaje: string) {
+  return apiRequest<TogroupBatchEstado>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/copilot/corregir`,
+    { method: 'POST', body: { mensaje } },
+  )
+}
+
 export function copilotResponderAuditoria(batchId: string, modelo: string, respuesta: string) {
   return apiRequest<TogroupBatchEstado>(`${BASE}/batches/${encodeURIComponent(batchId)}/audit-answer`, {
     method: 'POST',

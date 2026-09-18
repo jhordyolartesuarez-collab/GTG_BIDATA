@@ -1070,9 +1070,13 @@ def _aplicar_respuesta(
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
             _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
-            # ERROR es terminal igual que LISTO -- nunca se reanuda (solo
-            # LISTA_PARA_REANUDAR lo hace) -- así que el chat también se borra acá.
-            eliminar_chat_al_terminar = True
+            # 2026-09-18: a diferencia de LISTO, ERROR por respuesta mal
+            # formada SÍ puede reabrirse -- `enviar_correccion_manual` reusa
+            # esta MISMA `copilot_chat_url` para pedirle a Copilot que
+            # reformatee. Si se borrara acá no habría nada que reabrir. El
+            # chat recién se borra cuando la corrección termine (nueva LISTO
+            # o nuevo ERROR, mismo camino de arriba/abajo).
+            eliminar_chat_al_terminar = False
 
     if eliminar_chat_al_terminar:
         _eliminar_chat_best_effort(worker_id, chat_url)
@@ -1166,6 +1170,84 @@ def enviar_respuesta_auditoria(
             # justo antes de enviar.
             history_db.update_togroup_batch_item(
                 conn, batch_id, codigo_ingresado, estado="LISTA_PARA_REANUDAR",
+                copilot_error=None, copilot_queue_enabled=1, copilot_queued_at=ahora, actualizado_at=ahora,
+            )
+
+
+def enviar_correccion_manual(
+    settings: Settings, batch_id: str, codigo_ingresado: str, mensaje: str, usuario: str,
+) -> None:
+    """Recuperación MANUAL de un item en ERROR por respuesta mal formada
+    (`_aplicar_respuesta`, rama `ResultadoInvalido`) -- exige un clic
+    explícito y un mensaje escrito a mano, nunca se dispara sola (misma
+    regla dura que el resto del coordinador, sección 1 del encargo).
+
+    A diferencia de `reintentar_manualmente_tras_revision` (que arranca una
+    conversación NUEVA porque nunca se sabe si el mensaje original llegó),
+    acá la conversación SÍ está confirmada -- Copilot ya contestó algo, solo
+    que mal formado -- así que se reabre la MISMA (`copilot_chat_url`, que
+    `_aplicar_respuesta` deja de borrar justamente para esto) en vez de
+    perder la discusión ya tenida.
+
+    Reusa el mecanismo de reanudación existente (`LISTA_PARA_REANUDAR` +
+    fila en `togroup_item_audits`, mismo camino que
+    `enviar_respuesta_auditoria`) en vez de duplicar la lógica de
+    Selenium/coordinador: la 'pregunta' que se registra es el motivo por el
+    que el item cayó en ERROR, no una pregunta real de Copilot, pero deja el
+    intento igual de trazable. También fija `pregunta_auditoria` con ese
+    mismo motivo -- si `_conducir_reanudacion_auditoria` no logra reabrir el
+    chat, su rescate ya existente deja el item en ESPERANDO_AUDITORIA con
+    una pregunta coherente (no vacía) en vez de un estado inconsistente."""
+    if settings.COPILOT_CHROME_PROFILE_DIR is None:
+        raise TogroupCopilotNoConfiguradoError(
+            "COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."
+        )
+    mensaje = mensaje.strip()
+    if not mensaje:
+        raise TogroupCopilotItemEstadoInvalidoError("El mensaje de corrección no puede estar vacío.")
+
+    # Mismo criterio que `enviar_respuesta_auditoria`: si ESTE proceso ya
+    # tiene el worker 0 ocupado, alcanza con `_claim_lock` para escribir
+    # SQLite; si no, un candado ocupado es un proceso externo de verdad.
+    if not _estado(0).en_curso:
+        candado = copilot_process_lock.intentar_adquirir_manual(
+            _ruta_candado_copilot(settings, 0), proposito="correccion_manual",
+            timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
+        )
+        if candado is None:
+            raise TogroupCopilotOcupadoError(
+                "El candado interproceso de Copilot está en uso por otro proceso (por ejemplo, un "
+                "diagnóstico manual) -- no se guarda la corrección."
+            )
+        candado.liberar()  # solo confirma que no hay un proceso externo -- no hace falta sostenerlo para escribir SQLite
+
+    with _claim_lock:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            if history_db.get_togroup_batch(conn, batch_id) is None:
+                raise TogroupBatchNotFoundError(f"No existe el lote '{batch_id}'.")
+            item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+            if item is None:
+                raise TogroupBatchNotFoundError(f"No existe el item '{codigo_ingresado}' en el lote '{batch_id}'.")
+            if item["estado"] != "ERROR":
+                raise TogroupCopilotItemEstadoInvalidoError(
+                    f"El item '{codigo_ingresado}' no está en ERROR (estado actual: {item['estado']}) "
+                    "-- no hay nada que corregir."
+                )
+            if not item["copilot_chat_url"]:
+                raise TogroupCopilotItemEstadoInvalidoError(
+                    f"El item '{codigo_ingresado}' no tiene una conversación de Copilot asociada."
+                )
+            motivo_anterior = item["copilot_error"] or "(sin motivo registrado)"
+            motivo_para_auditoria = f"[CORRECCIÓN MANUAL de {usuario}] Respuesta inválida: {motivo_anterior}"
+            ahora = _now()
+            audit_id = history_db.insert_togroup_item_audit(
+                conn, batch_id=batch_id, codigo_ingresado=codigo_ingresado,
+                modelo=item["modelo_resuelto"] or "", pregunta=motivo_para_auditoria, preguntado_en=ahora,
+            )
+            history_db.responder_togroup_item_audit(conn, audit_id, respuesta=mensaje, respondido_en=ahora)
+            history_db.update_togroup_batch_item(
+                conn, batch_id, codigo_ingresado, estado="LISTA_PARA_REANUDAR",
+                pregunta_auditoria=motivo_para_auditoria,
                 copilot_error=None, copilot_queue_enabled=1, copilot_queued_at=ahora, actualizado_at=ahora,
             )
 

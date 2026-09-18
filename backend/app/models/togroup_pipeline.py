@@ -227,6 +227,12 @@ class AuditAnswerRequest(BaseModel):
     respuesta: str = Field(min_length=1)
 
 
+class TogroupCorreccionRequest(BaseModel):
+    #: Fase 2026-09-18: mensaje SIEMPRE escrito a mano por el admin -- nunca
+    #: un texto fijo generado por el sistema (decisión explícita de Jhordy).
+    mensaje: str = Field(min_length=1, max_length=4000)
+
+
 class CopilotStatusResponse(BaseModel):
     configurado: bool
     navegador_abierto: bool

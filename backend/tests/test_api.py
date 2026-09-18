@@ -321,6 +321,15 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # (arrancan un envío real a Copilot) -- por eso son POST, no GET.
         "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/copilot/start",
         "/api/admin/togroup-pipeline/batches/{batch_id}/audit-answer",
+        # Recuperación manual de un item varado (fase 2026-09-16/18). Ninguna
+        # se dispara sola -- exigen un clic explícito. `reintentar-manual`
+        # arranca una conversación NUEVA (no se sabe si el mensaje original
+        # llegó); `corregir` reabre la MISMA conversación con un mensaje
+        # escrito a mano (la respuesta anterior de Copilot sí llegó, solo
+        # estaba mal formada). Ninguna es idempotente: cada una dispara un
+        # envío real a Copilot en un hilo de fondo.
+        "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/copilot/reintentar-manual",
+        "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/copilot/corregir",
         # Perfil dedicado de Chrome para Copilot: abrir/cerrar el WebDriver es
         # un efecto de servidor real (lanza o mata un proceso Chrome), nunca
         # una consulta idempotente -- por eso son POST y no GET.
