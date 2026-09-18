@@ -115,7 +115,6 @@ export function TechnicalSheetPreview({
   // para el porqué del fitToWidth inicial (la columna de la imagen queda
   // fuera de pantalla al 100% en un celular en portrait).
   const esMobil = usePantallaAngosta(640)
-  useInitialMobileFit(esMobil, viewportSize.width, fitToWidth)
 
   // Ventana ancha y baja (celular en landscape, o una ventana de escritorio
   // poco alta): apilar toolbar + documento + avisos en 3 franjas deja al
@@ -127,6 +126,12 @@ export function TechnicalSheetPreview({
   // la barra apilada arriba del documento (esa sí necesita ser compacta).
   const apaisadoBajo = useVentanaApaisadaBaja()
   const toolbarCompacto = !apaisadoBajo && esMobil
+
+  // El ajuste inicial también corre en landscape apaisado bajo: ese caso NO
+  // es "esMobil" (ancho >=640px), pero la columna del documento igual queda
+  // más angosta que los ~794px de la hoja al 100% -- sin esto abre recortada
+  // y con scroll horizontal (reportado sobre esta misma sesión de pruebas).
+  useInitialMobileFit(esMobil || apaisadoBajo, viewportSize.width, fitToWidth)
 
   const { ref: sheetRef, size: sheetSize } = useElementSize<HTMLDivElement>()
   const overflowsA4 = sheetSize.height > SHEET_HEIGHT_PX + 1

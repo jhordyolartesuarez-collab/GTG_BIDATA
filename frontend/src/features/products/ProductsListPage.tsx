@@ -178,7 +178,7 @@ export function ProductsListPage() {
 
       <div className="flex flex-col gap-2 card-surface sm:flex-row sm:flex-wrap sm:items-end">
         <form
-          className="flex flex-1 gap-2"
+          className="flex min-w-48 flex-1 gap-2"
           onSubmit={(e) => {
             e.preventDefault()
             updateParam('q', q || undefined)
