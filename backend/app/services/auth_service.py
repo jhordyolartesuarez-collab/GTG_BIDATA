@@ -87,7 +87,7 @@ def set_password(conn: sqlite3.Connection, username: str, new_password: str) -> 
 
 
 def get_user(conn: sqlite3.Connection, username: str) -> Optional[sqlite3.Row]:
-    return conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+    return conn.execute("SELECT * FROM users WHERE username = ? COLLATE NOCASE", (username,)).fetchone()
 
 
 def set_active(conn: sqlite3.Connection, username: str, active: bool) -> None:
@@ -126,7 +126,8 @@ def check_lockout(conn: sqlite3.Connection, username: str, *, max_attempts: int,
     la ventana."""
     since = (datetime.now() - timedelta(minutes=lockout_minutes)).isoformat()
     rows = conn.execute(
-        "SELECT success, timestamp FROM login_attempts WHERE username = ? AND timestamp >= ? ORDER BY id DESC",
+        "SELECT success, timestamp FROM login_attempts WHERE username = ? COLLATE NOCASE AND timestamp >= ? "
+        "ORDER BY id DESC",
         (username, since),
     ).fetchall()
     consecutive_fails = 0
@@ -233,6 +234,11 @@ def login(settings: Settings, *, username: str, password: str, ip: Optional[str]
                 and bool(user["active"])
                 and verify_password(password, user["password_hash"], user["password_salt"])
             )
+            if user is not None:
+                # usa la casing canonica de la tabla (no lo tecleado) para que
+                # sessions/login_attempts queden consistentes con el JOIN
+                # case-sensitive de get_session_user
+                username = user["username"]
             record_attempt(conn, username=username, success=ok, ip=ip)
             if not ok:
                 outcome_error = AuthenticationError("Usuario o contraseña incorrectos.")

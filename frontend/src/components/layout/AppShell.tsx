@@ -21,10 +21,15 @@ function useWriteModeBanner() {
     queryKey: ['status', 'technical'],
     queryFn: ({ signal }) => statusApi.technicalStatus(signal),
   })
-  if (query.data?.commit_habilitado) {
-    return { text: 'PRODUCCIÓN — ESCRITURA REAL HABILITADA', tone: 'danger' as const }
+  // Bug real encontrado en la prueba de navegador 2026-09-18: `query.data`
+  // es `undefined` mientras carga o si falla, y `undefined?.commit_habilitado`
+  // es falsy -- eso hacía caer siempre en "MODO DE PRUEBA" durante ese
+  // instante, exactamente lo que este comentario dice que nunca debe pasar.
+  // Solo se afirma "modo de prueba" con una respuesta confirmada en false.
+  if (query.isSuccess && query.data.commit_habilitado === false) {
+    return { text: 'MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO', tone: 'warning' as const }
   }
-  return { text: 'MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO', tone: 'warning' as const }
+  return { text: 'PRODUCCIÓN — ESCRITURA REAL HABILITADA', tone: 'danger' as const }
 }
 
 function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {

@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { NotAuthenticatedError } from '../api/client'
+import { ForbiddenError, NotAuthenticatedError } from '../api/client'
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -7,8 +7,11 @@ export const queryClient = new QueryClient({
       staleTime: 30_000,
       retry: (failureCount, error) => {
         // Un 401 no se reintenta -- el listener de abajo (providers.tsx) ya
-        // redirige a /login; reintentar solo repetiría el mismo 401.
-        if (error instanceof NotAuthenticatedError) return false
+        // redirige a /login; reintentar solo repetiría el mismo 401. Un 403
+        // tampoco -- es un permiso que no cambia entre reintentos (hallazgo
+        // de la prueba de navegador 2026-09-18: /dispositivos tardaba 5-8s
+        // en mostrar "no tienes permiso" porque reintentaba el 403 dos veces).
+        if (error instanceof NotAuthenticatedError || error instanceof ForbiddenError) return false
         return failureCount < 2
       },
     },

@@ -86,6 +86,20 @@ describe('AppShell -- drawer móvil', () => {
     expect(avisos.length).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO')).not.toBeInTheDocument()
   })
+
+  it('mientras se confirma el estado del servidor, muestra el aviso de escritura real (no "modo de prueba") -- regresión encontrada en la prueba de navegador 2026-09-18', async () => {
+    let resolver: (value: TechnicalStatus) => void = () => {}
+    vi.mocked(statusApi.technicalStatus).mockReturnValue(
+      new Promise((resolve) => {
+        resolver = resolve
+      }),
+    )
+    renderShell()
+    // Antes de que la consulta resuelva, nunca debe afirmar "modo de prueba".
+    expect(await screen.findAllByText('PRODUCCIÓN — ESCRITURA REAL HABILITADA')).not.toHaveLength(0)
+    expect(screen.queryByText('MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO')).not.toBeInTheDocument()
+    resolver({ commit_habilitado: false } as TechnicalStatus)
+  })
 })
 
 describe('AppShell -- menú agrupado (T8: plan de conexión de pantallas)', () => {

@@ -85,6 +85,16 @@ def test_login_correcto_crea_sesion(settings):
     assert len(result.token) > 20
 
 
+def test_login_es_insensible_a_mayusculas_en_el_usuario(settings):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        auth_service.create_user(conn, username="JOLARTE", password="ClaveSegura123")
+    result = auth_service.login(settings, username="jolarte", password="ClaveSegura123", ip="127.0.0.1")
+    assert result.username == "JOLARTE"  # normaliza a la casing guardada, no a lo tecleado
+    with history_db.session(settings.META_DB_PATH) as conn:
+        session_row = conn.execute("SELECT username FROM sessions").fetchone()
+    assert session_row["username"] == "JOLARTE"  # el JOIN de get_session_user es case-sensitive
+
+
 def test_login_incorrecto_registra_intento_fallido(settings):
     with history_db.session(settings.META_DB_PATH) as conn:
         auth_service.create_user(conn, username="admin", password="ClaveSegura123")
