@@ -401,6 +401,33 @@ describe('TogroupPipelinePage', () => {
       expect(api.copilotResponderAuditoria).toHaveBeenCalledWith('abc', 'TAC0501', '220V')
     })
 
+    it('ESPERANDO_AUDITORIA con conversación asociada también ofrece "chat nuevo" (chat perdido/cerrado, reportado 2026-09-18)', async () => {
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      const itemAuditoria: TogroupBatchItem = {
+        ...ITEM_BASE, estado: 'ESPERANDO_AUDITORIA', estado_copilot: 'Auditoría pendiente',
+        pregunta_auditoria: '¿110V o 220V?', copilot_chat_url: 'https://copilot.microsoft.com/chats/abc',
+        copilot_error: 'No se pudo reabrir la conversación de Copilot esperada -- no se envió nada.',
+      }
+      vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemAuditoria] })
+      vi.mocked(api.copilotReintentarManual).mockResolvedValue({
+        ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
+        items: [{ ...itemAuditoria, estado: 'ESPERANDO_COPILOT', estado_copilot: 'Esperando', copilot_chat_url: null }],
+      })
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      // El motivo real (chat no recuperable) queda visible, no solo la
+      // pregunta repetida -- antes de este fix quedaba oculto.
+      expect(await screen.findByText(/No se pudo reabrir la conversación/)).toBeInTheDocument()
+      await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente (chat nuevo)' }))
+
+      expect(api.copilotReintentarManual).toHaveBeenCalledWith('abc', 'TAC0501')
+    })
+
     it('muestra el error resumido de un item ERROR_REQUIERE_REVISION, sin "Enviar a Copilot" pero con reintento manual', async () => {
       vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
       const itemError: TogroupBatchItem = {
@@ -419,7 +446,7 @@ describe('TogroupPipelinePage', () => {
       // "Enviar a Copilot" (el envío normal) nunca reaparece para un item ya
       // enviado -- la única vía de vuelta es el reintento manual explícito.
       expect(screen.queryByRole('button', { name: 'Enviar a Copilot' })).not.toBeInTheDocument()
-      expect(await screen.findByRole('button', { name: 'Reintentar manualmente' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Reintentar manualmente (chat nuevo)' })).toBeInTheDocument()
     })
 
     it('reintento manual: pide confirmación explícita y, si se cancela, no llama a la API', async () => {
@@ -435,7 +462,7 @@ describe('TogroupPipelinePage', () => {
       const user = userEvent.setup()
       await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
-      await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente' }))
+      await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente (chat nuevo)' }))
 
       expect(confirmSpy).toHaveBeenCalled()
       expect(api.copilotReintentarManual).not.toHaveBeenCalled()
@@ -458,7 +485,7 @@ describe('TogroupPipelinePage', () => {
       const user = userEvent.setup()
       await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
-      await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente' }))
+      await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente (chat nuevo)' }))
 
       expect(api.copilotReintentarManual).toHaveBeenCalledWith('abc', 'TAC0501')
     })

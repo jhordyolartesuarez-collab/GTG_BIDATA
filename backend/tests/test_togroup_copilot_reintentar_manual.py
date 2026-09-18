@@ -99,3 +99,76 @@ def test_reintentar_item_inexistente_lanza(tmp_path):
 
     with pytest.raises(TogroupBatchNotFoundError):
         bridge.reintentar_manualmente_tras_revision(settings, "b1", "NO_EXISTE", "JOLARTE")
+
+
+# ---------------------------------------------------------------------------
+# Chat de Copilot perdido a mitad de una auditoría (reportado 2026-09-18):
+# `_conducir_reanudacion_auditoria` no logra reabrir la conversación (el
+# usuario la cerró/borró) y deja el item en ESPERANDO_AUDITORIA sobre esa
+# MISMA conversación muerta -- cada respuesta que el usuario escribe repite
+# el mismo error para siempre. Esta función es la salida manual: abandona esa
+# conversación y vuelve a ESPERANDO_COPILOT para un envío nuevo desde cero.
+# ---------------------------------------------------------------------------
+
+def _llevar_a_esperando_auditoria_con_chat_muerto(settings, batch_id: str, codigo: str, modelo: str) -> None:
+    _preparar_item_esperando_copilot(settings, batch_id, codigo, modelo)
+    ahora = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo,
+            estado="ESPERANDO_AUDITORIA",
+            pregunta_auditoria="¿110V o 220V?",
+            copilot_error="No se pudo reabrir la conversación de Copilot esperada -- no se envió nada.",
+            copilot_intentos=1, copilot_execution_token="tok-123",
+            copilot_chat_url="https://copilot.microsoft.com/chats/abc123",
+            respuesta_cruda_copilot="algo de Copilot",
+            actualizado_at=ahora,
+        )
+
+
+def test_reintentar_acepta_esperando_auditoria_y_limpia_pregunta_tambien(tmp_path):
+    settings = _settings(tmp_path)
+    _llevar_a_esperando_auditoria_con_chat_muerto(settings, "b1", "TAC0501", "TAC0501")
+
+    bridge.reintentar_manualmente_tras_revision(settings, "b1", "TAC0501", "JOLARTE")
+
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "ESPERANDO_COPILOT"
+    assert item["copilot_chat_url"] is None
+    assert item["pregunta_auditoria"] is None  # si no, "Auditoría pendiente" seguiría en "Sí"
+
+
+def test_reintentar_desde_esperando_auditoria_libera_la_reserva_del_worker(tmp_path):
+    """Sin liberar `reservado_para`, ese worker rechazaría cualquier otro
+    envío para siempre, creyéndose todavía dueño de una auditoría que ya
+    fue abandonada (ver `_liberar_reserva_en_cualquier_worker`)."""
+    settings = _settings(tmp_path)
+    _llevar_a_esperando_auditoria_con_chat_muerto(settings, "b1", "TAC0501", "TAC0501")
+    bridge._estado(0).reservado_para = ("b1", "TAC0501")
+
+    bridge.reintentar_manualmente_tras_revision(settings, "b1", "TAC0501", "JOLARTE")
+
+    assert bridge._estado(0).reservado_para is None
+
+
+def test_reintentar_acepta_error_con_chat_asociado(tmp_path):
+    """Mismo escape para un item en ERROR (respuesta mal formada) cuando
+    `enviar_correccion_manual` reabrir la MISMA conversación tampoco sirve
+    porque el chat ya no es recuperable."""
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    ahora = datetime.now().isoformat()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(
+            conn, "b1", "TAC0501",
+            estado="ERROR",
+            copilot_error="Texto extra antes de la primera etiqueta reconocida.",
+            copilot_intentos=1, copilot_execution_token="tok-123",
+            copilot_chat_url="https://copilot.microsoft.com/chats/abc123",
+            respuesta_cruda_copilot="algo de Copilot",
+            actualizado_at=ahora,
+        )
+
+    bridge.reintentar_manualmente_tras_revision(settings, "b1", "TAC0501", "JOLARTE")
+
+    assert _item(settings, "b1", "TAC0501")["estado"] == "ESPERANDO_COPILOT"

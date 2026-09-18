@@ -53,11 +53,24 @@ function calcularFila(
   const puedePreparar =
     it.estado === 'ESPERANDO_COPILOT' && versionAutorizada != null && !versionOk &&
     it.copilot_intentos === 0 && !it.copilot_envio_registrado
-  const tieneError = it.estado === 'ERROR' || it.estado === 'ERROR_REQUIERE_REVISION'
+  //: ESPERANDO_AUDITORIA con copilot_error: `_conducir_reanudacion_auditoria`
+  //: no pudo reabrir el chat (p. ej. el usuario lo cerró/borró a mitad de la
+  //: auditoría) y dejó el item ahí para reintentar sobre esa MISMA
+  //: conversación muerta -- sin esto el motivo real quedaba oculto y solo se
+  //: veía la pregunta repetirse (reportado 2026-09-18).
+  const tieneError =
+    it.estado === 'ERROR' || it.estado === 'ERROR_REQUIERE_REVISION' ||
+    (it.estado === 'ESPERANDO_AUDITORIA' && Boolean(it.copilot_error))
   const puedeReprocesar = it.estado === 'ERROR' && Boolean(it.respuesta_cruda_copilot)
-  //: Recuperación manual (2026-09-16): solo desde ERROR_REQUIERE_REVISION --
-  //: nunca automática, exige este clic explícito (ver copilotReintentarManual).
-  const puedeReintentar = it.estado === 'ERROR_REQUIERE_REVISION'
+  //: Recuperación manual (2026-09-16): ERROR_REQUIERE_REVISION siempre, o
+  //: ESPERANDO_AUDITORIA/ERROR con conversación asociada -- el chat de
+  //: Copilot puede quedar inservible (cerrado/borrado por el usuario) y
+  //: entonces ni responder la auditoría ni corregir avanzan nunca (mismo
+  //: error repetido en bucle, reportado 2026-09-18). Nunca automática, exige
+  //: este clic explícito (ver copilotReintentarManual).
+  const puedeReintentar =
+    it.estado === 'ERROR_REQUIERE_REVISION' ||
+    ((it.estado === 'ESPERANDO_AUDITORIA' || it.estado === 'ERROR') && Boolean(it.copilot_chat_url))
   //: Corrección manual (2026-09-18): solo desde ERROR con conversación
   //: confirmada -- a diferencia de puedeReintentar, acá SÍ hubo respuesta
   //: real de Copilot, solo mal formada (ver CorreccionForm).
@@ -233,22 +246,24 @@ export function TogroupResultadosLista(props: Props) {
           type="button"
           className={`mt-1 block rounded-md border border-[var(--color-danger)] px-2 py-1 text-xs text-[var(--color-danger)] disabled:opacity-50 ${f.reintentandoEsteItem ? 'button-loading' : ''}`}
           disabled={reintentarManual.isPending}
-          title="Limpia el rastro de este envío y lo vuelve a habilitar para Copilot desde cero."
+          title="Abandona la conversación actual de Copilot (por ejemplo si se cerró o se borró a mitad de una auditoría) y habilita un envío nuevo desde cero, en un chat nuevo, con el mismo prompt original."
           onClick={() => {
             if (
               window.confirm(
-                `¿Reintentar "${f.it.codigo_ingresado}" manualmente? Si el mensaje original SÍ llegó a ` +
-                  'Copilot, esto puede generar un envío duplicado en una conversación nueva. Nunca se hace solo.',
+                `¿Reintentar "${f.it.codigo_ingresado}" manualmente? Esto ABANDONA la conversación actual de ` +
+                  'Copilot (si había una auditoría pendiente, se pierde) y la reemplaza por una nueva con el ' +
+                  'mismo prompt original. Si el mensaje anterior SÍ había llegado a Copilot, puede generar un ' +
+                  'envío duplicado. Nunca se hace solo.',
               )
             ) {
               onReintentarManual(f.it.codigo_ingresado)
             }
           }}
         >
-          {f.reintentandoEsteItem ? 'Reintentando…' : 'Reintentar manualmente'}
+          {f.reintentandoEsteItem ? 'Reintentando…' : 'Reintentar manualmente (chat nuevo)'}
         </button>
       )}
-      {!f.tieneError && <em className="text-xs text-[var(--color-text-muted)]">—</em>}
+      {!f.tieneError && !f.puedeReintentar && <em className="text-xs text-[var(--color-text-muted)]">—</em>}
     </>
   )
 

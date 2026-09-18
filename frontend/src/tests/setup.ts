@@ -18,6 +18,19 @@ if (typeof Element.prototype.scrollIntoView === 'undefined') {
   Element.prototype.scrollIntoView = function scrollIntoView() {}
 }
 
+// jsdom no implementa EventSource -- TogroupPipelinePage lo usa para el push
+// SSE del lote. Sin este stub, el efecto que lo abre lanza sin capturar
+// (ReferenceError) y tira abajo cualquier prueba que monte esa página,
+// incluidas las que no tienen nada que ver con el stream.
+if (typeof globalThis.EventSource === 'undefined') {
+  class EventSourceStub {
+    onmessage: ((ev: MessageEvent) => void) | null = null
+    onerror: ((ev: Event) => void) | null = null
+    close() {}
+  }
+  globalThis.EventSource = EventSourceStub as unknown as typeof EventSource
+}
+
 // jsdom no calcula layout real (offsetWidth/clientWidth siempre 0) -- AG
 // Grid usa esas medidas para decidir la virtualización HORIZONTAL de
 // columnas, y con 0px solo "ve" la primera. Se fija un ancho amplio para que

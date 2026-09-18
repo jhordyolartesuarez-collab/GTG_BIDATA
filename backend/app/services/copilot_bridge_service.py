@@ -267,6 +267,19 @@ def _liberar_reserva_si_es_este_item(worker_id: int, batch_id: str, codigo_ingre
         st.reservado_para = None
 
 
+def _liberar_reserva_en_cualquier_worker(batch_id: str, codigo_ingresado: str) -> None:
+    """Igual que `_liberar_reserva_si_es_este_item`, pero sin asumir qué
+    worker la sostiene. La usa `reintentar_manualmente_tras_revision` al
+    abandonar una auditoría en curso: el llamador (un clic manual desde la
+    interfaz) no tiene el worker_id que originó esa reserva, y sin liberarla
+    ese worker quedaría creyéndose reservado para un item que ya volvió a
+    ESPERANDO_COPILOT -- rechazando cualquier otro envío indefinidamente."""
+    with _workers_lock:
+        for st in _workers.values():
+            if st.reservado_para == (batch_id, codigo_ingresado):
+                st.reservado_para = None
+
+
 def _eliminar_chat_best_effort(worker_id: int, chat_url: Optional[str]) -> None:
     """Fase 2026-09-15: borra de la lista de Copilot el chat de un item que
     ya llegó a un estado terminal de verdad (LISTO/ERROR_REQUIERE_REVISION --
@@ -526,18 +539,32 @@ def encolar_items(
     return resultados
 
 
+_ESTADOS_RECUPERABLES_MANUALMENTE = ("ERROR_REQUIERE_REVISION", "ESPERANDO_AUDITORIA", "ERROR")
+
+
 def reintentar_manualmente_tras_revision(
     settings: Settings, batch_id: str, codigo_ingresado: str, usuario: str,
 ) -> None:
-    """Recuperación MANUAL de un item en ERROR_REQUIERE_REVISION -- exige un
-    clic explícito del usuario, nunca se dispara sola (misma regla dura que
-    el resto del coordinador, sección 1 del encargo). `verificar_apto_para_
-    envio` (arriba) rechaza de forma absoluta cualquier item con rastro de
-    un envío anterior y ese chequeo "nunca caduca" -- así que solo mover el
-    `estado` de vuelta a ESPERANDO_COPILOT no alcanza, el item volvería a
-    rebotar la próxima vez que se intente encolar. Esta función limpia esos
-    4 rastros (`copilot_intentos`, `copilot_execution_token`,
-    `copilot_chat_url`, `respuesta_cruda_copilot`) para ESE item puntual.
+    """Recuperación MANUAL de un item en ERROR_REQUIERE_REVISION, o de una
+    auditoría/corrección varada porque la conversación de Copilot ya no es
+    recuperable (reportado 2026-09-18: el usuario cierra o borra el chat de
+    Copilot a mitad de una auditoría, y `_conducir_reanudacion_auditoria`
+    vuelve a dejar el item en ESPERANDO_AUDITORIA sobre esa MISMA
+    conversación muerta -- sin esta salida, cada respuesta que el usuario
+    escribe repite el mismo error para siempre, ver AuditoriaForm/
+    CorreccionForm). Exige un clic explícito del usuario, nunca se dispara
+    sola (misma regla dura que el resto del coordinador, sección 1 del
+    encargo). `verificar_apto_para_envio` (arriba) rechaza de forma absoluta
+    cualquier item con rastro de un envío anterior y ese chequeo "nunca
+    caduca" -- así que solo mover el `estado` de vuelta a ESPERANDO_COPILOT
+    no alcanza, el item volvería a rebotar la próxima vez que se intente
+    encolar. Esta función limpia esos 4 rastros (`copilot_intentos`,
+    `copilot_execution_token`, `copilot_chat_url`, `respuesta_cruda_copilot`)
+    para ESE item puntual, además de `pregunta_auditoria` (si no, "Auditoría
+    pendiente" seguiría marcando "Sí" para un item que ya volvió a
+    ESPERANDO_COPILOT) y cualquier reserva de worker que lo tuviera
+    apartado. El coordinador reenvía el MISMO `prompt_preparado` original en
+    una conversación NUEVA -- nunca reconstruye ni edita el prompt acá.
 
     Decisión EXPLÍCITA de Jhordy (2026-09-16): acepta el riesgo real de que
     el mensaje original SÍ haya llegado a Copilot y este reintento genere un
@@ -550,19 +577,21 @@ def reintentar_manualmente_tras_revision(
         item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
         if item is None:
             raise TogroupBatchNotFoundError(f"No existe el item '{codigo_ingresado}' en el lote '{batch_id}'.")
-        if item["estado"] != "ERROR_REQUIERE_REVISION":
+        if item["estado"] not in _ESTADOS_RECUPERABLES_MANUALMENTE:
             raise TogroupCopilotItemEstadoInvalidoError(
-                f"El item '{codigo_ingresado}' no está en ERROR_REQUIERE_REVISION "
-                f"(estado actual: {item['estado']}) -- no hay nada que reintentar."
+                f"El item '{codigo_ingresado}' no está en un estado recuperable "
+                f"({', '.join(_ESTADOS_RECUPERABLES_MANUALMENTE)}; estado actual: {item['estado']}) -- "
+                "no hay nada que reintentar."
             )
         motivo_anterior = item["copilot_error"] or "(sin motivo registrado)"
         history_db.update_togroup_batch_item(
             conn, batch_id, codigo_ingresado, estado="ESPERANDO_COPILOT",
             copilot_intentos=0, copilot_execution_token=None, copilot_chat_url=None,
-            respuesta_cruda_copilot=None,
+            respuesta_cruda_copilot=None, pregunta_auditoria=None,
             copilot_error=f"Reenviado a mano por {usuario} ({_now()}) tras: {motivo_anterior}",
             actualizado_at=_now(),
         )
+    _liberar_reserva_en_cualquier_worker(batch_id, codigo_ingresado)
 
 
 def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str, worker_id: int = 0) -> None:

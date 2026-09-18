@@ -377,10 +377,11 @@ def copilot_reintentar_manual(
     batch_id: str, codigo_ingresado: str,
     user=Depends(require_admin), settings: Settings = Depends(get_settings),
 ):
-    """Recuperación manual de un item ERROR_REQUIERE_REVISION -- exige este
-    clic explícito, nunca se dispara sola. Ver el docstring de
-    `bridge.reintentar_manualmente_tras_revision` para el riesgo aceptado
-    (posible envío duplicado a Copilot)."""
+    """Recuperación manual de un item ERROR_REQUIERE_REVISION, o de una
+    auditoría/corrección varada por un chat de Copilot ya no recuperable --
+    exige este clic explícito, nunca se dispara sola. Ver el docstring de
+    `bridge.reintentar_manualmente_tras_revision` para los estados
+    aceptados y el riesgo aceptado (posible envío duplicado a Copilot)."""
     bridge.reintentar_manualmente_tras_revision(settings, batch_id, codigo_ingresado, user["username"])
     return success_response(pipeline.get_estado(settings, batch_id))
 
