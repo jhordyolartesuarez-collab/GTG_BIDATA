@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
@@ -9,12 +9,13 @@ import { ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente } from '../../components/common/StatusBadge'
 import { useAuth } from '../auth/AuthContext'
 import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
+import { DryRunPanel } from '../../components/audit/DryRunPanel'
 import { ProductResultActions } from '../../components/export/ProductResultActions'
 import type { ProductFilters } from '../../utils/productFilters'
 import {
   agregarASeleccion,
   alternarSeleccion,
-  clearForNewSearch,
+  discardLocalChanges,
   limpiarSeleccion,
   setScrollPosition,
   setSearchResults,
@@ -213,57 +214,123 @@ function IndividualSearch() {
   )
 }
 
+/** Bandeja de borradores sin auditar (sección "Borradores acumulados de
+ * ficha", 2026-09-18): productos editados desde la ficha individual o desde
+ * Fichas TOGroup ("Enviar a grilla") que todavía no se mandaron a auditoría.
+ * A propósito NO depende de `workspace.resultados` -- antes esta lista
+ * desaparecía en cuanto se hacía una búsqueda nueva (o si no había ninguna
+ * búsqueda activa), aunque los borradores siguieran ahí. Ahora se acumulan
+ * durante el día entero, de cualquier búsqueda, hasta que el usuario elige
+ * auditarlos o descartarlos a mano. */
 function AccumulatedChangesPanel() {
   const workspace = useSearchWorkspace()
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const modelos = Object.keys(workspace.cambiosLocales)
+  // No todo-o-nada (sección "flexible a las opciones que tenemos",
+  // 2026-09-18): se guardan los EXCLUIDOS, no los seleccionados, para que un
+  // borrador nuevo que aparezca mientras el panel está abierto entre ya
+  // marcado por defecto, sin tener que sincronizar la lista a mano.
+  const [excluidos, setExcluidos] = useState<Set<string>>(new Set())
+  const seleccionados = modelos.filter((m) => !excluidos.has(m))
   const auditMutation = useMutation({
     mutationFn: () =>
       auditApi.previewEdit({
-        filas: modelos.map((m) => workspace.cambiosLocales[m]),
+        filas: seleccionados.map((m) => workspace.cambiosLocales[m]),
         usuario: user?.username ?? 'desconocido',
       }),
   })
 
-  if (workspace.resultados.length === 0) return null
+  if (modelos.length === 0) return null
 
-  const revisados = workspace.revisados.length
-  const modificados = modelos.length
-  const totalEncontrados = workspace.resultados.filter((r) => r.producto).length
+  function formatHora(iso: string | undefined): string {
+    if (!iso) return '—'
+    return new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  }
+
+  function toggle(m: string) {
+    setExcluidos((prev) => {
+      const next = new Set(prev)
+      if (next.has(m)) next.delete(m)
+      else next.add(m)
+      return next
+    })
+  }
+
+  function descartar(m: string) {
+    discardLocalChanges(m)
+    setExcluidos((prev) => {
+      if (!prev.has(m)) return prev
+      const next = new Set(prev)
+      next.delete(m)
+      return next
+    })
+  }
+
+  function handleCommitted() {
+    for (const m of seleccionados) discardLocalChanges(m)
+    void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    void queryClient.invalidateQueries({ queryKey: ['products'] })
+    auditMutation.reset()
+  }
 
   return (
-    <div className="card-surface">
-      <h2 className="font-semibold">Cambios acumulados de esta búsqueda</h2>
-      <div className="mt-2 flex flex-wrap gap-3 text-sm">
-        <span>
-          Productos encontrados: <strong>{totalEncontrados}</strong>
-        </span>
-        <span className="text-[var(--color-warning)]">
-          Modificados sin auditar: <strong>{modificados}</strong>
-        </span>
-        <span className="text-[var(--color-success)]">
-          Marcados como revisados: <strong>{revisados}</strong>
-        </span>
-        <span className="text-[var(--color-text-muted)]">
-          Sin cambios: <strong>{totalEncontrados - modificados}</strong>
-        </span>
+    <div className="card-surface space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold">Pendientes de auditar ({modelos.length})</h2>
+        <label className="flex items-center gap-2 text-sm text-[var(--color-text-muted)]">
+          <input
+            type="checkbox"
+            checked={excluidos.size === 0}
+            onChange={(e) => setExcluidos(e.target.checked ? new Set() : new Set(modelos))}
+          />
+          {seleccionados.length} de {modelos.length} seleccionados
+        </label>
       </div>
-      {modificados > 0 && (
+      <p className="text-sm text-[var(--color-text-muted)]">
+        Borradores guardados sin enviar todavía a producción, de cualquier búsqueda o pantalla. Elegí
+        cuáles auditar ahora; el resto sigue esperando.
+      </p>
+      <ul className="divide-y divide-[var(--color-border)] text-sm">
+        {modelos.map((m) => (
+          <li key={m} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={!excluidos.has(m)} onChange={() => toggle(m)} />
+              <strong>{m}</strong>{' '}
+              <span className="text-[var(--color-text-muted)]">
+                {formatHora(workspace.cambiosLocalesInfo[m]?.hora)} ·{' '}
+                {workspace.cambiosLocalesInfo[m]?.origen ?? 'Ficha individual'}
+              </span>
+            </label>
+            <button type="button" onClick={() => descartar(m)} className="text-[var(--color-danger)] underline">
+              Descartar
+            </button>
+          </li>
+        ))}
+      </ul>
+      {!auditMutation.data && (
         <button
           type="button"
-          disabled={auditMutation.isPending}
+          disabled={auditMutation.isPending || seleccionados.length === 0}
           onClick={() => auditMutation.mutate()}
-          className="mt-3 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          className="rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
         >
-          {auditMutation.isPending ? 'Auditando…' : `Auditar los ${modificados} cambio(s) acumulados`}
+          {auditMutation.isPending ? 'Auditando…' : `Auditar los ${seleccionados.length} cambio(s) seleccionados`}
         </button>
       )}
-      {auditMutation.isError && (
-        <div className="mt-3">
-          <ErrorBanner error={auditMutation.error} />
-        </div>
+      {auditMutation.isError && <ErrorBanner error={auditMutation.error} />}
+      {auditMutation.data && (
+        <>
+          <AuditPreviewPanel preview={auditMutation.data.data} />
+          <DryRunPanel
+            previewId={auditMutation.data.previewId}
+            puedeGuardarse={auditMutation.data.data.resumen.puede_guardarse}
+            productos={auditMutation.data.data.resumen.total_recibidos}
+            celdas={auditMutation.data.data.resumen.celdas_modificadas}
+            onCommitted={handleCommitted}
+          />
+        </>
       )}
-      {auditMutation.data && <AuditPreviewPanel preview={auditMutation.data.data} />}
     </div>
   )
 }
@@ -337,10 +404,7 @@ function BulkSearch() {
           <button
             type="button"
             disabled={!texto.trim() || mutation.isPending}
-            onClick={() => {
-              if (!clearForNewSearch()) return // cambios locales sin auditar: el usuario canceló
-              mutation.mutate({ texto, tipo })
-            }}
+            onClick={() => mutation.mutate({ texto, tipo })}
             className="rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
           >
             {mutation.isPending ? 'Filtrando…' : 'Filtrar'}

@@ -10,8 +10,16 @@
 // Se espeja en sessionStorage (nunca localStorage) para sobrevivir una
 // recarga accidental de la pestaña -- nunca guarda contraseñas, cookies ni
 // previews consumibles; solo Modelos/SKU/campos de edición ya visibles para
-// el usuario autenticado. Se limpia al cerrar sesión (AuthContext.logout) y
-// al iniciar una búsqueda nueva (con confirmación si hay cambios sin auditar).
+// el usuario autenticado. Se limpia al cerrar sesión (AuthContext.logout).
+//
+// `cambiosLocales` (sección "Borradores acumulados de ficha", 2026-09-18)
+// sobrevive a una búsqueda nueva a propósito -- antes `clearForNewSearch()`
+// los descartaba con una confirmación nativa, lo que rompía el caso real de
+// editar el producto A a las 10 y buscar algo distinto para el B a las 12:
+// se perdía el borrador de A. Ahora una búsqueda nueva solo reemplaza
+// `resultados`/`textoOriginal`/`seleccion`; los borradores quedan visibles en
+// el panel de "Cambios acumulados" de SearchPage hasta que se auditan o se
+// descartan a mano.
 import { useSyncExternalStore } from 'react'
 import type { BulkSearchItemResult, BulkSearchResponse, TipoBusqueda } from '../../types/api'
 
@@ -39,6 +47,9 @@ export interface SearchWorkspaceState {
   scrollY: number
   /** Modelo -> snapshot completo del formulario editado, aún sin auditar. */
   cambiosLocales: Record<string, Record<string, string>>
+  /** Modelo -> metadata de cuándo y desde dónde se guardó el borrador (nunca
+   * afecta qué se audita, solo lo que se muestra en la lista de pendientes). */
+  cambiosLocalesInfo: Record<string, { hora: string; origen: string }>
   /** Modelos marcados manualmente como revisados por el usuario. */
   revisados: string[]
   /** Modelos SELECCIONADOS (casillas), para acciones sobre un subconjunto.
@@ -61,6 +72,7 @@ function emptyState(): SearchWorkspaceState {
     indiceSeleccionado: null,
     scrollY: 0,
     cambiosLocales: {},
+    cambiosLocalesInfo: {},
     revisados: [],
     seleccion: [],
     generadoEn: '',
@@ -138,24 +150,6 @@ export function setSearchResults(texto: string, tipo: TipoBusqueda, respuesta: B
   })
 }
 
-export function hasPendingChanges(): boolean {
-  return Object.keys(state.cambiosLocales).length > 0
-}
-
-/** Antes de empezar una búsqueda nueva: si hay cambios locales sin auditar de
- * la búsqueda anterior, confirma con el usuario (confirm nativo -- no hace
- * falta un modal propio para esto). Devuelve false si el usuario cancela. */
-export function clearForNewSearch(): boolean {
-  if (hasPendingChanges()) {
-    const ok = window.confirm(
-      'Tienes cambios sin auditar de productos de una búsqueda anterior. Empezar una búsqueda nueva los descarta. ¿Continuar?',
-    )
-    if (!ok) return false
-  }
-  commit(emptyState())
-  return true
-}
-
 export function clearSearchWorkspace(): void {
   state = emptyState()
   try {
@@ -174,15 +168,27 @@ export function setSelectedIndex(indice: number | null): void {
   commit({ indiceSeleccionado: indice })
 }
 
-export function saveLocalChanges(modelo: string, effectiveForm: Record<string, string>): void {
-  commit({ cambiosLocales: { ...state.cambiosLocales, [modelo]: effectiveForm } })
+export function saveLocalChanges(
+  modelo: string,
+  effectiveForm: Record<string, string>,
+  origen: string = 'Ficha individual',
+): void {
+  commit({
+    cambiosLocales: { ...state.cambiosLocales, [modelo]: effectiveForm },
+    cambiosLocalesInfo: {
+      ...state.cambiosLocalesInfo,
+      [modelo]: { hora: new Date().toISOString(), origen },
+    },
+  })
 }
 
 export function discardLocalChanges(modelo: string): void {
   if (!(modelo in state.cambiosLocales)) return
   const next = { ...state.cambiosLocales }
   delete next[modelo]
-  commit({ cambiosLocales: next })
+  const nextInfo = { ...state.cambiosLocalesInfo }
+  delete nextInfo[modelo]
+  commit({ cambiosLocales: next, cambiosLocalesInfo: nextInfo })
 }
 
 export function markRevisado(modelo: string): void {

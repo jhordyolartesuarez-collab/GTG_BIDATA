@@ -234,6 +234,25 @@ describe('ProductEditPage — después de guardar (T4)', () => {
     expect(screen.queryByText('Guardado ✓')).not.toBeInTheDocument()
     expect(screen.getByText('1 cambio(s) sin guardar')).toBeInTheDocument()
   })
+
+  it('"Guardar borrador" no audita ni guarda de verdad: solo queda en cambiosLocales', async () => {
+    const original = producto('241208', '10006', 'DESCRIPCION ORIGINAL')
+    vi.mocked(productsApi.buscarPorModelo).mockImplementation(buscarPorModeloMock({ '241208': [original] }))
+
+    const user = userEvent.setup()
+    renderPage('/productos/editar?modelo=241208')
+    const descripcion = await screen.findByLabelText('Descripción')
+    await user.clear(descripcion)
+    await user.type(descripcion, 'DESCRIPCION EN BORRADOR')
+
+    await user.click(screen.getByRole('button', { name: 'Guardar borrador' }))
+
+    expect(await screen.findByText('Borrador guardado ✓')).toBeInTheDocument()
+    expect(auditApi.previewEdit).not.toHaveBeenCalled()
+    expect(saveApi.commit).not.toHaveBeenCalled()
+    expect(getSearchWorkspace().cambiosLocales['241208']?.descripcion).toBe('DESCRIPCION EN BORRADOR')
+    expect(getSearchWorkspace().cambiosLocalesInfo['241208']?.origen).toBe('Ficha individual')
+  })
 })
 
 describe('ProductEditPage — enlace al historial (T9)', () => {

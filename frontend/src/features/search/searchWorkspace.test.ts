@@ -2,11 +2,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   agregarASeleccion,
   alternarSeleccion,
-  clearForNewSearch,
   clearSearchWorkspace,
   discardLocalChanges,
   getSearchWorkspace,
-  hasPendingChanges,
   markRevisado,
   saveLocalChanges,
   setScrollPosition,
@@ -88,13 +86,15 @@ describe('searchWorkspace', () => {
     expect(parsed.resultados).toHaveLength(2)
   })
 
-  it('cambiosLocales: guardar, detectar pendientes y descartar', () => {
-    expect(hasPendingChanges()).toBe(false)
-    saveLocalChanges('MODELO-1', { modelo: 'MODELO-1', descripcion: 'nueva' })
-    expect(hasPendingChanges()).toBe(true)
+  it('cambiosLocales: guardar registra hora/origen y descartar limpia ambos', () => {
+    expect(Object.keys(getSearchWorkspace().cambiosLocales)).toHaveLength(0)
+    saveLocalChanges('MODELO-1', { modelo: 'MODELO-1', descripcion: 'nueva' }, 'Ficha individual')
     expect(getSearchWorkspace().cambiosLocales['MODELO-1'].descripcion).toBe('nueva')
+    expect(getSearchWorkspace().cambiosLocalesInfo['MODELO-1'].origen).toBe('Ficha individual')
+    expect(getSearchWorkspace().cambiosLocalesInfo['MODELO-1'].hora).toBeTruthy()
     discardLocalChanges('MODELO-1')
-    expect(hasPendingChanges()).toBe(false)
+    expect(getSearchWorkspace().cambiosLocales['MODELO-1']).toBeUndefined()
+    expect(getSearchWorkspace().cambiosLocalesInfo['MODELO-1']).toBeUndefined()
   })
 
   it('markRevisado agrega el Modelo una sola vez', () => {
@@ -103,31 +103,11 @@ describe('searchWorkspace', () => {
     expect(getSearchWorkspace().revisados).toEqual(['MODELO-1'])
   })
 
-  it('clearForNewSearch limpia directo si no hay cambios pendientes', () => {
-    setSearchResults('24928', 'sku', makeResponse())
-    const ok = clearForNewSearch()
-    expect(ok).toBe(true)
-    expect(getSearchWorkspace().resultados).toHaveLength(0)
-  })
-
-  it('clearForNewSearch pide confirmación si hay cambios pendientes; cancelar conserva el workspace', () => {
+  it('una búsqueda nueva NO descarta los cambios locales de la búsqueda anterior', () => {
     setSearchResults('24928', 'sku', makeResponse())
     saveLocalChanges('MODELO-1', { modelo: 'MODELO-1' })
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
-    const ok = clearForNewSearch()
-    expect(ok).toBe(false)
-    expect(getSearchWorkspace().resultados).toHaveLength(2)
-    expect(hasPendingChanges()).toBe(true)
-  })
-
-  it('clearForNewSearch confirmado limpia todo, incluidos los cambios locales', () => {
-    setSearchResults('24928', 'sku', makeResponse())
-    saveLocalChanges('MODELO-1', { modelo: 'MODELO-1' })
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
-    const ok = clearForNewSearch()
-    expect(ok).toBe(true)
-    expect(getSearchWorkspace().resultados).toHaveLength(0)
-    expect(hasPendingChanges()).toBe(false)
+    setSearchResults('otra cosa', 'sku', makeResponse())
+    expect(getSearchWorkspace().cambiosLocales['MODELO-1']).toBeDefined()
   })
 
   it('clearSearchWorkspace (logout) borra memoria y sessionStorage sin preguntar', () => {
@@ -217,7 +197,7 @@ describe('searchWorkspace — conjunto de trabajo y selección', () => {
     agregarASeleccion(['M-1'])
     limpiarSeleccion()
     expect(getSearchWorkspace().seleccion).toEqual([])
-    expect(hasPendingChanges()).toBe(true)
+    expect(getSearchWorkspace().cambiosLocales['M-1']).toBeDefined()
   })
 
   it('la selección sobrevive a una recarga (sessionStorage)', () => {

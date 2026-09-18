@@ -9,7 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SearchPage } from './SearchPage'
 import * as productsApi from '../../api/products'
-import { clearSearchWorkspace } from '../search/searchWorkspace'
+import { clearSearchWorkspace, saveLocalChanges } from '../search/searchWorkspace'
 import type { BulkSearchResponse, PagedProductList, Product, ProductListItem, ZKIdentidadResultado } from '../../types/api'
 
 vi.mock('../../api/products')
@@ -478,5 +478,50 @@ describe('SearchPage — ALTA DESDE ZK, búsqueda masiva', () => {
 
     expect(screen.getByText('2 marcado(s) · se conservan al abrir un producto y volver')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Exportar seleccionados (2)' })).toBeEnabled()
+  })
+})
+
+// "Borradores acumulados de ficha" (2026-09-18): la bandeja de pendientes ya
+// no depende de tener una búsqueda activa -- antes desaparecía sin resultados
+// en pantalla, aunque hubiera cambios locales sin auditar de otra búsqueda.
+describe('SearchPage — pendientes de auditar, sin búsqueda activa', () => {
+  afterEach(() => {
+    clearSearchWorkspace()
+    vi.clearAllMocks()
+  })
+
+  it('el panel de pendientes aparece aunque no haya ninguna búsqueda activa en pantalla', async () => {
+    saveLocalChanges('241208', { modelo: '241208', descripcion: 'nueva' }, 'Fichas TOGroup')
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: 'Pendientes de auditar (1)' })).toBeInTheDocument()
+    expect(screen.getByText('241208')).toBeInTheDocument()
+    expect(screen.getByText(/Fichas TOGroup/)).toBeInTheDocument()
+  })
+
+  it('sin cambios locales, el panel no se muestra', () => {
+    renderPage()
+    expect(screen.queryByText(/Pendientes de auditar/)).not.toBeInTheDocument()
+  })
+
+  it('no es todo o nada: destildar uno lo saca de la auditoría sin descartarlo; "Descartar" sí lo saca de la lista', async () => {
+    saveLocalChanges('241208', { modelo: '241208' })
+    saveLocalChanges('SEGUNDO', { modelo: 'SEGUNDO' })
+    const user = userEvent.setup()
+    renderPage()
+
+    await screen.findByRole('heading', { name: 'Pendientes de auditar (2)' })
+    expect(screen.getByRole('button', { name: 'Auditar los 2 cambio(s) seleccionados' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('checkbox', { name: /241208/ }))
+    expect(screen.getByRole('button', { name: 'Auditar los 1 cambio(s) seleccionados' })).toBeInTheDocument()
+    expect(screen.getByText('1 de 2 seleccionados')).toBeInTheDocument()
+
+    const fila241208 = screen.getByText('241208').closest('li')!
+    await user.click(within(fila241208).getByRole('button', { name: 'Descartar' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Pendientes de auditar (1)' })).toBeInTheDocument())
+    expect(screen.queryByText('241208')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Auditar los 1 cambio(s) seleccionados' })).toBeInTheDocument()
   })
 })

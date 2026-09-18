@@ -161,6 +161,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
   const producto = query.data?.producto ?? null
   const workspace = useSearchWorkspace()
   const [guardado, setGuardado] = useState(false)
+  const [borradorGuardado, setBorradorGuardado] = useState(false)
 
   const initialForm = useMemo(() => buildInitialForm(producto), [producto])
   // Semilla perezosa: los cambios acumulados de este Modelo en el workspace
@@ -239,6 +240,15 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     void queryClient.invalidateQueries({ queryKey: ['products'] })
     setGuardado(true)
+  }
+
+  // Explícito (antes esto solo pasaba implícitamente al salir de la página
+  // sin guardar, sección "Borradores acumulados de ficha", 2026-09-18): no
+  // toca producción, solo dice explícitamente "no audito esto todavía". Queda
+  // visible en /buscar hasta que se audite o se descarte a mano.
+  function handleGuardarBorrador() {
+    saveLocalChanges(modelo, effectiveForm)
+    setBorradorGuardado(true)
   }
 
   function irA(destinoModelo: string, indice: number) {
@@ -572,7 +582,13 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
         </div>
       </Section>
 
-      <div className="sticky bottom-0 flex justify-end gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg)] py-3">
+      <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg)] py-3">
+        {borradorGuardado && cambios.length > 0 && (
+          <span className="text-sm text-[var(--color-info)]">Borrador guardado ✓</span>
+        )}
+        <button type="button" disabled={cambios.length === 0} onClick={handleGuardarBorrador} className="btn-secondary">
+          Guardar borrador
+        </button>
         <button
           type="button"
           disabled={previewMutation.isPending}

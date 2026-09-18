@@ -194,7 +194,7 @@ export function TogroupPipelinePage() {
         const item = porModelo.get(r.entrada_original)
         const encontrado = r.estado === 'ENCONTRADO_POR_MODELO' || r.estado === 'ENCONTRADO_POR_SKU'
         if (encontrado && r.producto && item) {
-          saveLocalChanges(String(r.producto.modelo), mapearTogroupItemAGrilla(item))
+          saveLocalChanges(String(r.producto.modelo), mapearTogroupItemAGrilla(item), 'Fichas TOGroup')
         } else {
           // No está en BD_PRODUCTOS todavía, pero si ZK lo resuelve sin
           // ambigüedad, precargamos igual bajo el Modelo de ZK (T6) -- es la
@@ -202,7 +202,7 @@ export function TogroupPipelinePage() {
           // que "Alta desde ZK" ya llega con lo de Copilot puesto. Sigue
           // yendo a `sinCargar`: falta el paso de creación, esto no lo salta.
           if (item && r.zk?.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA' && r.zk.datos?.modelo) {
-            saveLocalChanges(r.zk.datos.modelo, mapearTogroupItemAGrilla(item))
+            saveLocalChanges(r.zk.datos.modelo, mapearTogroupItemAGrilla(item), 'Fichas TOGroup')
           }
           sinCargar.push(r.entrada_original)
         }
