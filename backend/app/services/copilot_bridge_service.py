@@ -588,6 +588,14 @@ def reintentar_manualmente_tras_revision(
             conn, batch_id, codigo_ingresado, estado="ESPERANDO_COPILOT",
             copilot_intentos=0, copilot_execution_token=None, copilot_chat_url=None,
             respuesta_cruda_copilot=None, pregunta_auditoria=None,
+            # Incidente 2026-09-18: sin esto, un item que ya había pasado por
+            # enviar_respuesta_auditoria/enviar_correccion_manual (ambas dejan
+            # copilot_queue_enabled=1) volvía a ESPERANDO_COPILOT TODAVÍA
+            # encolado -- el coordinador lo agarraba solo en su próximo tick y
+            # lo reenviaba sin que nadie lo pidiera, exactamente lo que esta
+            # función existe para evitar ("nunca se dispara sola"). Ahora
+            # queda inerte hasta que alguien lo vuelva a encolar a mano.
+            copilot_queue_enabled=0, copilot_queued_at=None,
             copilot_error=f"Reenviado a mano por {usuario} ({_now()}) tras: {motivo_anterior}",
             actualizado_at=_now(),
         )

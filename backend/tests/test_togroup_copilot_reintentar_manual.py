@@ -122,6 +122,12 @@ def _llevar_a_esperando_auditoria_con_chat_muerto(settings, batch_id: str, codig
             copilot_intentos=1, copilot_execution_token="tok-123",
             copilot_chat_url="https://copilot.microsoft.com/chats/abc123",
             respuesta_cruda_copilot="algo de Copilot",
+            # Refleja el estado real: `enviar_respuesta_auditoria`/
+            # `enviar_correccion_manual` siempre dejan copilot_queue_enabled=1
+            # al reanudar -- si `reintentar_manualmente_tras_revision` no lo
+            # apaga, el coordinador agarra el item en su próximo tick y lo
+            # reenvía solo (reportado 2026-09-18: "sigue mandando/duplicando").
+            copilot_queue_enabled=1, copilot_queued_at=ahora,
             actualizado_at=ahora,
         )
 
@@ -136,6 +142,22 @@ def test_reintentar_acepta_esperando_auditoria_y_limpia_pregunta_tambien(tmp_pat
     assert item["estado"] == "ESPERANDO_COPILOT"
     assert item["copilot_chat_url"] is None
     assert item["pregunta_auditoria"] is None  # si no, "Auditoría pendiente" seguiría en "Sí"
+
+
+def test_reintentar_apaga_la_cola_para_que_el_coordinador_no_lo_reenvie_solo(tmp_path):
+    """Reportado 2026-09-18: sin esto, un item que llegó por
+    enviar_respuesta_auditoria/enviar_correccion_manual (ambas dejan
+    copilot_queue_enabled=1) vuelve a ESPERANDO_COPILOT todavía encolado, y
+    el coordinador lo reenvía en su próximo tick sin que nadie lo pida --
+    justo lo que esta función existe para evitar."""
+    settings = _settings(tmp_path)
+    _llevar_a_esperando_auditoria_con_chat_muerto(settings, "b1", "TAC0501", "TAC0501")
+
+    bridge.reintentar_manualmente_tras_revision(settings, "b1", "TAC0501", "JOLARTE")
+
+    item = _item(settings, "b1", "TAC0501")
+    assert item["copilot_queue_enabled"] == 0
+    assert item["copilot_queued_at"] is None
 
 
 def test_reintentar_desde_esperando_auditoria_libera_la_reserva_del_worker(tmp_path):
