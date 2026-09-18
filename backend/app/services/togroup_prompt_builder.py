@@ -10,10 +10,14 @@ permanente, no un experimento -- una dependencia en tiempo de ejecución sobre
 un archivo suelto en el Desktop del usuario (fuera de control de versiones,
 editable a mano) no debe decidir si el backend arranca o no.
 
-Sin diferencias deliberadas de comportamiento: se copiaron los cuerpos tal
-cual. `backend/tests/test_togroup_prompt_builder.py` prueba equivalencia
-byte a byte contra el archivo real de Desktop (import dinámico SOLO dentro
-del test, nunca en este módulo ni en el resto del backend).
+Los cuerpos se copiaron tal cual, con UNA diferencia deliberada (2026-09-18):
+`crear_prompt` valida contra el modelo/descripción ESCAPADOS (no los
+originales), porque el original de Desktop compara contra el texto sin
+escapar y por eso rechaza -- siempre, aunque el prompt esté bien armado --
+cualquier modelo/descripción con comillas o backslash. `backend/tests/
+test_togroup_prompt_builder.py` prueba equivalencia byte a byte contra el
+archivo real de Desktop salvo en esa validación (import dinámico SOLO
+dentro del test, nunca en este módulo ni en el resto del backend).
 """
 from __future__ import annotations
 
@@ -52,14 +56,18 @@ def crear_prompt(
     # Siempre parte de la plantilla original validada y crea una cadena nueva.
     resultado = str(plantilla)
     bloque_specs = "\n".join(str(x).strip() for x in especificaciones if str(x).strip())
-    resultado = resultado.replace('"modelo"', f'"{escapar_entre_comillas(modelo)}"')
-    resultado = resultado.replace('"descripcion"', f'"{escapar_entre_comillas(descripcion)}"')
+    modelo_escapado = escapar_entre_comillas(modelo)
+    descripcion_escapada = escapar_entre_comillas(descripcion)
+    resultado = resultado.replace('"modelo"', f'"{modelo_escapado}"')
+    resultado = resultado.replace('"descripcion"', f'"{descripcion_escapada}"')
     resultado = resultado.replace('"especificaciones"', bloque_specs)
 
-    # Validación cruzada para evitar prompts copiados de otro producto.
-    if clave(modelo) not in clave(resultado):
+    # Validación cruzada para evitar prompts copiados de otro producto. Se
+    # compara contra la versión ESCAPADA (la que realmente quedó insertada):
+    # un modelo/descripción con " o \ nunca aparece literal en `resultado`.
+    if clave(modelo_escapado) not in clave(resultado):
         raise ValueError(f"El modelo {modelo} no quedo escrito dentro del prompt")
-    if descripcion and clave(descripcion) not in clave(resultado):
+    if descripcion_escapada and clave(descripcion_escapada) not in clave(resultado):
         raise ValueError(f"La descripcion de {modelo} no quedo escrita dentro del prompt")
     if bloque_specs and clave(bloque_specs.splitlines()[0]) not in clave(resultado):
         raise ValueError(f"Las especificaciones de {modelo} no quedaron dentro del prompt")

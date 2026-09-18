@@ -46,19 +46,20 @@ def test_crear_prompt_equivalente_al_original(modelo, descripcion, specs):
     assert obtenido == esperado
 
 
-def test_crear_prompt_con_comillas_en_descripcion_falla_igual_en_ambos():
-    """Quirk heredado del script original, documentado aquí a propósito
-    (no se corrige en el port): `escapar_entre_comillas` inserta backslashes
-    en el texto escrito, así que la validación cruzada por substring contra
-    la descripción SIN escapar falla si esta trae comillas o backslashes.
-    Se prueba que AMBAS implementaciones fallan igual -- ninguna se
-    flexibiliza respecto a la otra."""
+def test_crear_prompt_con_comillas_en_descripcion_diferencia_deliberada():
+    """Único punto donde el port se aparta a propósito del original
+    (2026-09-18, incidente real con JDPL3606: `ALICATE CORTE DIAGONAL 6"
+    160MM`). El script real de Desktop valida la descripción escrita contra
+    la descripción SIN escapar, así que SIEMPRE falla si esta trae comillas
+    o backslashes -- aunque el prompt haya quedado bien armado. El port
+    valida contra la versión escapada (la que realmente se insertó) y por
+    eso, únicamente en este caso, no falla."""
     real = _cargar_modulo_real()
     descripcion = 'Descripcion con "comillas"'
     with pytest.raises(ValueError):
         real.crear_prompt(_PLANTILLA, "MOD1", descripcion, [])
-    with pytest.raises(ValueError):
-        builder.crear_prompt(_PLANTILLA, "MOD1", descripcion, [])
+    resultado = builder.crear_prompt(_PLANTILLA, "MOD1", descripcion, [])
+    assert 'Descripcion con \\"comillas\\"' in resultado
 
 
 def test_escapar_entre_comillas_equivalente():
