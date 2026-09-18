@@ -724,9 +724,9 @@ def _libro_sintetico(encabezados: list[str], filas: int) -> bytes:
     return buffer.getvalue()
 
 
-def test_501_productos_se_rechazan(export_client):
-    tc, _ = export_client
-    r = _importar(tc, _libro_sintetico(_encabezados(_exportar(tc)), 501))
+def test_pasar_el_limite_de_productos_se_rechaza(export_client):
+    tc, ajustes = export_client
+    r = _importar(tc, _libro_sintetico(_encabezados(_exportar(tc)), ajustes.MAX_BULK_SEARCH_ITEMS + 1))
     assert r.status_code == 400
     assert r.json()["errors"][0]["codigo"] == "DEMASIADOS_PRODUCTOS"
 

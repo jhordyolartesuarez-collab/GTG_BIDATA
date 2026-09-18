@@ -63,16 +63,16 @@ describe('ExportPanel', () => {
     )
   })
 
-  it('pasar de 500 bloquea y explica, en vez de exportar un recorte', () => {
-    pintar({ totalEncontrado: 900 })
+  it('pasar del límite bloquea y explica, en vez de exportar un recorte', () => {
+    pintar({ totalEncontrado: 10001 })
     expect(screen.getByRole('button', { name: /Exportar todos los encontrados/ })).toBeDisabled()
-    // El 900 aparece en el botón y en el aviso; se comprueba el del aviso.
+    // El 10001 aparece en el botón y en el aviso; se comprueba el del aviso.
     expect(screen.getByText(/No se exporta un subconjunto recortado/).closest('p'))
-      .toHaveTextContent('900')
+      .toHaveTextContent('10.001')
   })
 
-  it('una selección de más de 500 también se bloquea', () => {
-    pintar({ seleccionados: Array.from({ length: 501 }, (_, i) => `M-${i}`) })
+  it('una selección de más del límite también se bloquea', () => {
+    pintar({ seleccionados: Array.from({ length: 10001 }, (_, i) => `M-${i}`) })
     expect(screen.getByRole('button', { name: /Exportar seleccionados/ })).toBeDisabled()
   })
 

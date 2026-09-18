@@ -32,7 +32,7 @@ class ExportRequest(BaseModel):
     #: real y, si no está, en ZK_ORDENAMIENTO.xlsx (ALTA DESDE ZK) -- rechaza
     #: los que no aparezcan en ninguno de los dos. Nunca se aceptan filas
     #: completas del cliente.
-    identificadores: Optional[list[str]] = Field(default=None, max_length=5000)
+    identificadores: Optional[list[str]] = Field(default=None, max_length=20000)
     filtros: ExportFilters = Field(default_factory=ExportFilters)
     #: Etiqueta del conjunto de trabajo del navegador. Solo se registra para
     #: poder rastrear de dónde salió la exportación; no autoriza nada.

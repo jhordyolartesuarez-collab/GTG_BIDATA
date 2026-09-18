@@ -32,7 +32,6 @@ from app.services import import_service, tsv_parser_service, xlsx_import_guard
 from app.services.excel_reader import get_bd_productos_cache
 
 TAMANOS = [1, 10, 100, 500]
-LIMITE_RECHAZO = 501
 
 #: Techos por tamaño (segundos). Ver la nota de arriba: detectan catástrofes.
 TECHO_EXPORTACION = {1: 5.0, 10: 5.0, 100: 10.0, 500: 30.0}
@@ -136,10 +135,11 @@ def test_volumen_1_10_100_y_500_productos(export_client, settings):
     print("\n" + json.dumps(medidas, ensure_ascii=False, indent=2))
 
 
-def test_501_productos_se_rechazan_y_no_se_analiza_nada(export_client, settings):
-    """El límite es un RECHAZO, no un recorte: 501 filas no pueden colarse como
-    'las primeras 500'."""
+def test_pasar_el_limite_se_rechaza_y_no_se_analiza_nada(export_client, settings):
+    """El límite es un RECHAZO, no un recorte: una fila de más no puede
+    colarse como 'las primeras N'."""
     tc, export_settings = export_client
+    limite_rechazo = export_settings.MAX_BULK_SEARCH_ITEMS + 1
     modelos = _modelos(settings, 1)
     respuesta = tc.post(
         "/api/exports/products/xlsx", json={"selection_mode": "SELECCIONADOS", "identificadores": modelos}
@@ -154,7 +154,7 @@ def test_501_productos_se_rechazan_y_no_se_analiza_nada(export_client, settings)
     ws.title = "PRODUCTOS"
     for indice, header in enumerate(encabezados, start=1):
         ws.cell(1, indice).value = header
-    for numero in range(LIMITE_RECHAZO):
+    for numero in range(limite_rechazo):
         ws.cell(numero + 2, 1).value = f"VOLUMEN-{numero}"
         ws.cell(numero + 2, 2).value = f"SKU-VOLUMEN-{numero}"
     buffer = io.BytesIO()
@@ -164,4 +164,4 @@ def test_501_productos_se_rechazan_y_no_se_analiza_nada(export_client, settings)
     with pytest.raises(xlsx_import_guard.ImportRejected) as exc:
         import_service.analizar(export_settings, buffer.getvalue(), usuario="test-suite")
     assert exc.value.motivo == "DEMASIADOS_PRODUCTOS"
-    assert "500" in exc.value.mensaje
+    assert str(export_settings.MAX_BULK_SEARCH_ITEMS) in exc.value.mensaje

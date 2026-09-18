@@ -257,13 +257,24 @@ def test_sin_seleccion_no_se_exporta_nada(export_client):
 
 
 def test_superar_el_limite_se_rechaza_sin_truncar(export_client, total_productos):
-    """El catálogo entero son 7.622 productos y el límite es 500: tiene que ser
-    un rechazo explícito, nunca un archivo con las primeras 500."""
+    """El límite se sube por encima del catálogo real a propósito (para poder
+    exportarlo entero); esta prueba lo baja por debajo de `total_productos`
+    para seguir comprobando que superarlo es un rechazo explícito, nunca un
+    archivo con las primeras filas."""
+    from app.api.deps import get_settings
+
     tc, ajustes = export_client
-    assert total_productos > ajustes.MAX_BULK_SEARCH_ITEMS
-    r = _exportar(tc, filtros={})
+    from app.main import app as fastapi_app
+
+    ajustado = ajustes.model_copy(update={"MAX_BULK_SEARCH_ITEMS": total_productos - 1})
+    anterior = fastapi_app.dependency_overrides[get_settings]
+    fastapi_app.dependency_overrides[get_settings] = lambda: ajustado
+    try:
+        r = _exportar(tc, filtros={})
+    finally:
+        fastapi_app.dependency_overrides[get_settings] = anterior
     assert r.status_code == 400
-    assert str(ajustes.MAX_BULK_SEARCH_ITEMS) in r.text
+    assert str(ajustado.MAX_BULK_SEARCH_ITEMS) in r.text
     assert str(total_productos) in r.text
 
 

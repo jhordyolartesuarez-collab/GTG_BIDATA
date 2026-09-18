@@ -3,7 +3,7 @@ import * as exportsApi from '../../api/exports'
 import type { ProductFilters } from '../../utils/productFilters'
 import { ErrorBanner } from '../feedback/StateViews'
 
-const LIMITE = 500
+const LIMITE = 10000
 
 export interface ExportPanelProps {
   /** Modelos marcados. Vive en el workspace, así que sobrevive a abrir un

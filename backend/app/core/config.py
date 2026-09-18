@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     # pathlib.Path no requiere tratamiento especial para ninguna de las dos.
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     EXCEL_CACHE_TTL_SECONDS: int = 300
-    MAX_BULK_SEARCH_ITEMS: int = 500
+    MAX_BULK_SEARCH_ITEMS: int = 10000
 
     # --- Fase PWA / origen único (2026-08-05, ver docs/SINGLE_ORIGIN_ARCHITECTURE.md) ---
     # Carpeta del build de producción de Vite (`npm run build` -> frontend/dist).
