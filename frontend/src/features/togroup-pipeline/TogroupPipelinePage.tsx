@@ -504,7 +504,10 @@ export function TogroupPipelinePage() {
               <p className="text-[var(--color-warning)]">
                 {enviarAGrilla.data.sinCargar.length} de {enviarAGrilla.data.total} modelo(s) no se
                 pudieron precargar (todavía no existen en BD_PRODUCTOS). Dalos de alta desde ZK y volvé a
-                intentar, o entrá a la grilla igual con los que sí se precargaron.
+                intentar
+                {enviarAGrilla.data.sinCargar.length < enviarAGrilla.data.total &&
+                  ', o entrá a la grilla igual con los que sí se precargaron'}
+                .
               </p>
               <div className="flex flex-wrap gap-2">
                 <Link
@@ -513,13 +516,15 @@ export function TogroupPipelinePage() {
                 >
                   Dar de alta los {enviarAGrilla.data.sinCargar.length} faltantes (con lo de Copilot)
                 </Link>
-                <button
-                  type="button"
-                  className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs"
-                  onClick={() => navigate('/productos-grilla?origen=workspace')}
-                >
-                  Ir a la grilla con los que sí se precargaron
-                </button>
+                {enviarAGrilla.data.sinCargar.length < enviarAGrilla.data.total && (
+                  <button
+                    type="button"
+                    className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs"
+                    onClick={() => navigate('/productos-grilla?origen=workspace')}
+                  >
+                    Ir a la grilla con los que sí se precargaron
+                  </button>
+                )}
               </div>
             </div>
           )}

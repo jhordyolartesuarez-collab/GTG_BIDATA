@@ -565,6 +565,9 @@ describe('TogroupPipelinePage', () => {
       const link = await screen.findByRole('link', { name: 'Dar de alta los 1 faltantes (con lo de Copilot)' })
       expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=TAC0501')
       expect(getSearchWorkspace().cambiosLocales['TAC0501']).toBeUndefined()
+      // Nada se precargó (0 de 1): el botón a la grilla llevaría a una vista
+      // vacía, así que no se ofrece (reportado 2026-09-18, packing 81).
+      expect(screen.queryByRole('button', { name: 'Ir a la grilla con los que sí se precargaron' })).toBeNull()
     })
 
     // T6 del plan de conexión de pantallas: un no encontrado con ZK única
