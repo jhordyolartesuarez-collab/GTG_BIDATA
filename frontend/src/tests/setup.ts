@@ -1,4 +1,15 @@
 import '@testing-library/jest-dom/vitest'
+import { vi } from 'vitest'
+
+// Borradores en el servidor (2026-09-19): sin este mock, cada saveLocalChanges
+// de una prueba mandaba un POST real a lo que hubiera escuchando en el origen
+// de jsdom (llegaba al backend productivo en los logs). Ninguna prueba debe
+// tocar la red; la sincronizacion en si se prueba en searchWorkspace.test.ts.
+vi.mock('../api/drafts', () => ({
+  listarBorradores: vi.fn(() => Promise.resolve({ borradores: [], version: '' })),
+  guardarBorrador: vi.fn(() => Promise.resolve({ ok: true })),
+  descartarBorrador: vi.fn(() => Promise.resolve({ ok: true })),
+}))
 
 // AG Grid mide el contenedor con ResizeObserver -- jsdom no lo implementa.
 // Polyfill mínimo (sin librería nueva) solo para que la grilla pueda montarse

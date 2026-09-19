@@ -540,6 +540,7 @@ describe('TogroupPipelinePage', () => {
           descripcion: 'AMOLADORA ANGULAR', aplicacion: 'Corte de metales',
           recomendaciones: 'Usar EPP', observaciones: 'Ninguna',
           campo1: 'Voltaje', valor1: '220V', campo2: 'Potencia', valor2: '1100W',
+          carac2: 'Medida', valorpunto2: '42x28x22 cm', carac3: 'Peso', valorpunto3: '1,64 kg',
         })
       })
     })
@@ -611,6 +612,7 @@ describe('TogroupPipelinePage', () => {
           descripcion: 'AMOLADORA ANGULAR', aplicacion: 'Corte de metales',
           recomendaciones: 'Usar EPP', observaciones: 'Ninguna',
           campo1: 'Voltaje', valor1: '220V', campo2: 'Potencia', valor2: '1100W',
+          carac2: 'Medida', valorpunto2: '42x28x22 cm', carac3: 'Peso', valorpunto3: '1,64 kg',
         })
       })
       // La entrada tal como se buscó nunca fue clave -- solo el Modelo de ZK.

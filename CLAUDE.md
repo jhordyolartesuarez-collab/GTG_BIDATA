@@ -198,8 +198,26 @@ pendientes; un botón reemplaza los enlaces por modelo) y `81bb199` (Fase 3
 T8: menu agrupado, herramientas de administracion plegadas bajo
 "Avanzado", `ReconciliationBanner` sigue visible igual). Resuelve el
 pendiente "Alta desde ZK: alta multiple en un solo lote" de mas abajo.
-Quedan sin implementar los opcionales T9 (enlaces de una linea
-Historial<->producto) y T10 (aviso backend de lote TOGroup listo).
+Los opcionales T9 (enlaces de una linea Historial<->producto, `7c62661`) y
+T10 (aviso backend de lote TOGroup listo, `d835d7f`) tambien se
+implementaron.
+
+**Borradores de ficha en el servidor (2026-09-19): COMMITEADO Y DESPLEGADO
+(`ffe4d1b`).** Antes vivian solo en `sessionStorage` de cada pestana. Ahora
+`product_drafts(usuario, modelo, ...)` en la base auxiliar +
+`/api/drafts` (`routes/drafts.py`, `product_draft_service.py`); el store
+`searchWorkspace.ts` queda como cache y `useDraftsSync` (montado en
+`AppShell`) sondea cada 5 s: hidrata los borradores y, si cambia el fin del
+ultimo reemplazo productivo, invalida producto/lista/dashboard para que otro
+dispositivo vea un guardado real. Por usuario, no compartidos. Sin verificar
+todavia con dos dispositivos reales. Limites a proposito: sondeo en vez de
+SSE; el servidor no limpia borradores ajenos cuando otro usuario guarda el
+mismo modelo.
+
+**Subagentes de solo lectura** en `.claude/agents/` (versionados):
+`verificador` (typecheck/lint/tests, nunca `npm run build`), `revisor`
+(diff contra la seccion 1) y `auditor-hash` (hash real vs
+`operations.source_hash_after`).
 
 **Fase 2C -- candado interproceso de Copilot: COMMITEADA.**
 `backend/app/core/copilot_process_lock.py` implementa un candado real de
