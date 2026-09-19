@@ -1,0 +1,123 @@
+# Indice de docs/
+
+Mapa de esta carpeta, una linea por documento. Empezar por `CLAUDE.md` (raiz);
+aqui solo se busca el detalle de un area. Consultar el fragmento necesario, no
+el archivo completo.
+
+## Guardado, respaldo y estado productivo
+- [[SAFE_SAVE_PIPELINE]] -- guardado seguro (Etapa 5)
+- [[SMART_ERROR_HANDLING]] -- manejo de errores de guardado
+- [[FILE_LOCK_PRECHECK]] -- precheck de archivo abierto o bloqueado
+- [[ROUNDTRIP_XLSM]] -- ida y vuelta del XLSM
+- [[XML_WRITER_PROTOTYPE]] -- prototipo del escritor XML
+- [[ACTUALIZACION_FUENTES_PRODUCTIVAS]] -- actualizar los dos Excel hacia la carpeta productiva
+- [[MIGRACION_XLSM_SOLO_BD_PRODUCTOS]] -- migracion a una sola hoja
+- [[CONVIVENCIA_LEGACY_Y_GTG_BIDATA]] -- archivo legacy vs administrado
+- [[EXTERNAL_LINKS_REMOVAL]] -- eliminacion de vinculos externos
+- [[EXTERNAL_AUDIT_LOG]] -- historial externo auxiliar
+- [[PRIMER_DESPLIEGUE_PRODUCCION]] -- runbook del primer despliegue
+
+## Conciliacion (estado incierto)
+- [[ADMINISTRATIVE_RECONCILIATION]] -- diseno
+- [[RECONCILIATION_USER_GUIDE]] -- guia de usuario
+- [[RECONCILIATION_INCIDENT_RUNBOOK]] -- runbook de incidente
+
+## Columnas calculadas y calcChain
+- [[CALCCHAIN_SANITIZATION]] -- saneamiento de calcChain
+- [[CALCCHAIN_INCIDENT_20260824]] -- incidente
+- [[GLOBAL_CALCULATED_COLUMNS_MIGRATION]] -- migracion CJ/CK/CL
+- [[GLOBAL_CJ_CK_CL_AUDIT]] -- auditoria global
+- [[GLOBAL_CJ_CK_CL_MANUAL_VALIDATION]] -- validacion manual
+
+## ACTUALIZAR DATA
+- [[ACTUALIZAR_DATA]] -- descripcion general
+- [[UPDATE_DATA_ARCHITECTURE]] -- arquitectura
+- [[UPDATE_DATA_FIELD_MAPPING]] -- mapeo de campos
+- [[UPDATE_DATA_AUDIT]] -- auditoria y procedencia
+- [[ACTUALIZAR_DATA_AUDITORIA_FUENTES]] -- auditoria de fuentes (etapa 1)
+- [[UPDATE_DATA_DRYRUN]] -- dry-run aislado
+- [[UPDATE_DATA_BATCH_XML_WRITER]] -- escritor por lote
+- [[UPDATE_DATA_PERFORMANCE]] -- rendimiento
+- [[UPDATE_DATA_SECURITY]] -- seguridad
+- [[UPDATE_DATA_USER_GUIDE]] -- guia de usuario
+- [[UPDATE_DATA_REPORTE_FINAL]] -- reporte final fases 3 a 6
+- [[ADD_FROM_ZK]] -- alta de producto desde ZK
+- [[ZK_INTEGRIDAD]] -- CODIGO como clave unica en ZK
+
+## Importacion y exportacion
+- [[PRODUCT_XLSX_EXPORT]] -- exportacion XLSX
+- [[XLSX_EXPORT_SECURITY]] -- seguridad de la exportacion
+- [[PRODUCT_XLSX_IMPORT]] -- reimportacion, comparacion de tres vias
+- [[REPORTE_REIMPORTACION_XLSX_20260826]] -- reporte final
+- [[EXCEL_EXPORT_IMPORT_FUTURO]] -- fases futuras
+- [[GRID_EXPORT_ACTIONS]] -- acciones de exportacion en cada listado
+
+## Datos y reglas de negocio
+- [[DICCIONARIO_DATOS]] -- diccionario de datos
+- [[REGLAS_NEGOCIO]] -- reglas de negocio
+- [[AUDITORIA_EXCEL]] -- auditoria del Excel
+- [[MAPA_DEPENDENCIAS]] -- mapa de dependencias
+- [[PRODUCT_IMAGE_BACKGROUND_PROCESSING]] -- procesamiento de fondo de imagenes
+- [[PRODUCT_IMAGE_REPOSITORY_AUDIT]] -- auditoria de repositorios de imagenes
+
+## Copilot, TOGroup y notificaciones
+- [[COPILOT_BRIDGE_2B2]] -- bridge de Copilot
+- [[COPILOT_PROCESS_LOCK_2C]] -- candado interproceso
+- [[NOTIFICATIONS]] -- notificaciones in-app + push
+
+## Autenticacion y dispositivos
+- [[AUTHENTICATION]] -- autenticacion de administrador
+- [[ADMIN_MANAGEMENT]] -- gestion del administrador
+- [[DEVICE_AUTHORIZATION]] -- autorizacion de dispositivos
+
+## Frontend, grilla y ficha tecnica
+- [[FRONTEND_ARCHITECTURE]] -- arquitectura del frontend
+- [[RESPONSIVE_DESIGN]] -- diseno responsive
+- [[GTG_BIDATA_VISUAL_SYSTEM]] -- sistema visual
+- [[GTG_BIDATA_MOTION_SYSTEM]] -- sistema de movimiento
+- [[VISUAL_IDENTITY_PROPOSAL]] -- propuesta de identidad visual
+- [[SEARCH_EDIT_WORKSPACE]] -- workspace de busqueda y edicion
+- [[DASHBOARD_PENDING_FILTERS]] -- filtros de pendientes
+- [[DASHBOARD_REMOTE_OPTIMIZATION]] -- optimizacion del dashboard remoto
+- [[EXCEL_LIKE_EDITING_PLAN]] -- plan de edicion tipo Excel
+- [[EXCEL_GRID_ADVANCED_INTERACTIONS]] -- interacciones avanzadas de la grilla
+- [[EXCEL_GRID_USER_GUIDE]] -- guia de la grilla
+- [[AG_GRID_EDIT_DIAGNOSTIC]] -- diagnostico de edicion en AG Grid
+- [[TECHNICAL_SHEET_INLINE_EDITING]] -- edicion directa desde la ficha
+- [[TECHNICAL_SHEET_ERROR_REVIEW]] -- revision de errores Campo/Valor
+- [[TECHNICAL_SHEET_PREVIEW_IMPLEMENTATION_PLAN]] -- plan de la vista previa
+- [[TECHNICAL_SHEET_PREVIEW_USER_GUIDE]] -- guia de la vista previa
+- [[TECHNICAL_SHEET_TEMPLATE_SPEC]] -- especificacion de la plantilla
+- [[TECHNICAL_SHEET_VISUAL_AUDIT]] -- auditoria visual de la ficha
+- [[USER_GUIDE]] -- guia de usuario general
+
+## PWA y origen unico
+- [[PWA_IMPLEMENTATION]] -- implementacion
+- [[PWA_INSTALLATION_GUIDE]] -- instalacion
+- [[PWA_SECURITY_MODEL]] -- modelo de seguridad
+- [[PWA_AND_NATIVE_APP_OPTIONS]] -- PWA vs app seminativa
+- [[SINGLE_ORIGIN_ARCHITECTURE]] -- arquitectura de un solo origen
+
+## Acceso remoto (Tailscale Funnel)
+- [[TAILSCALE_FUNNEL_DEPLOYMENT]] -- publicacion
+- [[TAILSCALE_FUNNEL_OPERATIONS]] -- operacion
+- [[TAILSCALE_FUNNEL_SECURITY]] -- seguridad
+- [[REMOTE_INCIDENT_RESPONSE]] -- respuesta a incidentes
+- [[REMOTE_TEST_CHECKLIST]] -- checklist de prueba
+- [[REMOTE_ACCESS_AND_DEPLOYMENT_OPTIONS]] -- opciones evaluadas
+- [[FUTURE_CLOUDFLARE_PREREQUISITES]] -- requisitos de una publicacion futura
+- [[INFRASTRUCTURE_DECISION_RECORD]] -- decision de infraestructura
+
+## Ejecucion local y aceptacion
+- [[LOCAL_PRODUCTION_BUILD]] -- build y arranque de produccion local
+- [[LOCAL_RUN_GUIDE]] -- guia de ejecucion local
+- [[LOCAL_ACCEPTANCE_CHECKLIST]] -- checklist de aceptacion
+- [[REMOTE_UX_ACCEPTANCE_CHECKLIST]] -- aceptacion UX remota
+- [[ETAPA7_ACCEPTANCE_REPORT]] -- reporte de la Etapa 7
+- [[PLAN_PRUEBAS]] -- plan de pruebas (grande: leer por rangos)
+
+## Arquitectura e historial
+- [[ARQUITECTURA_PROPUESTA]] -- arquitectura propuesta
+- [[HISTORIAL_TECNICO_2026]] -- historial fase por fase (grande: leer por rangos)
+- [[INFORME_PARA_ORQUESTADOR]] -- informe completo del proyecto
+- [[INCIDENTE_POWER_QUERY_20260819]] -- incidente Power Query
