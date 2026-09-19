@@ -105,17 +105,19 @@ Detalle completo de cada pieza en docs/*.md referenciados en la seccion 5.
 
 ## 3. Estado productivo actual
 
-Verificado por hash real de archivo (no solo por documento) el 2026-09-07:
+Verificado por hash real de archivo (no solo por documento) el 2026-09-19:
 
-- XLSM productivo: `FB1BF48FC32775F1598A86801AEE3AA242D9F591D861D5CC4F591CF6BF279571`.
+- XLSM productivo: `5DFCAD7F7F3BF181689B6CC465B492A1358A4F488799F3976B2BD98D6DDAA5AC`.
   Coincide con `operations.source_hash_after` de la ultima operacion con
-  `replacement_performed=1` (`8bdb4096`, JOLARTE, EDIT, 2026-09-05T13:53:47,
-  estado COMPLETED). Cadena sin huecos desde el cierre de la fase de
-  notificaciones (2026-09-04): `30D9BC83...C47E5` -> `CFA0EACA...42A28` ->
-  `05FE5E24...BCA8E` -> `7C8EF3CD...5C353` -> `FB1BF48F...79571`. Sin cambio
-  externo no registrado en este tramo.
-- ZK productivo: `7AA957BE244A2A6FCCCED1C68FD244B78B9D4D0CEB3F592A4E4209B977313B98`,
-  sin cambios desde 2026-09-01.
+  `replacement_performed=1` (`4b0ca5cb`, JOLARTE, ADD, 2026-09-19T10:00:29,
+  estado COMPLETED). Ultimos eslabones sin huecos: `B9316001...E1941` ->
+  (`e22c25c5`, EDIT, 2026-09-18) `2C47D0F5...A8A34` -> (`ee8af66c`, ADD,
+  2026-09-18) `8AF6B5A0...7884D` -> (`4b0ca5cb`, ADD) `5DFCAD7F...AA5AC`.
+  El tramo desde `FB1BF48F...79571` (`8bdb4096`, 2026-09-05) hasta
+  `B9316001...` no se reconstruyo en esta verificacion.
+- ZK productivo: `3EF47CC39BD5EC5CBE0F8DF989C1155FDA62E644D721E832447B59C36B056E00`
+  (igual a `operations.zk_hash` de las ultimas tres operaciones). El valor
+  documentado antes (`7AA957BE...3B98`, 2026-09-01) ya no es el vigente.
 - Libro: una sola hoja (BD_PRODUCTOS), tabla A1:CL7623, 90 columnas, sin
   calcChain, sin externalLinks, 0 formulas en la hoja, VBA presente.
 - Verificar siempre contra `operations.source_hash_after`

@@ -79,7 +79,8 @@ build/
 credentials.json
 
 # Artefactos de herramientas locales (no son fuente del proyecto)
-.claude/
+.claude/*
+!.claude/agents/
 .playwright-mcp/
 frontend/playwright-report-remote/
 frontend/playwright-report/
