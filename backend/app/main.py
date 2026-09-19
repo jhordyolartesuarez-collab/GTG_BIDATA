@@ -16,7 +16,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin
 from app.api.routes import (
-    actualizar_data, audit, auth, dashboard, devices, exports, global_migration, health,
+    actualizar_data, audit, auth, dashboard, devices, drafts, exports, global_migration, health,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -238,6 +238,7 @@ app.include_router(status.router, dependencies=[Depends(require_admin)])
 # Notificaciones in-app + push real (fase 2026-09-04). `require_admin` llano
 # -- no es específico de administración de dispositivos.
 app.include_router(notifications.router, dependencies=[Depends(require_admin)])
+app.include_router(drafts.router, dependencies=[Depends(require_admin)])
 
 
 @app.get("/")

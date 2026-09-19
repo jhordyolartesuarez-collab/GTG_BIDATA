@@ -523,6 +523,18 @@ CREATE TABLE IF NOT EXISTS togroup_pipeline_dir_override (
     actualizado_por TEXT NOT NULL
 );
 
+-- Borradores de ficha (2026-09-19): antes vivian solo en sessionStorage de cada
+-- pestana, asi que no se veian en otro dispositivo ni sobrevivian a cerrar la
+-- pestana. Por usuario (no compartidos entre usuarios); nunca tocan el XLSM.
+CREATE TABLE IF NOT EXISTS product_drafts (
+    usuario TEXT NOT NULL,
+    modelo TEXT NOT NULL,
+    form_json TEXT NOT NULL,
+    origen TEXT NOT NULL,
+    hora TEXT NOT NULL,
+    PRIMARY KEY (usuario, modelo)
+);
+
 -- Notificaciones (fase 2026-09-04): in-app + push real. `enlace` es la ruta
 -- del frontend a la que navega la campana al hacer click; `referencia` es
 -- texto libre (operation_id, o "batch_id:codigo_ingresado") solo para

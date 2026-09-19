@@ -1,0 +1,31 @@
+import { useEffect, useRef } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { listarBorradores } from '../../api/drafts'
+import { hidratarBorradores } from './searchWorkspace'
+
+// ponytail: polling cada 5 s de un endpoint barato, no SSE. Un guardado o un
+// borrador ajeno tarda hasta 5 s en verse; migrar al stream de TOGroup si eso
+// molesta.
+const CADA_MS = 5000
+
+/** Mantiene los borradores del store iguales a los del servidor y refresca los
+ * datos de producto cuando OTRO dispositivo guarda un cambio real (cambia
+ * `version`, el fin del ultimo reemplazo productivo). */
+export function useDraftsSync(): void {
+  const qc = useQueryClient()
+  const versionPrevia = useRef<string | null>(null)
+  const { data } = useQuery({
+    queryKey: ['drafts'],
+    queryFn: ({ signal }) => listarBorradores(signal),
+    refetchInterval: CADA_MS,
+    refetchIntervalInBackground: true,
+  })
+  useEffect(() => {
+    if (!data) return
+    hidratarBorradores(data.borradores)
+    if (versionPrevia.current !== null && versionPrevia.current !== data.version) {
+      for (const key of ['product', 'products', 'dashboard']) void qc.invalidateQueries({ queryKey: [key] })
+    }
+    versionPrevia.current = data.version
+  }, [data, qc])
+}

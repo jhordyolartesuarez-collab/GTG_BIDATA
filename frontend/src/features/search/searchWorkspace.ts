@@ -21,6 +21,7 @@
 // el panel de "Cambios acumulados" de SearchPage hasta que se auditan o se
 // descartan a mano.
 import { useSyncExternalStore } from 'react'
+import { descartarBorrador, guardarBorrador, type BorradorRemoto } from '../../api/drafts'
 import type { BulkSearchItemResult, BulkSearchResponse, TipoBusqueda } from '../../types/api'
 
 const STORAGE_KEY = 'bd_mejorada_search_workspace'
@@ -151,6 +152,7 @@ export function setSearchResults(texto: string, tipo: TipoBusqueda, respuesta: B
 }
 
 export function clearSearchWorkspace(): void {
+  primeraHidratacion = true // otra sesion no debe heredar ni subir borradores de la anterior
   state = emptyState()
   try {
     sessionStorage.removeItem(STORAGE_KEY)
@@ -168,11 +170,57 @@ export function setSelectedIndex(indice: number | null): void {
   commit({ indiceSeleccionado: indice })
 }
 
+// Sincronizacion de borradores con el servidor (2026-09-19): el servidor es la
+// fuente de verdad, sessionStorage queda como cache. `enVuelo` evita que un
+// sondeo viejo pise un guardado local que aun no llego al servidor.
+let enVuelo = 0
+let primeraHidratacion = true
+
+function alServidor(op: () => Promise<unknown>): void {
+  enVuelo++
+  void Promise.resolve()
+    .then(op)
+    .catch(() => {}) // ponytail: sin cola de reintentos; el borrador sigue local y se sube en la proxima carga
+    .finally(() => {
+      enVuelo--
+    })
+}
+
+/** Aplica la lista del servidor. En la primera carga sube los borradores que
+ * solo existen en esta pestana (los hechos antes de esta sincronizacion). */
+export function hidratarBorradores(remotos: BorradorRemoto[]): void {
+  if (enVuelo > 0) return
+  const cambiosLocales: SearchWorkspaceState['cambiosLocales'] = {}
+  const cambiosLocalesInfo: SearchWorkspaceState['cambiosLocalesInfo'] = {}
+  for (const r of remotos) {
+    cambiosLocales[r.modelo] = r.form
+    cambiosLocalesInfo[r.modelo] = { hora: r.hora, origen: r.origen }
+  }
+  if (primeraHidratacion) {
+    primeraHidratacion = false
+    for (const [modelo, form] of Object.entries(state.cambiosLocales)) {
+      if (modelo in cambiosLocales) continue
+      const info = state.cambiosLocalesInfo[modelo] ?? { hora: new Date().toISOString(), origen: 'Ficha individual' }
+      cambiosLocales[modelo] = form
+      cambiosLocalesInfo[modelo] = info
+      alServidor(() => guardarBorrador(modelo, form, info.origen))
+    }
+  }
+  if (
+    JSON.stringify(cambiosLocales) === JSON.stringify(state.cambiosLocales) &&
+    JSON.stringify(cambiosLocalesInfo) === JSON.stringify(state.cambiosLocalesInfo)
+  ) {
+    return
+  }
+  commit({ cambiosLocales, cambiosLocalesInfo })
+}
+
 export function saveLocalChanges(
   modelo: string,
   effectiveForm: Record<string, string>,
   origen: string = 'Ficha individual',
 ): void {
+  alServidor(() => guardarBorrador(modelo, effectiveForm, origen))
   commit({
     cambiosLocales: { ...state.cambiosLocales, [modelo]: effectiveForm },
     cambiosLocalesInfo: {
@@ -184,6 +232,7 @@ export function saveLocalChanges(
 
 export function discardLocalChanges(modelo: string): void {
   if (!(modelo in state.cambiosLocales)) return
+  alServidor(() => descartarBorrador(modelo))
   const next = { ...state.cambiosLocales }
   delete next[modelo]
   const nextInfo = { ...state.cambiosLocalesInfo }
