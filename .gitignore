@@ -118,3 +118,6 @@ ZK_ORDENAMIENTO.xlsx
 # datos comerciales de un producto (SKU real) sin rastrear y sin ignorar,
 # encontrado en la misma auditoria antes de un commit grande (2026-09-09).
 *.docx
+
+# Configuracion local de Obsidian (boveda docs/); cada equipo tiene la suya
+.obsidian/
