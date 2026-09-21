@@ -1136,6 +1136,15 @@ def _encontrar_manual(base_dir: Path, modelo: str) -> tuple[Optional[Path], str]
     return None, "Manual exacto MODELO_UNIDO.pdf no encontrado"
 
 
+def _encontrar_espec(base_dir: Path, modelo: str) -> tuple[Optional[Path], str]:
+    """PDF de fotos de placa/sticker (`foto_fuentes_service`): MODELO_ESPEC/MODELO_ESPEC_UNIDO.pdf."""
+    carpeta = _carpeta_modelo_segura(base_dir, modelo, "_ESPEC")
+    if carpeta is None:
+        return None, "Modelo con caracteres no permitidos para ruta de archivo."
+    ruta = carpeta / f"{modelo}_ESPEC_UNIDO.pdf"
+    return (ruta, "OK") if ruta.is_file() else (None, "Fotos de especificaciones no encontradas")
+
+
 def _cargar_especificaciones(ruta: Path, modelo: str) -> tuple[list[str], Optional[str]]:
     """Replica `generar_paquetes.cargar_especificaciones` para UN modelo:
     columna A modelo, columna B especificación, TODAS las filas no vacías en
@@ -1216,6 +1225,13 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
 
     imagen_path, imagen_obs = _encontrar_imagen(base_basura_ui, modelo)
     manual_path, manual_obs = _encontrar_manual(base_basura_ui, modelo)
+    espec_path, espec_obs = _encontrar_espec(base_basura_ui, modelo)
+    if espec_path:
+        # Con o sin texto en el xlsx: le dice a Copilot qué es ese PDF y, si
+        # no había texto, destraba la barrera "sin texto técnico" del bridge.
+        especificaciones = [*especificaciones,
+            "Hay un PDF adjunto con fotos de la placa/etiqueta del producto (ESPEC): "
+            "léelo como fuente técnica principal."]
 
     # SKU real del item: si el usuario ingresó un SKU distinto del modelo
     # resuelto, se preserva tal cual lo tipeó (mismo criterio que ya usaba
@@ -1268,6 +1284,16 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
             "sha256": attachments.hash_archivo(manual_path) if manual_path else None,
             "cantidad_paginas": _contar_paginas_pdf_best_effort(manual_path) if manual_path else None,
             "regla_seleccion": "MODELO_UNIDO.pdf",
+        },
+        "espec": {
+            "encontrada": espec_path is not None,
+            "nombre_archivo": espec_path.name if espec_path else None,
+            "ruta_relativa": str(espec_path.relative_to(base_basura_ui)) if espec_path else None,
+            "observacion": espec_obs,
+            "tipo": "pdf" if espec_path else None,
+            "tamano_bytes": espec_path.stat().st_size if espec_path else None,
+            "sha256": attachments.hash_archivo(espec_path) if espec_path else None,
+            "regla_seleccion": "MODELO_ESPEC_UNIDO.pdf",
         },
         "observaciones": observaciones,
         # --- Corrección 3: procedencia detallada para la grilla ---

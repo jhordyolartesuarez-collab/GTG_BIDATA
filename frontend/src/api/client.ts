@@ -37,6 +37,7 @@ export class ForbiddenError extends ApiClientError {}
 interface RequestOptions {
   // PATCH se añadió con la administración de dispositivos (renombrar).
   method?: 'GET' | 'POST' | 'PATCH'
+  /** `Blob` (foto/archivo) se envía crudo con su propio Content-Type; el resto, como JSON. */
   body?: unknown
   signal?: AbortSignal
   // `object` (no `Record<string, ...>`) a propósito: permite pasar
@@ -88,8 +89,18 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
     response = await fetch(url, {
       method: options.method ?? 'GET',
       credentials: 'include', // envía/recibe la cookie de sesión HttpOnly
-      headers: options.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      headers:
+        options.body instanceof Blob
+          ? { 'Content-Type': options.body.type || 'application/octet-stream' }
+          : options.body !== undefined
+            ? { 'Content-Type': 'application/json' }
+            : undefined,
+      body:
+        options.body instanceof Blob
+          ? options.body
+          : options.body !== undefined
+            ? JSON.stringify(options.body)
+            : undefined,
       signal: options.signal,
     })
   } catch (err) {

@@ -750,6 +750,12 @@ def _resolver_adjuntos_del_item(settings: Settings, modelo: str, fuentes: dict[s
             extensiones_permitidas=attachments.EXTENSIONES_MANUAL,
             tipo="manual", regla_seleccion=fuentes["manual"].get("regla_seleccion") or "MODELO_UNIDO.pdf",
         ))
+    if (fuentes.get("espec") or {}).get("encontrada"):
+        resultado.append(attachments.resolver_adjunto_seguro(
+            settings, modelo=modelo, ruta_relativa=fuentes["espec"]["ruta_relativa"],
+            extensiones_permitidas=attachments.EXTENSIONES_MANUAL,
+            tipo="espec", regla_seleccion="MODELO_ESPEC_UNIDO.pdf",
+        ))
     return resultado
 
 

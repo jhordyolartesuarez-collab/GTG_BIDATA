@@ -18,6 +18,7 @@ import {
 } from '../features/reconciliation/ReconciliationPage'
 import { GlobalMigrationPage } from '../features/global-migration/GlobalMigrationPage'
 import { TogroupPipelinePage } from '../features/togroup-pipeline/TogroupPipelinePage'
+import { FotosFuentesPage } from '../features/fotos-fuentes/FotosFuentesPage'
 import { HelpPage } from '../features/help/HelpPage'
 import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
@@ -216,6 +217,14 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <TogroupPipelinePage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/fotos-fuentes',
+    element: (
+      <ProtectedRoute>
+        <FotosFuentesPage />
       </ProtectedRoute>
     ),
   },

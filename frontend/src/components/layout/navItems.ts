@@ -25,6 +25,7 @@ export const NAV_ITEMS: NavItem[] = [
     grupo: 'avanzado',
   },
   { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦' },
+  { to: '/fotos-fuentes', label: 'Fotos de fuentes', icon: '📷' },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'avanzado' },
   { to: '/ayuda', label: 'Ayuda', icon: '❓' },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'avanzado' },
