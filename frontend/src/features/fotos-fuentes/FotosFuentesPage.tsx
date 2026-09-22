@@ -8,6 +8,7 @@ import * as api from '../../api/fotosFuentes'
 import { CATEGORIAS_ESPEC } from '../../api/fotosFuentes'
 import type { CapturaParams, CategoriaEspec, ClasificacionEspec, EstadoCaptura, Modo, TipoFuente } from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { CameraCapture } from '../../components/camera/CameraCapture'
 
 const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
   { tipo: 'MAN', titulo: 'Manual', ayuda: 'Una foto por página, en orden. También se puede importar un PDF ya armado.' },
@@ -183,22 +184,36 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, cantidad, importado
     onSuccess: onCambio,
   })
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2 first:border-t-0 first:pt-0">
-      <div>
-        <p className="text-sm font-medium">{titulo}</p>
-        <p className="text-xs text-[var(--color-text-muted)]">{ayuda}</p>
+    <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-2 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium">{titulo}</p>
+          <p className="text-xs text-[var(--color-text-muted)]">{ayuda}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-sm">{importado ? 'PDF importado' : `${cantidad} foto(s)`}</span>
+          {cantidad > 0 && !importado && (
+            <button
+              type="button" className="btn-secondary" disabled={eliminar.isPending}
+              onClick={() => eliminar.mutate()}
+            >
+              Deshacer última
+            </button>
+          )}
+        </div>
       </div>
-      <div className="flex items-center gap-2">
-        <span className="text-sm">{importado ? 'PDF importado' : `${cantidad} foto(s)`}</span>
-        {cantidad > 0 && !importado && (
-          <button
-            type="button" className="btn-secondary" disabled={eliminar.isPending}
-            onClick={() => eliminar.mutate()}
-          >
-            Deshacer última
-          </button>
-        )}
-      </div>
+      {/* Miniaturas de lo ya subido, como en un chat -- un PDF importado no
+       * tiene fotos "originales" que miniaturizar, solo el PDF en sí. */}
+      {!importado && cantidad > 0 && (
+        <div className="flex gap-2 overflow-x-auto">
+          {Array.from({ length: cantidad }, (_, i) => (
+            <img
+              key={i} src={api.miniaturaUrl(params, modelo, tipo, i)} alt=""
+              className="h-12 w-12 shrink-0 rounded object-cover"
+            />
+          ))}
+        </div>
+      )}
       {eliminar.error && <ErrorBanner error={eliminar.error} />}
     </div>
   )
@@ -211,9 +226,11 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
   const cambiar = (nuevo: EstadoCaptura) => qc.setQueryData(queryKey, nuevo)
 
   const [tray, setTray] = useState<TrayItem[]>([])
-  const camaraRef = useRef<HTMLInputElement>(null)
+  const camaraNativaRef = useRef<HTMLInputElement>(null)
   const galeriaRef = useRef<HTMLInputElement>(null)
   const pdfRef = useRef<HTMLInputElement>(null)
+  const [camaraAbierta, setCamaraAbierta] = useState(false)
+  const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
 
   const agregarATray = (files: FileList | null) => {
     if (!files) return
@@ -285,8 +302,10 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
 
       <section className="card-surface flex flex-col gap-3">
         <p className="text-sm font-medium">Bandeja</p>
+        {/* Fallback si `getUserMedia` no está disponible o el permiso se
+         * niega -- la cámara integrada (CameraCapture) avisa por `onNoSoportado`. */}
         <input
-          ref={camaraRef} type="file" accept="image/*" capture="environment" multiple hidden
+          ref={camaraNativaRef} type="file" accept="image/*" capture="environment" multiple hidden
           onChange={(e) => { agregarATray(e.target.files); e.target.value = '' }}
         />
         <input
@@ -298,12 +317,17 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importar.mutate(f) }}
         />
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary" onClick={() => camaraRef.current?.click()}>📷 Tomar fotos</button>
+          <button type="button" className="btn-secondary" onClick={() => setCamaraAbierta(true)}>📷 Tomar fotos</button>
           <button type="button" className="btn-secondary" onClick={() => galeriaRef.current?.click()}>🖼️ Elegir de galería</button>
           <button type="button" className="btn-secondary" disabled={importar.isPending} onClick={() => pdfRef.current?.click()}>
             {importar.isPending ? 'Importando…' : 'Importar PDF de manual'}
           </button>
         </div>
+        {camaraNoSoportada && (
+          <p className="text-sm text-[var(--color-text-muted)]">
+            No se pudo abrir la cámara integrada -- se usó la cámara del sistema.
+          </p>
+        )}
         {importar.error && <ErrorBanner error={importar.error} />}
 
         {tray.length > 0 && (
@@ -343,6 +367,28 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
           </div>
         )}
       </section>
+
+      {camaraAbierta && (
+        <CameraCapture<TipoFuente>
+          grupos={GRUPOS.map((g) => ({ valor: g.tipo, etiqueta: g.titulo }))}
+          grupoInicial="MAN"
+          onCerrar={() => setCamaraAbierta(false)}
+          onNoSoportado={() => {
+            setCamaraAbierta(false)
+            setCamaraNoSoportada(true)
+            camaraNativaRef.current?.click()
+          }}
+          onListo={(capturadas) => {
+            setTray((prev) => [
+              ...prev,
+              ...capturadas.map((c) => ({
+                id: nuevoId(), file: c.file, url: URL.createObjectURL(c.file), grupo: c.grupo, categoria: '' as const,
+              })),
+            ])
+            setCamaraAbierta(false)
+          }}
+        />
+      )}
 
       <div className="flex flex-wrap gap-2">
         <button

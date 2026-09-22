@@ -121,3 +121,11 @@ ZK_ORDENAMIENTO.xlsx
 
 # Configuracion local de Obsidian (boveda docs/); cada equipo tiene la suya
 .obsidian/
+
+# Captura de fuentes por el equipo (fase 1, 2026-09-22, ver
+# docs/CAPTURA_FUENTES_EQUIPO.md). BIGDATA_DIR (default: esta carpeta) son
+# fotos/PDF reales que el equipo captura desde la app -- mismo criterio que
+# los Excel productivos de arriba: datos reales, no codigo, y cambian con
+# cada captura. La ruta es configuracion (BIGDATA_DIR en .env), no contenido
+# del repositorio.
+BIGDATA/

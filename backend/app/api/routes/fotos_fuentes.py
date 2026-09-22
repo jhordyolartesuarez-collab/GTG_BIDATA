@@ -5,7 +5,7 @@ Un JPEG/PDF por POST con el cuerpo crudo (el backend no tiene
 python-multipart). `modo` en la URL es "packing" o "independiente"."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.deps import get_current_device_id, require_admin
 from app.core.config import Settings, get_settings
@@ -78,6 +78,19 @@ def eliminar(modo: str, modelo: str, tipo: str, indice: int, prefijo: str | None
     return success_response(fotos.eliminar(
         settings, _modo(modo), modelo, tipo, indice, prefijo=prefijo, numero=numero, device_id=device_id,
     ))
+
+
+@router.get("/{modo}/{modelo}/{tipo}/{indice}/miniatura", dependencies=[_rate])
+def miniatura(modo: str, modelo: str, tipo: str, indice: int, prefijo: str | None = None,
+              numero: int | None = None, device_id: str = Depends(get_current_device_id),
+              settings: Settings = Depends(get_settings)):
+    # `no-store`: el indice es una POSICION en la lista ordenada, no un id
+    # estable -- borrar una foto de en medio corre el resto, así que cachear
+    # por indice arriesgaría servir la miniatura de otra foto.
+    contenido = fotos.obtener_miniatura(
+        settings, _modo(modo), modelo, tipo, indice, prefijo=prefijo, numero=numero, device_id=device_id,
+    )
+    return Response(content=contenido, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 # Nunca "importar-pdf" en la ruta: choca con el guard de test_import_xlsx.py

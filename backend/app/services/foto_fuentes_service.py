@@ -395,6 +395,28 @@ def estado(
     return out
 
 
+_MINIATURA_LADO = 240
+
+
+def obtener_miniatura(
+    settings: Settings, modo: str, modelo: str, tipo: str, indice: int, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> bytes:
+    """`indice` en el mismo orden que `agregar`/`eliminar` (sorted por
+    nombre). Nunca expone la ruta del servidor: solo pasa por
+    `_resolver_captura` (mismo `_validar_modelo`/candado que todo lo demás)
+    + el mismo chequeo de rango que `eliminar`."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    fotos = _fotos(root, tipo)
+    if not 0 <= indice < len(fotos):
+        raise FotoFuenteError("Foto inexistente.")
+    img = Image.open(fotos[indice]).convert("RGB")
+    img.thumbnail((_MINIATURA_LADO, _MINIATURA_LADO))
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return out.getvalue()
+
+
 # --- Consumido por togroup_pipeline_service.construir_fuentes ---------------
 
 def resolver_fuentes_bigdata(settings: Settings, modelo: str) -> Optional[dict]:

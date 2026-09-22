@@ -1,4 +1,4 @@
-import { apiRequest } from './client'
+import { apiRequest, BASE_URL } from './client'
 
 export type TipoFuente = 'MAN' | 'ESPEC' | 'ALLI'
 export type Modo = 'packing' | 'independiente'
@@ -71,3 +71,12 @@ export const guardarNotaEspec = (p: CapturaParams, modelo: string, sinPlaca: boo
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/ESPEC/nota`, {
     method: 'POST', query: query(p), body: { sin_placa: sinPlaca, nota },
   })
+
+/** Para un <img src> directo -- nunca pasa por `apiRequest` (el navegador ya
+ * manda la cookie de sesión solo en una petición del mismo origen). */
+export const miniaturaUrl = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number) => {
+  const url = new URL(`${base(p, modelo)}/${tipo}/${indice}/miniatura`, BASE_URL)
+  if (p.prefijo) url.searchParams.set('prefijo', p.prefijo)
+  if (p.numero !== undefined) url.searchParams.set('numero', String(p.numero))
+  return url.toString()
+}

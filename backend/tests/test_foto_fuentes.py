@@ -49,6 +49,19 @@ def test_man_espec_alli_generan_pdf_unido_en_modo_packing(cfg):
     assert len(PdfReader(root / "MAN" / "AB-1_MAN.pdf").pages) == 1
 
 
+def test_miniatura_rechaza_indice_fuera_de_rango_y_modelo_con_traversal(cfg):
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-2b", "ALLI", _jpg(), prefijo="2026", numero=1)
+
+    contenido = ff.obtener_miniatura(s, "PACKING", "AB-2b", "ALLI", 0, prefijo="2026", numero=1)
+    assert Image.open(io.BytesIO(contenido)).format == "JPEG"
+
+    with pytest.raises(ff.FotoFuenteError):
+        ff.obtener_miniatura(s, "PACKING", "AB-2b", "ALLI", 1, prefijo="2026", numero=1)
+    with pytest.raises(ff.FotoFuenteError):
+        ff.obtener_miniatura(s, "PACKING", "../X", "ALLI", 0, prefijo="2026", numero=1)
+
+
 def test_no_acepta_basura_ni_modelo_con_traversal(cfg):
     s = cfg
     with pytest.raises(ff.FotoFuenteError):
