@@ -567,6 +567,20 @@ CREATE TABLE IF NOT EXISTS web_push_subscriptions (
     auth TEXT NOT NULL,
     creado_at TEXT NOT NULL
 );
+
+-- Candado de captura independiente (fase 1 de captura de fuentes por el
+-- equipo, docs/CAPTURA_FUENTES_EQUIPO.md) -- cuarto candado, distinto de los
+-- 3 de CLAUDE.md sección 1. Dueño = dispositivo, sin TTL: se libera al
+-- Enviar (mismo dispositivo) o por un admin (`forzar`). `captura_ts` es el
+-- timestamp AAAAMMDD-HHMMSS de la carpeta INDEPENDIENTE/<MODELO>/<ts> que
+-- usa ESTA toma del candado -- tomarlo de nuevo tras liberarlo genera un
+-- timestamp (y por lo tanto una carpeta) nueva.
+CREATE TABLE IF NOT EXISTS bigdata_captura_locks (
+    modelo TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL,
+    captura_ts TEXT NOT NULL,
+    tomado_at TEXT NOT NULL
+);
 """
 
 
@@ -1608,3 +1622,31 @@ def set_togroup_pipeline_dir_override(conn: sqlite3.Connection, *, ruta: str, us
         "ruta = excluded.ruta, actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
         (ruta, ahora, usuario),
     )
+
+
+def get_bigdata_captura_lock(conn: sqlite3.Connection, modelo: str) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM bigdata_captura_locks WHERE modelo = ?", (modelo,)).fetchone()
+
+
+def tomar_bigdata_captura_lock(
+    conn: sqlite3.Connection, *, modelo: str, device_id: str, captura_ts: str, ahora: str,
+) -> sqlite3.Row:
+    """INSERT puro con `ON CONFLICT DO NOTHING` -- NUNCA pisa la fila de otro
+    dispositivo. Un `SELECT` previo (ver `foto_fuentes_service.tomar_candado`)
+    no basta para descartar la carrera: dos dispositivos pueden pasarlo a la
+    vez (el SELECT no toma lock), así que quien decide de verdad es este
+    INSERT -- con `DO UPDATE` el segundo en llegar pisaba al primero. El
+    llamador SIEMPRE debe releer la fila devuelta y comparar `device_id`
+    contra el suyo: esta función nunca decide sola si el candado es tuyo.
+    El camino "forzar" no pasa por acá -- pasa por `liberar_bigdata_captura_lock`
+    primero."""
+    conn.execute(
+        "INSERT INTO bigdata_captura_locks (modelo, device_id, captura_ts, tomado_at) VALUES (?, ?, ?, ?) "
+        "ON CONFLICT(modelo) DO NOTHING",
+        (modelo, device_id, captura_ts, ahora),
+    )
+    return get_bigdata_captura_lock(conn, modelo)
+
+
+def liberar_bigdata_captura_lock(conn: sqlite3.Connection, *, modelo: str) -> None:
+    conn.execute("DELETE FROM bigdata_captura_locks WHERE modelo = ?", (modelo,))

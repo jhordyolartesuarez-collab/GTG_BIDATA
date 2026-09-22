@@ -228,7 +228,7 @@ TEMPLATE_V3 = '''Te encargas de generar fichas técnicas en lenguaje técnico-co
 Recibirás información de hasta tres fuentes principales:
 - Especificaciones en texto
 - Manual, opcional
-- Imagen, opcional
+- Imagen, opcional (puede llegar como un PDF con varias fotos del producto en vez de un único archivo de imagen: revisá todas las páginas, no solo la primera)
 
 También puede recibirse:
 - Descripción comercial

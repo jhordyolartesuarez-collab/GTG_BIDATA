@@ -77,6 +77,24 @@ def require_admin(user=Depends(require_authenticated_user)):
     return user
 
 
+def get_current_device_id(
+    request: Request, _user=Depends(require_admin), settings: Settings = Depends(get_settings),
+) -> str:
+    """Identidad del dispositivo que hace la petición -- dueño del candado
+    independiente de captura de fuentes (docs/CAPTURA_FUENTES_EQUIPO.md).
+    `"local"` fijo con `AUTH_ENABLED=false` (depuración local puntual, mismo
+    bypass que el resto de este módulo): no hay cookie de dispositivo que leer."""
+    if not settings.AUTH_ENABLED:
+        return "local"
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = device_service.get_by_token(
+            conn, request.cookies.get(settings.DEVICE_COOKIE_NAME), pepper=settings.SESSION_SECRET,
+        )
+    if fila is None:
+        raise DeviceNotAuthorizedError("Este dispositivo ya no está autorizado.")
+    return fila["device_id"]
+
+
 def require_device_admin(
     request: Request, user=Depends(require_admin), settings: Settings = Depends(get_settings),
 ):

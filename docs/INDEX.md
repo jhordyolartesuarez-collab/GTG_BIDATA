@@ -61,6 +61,7 @@ el archivo completo.
 - [[PRODUCT_IMAGE_REPOSITORY_AUDIT]] -- auditoria de repositorios de imagenes
 
 ## Copilot, TOGroup y notificaciones
+- [[CAPTURA_FUENTES_EQUIPO]] -- fotos del equipo (MAN/ESPEC/ALLI) por packing o independiente, spec 2026-09-22
 - [[COPILOT_BRIDGE_2B2]] -- bridge de Copilot
 - [[COPILOT_PROCESS_LOCK_2C]] -- candado interproceso
 - [[NOTIFICATIONS]] -- notificaciones in-app + push

@@ -1,29 +1,47 @@
-"""Fuentes TOGroup a partir de fotos tomadas por el equipo (sin portal).
+"""Fuentes TOGroup a partir de fotos tomadas por el equipo (MAN/ESPEC/ALLI),
+fase 1 de docs/CAPTURA_FUENTES_EQUIPO.md (especificación completa ahí).
 
-Escribe en las MISMAS carpetas que ya consume `togroup_pipeline_service`:
-`MODELO_MAN/MODELO_UNIDO.pdf`, `MODELO_ESPEC/MODELO_ESPEC_UNIDO.pdf` y
-`MODELO_ALLI/MODELO_A.jpg` (+ `_B`, `_C`... de apoyo). Las fotos crudas de
-MAN/ESPEC viven en `<carpeta>/fotos/NNN.jpg` y el PDF se reconstruye entero
-tras cada cambio (idempotente). Nunca pisa un archivo que dejó un portal:
-si existe y no lo generamos nosotros, se rechaza.
+Almacenamiento en `settings.BIGDATA_DIR`, dos modos:
+- PACKING: `BIGDATA_DIR/PACKING/<Pxxxx-n>/<MODELO>/{MAN,ESPEC,ALLI}` -- varios
+  dispositivos pueden subir a la vez, sin candado.
+- INDEPENDIENTE: `BIGDATA_DIR/INDEPENDIENTE/<MODELO>/<AAAAMMDD-HHMMSS>/{...}`
+  -- requiere el candado de `history_db.bigdata_captura_locks` (dueño =
+  dispositivo, sin TTL).
+
+Cada grupo (MAN/ESPEC/ALLI) es `originales/NNN.jpg` (crudas) + el PDF unido
+`<MODELO>_<TIPO>.pdf`, reconstruido entero tras cada cambio (idempotente).
+ESPEC además guarda `clasificacion.json` (categoría por foto + "sin placa" +
+nota libre). Cada carpeta de captura (packing o independiente) lleva un
+`.captura.json` con `creada_at` -- así "última captura" (`ultima_captura`) se
+decide por ESE timestamp, nunca por mtime de carpeta (en Windows el mtime de
+una carpeta cambia con cada archivo agregado, así que una captura vieja a la
+que se le suma una foto "ganaría" si se comparara mtime).
 """
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
+from datetime import datetime
 from pathlib import Path
+from typing import Optional
 
 from PIL import Image, ImageOps
 
 from app.core.config import Settings
 from app.core.exceptions import DomainError
-from app.services import togroup_pipeline_service as pipeline
+from app.services import history_db, product_service
 
 TIPOS = ("MAN", "ESPEC", "ALLI")
+MODOS = ("PACKING", "INDEPENDIENTE")
+CATEGORIAS_ESPEC = (
+    "PLACA", "STICKER", "CAJA", "TABLA", "GRABADO", "ACCESORIOS", "ADVERTENCIAS", "MEDIDAS",
+)
 _MAX_LADO = 2000
 _MAX_FOTOS = 40
 _MODELO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,60}$")
+_PREFIJO_OK = re.compile(r"^[A-Za-z0-9]{1,20}$")
 
 
 class FotoFuenteError(DomainError):
@@ -31,27 +49,192 @@ class FotoFuenteError(DomainError):
     status_code = 400
 
 
-def _carpeta(settings: Settings, modelo: str, tipo: str) -> Path:
-    if tipo not in TIPOS:
-        raise FotoFuenteError(f"Tipo desconocido '{tipo}'.")
+class FotoFuenteCandadoError(DomainError):
+    codigo = "FOTO_FUENTE_CANDADO"
+    status_code = 409
+
+
+def _validar_modelo(modelo: str) -> str:
     modelo = modelo.strip()
     if not _MODELO_OK.match(modelo) or ".." in modelo:
         raise FotoFuenteError("Modelo con caracteres no permitidos.")
-    pipeline_dir, _ = pipeline._requerir_pipeline_configurado(settings)
-    carpeta = pipeline._carpeta_modelo_segura(pipeline_dir / "BASURA_UI", modelo, f"_{tipo}")
-    if carpeta is None:
-        raise FotoFuenteError("Modelo con caracteres no permitidos.")
-    return carpeta
+    return modelo
 
 
-def _pdf_destino(carpeta: Path, modelo: str, tipo: str) -> Path:
-    return carpeta / (f"{modelo}_UNIDO.pdf" if tipo == "MAN" else f"{modelo}_ESPEC_UNIDO.pdf")
+def _packing_carpeta_id(prefijo: str, numero: int) -> str:
+    prefijo = (prefijo or "").strip()
+    if not _PREFIJO_OK.match(prefijo):
+        raise FotoFuenteError("Prefijo de packing con caracteres no permitidos.")
+    normalizado = prefijo[1:] if prefijo[:1] in ("P", "p") else prefijo
+    return f"P{normalizado}-{numero}"
 
 
-def _fotos(carpeta: Path, tipo: str, modelo: str) -> list[Path]:
-    if tipo == "ALLI":
-        return sorted(p for p in carpeta.glob(f"{modelo}_?.jpg")) if carpeta.is_dir() else []
-    return sorted((carpeta / "fotos").glob("*.jpg")) if (carpeta / "fotos").is_dir() else []
+def listar_modelos_packing(settings: Settings, prefijo: str, numero: int) -> list[str]:
+    """Modelos NEW de un packing -- reusa `resolver_modelos_packing` tal
+    cual (import local: `togroup_pipeline_service` importa este módulo para
+    `resolver_fuentes_bigdata`, así que el import al revés tiene que ser
+    perezoso para no crear un ciclo)."""
+    from app.services import togroup_pipeline_service as pipeline
+
+    pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
+    return pipeline.resolver_modelos_packing(pipeline_dir, prefijo, numero)
+
+
+# --- Candado de modo independiente ------------------------------------------
+
+def estado_candado(settings: Settings, modelo: str, device_id: str) -> dict:
+    modelo = _validar_modelo(modelo)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        candado = history_db.get_bigdata_captura_lock(conn, modelo)
+    if candado is None:
+        return {"tomado": False}
+    return {
+        "tomado": True, "mio": candado["device_id"] == device_id,
+        "device_id": candado["device_id"], "tomado_at": candado["tomado_at"],
+    }
+
+
+def _nuevo_captura_ts(settings: Settings, modelo: str) -> str:
+    """`AAAAMMDD-HHMMSS`, con sufijo `-2`/`-3`/... si dos tomas caen en el
+    mismo segundo (dos liberaciones/tomas seguidas): sin esto, la segunda
+    reusaría la carpeta de la primera en vez de crear una nueva."""
+    base = settings.BIGDATA_DIR / "INDEPENDIENTE" / modelo
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    candidato, sufijo = ts, 2
+    while (base / candidato).exists():
+        candidato, sufijo = f"{ts}-{sufijo}", sufijo + 1
+    return candidato
+
+
+def tomar_candado(settings: Settings, modelo: str, device_id: str) -> dict:
+    """Idempotente para el mismo dispositivo (reusa la captura en curso).
+    Tomarlo de nuevo DESPUÉS de liberarlo genera un `captura_ts` (y por lo
+    tanto una carpeta) nueva -- `liberar_candado` borra la fila entera.
+
+    El SELECT de abajo es solo para elegir `captura_ts` -- NO decide si el
+    candado es tuyo (dos dispositivos pueden pasarlo a la vez: un SELECT no
+    bloquea). Quien decide es `tomar_bigdata_captura_lock` (INSERT con
+    `ON CONFLICT DO NOTHING`) + releer la fila después."""
+    modelo = _validar_modelo(modelo)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        existente = history_db.get_bigdata_captura_lock(conn, modelo)
+        if existente is not None and existente["device_id"] != device_id:
+            raise FotoFuenteCandadoError(
+                f"Este modelo ya está tomado por otro dispositivo desde {existente['tomado_at']}."
+            )
+        captura_ts = existente["captura_ts"] if existente is not None else _nuevo_captura_ts(settings, modelo)
+        fila = history_db.tomar_bigdata_captura_lock(
+            conn, modelo=modelo, device_id=device_id, captura_ts=captura_ts, ahora=datetime.now().isoformat(),
+        )
+        if fila["device_id"] != device_id:
+            raise FotoFuenteCandadoError(
+                f"Este modelo ya está tomado por otro dispositivo desde {fila['tomado_at']}."
+            )
+    return {"tomado": True, "mio": True, "device_id": fila["device_id"], "tomado_at": fila["tomado_at"]}
+
+
+def liberar_candado(settings: Settings, modelo: str, device_id: str, *, forzar: bool = False) -> None:
+    modelo = _validar_modelo(modelo)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        existente = history_db.get_bigdata_captura_lock(conn, modelo)
+        if existente is not None and existente["device_id"] != device_id and not forzar:
+            raise FotoFuenteCandadoError("Este modelo está tomado por otro dispositivo.")
+        history_db.liberar_bigdata_captura_lock(conn, modelo=modelo)
+
+
+# --- Resolución de la carpeta de captura ------------------------------------
+
+def _marcador_path(root: Path) -> Path:
+    return root / ".captura.json"
+
+
+def _crear_captura_si_no_existe(root: Path, modo: str, packing_id: Optional[str]) -> dict:
+    marcador = _marcador_path(root)
+    if marcador.is_file():
+        return json.loads(marcador.read_text(encoding="utf-8"))
+    root.mkdir(parents=True, exist_ok=True)
+    datos = {"modo": modo, "packing_id": packing_id, "creada_at": datetime.now().isoformat()}
+    tmp = marcador.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(datos), encoding="utf-8")
+    os.replace(tmp, marcador)
+    return datos
+
+
+def listar_capturas(settings: Settings, modelo: str) -> list[dict]:
+    """Todas las capturas (packing e independiente) que existen HOY para un
+    modelo, con su `root` real -- no solo las últimas."""
+    modelo = _validar_modelo(modelo)
+    base = settings.BIGDATA_DIR
+    out: list[dict] = []
+    packing_dir = base / "PACKING"
+    if packing_dir.is_dir():
+        for packing_root in packing_dir.iterdir():
+            candidato = packing_root / modelo
+            marcador = _marcador_path(candidato)
+            if marcador.is_file():
+                out.append({**json.loads(marcador.read_text(encoding="utf-8")), "root": candidato})
+    indep_dir = base / "INDEPENDIENTE" / modelo
+    if indep_dir.is_dir():
+        for ts_root in indep_dir.iterdir():
+            marcador = _marcador_path(ts_root)
+            if marcador.is_file():
+                out.append({**json.loads(marcador.read_text(encoding="utf-8")), "root": ts_root})
+    return out
+
+
+def ultima_captura(settings: Settings, modelo: str) -> Optional[dict]:
+    """La de `creada_at` más reciente -- NUNCA por mtime de carpeta (ver
+    docstring del módulo)."""
+    capturas = listar_capturas(settings, modelo)
+    if not capturas:
+        return None
+    return max(capturas, key=lambda c: c["creada_at"])
+
+
+def _resolver_captura(
+    settings: Settings, modo: str, modelo: str, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> Path:
+    modelo = _validar_modelo(modelo)
+    if modo == "PACKING":
+        if not prefijo or numero is None:
+            raise FotoFuenteError("Falta prefijo/número de packing.")
+        packing_id = _packing_carpeta_id(prefijo, numero)
+        root = settings.BIGDATA_DIR / "PACKING" / packing_id / modelo
+        _crear_captura_si_no_existe(root, modo, packing_id)
+        return root
+    if modo == "INDEPENDIENTE":
+        if not device_id:
+            raise FotoFuenteError("Falta identidad del dispositivo.")
+        with history_db.session(settings.META_DB_PATH) as conn:
+            candado = history_db.get_bigdata_captura_lock(conn, modelo)
+        if candado is None or candado["device_id"] != device_id:
+            raise FotoFuenteCandadoError("Este modelo no está tomado por este dispositivo en modo independiente.")
+        root = settings.BIGDATA_DIR / "INDEPENDIENTE" / modelo / candado["captura_ts"]
+        _crear_captura_si_no_existe(root, modo, None)
+        return root
+    raise FotoFuenteError(f"Modo desconocido '{modo}'.")
+
+
+# --- Grupo MAN/ESPEC/ALLI (originales/ + PDF unido) -------------------------
+
+def _carpeta_tipo(root: Path, tipo: str) -> Path:
+    if tipo not in TIPOS:
+        raise FotoFuenteError(f"Tipo desconocido '{tipo}'.")
+    return root / tipo
+
+
+def _originales(root: Path, tipo: str) -> Path:
+    return _carpeta_tipo(root, tipo) / "originales"
+
+
+def _pdf_destino(root: Path, modelo: str, tipo: str) -> Path:
+    return _carpeta_tipo(root, tipo) / f"{modelo}_{tipo}.pdf"
+
+
+def _fotos(root: Path, tipo: str) -> list[Path]:
+    carpeta = _originales(root, tipo)
+    return sorted(carpeta.glob("*.jpg")) if carpeta.is_dir() else []
 
 
 def _normalizar(datos: bytes) -> bytes:
@@ -68,14 +251,15 @@ def _normalizar(datos: bytes) -> bytes:
 
 
 def _reemplazar(destino: Path, datos: bytes) -> None:
+    destino.parent.mkdir(parents=True, exist_ok=True)
     tmp = destino.with_suffix(destino.suffix + ".tmp")
     tmp.write_bytes(datos)
     os.replace(tmp, destino)
 
 
-def _rearmar_pdf(carpeta: Path, modelo: str, tipo: str) -> None:
-    destino = _pdf_destino(carpeta, modelo, tipo)
-    fotos = _fotos(carpeta, tipo, modelo)
+def _rearmar_pdf(root: Path, modelo: str, tipo: str) -> None:
+    destino = _pdf_destino(root, modelo, tipo)
+    fotos = _fotos(root, tipo)
     if not fotos:
         destino.unlink(missing_ok=True)
         return
@@ -85,63 +269,147 @@ def _rearmar_pdf(carpeta: Path, modelo: str, tipo: str) -> None:
     _reemplazar(destino, buf.getvalue())
 
 
-def _reletrar_alli(carpeta: Path, modelo: str) -> None:
-    """Deja `_A`, `_B`... contiguas: `_A` siempre existe si hay alguna foto
-    (es la única que el pipeline manda a Copilot)."""
-    existentes = _fotos(carpeta, "ALLI", modelo)
-    tmp = [p.rename(p.with_suffix(".jpg.mv")) for p in existentes]
-    for i, p in enumerate(tmp):
-        p.rename(carpeta / f"{modelo}_{chr(65 + i)}.jpg")
+def _importado_marker(root: Path, tipo: str) -> Path:
+    return _carpeta_tipo(root, tipo) / ".importado"
 
 
-def _bloqueada_por_portal(carpeta: Path) -> bool:
-    """Hay archivos y no los generamos nosotros (sin marcador `.fotos`)."""
-    return carpeta.is_dir() and not (carpeta / ".fotos").exists() and any(carpeta.iterdir())
+# --- Clasificación ESPEC (categoría por foto + "sin placa" + nota) ---------
+
+def _clasificacion_path(root: Path) -> Path:
+    return _carpeta_tipo(root, "ESPEC") / "clasificacion.json"
 
 
-def agregar(settings: Settings, modelo: str, tipo: str, datos: bytes) -> dict:
-    modelo = modelo.strip()
-    carpeta = _carpeta(settings, modelo, tipo)
-    if _bloqueada_por_portal(carpeta):
-        raise FotoFuenteError(f"Ya hay una fuente {tipo} de portal para {modelo}; no se sobreescribe.")
+def _leer_clasificacion(root: Path) -> dict:
+    ruta = _clasificacion_path(root)
+    if not ruta.is_file():
+        return {"sin_placa": False, "nota": "", "fotos": {}}
+    return json.loads(ruta.read_text(encoding="utf-8"))
+
+
+def _guardar_clasificacion(root: Path, datos: dict) -> None:
+    ruta = _clasificacion_path(root)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, ruta)
+
+
+def guardar_nota_espec(
+    settings: Settings, modo: str, modelo: str, *, sin_placa: bool, nota: str,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    clasif = _leer_clasificacion(root)
+    clasif["sin_placa"] = bool(sin_placa)
+    clasif["nota"] = (nota or "").strip()[:280]
+    _guardar_clasificacion(root, clasif)
+    return _estado_capturas(root)
+
+
+# --- Subida / borrado / import PDF / estado ---------------------------------
+
+def agregar(
+    settings: Settings, modo: str, modelo: str, tipo: str, datos: bytes, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+    categoria: Optional[str] = None,
+) -> dict:
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    modelo = _validar_modelo(modelo)
+    if _importado_marker(root, tipo).exists():
+        raise FotoFuenteError("Ya se importó un PDF para esta fuente; elimínalo antes de tomar fotos.")
+    if categoria is not None and categoria not in CATEGORIAS_ESPEC:
+        raise FotoFuenteError(f"Categoría ESPEC desconocida '{categoria}'.")
     jpg = _normalizar(datos)
-    carpeta.mkdir(parents=True, exist_ok=True)
-    (carpeta / ".fotos").touch()
-    fotos = _fotos(carpeta, tipo, modelo)
+    fotos = _fotos(root, tipo)
     if len(fotos) >= _MAX_FOTOS:
         raise FotoFuenteError(f"Máximo {_MAX_FOTOS} fotos por fuente.")
-    if tipo == "ALLI":
-        _reemplazar(carpeta / f"{modelo}_{chr(65 + len(fotos))}.jpg", jpg)
-    else:
-        (carpeta / "fotos").mkdir(parents=True, exist_ok=True)
-        n = int(fotos[-1].stem) + 1 if fotos else 1
-        _reemplazar(carpeta / "fotos" / f"{n:03d}.jpg", jpg)
-        _rearmar_pdf(carpeta, modelo, tipo)
-    return estado(settings, modelo)
+    n = int(fotos[-1].stem) + 1 if fotos else 1
+    nombre = f"{n:03d}.jpg"
+    _reemplazar(_originales(root, tipo) / nombre, jpg)
+    _rearmar_pdf(root, modelo, tipo)
+    if tipo == "ESPEC" and categoria:
+        clasif = _leer_clasificacion(root)
+        clasif["fotos"][nombre] = categoria
+        _guardar_clasificacion(root, clasif)
+    return _estado_capturas(root)
 
 
-def eliminar(settings: Settings, modelo: str, tipo: str, indice: int) -> dict:
+def eliminar(
+    settings: Settings, modo: str, modelo: str, tipo: str, indice: int, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
     """`indice` base 0 en el orden en que se tomaron."""
-    modelo = modelo.strip()
-    carpeta = _carpeta(settings, modelo, tipo)
-    fotos = _fotos(carpeta, tipo, modelo)
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    modelo = _validar_modelo(modelo)
+    fotos = _fotos(root, tipo)
     if not 0 <= indice < len(fotos):
         raise FotoFuenteError("Foto inexistente.")
+    nombre = fotos[indice].name
     fotos[indice].unlink()
-    if tipo == "ALLI":
-        _reletrar_alli(carpeta, modelo)
-    else:
-        _rearmar_pdf(carpeta, modelo, tipo)
-    return estado(settings, modelo)
+    _rearmar_pdf(root, modelo, tipo)
+    if tipo == "ESPEC":
+        clasif = _leer_clasificacion(root)
+        clasif["fotos"].pop(nombre, None)
+        _guardar_clasificacion(root, clasif)
+    return _estado_capturas(root)
 
 
-def estado(settings: Settings, modelo: str) -> dict:
-    modelo = modelo.strip()
-    out = {}
+def importar_manual_pdf(
+    settings: Settings, modo: str, modelo: str, datos: bytes, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Alternativa a fotografiar página por página: un PDF ya armado va
+    directo como `<MODELO>_MAN.pdf`. No se mezcla con fotos -- si ya hay
+    fotos cargadas, hay que borrarlas primero (y viceversa, ver `agregar`)."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    modelo = _validar_modelo(modelo)
+    if not datos[:5] == b"%PDF-":
+        raise FotoFuenteError("El archivo no es un PDF válido.")
+    if _fotos(root, "MAN"):
+        raise FotoFuenteError("Ya hay fotos de manual cargadas; elimínalas antes de importar un PDF.")
+    _reemplazar(_pdf_destino(root, modelo, "MAN"), datos)
+    _importado_marker(root, "MAN").touch()
+    return _estado_capturas(root)
+
+
+def _estado_capturas(root: Path) -> dict:
+    out: dict = {}
     for tipo in TIPOS:
-        carpeta = _carpeta(settings, modelo, tipo)
-        out[tipo] = {
-            "fotos": len(_fotos(carpeta, tipo, modelo)),
-            "portal": _bloqueada_por_portal(carpeta),
-        }
+        out[tipo] = {"fotos": len(_fotos(root, tipo)), "importado": _importado_marker(root, tipo).exists()}
+    out["ESPEC"]["clasificacion"] = _leer_clasificacion(root)
     return out
+
+
+def estado(
+    settings: Settings, modelo: str, *, modo: str,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """A diferencia de `agregar`/`eliminar`/etc (que devuelven
+    `_estado_capturas` sin tocar BD_PRODUCTOS), esta es la única que agrega
+    `existe_en_bd` -- el aviso "ya existe en BD" es cosa de la pantalla de
+    ver, no de cada subida (evita releer el Excel en cada foto)."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    modelo = _validar_modelo(modelo)
+    out = _estado_capturas(root)
+    out["existe_en_bd"] = product_service.get_by_modelo(settings, modelo) is not None
+    return out
+
+
+# --- Consumido por togroup_pipeline_service.construir_fuentes ---------------
+
+def resolver_fuentes_bigdata(settings: Settings, modelo: str) -> Optional[dict]:
+    """La última captura BIGDATA (packing o independiente) de un modelo, con
+    sus 3 PDF (los que existan). `None` si no hay ninguna captura -- el
+    llamador sigue con BASURA_UI/portal, comportamiento actual sin cambios."""
+    captura = ultima_captura(settings, modelo)
+    if captura is None:
+        return None
+    modelo = _validar_modelo(modelo)
+    root = captura["root"]
+    archivos = {}
+    for tipo in TIPOS:
+        pdf = _pdf_destino(root, modelo, tipo)
+        archivos[tipo] = pdf if pdf.is_file() else None
+    if not any(archivos.values()):
+        return None
+    return {"archivos": archivos, "clasificacion": _leer_clasificacion(root), "captura": captura}

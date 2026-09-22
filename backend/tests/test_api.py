@@ -406,6 +406,17 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # ni el estado de conciliación/Copilot que haya originado la
         # notificación, solo la fila de aviso.
         "/api/notifications/{id}/descartar",
+        # Captura de fuentes por el equipo, fase 1 (2026-09-22, ver
+        # docs/CAPTURA_FUENTES_EQUIPO.md). Nunca toca BD_PRODUCTOS/XLSM/ZK --
+        # solo archivos bajo BIGDATA_DIR y, para el candado, la base auxiliar
+        # SQLite (`bigdata_captura_locks`). Ninguno es una consulta idempotente
+        # barata (suben/borran fotos y PDF, toman/liberan el candado).
+        "/api/fotos-fuentes/candado/{modelo}/tomar",
+        "/api/fotos-fuentes/candado/{modelo}/liberar",
+        "/api/fotos-fuentes/{modo}/{modelo}/{tipo}",
+        "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/eliminar/{indice}",
+        "/api/fotos-fuentes/{modo}/{modelo}/MAN/pdf",
+        "/api/fotos-fuentes/{modo}/{modelo}/ESPEC/nota",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (

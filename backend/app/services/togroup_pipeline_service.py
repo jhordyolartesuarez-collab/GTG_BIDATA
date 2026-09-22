@@ -1190,11 +1190,22 @@ def _contar_paginas_pdf_best_effort(ruta: Path) -> Optional[int]:
 
 def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str) -> dict[str, Any]:
     """Paquete determinístico de fuentes para UN modelo -- nunca binarios,
-    solo texto/metadatos/rutas RELATIVAS a BASURA_UI. Misma entrada -> mismo
-    resultado (nada de aleatoriedad, nada de reloj salvo que el disco haya
-    cambiado de verdad)."""
-    pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
-    base_basura_ui = pipeline_dir / "BASURA_UI"
+    solo texto/metadatos/rutas RELATIVAS a una base (BIGDATA o BASURA_UI, ver
+    `imagen`/`manual`/`espec`.`origen`). Misma entrada -> mismo resultado
+    (nada de aleatoriedad, nada de reloj salvo que el disco haya cambiado de
+    verdad).
+
+    Fase 1 de captura de fuentes por el equipo
+    (docs/CAPTURA_FUENTES_EQUIPO.md): primero se mira la ÚLTIMA captura de
+    `BIGDATA_DIR` para este modelo (packing o independiente, la que tenga el
+    `creada_at` más reciente -- ver `foto_fuentes_service.ultima_captura`).
+    Si hay alguna, se usa ESA por completo (las 3 fuentes que tenga, ninguna
+    de BASURA_UI mezclada) -- si no hay ninguna, sigue el comportamiento de
+    siempre contra `TOGROUP_PIPELINE_DIR/BASURA_UI` (portal)."""
+    # Import perezoso: `foto_fuentes_service` importa este módulo para
+    # `resolver_modelos_packing`/`_requerir_pipeline_configurado` -- al
+    # revés tiene que ser perezoso para no crear un ciclo de imports.
+    from app.services import foto_fuentes_service
 
     especificaciones: list[str] = []
     hoja_specs: Optional[str] = None
@@ -1223,9 +1234,32 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
     except Exception:
         descripcion = None  # ZK no disponible no debe bloquear la preparación
 
-    imagen_path, imagen_obs = _encontrar_imagen(base_basura_ui, modelo)
-    manual_path, manual_obs = _encontrar_manual(base_basura_ui, modelo)
-    espec_path, espec_obs = _encontrar_espec(base_basura_ui, modelo)
+    captura_bigdata = foto_fuentes_service.resolver_fuentes_bigdata(settings, modelo)
+    if captura_bigdata is not None:
+        base_fuentes = settings.BIGDATA_DIR
+        origen_fuentes = attachments.ORIGEN_BIGDATA
+        archivos = captura_bigdata["archivos"]
+        imagen_path = archivos["ALLI"]
+        imagen_obs = "OK" if imagen_path else "Sin fotos de producto (ALLI) en la última captura del equipo."
+        manual_path = archivos["MAN"]
+        manual_obs = "OK" if manual_path else "Sin manual (MAN) en la última captura del equipo."
+        espec_path = archivos["ESPEC"]
+        espec_obs = "OK" if espec_path else "Sin fotos de especificaciones (ESPEC) en la última captura del equipo."
+        regla_imagen, regla_manual, regla_espec = f"{modelo}_ALLI.pdf", f"{modelo}_MAN.pdf", f"{modelo}_ESPEC.pdf"
+        clasificacion = captura_bigdata["clasificacion"]
+        if clasificacion.get("sin_placa"):
+            especificaciones = [*especificaciones,
+                "El producto no tiene placa ni etiqueta visible (marcado por el equipo al capturar ESPEC)."]
+        if clasificacion.get("nota"):
+            especificaciones = [*especificaciones, f"Nota del equipo sobre ESPEC: {clasificacion['nota']}"]
+    else:
+        pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+        base_fuentes = pipeline_dir / "BASURA_UI"
+        origen_fuentes = attachments.ORIGEN_BASURA_UI
+        imagen_path, imagen_obs = _encontrar_imagen(base_fuentes, modelo)
+        manual_path, manual_obs = _encontrar_manual(base_fuentes, modelo)
+        espec_path, espec_obs = _encontrar_espec(base_fuentes, modelo)
+        regla_imagen, regla_manual, regla_espec = "MODELO_A.*", "MODELO_UNIDO.pdf", "MODELO_ESPEC_UNIDO.pdf"
     if espec_path:
         # Con o sin texto en el xlsx: le dice a Copilot qué es ese PDF y, si
         # no había texto, destraba la barrera "sin texto técnico" del bridge.
@@ -1264,7 +1298,7 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
         "imagen": {
             "encontrada": imagen_path is not None,
             "nombre_archivo": imagen_path.name if imagen_path else None,
-            "ruta_relativa": str(imagen_path.relative_to(base_basura_ui)) if imagen_path else None,
+            "ruta_relativa": str(imagen_path.relative_to(base_fuentes)) if imagen_path else None,
             "observacion": imagen_obs,
             "tipo": imagen_path.suffix.lower().lstrip(".") if imagen_path else None,
             "tamano_bytes": imagen_path.stat().st_size if imagen_path else None,
@@ -1272,28 +1306,31 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
             # fuentes, antes de cualquier envío. La interfaz solo muestra un
             # prefijo -- nunca el hash completo por defecto.
             "sha256": attachments.hash_archivo(imagen_path) if imagen_path else None,
-            "regla_seleccion": "MODELO_A.*",
+            "regla_seleccion": regla_imagen,
+            "origen": origen_fuentes,
         },
         "manual": {
             "encontrada": manual_path is not None,
             "nombre_archivo": manual_path.name if manual_path else None,
-            "ruta_relativa": str(manual_path.relative_to(base_basura_ui)) if manual_path else None,
+            "ruta_relativa": str(manual_path.relative_to(base_fuentes)) if manual_path else None,
             "observacion": manual_obs,
             "tipo": "pdf" if manual_path else None,
             "tamano_bytes": manual_path.stat().st_size if manual_path else None,
             "sha256": attachments.hash_archivo(manual_path) if manual_path else None,
             "cantidad_paginas": _contar_paginas_pdf_best_effort(manual_path) if manual_path else None,
-            "regla_seleccion": "MODELO_UNIDO.pdf",
+            "regla_seleccion": regla_manual,
+            "origen": origen_fuentes,
         },
         "espec": {
             "encontrada": espec_path is not None,
             "nombre_archivo": espec_path.name if espec_path else None,
-            "ruta_relativa": str(espec_path.relative_to(base_basura_ui)) if espec_path else None,
+            "ruta_relativa": str(espec_path.relative_to(base_fuentes)) if espec_path else None,
             "observacion": espec_obs,
             "tipo": "pdf" if espec_path else None,
             "tamano_bytes": espec_path.stat().st_size if espec_path else None,
             "sha256": attachments.hash_archivo(espec_path) if espec_path else None,
-            "regla_seleccion": "MODELO_ESPEC_UNIDO.pdf",
+            "regla_seleccion": regla_espec,
+            "origen": origen_fuentes,
         },
         "observaciones": observaciones,
         # --- Corrección 3: procedencia detallada para la grilla ---

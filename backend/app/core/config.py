@@ -238,6 +238,15 @@ class Settings(BaseSettings):
     # modelo, columna C medida, columna D peso -- única fuente de medida/peso
     # de esta feature (nunca de Copilot).
     TOGROUP_SPECS_LINEAS_XLSX: Optional[Path] = None
+    # Captura de fuentes por el equipo (fase 1, 2026-09-22, ver
+    # docs/CAPTURA_FUENTES_EQUIPO.md): fotos/PDF de MAN/ESPEC/ALLI tomadas
+    # desde la app, para productos sin portal. Estructura
+    # PACKING/<Pxxxx-n>/<MODELO>/{MAN,ESPEC,ALLI} e
+    # INDEPENDIENTE/<MODELO>/<timestamp>/{...}. Con default (a diferencia de
+    # TOGROUP_PIPELINE_DIR): esta carpeta es propia de la app, no una ruta de
+    # red que dependa de un despliegue -- distinto de EXCEL_PATH/ZK_PATH, que
+    # siguen sin default a propósito.
+    BIGDATA_DIR: Path = Path(r"C:\Users\Intel\Documents\BD_MEJORADA\BIGDATA")
     # Recuperación de lotes huérfanos (corte 1.1): un lote de la MISMA
     # instancia del backend sin heartbeat más reciente que esto se considera
     # colgado. 600s (10 min): el hueco más largo posible entre dos líneas de

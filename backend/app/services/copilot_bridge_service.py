@@ -738,23 +738,33 @@ def _resolver_adjuntos_del_item(settings: Settings, modelo: str, fuentes: dict[s
         raise TogroupCopilotFuenteConflictivaError(
             "Hay una fuente con múltiples coincidencias (imagen o manual) -- se requiere resolución manual."
         )
+    # `origen` viene de `construir_fuentes` (BIGDATA si hay una captura del
+    # equipo, BASURA_UI si no -- ver docs/CAPTURA_FUENTES_EQUIPO.md); un
+    # `fuentes_json` de un item encolado ANTES de este cambio no lo tiene y
+    # cae en BASURA_UI, su comportamiento de siempre.
     if fuentes["imagen"]["encontrada"]:
+        # ALLI puede llegar como PDF (varias fotos del producto, fase 1 de
+        # captura por el equipo) o como el jpg único de siempre (portal).
+        es_pdf = fuentes["imagen"].get("tipo") == "pdf"
         resultado.append(attachments.resolver_adjunto_seguro(
             settings, modelo=modelo, ruta_relativa=fuentes["imagen"]["ruta_relativa"],
-            extensiones_permitidas=attachments.EXTENSIONES_IMAGEN,
+            extensiones_permitidas=attachments.EXTENSIONES_MANUAL if es_pdf else attachments.EXTENSIONES_IMAGEN,
             tipo="imagen", regla_seleccion=fuentes["imagen"].get("regla_seleccion") or "MODELO_A.*",
+            origen=fuentes["imagen"].get("origen") or attachments.ORIGEN_BASURA_UI,
         ))
     if fuentes["manual"]["encontrada"]:
         resultado.append(attachments.resolver_adjunto_seguro(
             settings, modelo=modelo, ruta_relativa=fuentes["manual"]["ruta_relativa"],
             extensiones_permitidas=attachments.EXTENSIONES_MANUAL,
             tipo="manual", regla_seleccion=fuentes["manual"].get("regla_seleccion") or "MODELO_UNIDO.pdf",
+            origen=fuentes["manual"].get("origen") or attachments.ORIGEN_BASURA_UI,
         ))
     if (fuentes.get("espec") or {}).get("encontrada"):
         resultado.append(attachments.resolver_adjunto_seguro(
             settings, modelo=modelo, ruta_relativa=fuentes["espec"]["ruta_relativa"],
             extensiones_permitidas=attachments.EXTENSIONES_MANUAL,
             tipo="espec", regla_seleccion="MODELO_ESPEC_UNIDO.pdf",
+            origen=fuentes["espec"].get("origen") or attachments.ORIGEN_BASURA_UI,
         ))
     return resultado
 

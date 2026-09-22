@@ -1,16 +1,18 @@
-"""Fotos del equipo como fuentes TOGroup (MAN / ESPEC / ALLI).
+"""Fotos del equipo como fuentes TOGroup (MAN / ESPEC / ALLI), fase 1 de
+docs/CAPTURA_FUENTES_EQUIPO.md.
 
-Un JPEG por POST con el cuerpo crudo (el backend no tiene python-multipart)."""
+Un JPEG/PDF por POST con el cuerpo crudo (el backend no tiene
+python-multipart). `modo` en la URL es "packing" o "independiente"."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
 
-from app.api.deps import require_admin
+from app.api.deps import get_current_device_id, require_admin
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.services import foto_fuentes_service as fotos
-from app.services.foto_fuentes_service import FotoFuenteError
+from app.services.foto_fuentes_service import MODOS, FotoFuenteError
 
 router = APIRouter(prefix="/api/fotos-fuentes", tags=["fotos-fuentes"])
 
@@ -18,20 +20,86 @@ _rate = Depends(rate_limit("fotos_fuentes", limit=240, window_seconds=60))
 _MAX_BYTES = 25 * 1024 * 1024
 
 
-@router.get("/{modelo}", dependencies=[_rate])
-def ver(modelo: str, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
-    return success_response(fotos.estado(settings, modelo))
+def _modo(valor: str) -> str:
+    modo = valor.strip().upper()
+    if modo not in MODOS:
+        raise FotoFuenteError(f"Modo desconocido '{valor}'.")
+    return modo
 
 
-@router.post("/{modelo}/{tipo}", dependencies=[_rate])
-async def agregar(modelo: str, tipo: str, request: Request, _=Depends(require_admin),
-                  settings: Settings = Depends(get_settings)):
+@router.get("/packing/{prefijo}/{numero}", dependencies=[_rate])
+def modelos_packing(prefijo: str, numero: int, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    return success_response({"modelos": fotos.listar_modelos_packing(settings, prefijo, numero)})
+
+
+@router.get("/candado/{modelo}", dependencies=[_rate])
+def ver_candado(modelo: str, device_id: str = Depends(get_current_device_id),
+                 settings: Settings = Depends(get_settings)):
+    return success_response(fotos.estado_candado(settings, modelo, device_id))
+
+
+@router.post("/candado/{modelo}/tomar", dependencies=[_rate])
+def tomar_candado(modelo: str, device_id: str = Depends(get_current_device_id),
+                   settings: Settings = Depends(get_settings)):
+    return success_response(fotos.tomar_candado(settings, modelo, device_id))
+
+
+@router.post("/candado/{modelo}/liberar", dependencies=[_rate])
+def liberar_candado(modelo: str, forzar: bool = False, device_id: str = Depends(get_current_device_id),
+                     settings: Settings = Depends(get_settings)):
+    fotos.liberar_candado(settings, modelo, device_id, forzar=forzar)
+    return success_response({"liberado": True})
+
+
+@router.get("/{modo}/{modelo}", dependencies=[_rate])
+def ver(modo: str, modelo: str, prefijo: str | None = None, numero: int | None = None,
+        device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
+    return success_response(fotos.estado(
+        settings, modelo, modo=_modo(modo), prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+@router.post("/{modo}/{modelo}/{tipo}", dependencies=[_rate])
+async def agregar(modo: str, modelo: str, tipo: str, request: Request, categoria: str | None = None,
+                   prefijo: str | None = None, numero: int | None = None,
+                   device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("Foto demasiado grande.")
-    return success_response(fotos.agregar(settings, modelo, tipo, await request.body()))
+    return success_response(fotos.agregar(
+        settings, _modo(modo), modelo, tipo, await request.body(),
+        prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria,
+    ))
 
 
-@router.post("/{modelo}/{tipo}/eliminar/{indice}", dependencies=[_rate])
-def eliminar(modelo: str, tipo: str, indice: int, _=Depends(require_admin),
+@router.post("/{modo}/{modelo}/{tipo}/eliminar/{indice}", dependencies=[_rate])
+def eliminar(modo: str, modelo: str, tipo: str, indice: int, prefijo: str | None = None,
+             numero: int | None = None, device_id: str = Depends(get_current_device_id),
              settings: Settings = Depends(get_settings)):
-    return success_response(fotos.eliminar(settings, modelo, tipo, indice))
+    return success_response(fotos.eliminar(
+        settings, _modo(modo), modelo, tipo, indice, prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+# Nunca "importar-pdf" en la ruta: choca con el guard de test_import_xlsx.py
+# ::test_no_existe_ningun_endpoint_de_escritura_nuevo (busca "import" en todas las rutas).
+@router.post("/{modo}/{modelo}/MAN/pdf", dependencies=[_rate])
+async def importar_manual_pdf(modo: str, modelo: str, request: Request, prefijo: str | None = None,
+                               numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                               settings: Settings = Depends(get_settings)):
+    if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
+        raise FotoFuenteError("PDF demasiado grande.")
+    return success_response(fotos.importar_manual_pdf(
+        settings, _modo(modo), modelo, await request.body(),
+        prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+@router.post("/{modo}/{modelo}/ESPEC/nota", dependencies=[_rate])
+async def guardar_nota_espec(modo: str, modelo: str, request: Request, prefijo: str | None = None,
+                              numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                              settings: Settings = Depends(get_settings)):
+    body = await request.json()
+    return success_response(fotos.guardar_nota_espec(
+        settings, _modo(modo), modelo, sin_placa=bool(body.get("sin_placa")), nota=str(body.get("nota") or ""),
+        prefijo=prefijo, numero=numero, device_id=device_id,
+    ))

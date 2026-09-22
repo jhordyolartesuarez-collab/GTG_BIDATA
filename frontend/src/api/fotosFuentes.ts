@@ -1,14 +1,73 @@
 import { apiRequest } from './client'
 
 export type TipoFuente = 'MAN' | 'ESPEC' | 'ALLI'
-export type EstadoFotos = Record<TipoFuente, { fotos: number; portal: boolean }>
+export type Modo = 'packing' | 'independiente'
+export type CategoriaEspec =
+  | 'PLACA' | 'STICKER' | 'CAJA' | 'TABLA' | 'GRABADO' | 'ACCESORIOS' | 'ADVERTENCIAS' | 'MEDIDAS'
 
-const base = (modelo: string) => `/api/fotos-fuentes/${encodeURIComponent(modelo)}`
+export const CATEGORIAS_ESPEC: CategoriaEspec[] = [
+  'PLACA', 'STICKER', 'CAJA', 'TABLA', 'GRABADO', 'ACCESORIOS', 'ADVERTENCIAS', 'MEDIDAS',
+]
 
-export const verFotos = (modelo: string) => apiRequest<EstadoFotos>(base(modelo))
+export interface ClasificacionEspec {
+  sin_placa: boolean
+  nota: string
+  fotos: Record<string, CategoriaEspec>
+}
 
-export const agregarFoto = (modelo: string, tipo: TipoFuente, foto: Blob) =>
-  apiRequest<EstadoFotos>(`${base(modelo)}/${tipo}`, { method: 'POST', body: foto })
+export interface EstadoCaptura {
+  MAN: { fotos: number; importado: boolean }
+  ESPEC: { fotos: number; importado: boolean; clasificacion: ClasificacionEspec }
+  ALLI: { fotos: number; importado: boolean }
+  existe_en_bd?: boolean
+}
 
-export const eliminarFoto = (modelo: string, tipo: TipoFuente, indice: number) =>
-  apiRequest<EstadoFotos>(`${base(modelo)}/${tipo}/eliminar/${indice}`, { method: 'POST' })
+export interface CandadoEstado {
+  tomado: boolean
+  mio?: boolean
+  device_id?: string
+  tomado_at?: string
+}
+
+/** Coordenadas de la captura: packing exige prefijo+número, independiente no
+ * necesita nada más (el candado ya resuelve la carpeta del lado del servidor). */
+export interface CapturaParams {
+  modo: Modo
+  prefijo?: string
+  numero?: number
+}
+
+const query = ({ prefijo, numero }: CapturaParams) => ({ prefijo, numero })
+const base = ({ modo }: CapturaParams, modelo: string) =>
+  `/api/fotos-fuentes/${modo}/${encodeURIComponent(modelo)}`
+
+export const listarModelosPacking = (prefijo: string, numero: number) =>
+  apiRequest<{ modelos: string[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}`)
+
+export const verCandado = (modelo: string) =>
+  apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}`)
+
+export const tomarCandado = (modelo: string) =>
+  apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}/tomar`, { method: 'POST' })
+
+export const liberarCandado = (modelo: string, forzar = false) =>
+  apiRequest<{ liberado: boolean }>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}/liberar`, {
+    method: 'POST', query: { forzar },
+  })
+
+export const verEstado = (p: CapturaParams, modelo: string) =>
+  apiRequest<EstadoCaptura>(base(p, modelo), { query: query(p) })
+
+export const agregarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}`, { method: 'POST', body: foto, query: { ...query(p), categoria } })
+
+export const eliminarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/eliminar/${indice}`, { method: 'POST', query: query(p) })
+
+export const importarManualPdf = (p: CapturaParams, modelo: string, pdf: Blob) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/MAN/pdf`, { method: 'POST', body: pdf, query: query(p) })
+
+export const guardarNotaEspec = (p: CapturaParams, modelo: string, sinPlaca: boolean, nota: string) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/ESPEC/nota`, {
+    method: 'POST', query: query(p), body: { sin_placa: sinPlaca, nota },
+  })

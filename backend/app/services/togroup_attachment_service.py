@@ -2,13 +2,15 @@
 2B.1, corrección 4 + clarificación de seguridad sobre "mismo modelo").
 
 Nunca acepta una ruta del cliente: siempre reconstruida en el servidor a
-partir de `fuentes_json` (rutas ya relativas a BASURA_UI que calculó
-`togroup_pipeline_service.construir_fuentes`). Cada archivo se valida por
-TRIPLICADO antes de subirse: (1) al construir el snapshot -- pertenece a
-`TOGROUP_PIPELINE_DIR/BASURA_UI`, extensión permitida, existe, coincide con
-el modelo del item; (2) justo antes de `adjuntar_archivo` -- tamaño/mtime/
-hash no cambiaron desde el snapshot (protección TOCTOU); si algo no pasa
-cualquiera de las dos, nunca se sube y nunca se envía.
+partir de `fuentes_json` (rutas ya relativas a una base que calculó
+`togroup_pipeline_service.construir_fuentes`). Esa base sale de un conjunto
+CERRADO (`origen`: `ORIGEN_BASURA_UI` | `ORIGEN_BIGDATA`, ver `_base_dir`) --
+nunca una ruta que venga del item o del request. Cada archivo se valida por
+TRIPLICADO antes de subirse: (1) al construir el snapshot -- pertenece a esa
+base, extensión permitida, existe, coincide con el modelo del item; (2) justo
+antes de `adjuntar_archivo` -- tamaño/mtime/hash no cambiaron desde el
+snapshot (protección TOCTOU); si algo no pasa cualquiera de las dos, nunca se
+sube y nunca se envía.
 """
 from __future__ import annotations
 
@@ -30,6 +32,15 @@ EXTENSIONES_MANUAL = {".pdf"}
 #: chequeo de tamaño/mtime igual protege contra TOCTOU).
 _LIMITE_HASH_BYTES = 200 * 1024 * 1024
 
+#: Conjunto CERRADO de bases permitidas -- nunca una ruta que venga del item
+#: o del request (fase 1 de captura de fuentes por el equipo, ver
+#: docs/CAPTURA_FUENTES_EQUIPO.md). Un `fuentes_json` guardado ANTES de este
+#: cambio no tiene `origen`: cae en "BASURA_UI" (ver `resolver_adjunto_seguro`),
+#: mismo comportamiento que tenía siempre -- no se rompe ningún item ya
+#: encolado.
+ORIGEN_BASURA_UI = "BASURA_UI"
+ORIGEN_BIGDATA = "BIGDATA"
+
 
 @dataclass(frozen=True)
 class AdjuntoSeguro:
@@ -38,9 +49,12 @@ class AdjuntoSeguro:
     tamano_bytes: int
     mtime: float
     sha256: Optional[str]
-    #: Ruta RELATIVA a BASURA_UI -- nunca la absoluta del servidor (la
-    #: interfaz muestra el snapshot; ver la regla de "no exponer rutas").
+    #: Ruta RELATIVA a `origen` (BASURA_UI o BIGDATA) -- nunca la absoluta
+    #: del servidor (la interfaz muestra el snapshot; ver la regla de "no
+    #: exponer rutas").
     ruta_relativa: str = ""
+    #: "BASURA_UI" | "BIGDATA" -- qué base resolvió `ruta_relativa`.
+    origen: str = ORIGEN_BASURA_UI
     #: "imagen" | "manual" -- qué papel cumple el archivo en el prompt.
     tipo: str = ""
     #: Regla EXACTA por la que se eligió este archivo y no otro
@@ -80,17 +94,29 @@ def _pipeline_dir(settings: Settings) -> Optional[Path]:
     return Path(fila["ruta"]) if fila is not None else settings.TOGROUP_PIPELINE_DIR
 
 
-def resolver_adjunto_seguro(
-    settings: Settings, *, modelo: str, ruta_relativa: str, extensiones_permitidas: set[str],
-    tipo: str = "", regla_seleccion: str = "",
-) -> AdjuntoSeguro:
+def _base_dir(settings: Settings, origen: str) -> Path:
+    if origen == ORIGEN_BIGDATA:
+        return settings.BIGDATA_DIR
+    if origen != ORIGEN_BASURA_UI:
+        # Conjunto CERRADO: un origen que no sea ninguno de los dos se
+        # rechaza -- nunca cae en BASURA_UI en silencio. El `None` de un item
+        # viejo (sin `origen` en su `fuentes_json`) ya lo resuelve el
+        # LLAMADOR con `or ORIGEN_BASURA_UI` antes de llegar acá.
+        raise TogroupCopilotAdjuntoInvalidoError(f"Origen de adjunto desconocido: '{origen}'.")
     pipeline_dir = _pipeline_dir(settings)
     if not pipeline_dir:
         raise TogroupCopilotAdjuntoInvalidoError("TOGROUP_PIPELINE_DIR no está configurado.")
-    base = pipeline_dir / "BASURA_UI"
+    return pipeline_dir / "BASURA_UI"
+
+
+def resolver_adjunto_seguro(
+    settings: Settings, *, modelo: str, ruta_relativa: str, extensiones_permitidas: set[str],
+    tipo: str = "", regla_seleccion: str = "", origen: str = ORIGEN_BASURA_UI,
+) -> AdjuntoSeguro:
+    base = _base_dir(settings, origen)
     candidato = (base / ruta_relativa)
     if ".." in Path(ruta_relativa).parts or not _ruta_segura_dentro_de(base, candidato):
-        raise TogroupCopilotAdjuntoInvalidoError("Ruta de adjunto fuera de BASURA_UI (rechazado).")
+        raise TogroupCopilotAdjuntoInvalidoError(f"Ruta de adjunto fuera de {origen} (rechazado).")
     if candidato.suffix.lower() not in extensiones_permitidas:
         raise TogroupCopilotAdjuntoInvalidoError(f"Extensión de adjunto no permitida: '{candidato.suffix}'.")
     if not candidato.is_file():
@@ -109,7 +135,7 @@ def resolver_adjunto_seguro(
     st = candidato.stat()
     return AdjuntoSeguro(
         ruta=candidato, nombre=candidato.name, tamano_bytes=st.st_size, mtime=st.st_mtime,
-        sha256=hash_archivo(candidato), ruta_relativa=str(ruta_relativa),
+        sha256=hash_archivo(candidato), ruta_relativa=str(ruta_relativa), origen=origen,
         tipo=tipo, regla_seleccion=regla_seleccion,
     )
 
