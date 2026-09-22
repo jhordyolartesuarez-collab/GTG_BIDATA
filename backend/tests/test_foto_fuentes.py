@@ -1,4 +1,5 @@
 import io
+import threading
 
 import pytest
 from PIL import Image
@@ -49,6 +50,59 @@ def test_man_espec_alli_generan_pdf_unido_en_modo_packing(cfg):
     assert len(PdfReader(root / "MAN" / "AB-1_MAN.pdf").pages) == 1
 
 
+def test_agregar_devuelve_el_indice_que_creo_esa_llamada(cfg):
+    """En modo packing dos dispositivos pueden subir al mismo modelo sin
+    candado -- el índice que importa es el de la foto de ESTA llamada, nunca
+    `estado(...)[tipo].fotos - 1` recalculado después (otro dispositivo pudo
+    subir otra foto entre medio)."""
+    s = cfg
+    r1 = ff.agregar(s, "PACKING", "AB-9", "MAN", _jpg(), prefijo="2026", numero=1)
+    assert r1["indice_agregado"] == 0
+    # "Otro dispositivo" sube una foto más antes de que el primero mande la corregida.
+    ff.agregar(s, "PACKING", "AB-9", "MAN", _jpg("blue"), prefijo="2026", numero=1)
+    r3 = ff.agregar(s, "PACKING", "AB-9", "MAN", _jpg("green"), prefijo="2026", numero=1)
+    assert r3["indice_agregado"] == 2
+
+
+def test_corregida_se_usa_en_pdf_y_miniatura_sin_tocar_el_original(cfg):
+    s = cfg
+    r = ff.agregar(s, "PACKING", "AB-10", "MAN", _jpg("red"), prefijo="2026", numero=1)
+    indice = r["indice_agregado"]
+    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-10"
+    original_bytes = (root / "MAN" / "originales" / "001.jpg").read_bytes()
+
+    ff.guardar_corregida(s, "PACKING", "AB-10", "MAN", indice, _jpg("blue"), prefijo="2026", numero=1)
+
+    # El original en disco no cambió.
+    assert (root / "MAN" / "originales" / "001.jpg").read_bytes() == original_bytes
+    assert (root / "MAN" / "corregidas" / "001.jpg").is_file()
+    # El PDF y la miniatura reflejan la corregida (azul), no el original (rojo).
+    pagina_pdf = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(root / "MAN" / "AB-10_MAN.pdf")))
+    assert _color_dominante(pagina_pdf) == "blue"
+    miniatura = Image.open(io.BytesIO(ff.obtener_miniatura(s, "PACKING", "AB-10", "MAN", indice, prefijo="2026", numero=1)))
+    assert _color_dominante(miniatura) == "blue"
+
+    with pytest.raises(ff.FotoFuenteError):
+        ff.guardar_corregida(s, "PACKING", "AB-10", "MAN", 5, _jpg(), prefijo="2026", numero=1)
+
+    # Borrar la foto borra también su corregida.
+    ff.eliminar(s, "PACKING", "AB-10", "MAN", indice, prefijo="2026", numero=1)
+    assert not (root / "MAN" / "corregidas" / "001.jpg").exists()
+
+
+def _color_dominante(img):
+    r, g, b = img.convert("RGB").resize((1, 1)).getpixel((0, 0))
+    return max((("red", r), ("green", g), ("blue", b)), key=lambda t: t[1])[0]
+
+
+def _pdf_primera_pagina_como_jpg(ruta) -> bytes:
+    from pypdf import PdfReader
+
+    reader = PdfReader(ruta)
+    imagenes = list(reader.pages[0].images)
+    return imagenes[0].data
+
+
 def test_miniatura_rechaza_indice_fuera_de_rango_y_modelo_con_traversal(cfg):
     s = cfg
     ff.agregar(s, "PACKING", "AB-2b", "ALLI", _jpg(), prefijo="2026", numero=1)
@@ -60,6 +114,34 @@ def test_miniatura_rechaza_indice_fuera_de_rango_y_modelo_con_traversal(cfg):
         ff.obtener_miniatura(s, "PACKING", "AB-2b", "ALLI", 1, prefijo="2026", numero=1)
     with pytest.raises(ff.FotoFuenteError):
         ff.obtener_miniatura(s, "PACKING", "../X", "ALLI", 0, prefijo="2026", numero=1)
+
+
+def test_agregar_concurrente_no_pisa_fotos_de_otro_dispositivo(cfg):
+    """Regresión del candado global (`_con_candado`): en modo packing dos
+    dispositivos suben al mismo modelo/tipo a la vez, SIN candado de modelo
+    (a propósito, ver docstring del módulo). Sin el lock, ambos podían
+    calcular el mismo `n = int(fotos[-1].stem) + 1` y el segundo pisaba el
+    archivo del primero, sin error -- acá tienen que quedar 2 fotos."""
+    s = cfg
+    barrera = threading.Barrier(2)
+    errores: list[Exception] = []
+
+    def subir(color):
+        barrera.wait()
+        try:
+            ff.agregar(s, "PACKING", "AB-11", "ALLI", _jpg(color), prefijo="2026", numero=1)
+        except Exception as exc:  # pragma: no cover - se reporta en el assert de abajo
+            errores.append(exc)
+
+    hilos = [threading.Thread(target=subir, args=(color,)) for color in ("red", "blue")]
+    for h in hilos:
+        h.start()
+    for h in hilos:
+        h.join()
+
+    assert not errores
+    estado = ff.estado(s, "AB-11", modo="PACKING", prefijo="2026", numero=1)
+    assert estado["ALLI"]["fotos"] == 2
 
 
 def test_no_acepta_basura_ni_modelo_con_traversal(cfg):

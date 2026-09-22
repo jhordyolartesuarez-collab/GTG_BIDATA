@@ -415,6 +415,11 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/fotos-fuentes/candado/{modelo}/liberar",
         "/api/fotos-fuentes/{modo}/{modelo}/{tipo}",
         "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/eliminar/{indice}",
+        # Fase 2 (escáner en vivo, 2026-09-22): versión con corrección de
+        # perspectiva/contraste de una foto ya subida. Nunca reemplaza el
+        # original en `originales/` -- se guarda aparte y `_rearmar_pdf`/la
+        # miniatura la prefieren (`_ruta_mostrar`).
+        "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/{indice}/corregida",
         "/api/fotos-fuentes/{modo}/{modelo}/MAN/pdf",
         "/api/fotos-fuentes/{modo}/{modelo}/ESPEC/nota",
     }

@@ -32,6 +32,23 @@ dns.setDefaultResultOrder('ipv4first')
 // NetworkOnly para /api/* EXPLÍCITAMENTE ahí (sección 11 del encargo,
 // preservada byte a byte: la única diferencia con el `workbox.runtimeCaching`
 // de antes es dónde vive la regla, no lo que hace).
+// Fase 2 de captura de fuentes (escáner en vivo, 2026-09-22): OpenCV.js
+// (`@techstark/opencv-js`) pesa ~13MB sin comprimir -- se carga en diferido
+// (import() dentro de documentScanner.ts, nunca a nivel de módulo) y Vite ya
+// lo separa en su propio chunk por ser un import dinámico. Se le da un
+// nombre DETERMINISTA (en vez de dejar que Rollup lo derive del archivo del
+// paquete) para poder excluirlo del precache de la PWA con un glob
+// exacto -- ver `injectManifest.globIgnores` abajo -- sin eso, workbox-build
+// igual lo excluiría por superar `maximumFileSizeToCacheInBytes` (2MB por
+// defecto), pero con una advertencia ambigua en el log del build en vez de
+// una exclusión explícita y documentada.
+function nombreDeChunk(chunkInfo: { moduleIds: string[]; name: string }): string {
+  if (chunkInfo.moduleIds.some((id) => id.includes('@techstark/opencv-js'))) {
+    return 'assets/opencv-scanner-[hash].js'
+  }
+  return 'assets/[name]-[hash].js'
+}
+
 export default defineConfig({
   plugins: [
     react(),
@@ -44,6 +61,12 @@ export default defineConfig({
       filename: 'sw.ts',
       devOptions: { enabled: false },
       includeAssets: ['favicon.svg'],
+      injectManifest: {
+        // Nunca precachear el chunk de OpenCV.js (~13MB): el escáner es
+        // opt-in (se abre solo al fotografiar Manual/Especificaciones), no
+        // algo que deba bajar toda persona que instala la PWA.
+        globIgnores: ['**/opencv-scanner-*.js'],
+      },
       manifest: {
         name: 'GTG.BIDATA',
         short_name: 'GTG.BIDATA',
@@ -65,6 +88,13 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        chunkFileNames: nombreDeChunk,
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     globals: true,

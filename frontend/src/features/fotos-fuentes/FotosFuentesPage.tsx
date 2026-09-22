@@ -16,12 +16,20 @@ const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
   { tipo: 'ALLI', titulo: 'Producto', ayuda: 'La primera foto debe ser el producto completo.' },
 ]
 
+// Fase 2 (escáner en vivo): solo Manual/Especificaciones son páginas o
+// placas que conviene enderezar -- Producto son fotos del objeto en sí,
+// donde corregir perspectiva no tiene sentido.
+const GRUPOS_ESCANEABLES: TipoFuente[] = ['MAN', 'ESPEC']
+
 interface TrayItem {
   id: string
   file: File
   url: string
   grupo: TipoFuente | ''
   categoria: CategoriaEspec | ''
+  /** Fase 2: versión con perspectiva corregida, si el escáner detectó un
+   * cuadrilátero al disparar. Se sube aparte, después del original. */
+  corregida?: File
 }
 
 const nuevoId = () => Math.random().toString(36).slice(2)
@@ -265,6 +273,15 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
         )
         cambiar(nuevo)
         quitarDeTray(item.id)
+        if (item.corregida) {
+          // `indice_agregado`, no `nuevo[tipo].fotos - 1`: en modo packing
+          // otro dispositivo puede subir una foto al mismo grupo entre
+          // medio, y ese conteo recalculado apuntaría a la foto ajena.
+          const conCorreccion = await api.guardarCorregida(
+            params, modelo, item.grupo as TipoFuente, nuevo.indice_agregado, item.corregida,
+          )
+          cambiar(conCorreccion)
+        }
       }
       if (params.modo === 'independiente') await api.liberarCandado(modelo)
     },
@@ -372,6 +389,7 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
         <CameraCapture<TipoFuente>
           grupos={GRUPOS.map((g) => ({ valor: g.tipo, etiqueta: g.titulo }))}
           grupoInicial="MAN"
+          escaneable={GRUPOS_ESCANEABLES}
           onCerrar={() => setCamaraAbierta(false)}
           onNoSoportado={() => {
             setCamaraAbierta(false)
@@ -383,6 +401,7 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
               ...prev,
               ...capturadas.map((c) => ({
                 id: nuevoId(), file: c.file, url: URL.createObjectURL(c.file), grupo: c.grupo, categoria: '' as const,
+                corregida: c.corregida,
               })),
             ])
             setCamaraAbierta(false)

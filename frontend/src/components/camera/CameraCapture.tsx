@@ -1,10 +1,18 @@
 // Cámara integrada a pantalla completa, estilo WhatsApp: cada toque del
 // obturador captura al instante (sin el diálogo "aceptar/rechazar" de la
 // cámara nativa del sistema, que es lo que dispara `<input capture>`).
-// Reutilizable a propósito -- Fase 2 (escáner en vivo) monta su
-// procesamiento sobre el mismo <video>, no reimplementa esto.
+// Reutilizable a propósito.
+//
+// Fase 2 (escáner en vivo, docs/CAPTURA_FUENTES_EQUIPO.md): cuando el grupo
+// activo está en `escaneable`, detecta el contorno del documento sobre un
+// frame reducido (~8fps) y dibuja el cuadrilátero encima del video. Al
+// disparar, si hay un cuadrilátero reciente, ADEMÁS de la foto plana de
+// siempre se genera una versión con perspectiva corregida (`corregida`) --
+// nunca bloquea ni reemplaza la foto plana, que sigue siendo la que se ve en
+// la tira de miniaturas.
 import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { cargarCv, corregirPerspectiva, detectarContorno, type Punto } from './documentScanner'
 
 export interface GrupoCamara<T extends string> {
   valor: T
@@ -16,6 +24,7 @@ interface CapturaCamara<T extends string> {
   file: File
   url: string
   grupo: T
+  corregida?: File
 }
 
 interface CameraCaptureProps<T extends string> {
@@ -23,7 +32,10 @@ interface CameraCaptureProps<T extends string> {
    * SIGUIENTES, nunca de las ya tomadas (esas se reasignan en la bandeja). */
   grupos: GrupoCamara<T>[]
   grupoInicial: T
-  onListo: (fotos: { file: File; grupo: T }[]) => void
+  /** Grupos con escáner en vivo activo (fase 2). Vacío u omitido: cámara
+   * plana de siempre, OpenCV.js nunca se descarga. */
+  escaneable?: T[]
+  onListo: (fotos: { file: File; grupo: T; corregida?: File }[]) => void
   onCerrar: () => void
   /** `getUserMedia` no existe o el permiso se negó -- el padre decide el
    * fallback (hoy: el `<input capture>` de siempre), este componente no
@@ -32,16 +44,30 @@ interface CameraCaptureProps<T extends string> {
 }
 
 const nuevoId = () => Math.random().toString(36).slice(2)
+//: ~8fps -- suficiente para que el cuadrilátero se sienta "en vivo" sin
+//: recalentar el teléfono con Canny+findContours en cada frame real (30-60fps).
+const INTERVALO_DETECCION_MS = 125
+//: Un cuadrilátero detectado hace más de esto se considera obsoleto (el
+//: usuario movió la cámara) -- ni se dibuja ni se usa para corregir.
+const QUAD_VIGENCIA_MS = 400
 
 export function CameraCapture<T extends string>({
-  grupos, grupoInicial, onListo, onCerrar, onNoSoportado,
+  grupos, grupoInicial, escaneable = [], onListo, onCerrar, onNoSoportado,
 }: CameraCaptureProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
+  const overlayRef = useRef<HTMLCanvasElement>(null)
+  const deteccionCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ver documentScanner.ts
+  const cvRef = useRef<any>(null)
+  const quadRef = useRef<{ puntos: Punto[]; ts: number } | null>(null)
+  const intervaloRef = useRef<number | null>(null)
   const [grupoActivo, setGrupoActivo] = useState<T>(grupoInicial)
   const [capturas, setCapturas] = useState<CapturaCamara<T>[]>([])
   const [destello, setDestello] = useState(false)
+  const [cvListo, setCvListo] = useState(false)
+  const escaneando = escaneable.includes(grupoActivo)
 
   useFocusTrap(containerRef, onCerrar)
 
@@ -82,19 +108,130 @@ export function CameraCapture<T extends string>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Carga diferida de OpenCV.js -- solo si hay algún grupo escaneable, y
+  // solo una vez por apertura de cámara. Si falla (sin red, navegador sin
+  // WASM), la cámara sigue funcionando en modo foto directa: nunca bloquea.
+  useEffect(() => {
+    if (escaneable.length === 0) return
+    let cancelado = false
+    cargarCv()
+      .then((cv) => {
+        if (!cancelado) {
+          cvRef.current = cv
+          setCvListo(true)
+        }
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelado = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const dibujarOverlay = () => {
+    const overlay = overlayRef.current
+    const video = videoRef.current
+    if (!overlay || !video || video.videoWidth === 0) return
+    if (overlay.width !== video.videoWidth) overlay.width = video.videoWidth
+    if (overlay.height !== video.videoHeight) overlay.height = video.videoHeight
+    const ctx = overlay.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, overlay.width, overlay.height)
+    const q = quadRef.current
+    if (!q || Date.now() - q.ts > QUAD_VIGENCIA_MS) return
+    ctx.strokeStyle = '#22c55e'
+    ctx.lineWidth = Math.max(3, overlay.width * 0.006)
+    ctx.beginPath()
+    q.puntos.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
+    ctx.closePath()
+    ctx.stroke()
+  }
+
+  const detectarTick = () => {
+    const video = videoRef.current
+    const cv = cvRef.current
+    if (!video || !cv || video.videoWidth === 0) return
+    if (!deteccionCanvasRef.current) deteccionCanvasRef.current = document.createElement('canvas')
+    const detCanvas = deteccionCanvasRef.current
+    const anchoDet = 320
+    const altoDet = Math.round((video.videoHeight / video.videoWidth) * anchoDet)
+    detCanvas.width = anchoDet
+    detCanvas.height = altoDet
+    detCanvas.getContext('2d')?.drawImage(video, 0, 0, anchoDet, altoDet)
+
+    const contorno = detectarContorno(cv, detCanvas)
+    quadRef.current = contorno
+      ? {
+          puntos: contorno.map((p) => ({
+            x: (p.x * video.videoWidth) / anchoDet,
+            y: (p.y * video.videoHeight) / altoDet,
+          })),
+          ts: Date.now(),
+        }
+      : null
+    dibujarOverlay()
+  }
+
+  // Arranca/para el bucle de detección: solo con el chip escaneable activo,
+  // OpenCV ya listo, la pestaña visible -- nunca sigue corriendo en
+  // Producto, con la cámara cerrada, ni en segundo plano.
+  useEffect(() => {
+    const detener = () => {
+      if (intervaloRef.current !== null) {
+        window.clearInterval(intervaloRef.current)
+        intervaloRef.current = null
+      }
+      quadRef.current = null
+      dibujarOverlay()
+    }
+    if (!escaneando || !cvListo) {
+      detener()
+      return
+    }
+    intervaloRef.current = window.setInterval(detectarTick, INTERVALO_DETECCION_MS)
+    const onVisibilidad = () => {
+      if (document.hidden) detener()
+      else if (intervaloRef.current === null) intervaloRef.current = window.setInterval(detectarTick, INTERVALO_DETECCION_MS)
+    }
+    document.addEventListener('visibilitychange', onVisibilidad)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilidad)
+      detener()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [escaneando, cvListo])
+
   const disparar = () => {
     const video = videoRef.current
     if (!video || video.videoWidth === 0) return
+    const id = nuevoId()
     const canvas = document.createElement('canvas')
     // Tamaño REAL del video, nunca el tamaño en pantalla (`object-cover`
     // puede mostrarlo recortado/escalado sin que eso afecte la resolución).
     canvas.width = video.videoWidth
     canvas.height = video.videoHeight
     canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
+
+    const q = quadRef.current
+    const cv = cvRef.current
+    const conCorreccion = escaneando && cv && q && Date.now() - q.ts <= QUAD_VIGENCIA_MS
+
     canvas.toBlob((blob) => {
       if (!blob) return
       const file = new File([blob], `foto-${Date.now()}.jpg`, { type: 'image/jpeg' })
-      setCapturas((prev) => [...prev, { id: nuevoId(), file, url: URL.createObjectURL(file), grupo: grupoActivo }])
+      setCapturas((prev) => [...prev, { id, file, url: URL.createObjectURL(file), grupo: grupoActivo }])
+
+      if (!conCorreccion) return
+      try {
+        const corregidoCanvas = corregirPerspectiva(cv, canvas, q.puntos)
+        corregidoCanvas.toBlob((corregidoBlob) => {
+          if (!corregidoBlob) return
+          const corregida = new File([corregidoBlob], `foto-${Date.now()}-corregida.jpg`, { type: 'image/jpeg' })
+          setCapturas((prev) => prev.map((c) => (c.id === id ? { ...c, corregida } : c)))
+        }, 'image/jpeg', 0.9)
+      } catch {
+        // La corrección falló -- la foto plana ya se agregó arriba, nunca bloquea.
+      }
     }, 'image/jpeg', 0.9)
     navigator.vibrate?.(30)
     setDestello(true)
@@ -115,14 +252,14 @@ export function CameraCapture<T extends string>({
   }
 
   const listo = () => {
-    onListo(capturas.map((c) => ({ file: c.file, grupo: c.grupo })))
+    onListo(capturas.map((c) => ({ file: c.file, grupo: c.grupo, corregida: c.corregida })))
     capturas.forEach((c) => URL.revokeObjectURL(c.url))
   }
 
   return (
     <div ref={containerRef} role="dialog" aria-modal="true" aria-label="Cámara" className="fixed inset-0 z-50 flex flex-col bg-black">
       <div className="flex items-center justify-between gap-2 p-3">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {grupos.map((g) => (
             <button
               key={g.valor} type="button"
@@ -132,6 +269,9 @@ export function CameraCapture<T extends string>({
               {g.etiqueta}
             </button>
           ))}
+          {escaneando && !cvListo && (
+            <span className="text-xs text-white/70">Preparando el escáner…</span>
+          )}
         </div>
         <button type="button" className="btn-secondary" onClick={cerrar} aria-label="Cerrar cámara">✕</button>
       </div>
@@ -140,6 +280,7 @@ export function CameraCapture<T extends string>({
         {/* iOS: sin playsInline+muted+autoPlay, Safari abre el reproductor a
          * pantalla completa o directamente no arranca la vista previa. */}
         <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
+        <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-cover" aria-hidden="true" />
         {destello && <div className="absolute inset-0 bg-white" aria-hidden="true" />}
       </div>
 

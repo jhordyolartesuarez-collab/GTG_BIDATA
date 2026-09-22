@@ -19,10 +19,12 @@ que se le suma una foto "ganaría" si se comparara mtime).
 """
 from __future__ import annotations
 
+import functools
 import io
 import json
 import os
 import re
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -42,6 +44,26 @@ _MAX_LADO = 2000
 _MAX_FOTOS = 40
 _MODELO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,60}$")
 _PREFIJO_OK = re.compile(r"^[A-Za-z0-9]{1,20}$")
+
+# ponytail: lock global de proceso; si algún día hay varios workers de
+# uvicorn (hoy corre uno solo, ver INICIAR_GTG_BIDATA_REMOTO.cmd), pasar a
+# candado de archivo. Sin esto, dos dispositivos subiendo al mismo modelo en
+# modo packing (sin candado a propósito) pueden calcular el mismo número de
+# archivo (`n = int(fotos[-1].stem) + 1`) y el segundo PISA la foto del
+# primero sin error -- mismo riesgo en el leer-modificar-escribir de
+# `clasificacion.json` y en `_rearmar_pdf` concurrente.
+_LOCK = threading.Lock()
+
+
+def _con_candado(func):
+    """Serializa TODAS las funciones que mutan archivos de una captura --
+    nunca dos a la vez, sin importar el modelo (más simple y ya suficiente
+    que un candado por modelo; el cuerpo de estas funciones es rápido)."""
+    @functools.wraps(func)
+    def envoltorio(*args, **kwargs):
+        with _LOCK:
+            return func(*args, **kwargs)
+    return envoltorio
 
 
 class FotoFuenteError(DomainError):
@@ -257,13 +279,26 @@ def _reemplazar(destino: Path, datos: bytes) -> None:
     os.replace(tmp, destino)
 
 
+def _corregida_path(root: Path, tipo: str, nombre_original: str) -> Path:
+    return _carpeta_tipo(root, tipo) / "corregidas" / nombre_original
+
+
+def _ruta_mostrar(root: Path, tipo: str, original: Path) -> Path:
+    """Fase 2 (escáner en vivo): si hay una versión con corrección de
+    perspectiva/contraste para esta foto, se usa ESA para el PDF y la
+    miniatura -- el original en `originales/` nunca se toca ni se
+    sobreescribe."""
+    corregida = _corregida_path(root, tipo, original.name)
+    return corregida if corregida.is_file() else original
+
+
 def _rearmar_pdf(root: Path, modelo: str, tipo: str) -> None:
     destino = _pdf_destino(root, modelo, tipo)
     fotos = _fotos(root, tipo)
     if not fotos:
         destino.unlink(missing_ok=True)
         return
-    imgs = [Image.open(p).convert("RGB") for p in fotos]
+    imgs = [Image.open(_ruta_mostrar(root, tipo, p)).convert("RGB") for p in fotos]
     buf = io.BytesIO()
     imgs[0].save(buf, "PDF", save_all=True, append_images=imgs[1:], resolution=150)
     _reemplazar(destino, buf.getvalue())
@@ -294,6 +329,7 @@ def _guardar_clasificacion(root: Path, datos: dict) -> None:
     os.replace(tmp, ruta)
 
 
+@_con_candado
 def guardar_nota_espec(
     settings: Settings, modo: str, modelo: str, *, sin_placa: bool, nota: str,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
@@ -308,6 +344,7 @@ def guardar_nota_espec(
 
 # --- Subida / borrado / import PDF / estado ---------------------------------
 
+@_con_candado
 def agregar(
     settings: Settings, modo: str, modelo: str, tipo: str, datos: bytes, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
@@ -331,9 +368,16 @@ def agregar(
         clasif = _leer_clasificacion(root)
         clasif["fotos"][nombre] = categoria
         _guardar_clasificacion(root, clasif)
-    return _estado_capturas(root)
+    # Posición de ESTA foto, recontada después de escribirla -- en modo
+    # packing varios dispositivos suben al mismo modelo sin candado, así que
+    # `estado(...)[tipo].fotos - 1` calculado más tarde por el cliente podría
+    # apuntar a una foto que subió OTRO dispositivo mientras tanto. Este
+    # índice es el que corresponde a `nombre`, no un conteo aparte.
+    indice_agregado = [p.name for p in _fotos(root, tipo)].index(nombre)
+    return {**_estado_capturas(root), "indice_agregado": indice_agregado}
 
 
+@_con_candado
 def eliminar(
     settings: Settings, modo: str, modelo: str, tipo: str, indice: int, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
@@ -346,6 +390,7 @@ def eliminar(
         raise FotoFuenteError("Foto inexistente.")
     nombre = fotos[indice].name
     fotos[indice].unlink()
+    _corregida_path(root, tipo, nombre).unlink(missing_ok=True)
     _rearmar_pdf(root, modelo, tipo)
     if tipo == "ESPEC":
         clasif = _leer_clasificacion(root)
@@ -354,6 +399,28 @@ def eliminar(
     return _estado_capturas(root)
 
 
+@_con_candado
+def guardar_corregida(
+    settings: Settings, modo: str, modelo: str, tipo: str, indice: int, datos: bytes, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Fase 2 (escáner en vivo): versión con corrección de perspectiva/
+    contraste de una foto YA subida con `agregar` (mismo `indice` que
+    devolvió esa llamada, `indice_agregado`). Nunca reemplaza el original en
+    `originales/` -- se guarda aparte (`_corregida_path`) y `_rearmar_pdf`/
+    `obtener_miniatura` la prefieren via `_ruta_mostrar`."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    modelo = _validar_modelo(modelo)
+    fotos = _fotos(root, tipo)
+    if not 0 <= indice < len(fotos):
+        raise FotoFuenteError("Foto inexistente.")
+    jpg = _normalizar(datos)
+    _reemplazar(_corregida_path(root, tipo, fotos[indice].name), jpg)
+    _rearmar_pdf(root, modelo, tipo)
+    return _estado_capturas(root)
+
+
+@_con_candado
 def importar_manual_pdf(
     settings: Settings, modo: str, modelo: str, datos: bytes, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
@@ -410,7 +477,7 @@ def obtener_miniatura(
     fotos = _fotos(root, tipo)
     if not 0 <= indice < len(fotos):
         raise FotoFuenteError("Foto inexistente.")
-    img = Image.open(fotos[indice]).convert("RGB")
+    img = Image.open(_ruta_mostrar(root, tipo, fotos[indice])).convert("RGB")
     img.thumbnail((_MINIATURA_LADO, _MINIATURA_LADO))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=80)

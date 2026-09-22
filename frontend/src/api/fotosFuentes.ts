@@ -22,6 +22,14 @@ export interface EstadoCaptura {
   existe_en_bd?: boolean
 }
 
+/** Solo la respuesta de `agregarFoto`: `indice_agregado` es la posición de
+ * ESA foto -- en modo packing varios dispositivos suben al mismo modelo sin
+ * candado, así que `estado[tipo].fotos - 1` recalculado más tarde podría
+ * apuntar a la foto de otro dispositivo. */
+export interface EstadoTrasAgregar extends EstadoCaptura {
+  indice_agregado: number
+}
+
 export interface CandadoEstado {
   tomado: boolean
   mio?: boolean
@@ -59,7 +67,13 @@ export const verEstado = (p: CapturaParams, modelo: string) =>
   apiRequest<EstadoCaptura>(base(p, modelo), { query: query(p) })
 
 export const agregarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string) =>
-  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}`, { method: 'POST', body: foto, query: { ...query(p), categoria } })
+  apiRequest<EstadoTrasAgregar>(`${base(p, modelo)}/${tipo}`, { method: 'POST', body: foto, query: { ...query(p), categoria } })
+
+/** Fase 2 (escáner en vivo): versión con corrección de perspectiva/contraste
+ * de una foto YA subida -- `indice` es el `indice_agregado` que devolvió
+ * `agregarFoto` para esa misma foto, nunca uno recalculado aparte. */
+export const guardarCorregida = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, foto: Blob) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/${indice}/corregida`, { method: 'POST', body: foto, query: query(p) })
 
 export const eliminarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/eliminar/${indice}`, { method: 'POST', query: query(p) })

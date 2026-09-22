@@ -93,6 +93,23 @@ def miniatura(modo: str, modelo: str, tipo: str, indice: int, prefijo: str | Non
     return Response(content=contenido, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
+@router.post("/{modo}/{modelo}/{tipo}/{indice}/corregida", dependencies=[_rate])
+async def guardar_corregida(modo: str, modelo: str, tipo: str, indice: int, request: Request,
+                             prefijo: str | None = None, numero: int | None = None,
+                             device_id: str = Depends(get_current_device_id),
+                             settings: Settings = Depends(get_settings)):
+    # `indice` es el `indice_agregado` que devolvió el POST de `agregar` para
+    # ESTA foto -- nunca se recalcula del lado del cliente con un `estado()`
+    # separado (en modo packing, otro dispositivo puede haber subido otra
+    # foto entre medio).
+    if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
+        raise FotoFuenteError("Foto demasiado grande.")
+    return success_response(fotos.guardar_corregida(
+        settings, _modo(modo), modelo, tipo, indice, await request.body(),
+        prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
 # Nunca "importar-pdf" en la ruta: choca con el guard de test_import_xlsx.py
 # ::test_no_existe_ningun_endpoint_de_escritura_nuevo (busca "import" en todas las rutas).
 @router.post("/{modo}/{modelo}/MAN/pdf", dependencies=[_rate])
