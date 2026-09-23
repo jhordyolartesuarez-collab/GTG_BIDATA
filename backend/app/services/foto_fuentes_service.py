@@ -359,11 +359,28 @@ def _fotos(root: Path, tipo: str) -> list[Path]:
     return sorted(carpeta.glob("*.jpg")) if carpeta.is_dir() else []
 
 
+def _a_rgb(img: Image.Image) -> Image.Image:
+    """Fase 7 (2026-09-23): un `.convert("RGB")` directo sobre una imagen
+    RGBA/LA/paleta-con-transparencia DESCARTA el canal alfa sin mirarlo --
+    si el archivo guarda basura de color bajo los píxeles totalmente
+    transparentes (visto real: `TFBLI2123_A.png`, rayas de colores bajo la
+    zona "transparente"), esa basura queda a la vista. Acá se compone sobre
+    fondo BLANCO usando el canal alfa como máscara antes de aplanar -- único
+    helper, usado en los tres sitios que antes hacían `convert("RGB")` a
+    secas (`_normalizar`, `_rearmar_pdf`, `_miniatura_desde`)."""
+    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+        img = img.convert("RGBA")
+        fondo = Image.new("RGB", img.size, (255, 255, 255))
+        fondo.paste(img, mask=img.getchannel("A"))
+        return fondo
+    return img.convert("RGB")
+
+
 def _normalizar(datos: bytes) -> bytes:
     """Orienta según EXIF, reduce a `_MAX_LADO` y recodifica JPEG (el celular
     manda 4-8 MB por foto). Bytes que no son imagen -> error de dominio."""
     try:
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(datos))).convert("RGB")
+        img = _a_rgb(ImageOps.exif_transpose(Image.open(io.BytesIO(datos))))
     except Exception as exc:
         raise FotoFuenteError("El archivo no es una imagen válida.") from exc
     img.thumbnail((_MAX_LADO, _MAX_LADO))
@@ -398,7 +415,7 @@ def _rearmar_pdf(root: Path, modelo: str, tipo: str) -> None:
     if not fotos:
         destino.unlink(missing_ok=True)
         return
-    imgs = [Image.open(_ruta_mostrar(root, tipo, p)).convert("RGB") for p in fotos]
+    imgs = [_a_rgb(Image.open(_ruta_mostrar(root, tipo, p))) for p in fotos]
     buf = io.BytesIO()
     imgs[0].save(buf, "PDF", save_all=True, append_images=imgs[1:], resolution=150)
     _reemplazar(destino, buf.getvalue())
@@ -805,7 +822,7 @@ _MINIATURA_GRANDE_LADO = 1600
 
 
 def _miniatura_desde(ruta: Path, lado: int) -> bytes:
-    img = Image.open(ruta).convert("RGB")
+    img = _a_rgb(Image.open(ruta))
     img.thumbnail((lado, lado))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=80)
@@ -842,20 +859,40 @@ def obtener_miniatura(
 
 
 def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
-    """Imagen "Referencia" (antigua) de la tarjeta de comparación de calidad
-    (Fase 5): SIEMPRE la imagen de portal que ya usa `construir_fuentes` para
-    Copilot (`MODELO_A.*` vía `_encontrar_imagen`) -- nunca una foto de
-    BIGDATA. `None` si no hay -- nunca bloquea el catálogo entero, el
-    llamador muestra "sin foto" para esa tarjeta."""
-    modelo = _validar_modelo(modelo)
-    try:
-        from app.services import togroup_pipeline_service as pipeline
+    """Imagen "Referencia" (antigua) de la tarjeta de comparación de calidad.
 
-        pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
-        imagen_path, _obs = pipeline._encontrar_imagen(pipeline_dir / "BASURA_UI", modelo)
-        return imagen_path
+    Fase 7 (2026-09-23), reemplaza la Fase 5: ANTES era la imagen de portal
+    de `construir_fuentes`/Copilot (`BASURA_UI`); ahora es la foto real del
+    repositorio SAFARI/AUTOPARTES por SKU -- mismo resolver que ya usa la
+    ficha técnica (`image_service.resolve_image`, prioridad
+    safari/autopartes según línea de negocio). `construir_fuentes`/Copilot
+    NO cambian: siguen usando `BASURA_UI` tal cual, esto es solo la imagen
+    que ve el equipo de calidad en esta pantalla.
+
+    SKU y línea de negocio salen de la MISMA fila de ZK_ORDENAMIENTO.xlsx
+    (TOTAL_ZK) que ya usa `catalogo_packing` -- primera fila si hay varias,
+    nunca una coincidencia ambigua. Sin fila, sin SKU o sin imagen en
+    SAFARI/AUTOPARTES: `None` (nunca vuelve a BASURA_UI, nunca bloquea el
+    catálogo entero -- el llamador muestra "sin foto" para esa tarjeta)."""
+    modelo = _validar_modelo(modelo)
+    from app.services import image_service, zk_consulta_service
+    from app.utils.normalization import normalize_modelo
+
+    cache = zk_consulta_service.get_consulta_cache(settings)
+    filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
+    if not filas:
+        return None
+    sku_val = filas[0].valores.get("SKU")
+    if sku_val is None:
+        return None
+    if isinstance(sku_val, float) and sku_val.is_integer():
+        sku_val = int(sku_val)
+    l_negocio = filas[0].valores.get("MAQUINARIA")
+    try:
+        resultado = image_service.resolve_image(settings, str(sku_val).strip(), l_negocio)
     except Exception:
         return None
+    return resultado.path
 
 
 def foto_llegada(settings: Settings, prefijo: str, numero: int, modelo: str) -> Optional[Path]:

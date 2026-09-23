@@ -203,6 +203,49 @@ calidad, Fase 5).
     numero inexistente/prefijo no coincide siguen fallando igual en
     "Todos", solo que ahi tambien se ve el mismo error).
 
+- **Fase 7** (2026-09-23), primera prueba real en celular con capturas del
+  packing 2026-80:
+  1. *Bug: referencia con rayas de colores.* `TFBLI2123_A.png` (RGBA
+     3000x2200) guardaba basura de color bajo los pixeles con alfa 0 --
+     `_miniatura_desde` hacia `convert("RGB")` directo, que descarta el
+     alfa sin mirarlo y deja esa basura a la vista. Arreglo en la raiz: un
+     unico helper `_a_rgb()` compone sobre fondo BLANCO usando el canal
+     alfa como mascara antes de aplanar -- usado en los 3 sitios que antes
+     hacian `convert("RGB")` a secas (`_normalizar`, `_rearmar_pdf`,
+     `_miniatura_desde`).
+  2. *Fuente de "Referencia".* Deja de ser la imagen de portal
+     (`BASURA_UI`) y pasa a ser la foto real del repositorio
+     SAFARI/AUTOPARTES por SKU -- mismo resolver que ya usa la ficha
+     tecnica (`image_service.resolve_image`, prioridad
+     safari/autopartes segun linea de negocio). SKU y linea de negocio
+     salen de la misma fila de ZK que ya usa `catalogo_packing` (columnas
+     `SKU`/`MAQUINARIA` de TOTAL_ZK). Sin SKU o sin imagen en SAFARI:
+     `tiene_referencia=False`, nunca vuelve a BASURA_UI.
+     `construir_fuentes`/Copilot NO cambian, siguen con BASURA_UI. La
+     version `?v=` sigue saliendo del `mtime_ns` del archivo resuelto, sin
+     cambios en el mecanismo.
+  3. *Borde mas visible.* La tarjeta de comparacion pasa de 1px a 4px de
+     borde (clases aparte en `index.css`, `.tarjeta-fuente*` -- nunca se
+     toco `.card-surface` compartido con el resto de la app) + una franja
+     de texto arriba con el estado en palabras ("LISTO"/"PARCIAL"/"SIN
+     FUENTES"), mismo par de tokens texto/fondo que ya usan los chips de
+     observaciones (contraste ya resuelto en los dos temas).
+  4. *Plantilla en ventana propia.* `CatalogoPackingGrid.tsx` extrae la
+     grilla+consulta+resumen (sin el filtro, que queda aparte en
+     `FiltroSoloNuevosTabs` para que la plantilla lo pueda poner en su
+     barra pegajosa) de `FotosFuentesPage.tsx`, y `CapturaPanel` se
+     exporta tal cual -- las dos vistas comparten exactamente el mismo
+     codigo. Ruta nueva `/fotos-fuentes/plantilla` (con
+     `ProtectedRouteSinShell`: misma barrera de sesion que el resto, pero
+     sin `AppShell` -- ni menu, ni header, ni banners), abierta con
+     `window.open` desde un boton nuevo en la pantalla normal. Barra
+     compacta pegajosa (packing, filtro, resumen, "Cerrar" ->
+     `window.close()`); la grilla usa mas columnas (`xl:grid-cols-4
+     2xl:grid-cols-5`) al tener toda la ventana disponible. Tocar una
+     tarjeta abre `CapturaPanel` DENTRO de la misma ventana (estado en su
+     propia URL/`useSearchParams`, no la del resto de la app); "Volver"
+     limpia el parametro `modelo` y regresa a la grilla.
+
 ## Pendiente de verificar
 
 Nada de esto se probo todavia contra Copilot real con 3 PDF adjuntos.

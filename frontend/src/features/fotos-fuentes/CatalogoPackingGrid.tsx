@@ -1,0 +1,231 @@
+// Fase 7 (2026-09-23): grilla del catálogo de un packing, extraída de
+// FotosFuentesPage.tsx para que la use TANTO la pantalla normal
+// (SelectorPacking, dentro de AppShell) COMO la plantilla en ventana propia
+// (FotosFuentesPlantillaPage, sin AppShell, más columnas) -- misma consulta,
+// mismas tarjetas, sin duplicar la lógica de fetch/error/resumen.
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import * as api from '../../api/fotosFuentes'
+import type { TarjetaCatalogo } from '../../api/fotosFuentes'
+import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { ImagePreview } from '../../components/images/ImagePreview'
+import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
+import { ApiClientError } from '../../api/client'
+
+// Fase 5: color de borde por `estado`, reusa los 3 modificadores de
+// `.card-surface` (mismos tokens que el resto de la app).
+const CLASE_POR_ESTADO: Record<TarjetaCatalogo['estado'], string> = {
+  rojo: 'card-surface--error',
+  verde: 'card-surface--success',
+  ambar: 'card-surface--warning',
+}
+
+// Fase 7: franja de texto arriba de la tarjeta con el estado en palabras --
+// el color del borde nunca alcanza solo para accesibilidad. Mismo par de
+// tokens texto/fondo que ya usan los chips de observaciones (contraste ya
+// resuelto en los dos temas).
+const FRANJA_POR_ESTADO: Record<TarjetaCatalogo['estado'], { texto: string; clase: string }> = {
+  rojo: { texto: 'SIN FUENTES', clase: 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]' },
+  ambar: { texto: 'PARCIAL', clase: 'bg-[var(--color-warning-bg)] text-[var(--color-warning)]' },
+  verde: { texto: 'LISTO', clase: 'bg-[var(--color-success-bg)] text-[var(--color-success)]' },
+}
+
+/** Fase 5: mesa de revisión de calidad -- Referencia (SAFARI/AUTOPARTES por
+ * SKU, Fase 7) al lado de Llegó (BIGDATA de ESTE packing, nueva), mismo
+ * alto, sin recortar. Tocar una imagen abre la vista grande; tocar el resto
+ * de la tarjeta abre CapturaPanel -- dos botones de imagen + un botón de
+ * datos, nunca un botón anidado dentro de otro. */
+function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande }: {
+  t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
+  onAbrir: (modelo: string) => void
+  onVerGrande: (srcGrande: string, srcChica: string) => void
+}) {
+  const referenciaChica = api.fotoReferenciaUrl(t.modelo, false, t.referencia_v)
+  const llegadaChica = api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_v)
+  const franja = FRANJA_POR_ESTADO[t.estado]
+  return (
+    <div className={`card-surface tarjeta-fuente flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
+      <p className={`tarjeta-fuente__franja ${franja.clase}`}>{franja.texto}</p>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button" className="flex flex-col gap-1" disabled={!t.tiene_referencia}
+          onClick={() => onVerGrande(api.fotoReferenciaUrl(t.modelo, true, t.referencia_v), referenciaChica)}
+        >
+          <span className="text-xs text-[var(--color-text-muted)]">Referencia</span>
+          {t.tiene_referencia ? (
+            <img
+              src={referenciaChica} alt=""
+              loading="lazy" decoding="async"
+              className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
+            />
+          ) : (
+            <div className="flex h-32 w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
+              sin foto
+            </div>
+          )}
+        </button>
+        <button
+          type="button" className="flex flex-col gap-1" disabled={!t.tiene_llegada}
+          onClick={() => onVerGrande(api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, t.llegada_v), llegadaChica)}
+        >
+          <span className="text-xs text-[var(--color-text-muted)]">Llegó</span>
+          {t.tiene_llegada ? (
+            <img
+              src={llegadaChica} alt=""
+              loading="lazy" decoding="async"
+              className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
+            />
+          ) : (
+            <div className="flex h-32 w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
+              sin foto
+            </div>
+          )}
+        </button>
+      </div>
+      <button type="button" className="flex flex-col gap-1 text-left" onClick={() => onAbrir(t.modelo)}>
+        <p className="text-base font-semibold">
+          {t.modelo}
+          {mostrarBadgeNew && t.es_new && (
+            <span className="ml-2 rounded-full bg-[var(--color-info-bg)] px-2 py-0.5 align-middle text-xs font-medium text-[var(--color-info)]">
+              NEW
+            </span>
+          )}
+        </p>
+        {t.descripcion && <p className="line-clamp-2 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
+        {t.sku && <p className="text-xs text-[var(--color-text-muted)]">SKU {t.sku}</p>}
+        {t.excel_row === null && <p className="text-xs text-[var(--color-warning)]">Sin fila en ZK</p>}
+        <p className="text-xs text-[var(--color-text-muted)]">MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</p>
+        {t.observaciones.chips.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-1">
+            {t.observaciones.chips.map((chip) => (
+              <span
+                key={chip}
+                className="rounded-full bg-[var(--color-warning-bg)] px-2 py-0.5 text-xs font-medium text-[var(--color-warning)]"
+              >
+                {chip}
+              </span>
+            ))}
+          </div>
+        )}
+      </button>
+    </div>
+  )
+}
+
+/** Fase 6: segmentado "Solo nuevos"/"Todos" -- mismo patrón de chip
+ * (`btn-secondary` + fondo activo) que el resto de esta pantalla. Extraído
+ * en Fase 7 para que la plantilla lo pueda ubicar en su barra pegajosa,
+ * separado de la grilla (que sí sigue viviendo en `CatalogoPackingGrid`). */
+export function FiltroSoloNuevosTabs({ todos, onChange }: { todos: boolean; onChange: (todos: boolean) => void }) {
+  return (
+    <div className="flex gap-2" role="tablist" aria-label="Filtro de modelos">
+      <button
+        type="button" role="tab" aria-selected={!todos}
+        className={`btn-secondary ${!todos ? 'bg-[var(--color-info-bg)]' : ''}`}
+        onClick={() => onChange(false)}
+      >
+        Solo nuevos
+      </button>
+      <button
+        type="button" role="tab" aria-selected={todos}
+        className={`btn-secondary ${todos ? 'bg-[var(--color-info-bg)]' : ''}`}
+        onClick={() => onChange(true)}
+      >
+        Todos
+      </button>
+    </div>
+  )
+}
+
+const GRID_CLASE_POR_DEFECTO = 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3'
+
+/** Datos + grilla del catálogo de un packing (sin la barra de filtro, ver
+ * `FiltroSoloNuevosTabs` -- así la plantilla la puede poner en su barra
+ * pegajosa mientras esto scrollea debajo). `gridClassName`: la plantilla usa
+ * más columnas (más ancho disponible en ventana propia). */
+export function CatalogoPackingGrid({
+  prefijo, numero, todos, onAbrir, onVerTodos, gridClassName = GRID_CLASE_POR_DEFECTO, mostrarResumen = true,
+}: {
+  prefijo: string; numero: string; todos: boolean
+  onAbrir: (modelo: string) => void
+  /** Botón "Ver Todos" en el banner de error cuando `!todos` -- ver comentario abajo. */
+  onVerTodos: (todos: boolean) => void
+  gridClassName?: string
+  /** La plantilla (Fase 7) muestra el resumen en su barra pegajosa en vez de
+   * acá (mismo `useResumenCatalogo`, misma queryKey -- sin pedido doble). */
+  mostrarResumen?: boolean
+}) {
+  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
+  const catalogo = useQuery({
+    queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
+    queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
+  })
+  const sinNew = catalogo.error instanceof ApiClientError && catalogo.error.codigo === CODIGO_PACKING_SIN_NEW
+
+  const tarjetas = catalogo.data?.tarjetas ?? []
+  const listos = tarjetas.filter((t) => t.estado === 'verde').length
+  const parciales = tarjetas.filter((t) => t.estado === 'ambar').length
+  const sinFuentes = tarjetas.filter((t) => t.estado === 'rojo').length
+
+  return (
+    <div className="flex flex-col gap-3">
+      {catalogo.isLoading && <LoadingBlock label="Buscando modelos…" />}
+      {catalogo.error && (
+        <div className="flex flex-col gap-2">
+          {sinNew ? <PackingSinNewBanner /> : <ErrorBanner error={catalogo.error} onRetry={() => catalogo.refetch()} />}
+          {/* Cambiar a "Todos" nunca empeora estas 3 fallas (número
+           * inexistente/prefijo no coincide siguen fallando igual) y
+           * resuelve la 4ª (sin ningún item NEW hoy, o sin columna NEW) --
+           * más simple que distinguir el motivo exacto acá. */}
+          {!todos && (
+            <button type="button" className="btn-secondary self-start" onClick={() => onVerTodos(true)}>
+              Ver Todos
+            </button>
+          )}
+        </div>
+      )}
+      {mostrarResumen && catalogo.data && tarjetas.length > 0 && (
+        <p className="text-sm text-[var(--color-text-muted)]">
+          {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
+        </p>
+      )}
+      {catalogo.data && (
+        tarjetas.length === 0 ? (
+          <p className="text-sm text-[var(--color-text-muted)]">
+            {todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
+          </p>
+        ) : (
+          <div className={gridClassName}>
+            {tarjetas.map((t) => (
+              <TarjetaComparacion
+                key={t.modelo} t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
+                onAbrir={onAbrir}
+                onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
+              />
+            ))}
+          </div>
+        )
+      )}
+      {vistaPrevia && (
+        <ImagePreview src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} onCerrar={() => setVistaPrevia(null)} />
+      )}
+    </div>
+  )
+}
+
+/** Resumen liviano (listos/parciales/sin fuentes) para la barra pegajosa de
+ * la plantilla -- misma queryKey que `CatalogoPackingGrid` de abajo, así que
+ * React Query deduplica: nunca dos pedidos de red por el mismo catálogo. */
+export function useResumenCatalogo(prefijo: string, numero: string, todos: boolean) {
+  const catalogo = useQuery({
+    queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
+    queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
+  })
+  const tarjetas = catalogo.data?.tarjetas ?? []
+  return {
+    listos: tarjetas.filter((t) => t.estado === 'verde').length,
+    parciales: tarjetas.filter((t) => t.estado === 'ambar').length,
+    sinFuentes: tarjetas.filter((t) => t.estado === 'rojo').length,
+    total: tarjetas.length,
+  }
+}

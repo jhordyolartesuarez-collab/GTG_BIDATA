@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { LoginPage } from '../features/auth/LoginPage'
-import { ProtectedRoute } from '../features/auth/ProtectedRoute'
+import { ProtectedRoute, ProtectedRouteSinShell } from '../features/auth/ProtectedRoute'
 import { DashboardPage } from '../features/dashboard/DashboardPage'
 import { SearchPage } from '../features/products/SearchPage'
 import { ProductsListPage } from '../features/products/ProductsListPage'
@@ -19,6 +19,7 @@ import {
 import { GlobalMigrationPage } from '../features/global-migration/GlobalMigrationPage'
 import { TogroupPipelinePage } from '../features/togroup-pipeline/TogroupPipelinePage'
 import { FotosFuentesPage } from '../features/fotos-fuentes/FotosFuentesPage'
+import { FotosFuentesPlantillaPage } from '../features/fotos-fuentes/FotosFuentesPlantillaPage'
 import { HelpPage } from '../features/help/HelpPage'
 import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
@@ -226,6 +227,18 @@ const router = createBrowserRouter([
       <ProtectedRoute>
         <FotosFuentesPage />
       </ProtectedRoute>
+    ),
+  },
+  {
+    // Fase 7: la misma grilla del catálogo, en ventana propia (window.open
+    // desde SelectorPacking) -- SIN AppShell, todo el ancho para la grilla.
+    // Sigue exigiendo sesión (mismo patrón que /login: ruta fuera del
+    // layout normal, pero `ProtectedRouteSinShell` igual redirige sin sesión).
+    path: '/fotos-fuentes/plantilla',
+    element: (
+      <ProtectedRouteSinShell>
+        <FotosFuentesPlantillaPage />
+      </ProtectedRouteSinShell>
     ),
   },
   {

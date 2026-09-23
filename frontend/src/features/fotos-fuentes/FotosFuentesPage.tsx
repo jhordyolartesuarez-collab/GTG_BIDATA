@@ -15,16 +15,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import { CATEGORIAS_ESPEC, OBSERVACIONES_CHIPS } from '../../api/fotosFuentes'
 import type {
-  CapturaParams, CategoriaEspec, ChipObservacion, ClasificacionEspec, EstadoCaptura, Modo, Observaciones,
-  TarjetaCatalogo, TipoFuente,
+  CapturaParams, CategoriaEspec, ChipObservacion, ClasificacionEspec, EstadoCaptura, Modo, Observaciones, TipoFuente,
 } from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { CameraCapture } from '../../components/camera/CameraCapture'
 import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerSingleton'
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
-import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
-import { ApiClientError } from '../../api/client'
+import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
 import { useVolver } from '../../utils/useVolver'
 
 const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
@@ -75,95 +73,6 @@ function borrarUltimoPacking() {
   }
 }
 
-// Fase 5: color de borde por `estado` -- reusa los 3 modificadores de
-// `.card-surface` que ya existen en index.css (mismos tokens que el resto de
-// la app, nunca hex a mano).
-const CLASE_POR_ESTADO: Record<TarjetaCatalogo['estado'], string> = {
-  rojo: 'card-surface--error',
-  verde: 'card-surface--success',
-  ambar: 'card-surface--warning',
-}
-
-/** Fase 5: mesa de revisión de calidad -- Referencia (portal, antigua) al
- * lado de Llegó (BIGDATA de ESTE packing, nueva), mismo alto, sin recortar.
- * Tocar una imagen abre la vista grande; tocar el resto de la tarjeta abre
- * CapturaPanel -- dos botones de imagen + un botón de datos, nunca un botón
- * anidado dentro de otro. */
-function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande }: {
-  t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
-  onAbrir: (modelo: string) => void
-  onVerGrande: (srcGrande: string, srcChica: string) => void
-}) {
-  const referenciaChica = api.fotoReferenciaUrl(t.modelo, false, t.referencia_v)
-  const llegadaChica = api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_v)
-  return (
-    <div className={`card-surface flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button" className="flex flex-col gap-1" disabled={!t.tiene_referencia}
-          onClick={() => onVerGrande(api.fotoReferenciaUrl(t.modelo, true, t.referencia_v), referenciaChica)}
-        >
-          <span className="text-xs text-[var(--color-text-muted)]">Referencia</span>
-          {t.tiene_referencia ? (
-            <img
-              src={referenciaChica} alt=""
-              loading="lazy" decoding="async"
-              className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
-            />
-          ) : (
-            <div className="flex h-32 w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
-              sin foto
-            </div>
-          )}
-        </button>
-        <button
-          type="button" className="flex flex-col gap-1" disabled={!t.tiene_llegada}
-          onClick={() => onVerGrande(api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, t.llegada_v), llegadaChica)}
-        >
-          <span className="text-xs text-[var(--color-text-muted)]">Llegó</span>
-          {t.tiene_llegada ? (
-            <img
-              src={llegadaChica} alt=""
-              loading="lazy" decoding="async"
-              className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
-            />
-          ) : (
-            <div className="flex h-32 w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
-              sin foto
-            </div>
-          )}
-        </button>
-      </div>
-      <button type="button" className="flex flex-col gap-1 text-left" onClick={() => onAbrir(t.modelo)}>
-        <p className="text-base font-semibold">
-          {t.modelo}
-          {mostrarBadgeNew && t.es_new && (
-            <span className="ml-2 rounded-full bg-[var(--color-info-bg)] px-2 py-0.5 align-middle text-xs font-medium text-[var(--color-info)]">
-              NEW
-            </span>
-          )}
-        </p>
-        {t.descripcion && <p className="line-clamp-2 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
-        {t.sku && <p className="text-xs text-[var(--color-text-muted)]">SKU {t.sku}</p>}
-        {t.excel_row === null && <p className="text-xs text-[var(--color-warning)]">Sin fila en ZK</p>}
-        <p className="text-xs text-[var(--color-text-muted)]">MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</p>
-        {t.observaciones.chips.length > 0 && (
-          <div className="flex flex-wrap gap-1 pt-1">
-            {t.observaciones.chips.map((chip) => (
-              <span
-                key={chip}
-                className="rounded-full bg-[var(--color-warning-bg)] px-2 py-0.5 text-xs font-medium text-[var(--color-warning)]"
-              >
-                {chip}
-              </span>
-            ))}
-          </div>
-        )}
-      </button>
-    </div>
-  )
-}
-
 function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onCambiar, onAbrir }: {
   prefijoConfirmado: string; numeroConfirmado: string
   onConfirmar: (prefijo: string, numero: string) => void
@@ -172,9 +81,6 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 }) {
   const [prefijo, setPrefijo] = useState(prefijoConfirmado)
   const [numero, setNumero] = useState(numeroConfirmado)
-  // Fase 6: guarda las dos URL (grande + la chica ya en caché) para el
-  // upgrade progresivo de `ImagePreview`.
-  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
   const confirmado = prefijoConfirmado !== '' && numeroConfirmado !== ''
 
   // Fase 6: filtro "Solo nuevos" (por defecto) / "Todos" -- persistido en la
@@ -188,16 +94,6 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
     if (valor) params.set('todos', '1'); else params.delete('todos')
     setSearchParams(params, { replace: true })
   }
-
-  // Fase 4: `useQuery` (no `useMutation`) enganchado a lo que YA está
-  // confirmado en la URL -- así recargar la página vuelve a traer la misma
-  // grilla sola, sin que el usuario tenga que tocar "Buscar" de nuevo.
-  const catalogo = useQuery({
-    queryKey: ['fotos-fuentes-catalogo-packing', prefijoConfirmado, numeroConfirmado, todos],
-    queryFn: () => api.catalogoPacking(prefijoConfirmado, Number(numeroConfirmado), todos),
-    enabled: confirmado,
-  })
-  const sinNew = catalogo.error instanceof ApiClientError && catalogo.error.codigo === CODIGO_PACKING_SIN_NEW
 
   if (!confirmado) {
     return (
@@ -214,79 +110,32 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
     )
   }
 
-  const tarjetas = catalogo.data?.tarjetas ?? []
-  const listos = tarjetas.filter((t) => t.estado === 'verde').length
-  const parciales = tarjetas.filter((t) => t.estado === 'ambar').length
-  const sinFuentes = tarjetas.filter((t) => t.estado === 'rojo').length
-
   return (
     <section className="flex flex-col gap-3">
       <div className="card-surface flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
-          <button type="button" className="btn-secondary" onClick={onCambiar}>Cambiar packing</button>
-        </div>
-        {/* Fase 6: segmentado "Solo nuevos"/"Todos" -- mismo patrón de chip
-         * (`btn-secondary` + fondo activo) que el selector de modo/grupo de
-         * esta misma página, no un componente nuevo (no hay ninguno
-         * compartido de este tipo en el repo). */}
-        <div className="flex gap-2" role="tablist" aria-label="Filtro de modelos">
-          <button
-            type="button" role="tab" aria-selected={!todos}
-            className={`btn-secondary ${!todos ? 'bg-[var(--color-info-bg)]' : ''}`}
-            onClick={() => elegirTodos(false)}
-          >
-            Solo nuevos
-          </button>
-          <button
-            type="button" role="tab" aria-selected={todos}
-            className={`btn-secondary ${todos ? 'bg-[var(--color-info-bg)]' : ''}`}
-            onClick={() => elegirTodos(true)}
-          >
-            Todos
-          </button>
-        </div>
-        {catalogo.isLoading && <LoadingBlock label="Buscando modelos…" />}
-        {catalogo.error && (
-          <div className="flex flex-col gap-2">
-            {sinNew ? <PackingSinNewBanner /> : <ErrorBanner error={catalogo.error} onRetry={() => catalogo.refetch()} />}
-            {/* Cambiar a "Todos" nunca empeora estas 3 fallas (número
-             * inexistente/prefijo no coincide siguen fallando igual) y
-             * resuelve la 4ª (sin ningún item NEW hoy, o sin columna NEW) --
-             * más simple que distinguir el motivo exacto acá. */}
-            {!todos && (
-              <button type="button" className="btn-secondary self-start" onClick={() => elegirTodos(true)}>
-                Ver Todos
-              </button>
-            )}
+          <div className="flex gap-2">
+            {/* Fase 7: la plantilla es la MISMA grilla, en su propia ventana
+             * (más espacio) -- se abre con el packing y el filtro actual. */}
+            <button
+              type="button" className="btn-secondary"
+              onClick={() => window.open(
+                `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '&todos=1' : ''}`,
+                '_blank',
+              )}
+            >
+              Abrir en ventana propia
+            </button>
+            <button type="button" className="btn-secondary" onClick={onCambiar}>Cambiar packing</button>
           </div>
-        )}
-        {catalogo.data && tarjetas.length > 0 && (
-          <p className="text-sm text-[var(--color-text-muted)]">
-            {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
-          </p>
-        )}
+        </div>
+        <FiltroSoloNuevosTabs todos={todos} onChange={elegirTodos} />
       </div>
-      {catalogo.data && (
-        tarjetas.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-muted)]">
-            {todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {tarjetas.map((t) => (
-              <TarjetaComparacion
-                key={t.modelo} t={t} prefijo={prefijoConfirmado} numero={numeroConfirmado} mostrarBadgeNew={todos}
-                onAbrir={onAbrir}
-                onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
-              />
-            ))}
-          </div>
-        )
-      )}
-      {vistaPrevia && (
-        <ImagePreview src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} onCerrar={() => setVistaPrevia(null)} />
-      )}
+      <CatalogoPackingGrid
+        prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}
+        onAbrir={onAbrir} onVerTodos={elegirTodos}
+      />
     </section>
   )
 }
@@ -653,7 +502,9 @@ interface ColaItem {
 //: siempre ya llegó; si no, se sube sin corrección y no se reintenta.
 const TOPE_ESPERA_CORREGIDA_MS = 3000
 
-function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; modelo: string; onCerrar: () => void }) {
+/** Exportado -- Fase 7: la plantilla en ventana propia (`FotosFuentesPlantillaPage`)
+ * lo reusa tal cual para abrir la captura de un modelo dentro de la misma ventana. */
+export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; modelo: string; onCerrar: () => void }) {
   const qc = useQueryClient()
   const queryKey = ['fotos-fuentes-estado', params.modo, modelo, params.prefijo, params.numero]
   const estadoQuery = useQuery({ queryKey, queryFn: () => api.verEstado(params, modelo) })

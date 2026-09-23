@@ -8,7 +8,7 @@ from PIL import Image
 from pypdf import PdfReader
 
 from app.services import foto_fuentes_service as ff
-from app.services import zk_consulta_service
+from app.services import image_service, zk_consulta_service
 from tests.test_zk_consulta_service import build_zk
 
 
@@ -16,6 +16,39 @@ def _jpg(color="red"):
     b = io.BytesIO()
     Image.new("RGB", (300, 200), color).save(b, "JPEG")
     return b.getvalue()
+
+
+def _png_rgb(color):
+    b = io.BytesIO()
+    Image.new("RGB", (20, 20), color).save(b, "PNG")
+    return b.getvalue()
+
+
+def _png_rgba_con_basura_bajo_transparencia():
+    """Reproduce `TFBLI2123_A.png`: RGBA con la mitad opaca AZUL y la mitad
+    TOTALMENTE TRANSPARENTE pero con RGB basura ROJO debajo -- un
+    `convert("RGB")` directo dejaría esa basura roja a la vista en vez de
+    fondo blanco."""
+    img = Image.new("RGBA", (20, 20))
+    for x in range(20):
+        for y in range(20):
+            img.putpixel((x, y), (0, 0, 255, 255) if x < 10 else (255, 0, 0, 0))
+    b = io.BytesIO()
+    img.save(b, "PNG")
+    return b.getvalue()
+
+
+def _con_safari(base_settings, tmp_path, imagenes: dict[str, bytes]):
+    """`cfg` + `PRODUCT_IMAGES_SAFARI_DIR` sintético, `imagenes` = {sku: bytes
+    PNG/JPG}. Fase 7: `foto_referencia` ahora resuelve por SKU en SAFARI, no
+    más en BASURA_UI. `image_service.invalidate_cache()` mismo motivo que
+    `zk_consulta_service.invalidate_cache()` en `_con_zk`."""
+    safari = tmp_path / "safari"
+    safari.mkdir(exist_ok=True)
+    for sku, datos in imagenes.items():
+        (safari / f"{sku}.png").write_bytes(datos)
+    image_service.invalidate_cache()
+    return base_settings.model_copy(update={"PRODUCT_IMAGES_SAFARI_DIR": safari})
 
 
 def _pdf(s, modelo, tipo):
@@ -584,18 +617,16 @@ def test_catalogo_packing_ordena_por_fila_de_zk(cfg, tmp_path):
 
 
 def test_catalogo_packing_referencia_es_siempre_portal_y_llegada_es_de_este_packing(cfg, tmp_path):
-    """Fase 5. "Referencia" (antigua) es SIEMPRE la imagen de portal, nunca
-    una foto de BIGDATA. "Llegó" (nueva) es la PRIMERA foto ALLI de la
-    captura de ESTE packing puntual -- nunca `ultima_captura` (que podría
-    ser una captura independiente posterior, de otro contexto): se prueba
-    agregando una captura independiente MÁS RECIENTE con una foto ALLI
-    distinta, y confirmando que "Llegó" sigue siendo la del packing."""
-    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A"), ("MOD-B", "SKU-B")])
+    """Fase 7 (reemplaza la Fase 5): "Referencia" (antigua) es SIEMPRE la
+    foto del repositorio SAFARI por SKU, nunca una foto de BIGDATA. "Llegó"
+    (nueva) es la PRIMERA foto ALLI de la captura de ESTE packing puntual --
+    nunca `ultima_captura` (que podría ser una captura independiente
+    posterior, de otro contexto): se prueba agregando una captura
+    independiente MÁS RECIENTE con una foto ALLI distinta, y confirmando que
+    "Llegó" sigue siendo la del packing."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "24001"), ("MOD-B", "24002")])
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "MOD-B"])
-
-    carpeta_portal = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-A_ALLI"
-    carpeta_portal.mkdir(parents=True)
-    (carpeta_portal / "MOD-A_A.jpg").write_bytes(_jpg("blue"))
+    s = _con_safari(s, tmp_path, {"24001": _png_rgb("blue")})
     ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), prefijo="2026", numero=1)
 
     # Captura independiente MÁS RECIENTE del mismo modelo -- sería la que
@@ -626,11 +657,9 @@ def test_foto_referencia_version_desactualizada_da_409_y_sin_foto_da_404(cfg, tm
     cachearse `immutable` un año del lado del cliente); no coincide, 409 (el
     cliente tiene una URL vieja, nunca se sirve contenido nuevo bajo ella);
     sin foto, 404 SIEMPRE, incluso pidiendo una versión."""
-    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "24001")])
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
-    carpeta_portal = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-A_ALLI"
-    carpeta_portal.mkdir(parents=True)
-    (carpeta_portal / "MOD-A_A.jpg").write_bytes(_jpg("blue"))
+    s = _con_safari(s, tmp_path, {"24001": _png_rgb("blue")})
 
     tarjeta = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}["MOD-A"]
     assert tarjeta["referencia_v"] is not None
@@ -644,6 +673,34 @@ def test_foto_referencia_version_desactualizada_da_409_y_sin_foto_da_404(cfg, tm
     with pytest.raises(ff.FotoFuenteNoEncontradaError) as exc_info2:
         ff.obtener_foto_referencia(s, "MOD-B-SIN-FOTO", v="123")
     assert exc_info2.value.status_code == 404
+
+
+def test_a_rgb_compone_sobre_blanco_en_vez_de_dejar_basura_bajo_alfa_0():
+    """Unidad del helper -- pixel opaco pasa igual, pixel transparente sale
+    BLANCO (nunca la basura roja que tenía debajo)."""
+    rgb = ff._a_rgb(Image.open(io.BytesIO(_png_rgba_con_basura_bajo_transparencia())))
+    assert rgb.mode == "RGB"
+    assert rgb.getpixel((2, 2)) == (0, 0, 255)  # mitad opaca azul, sin cambios
+    assert rgb.getpixel((15, 2)) == (255, 255, 255)  # mitad "transparente" -- blanco, no la basura roja
+
+
+def test_referencia_rgba_con_basura_bajo_transparencia_sale_blanca_no_roja(cfg, tmp_path):
+    """Fase 7: BUG real reproducido con `TFBLI2123_A.png` (RGBA con rayas de
+    colores bajo los píxeles totalmente transparentes) -- la miniatura de
+    "Referencia" (ahora resuelta en SAFARI por SKU, ver
+    `test_catalogo_packing_referencia_es_siempre_portal_...`) tiene que
+    mostrar blanco ahí, nunca la basura."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "24001")])
+    s = _con_safari(s, tmp_path, {"24001": _png_rgba_con_basura_bajo_transparencia()})
+
+    # JPEG (calidad 80, `_miniatura_desde`) mete algo de ruido en los bordes
+    # -- se admite una tolerancia chica, nunca la basura roja (que dejaría
+    # un canal rojo alto en vez de bajo).
+    miniatura = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-A"))).convert("RGB")
+    transparente = miniatura.resize((20, 20)).getpixel((15, 2))
+    opaco = miniatura.resize((20, 20)).getpixel((2, 2))
+    assert all(c > 240 for c in transparente)  # blanco (con margen de ruido JPEG), nunca la basura roja
+    assert opaco[2] > opaco[0] and opaco[2] > opaco[1]  # azul sigue dominando
 
 
 def test_catalogo_packing_todos_incluye_no_new_con_es_new_correcto(cfg, tmp_path):

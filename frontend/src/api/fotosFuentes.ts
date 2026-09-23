@@ -133,7 +133,8 @@ export const catalogoPacking = (prefijo: string, numero: number, todos = false) 
   })
 
 /** Para un <img src> directo, igual que `miniaturaUrl`. "Referencia"
- * (antigua): SIEMPRE la imagen de portal, nunca una foto de BIGDATA.
+ * (antigua): Fase 7, la foto real del repositorio SAFARI/AUTOPARTES por SKU
+ * -- nunca una foto de BIGDATA.
  * `v`: pasar `referencia_v` de la tarjeta del catálogo -- con `v`, la URL
  * queda `immutable` (cacheable un año); sin él, cache corta de siempre. */
 export const fotoReferenciaUrl = (modelo: string, grande = false, v?: string | null) => {
