@@ -159,10 +159,26 @@ def _nuevo_captura_ts(settings: Settings, modelo: str) -> str:
     return candidato
 
 
-def tomar_candado(settings: Settings, modelo: str, device_id: str) -> dict:
+def _ultima_captura_ts_independiente(settings: Settings, modelo: str) -> Optional[str]:
+    """`captura_ts` de la última captura INDEPENDIENTE ya existente para este
+    modelo (reusa `listar_capturas`, sin duplicar el recorrido de carpetas)
+    -- `None` si nunca se capturó nada en modo independiente para él."""
+    independientes = [c for c in listar_capturas(settings, modelo) if c["modo"] == "INDEPENDIENTE"]
+    if not independientes:
+        return None
+    return max(independientes, key=lambda c: c["creada_at"])["root"].name
+
+
+def tomar_candado(settings: Settings, modelo: str, device_id: str, *, nueva: bool = False) -> dict:
     """Idempotente para el mismo dispositivo (reusa la captura en curso).
-    Tomarlo de nuevo DESPUÉS de liberarlo genera un `captura_ts` (y por lo
-    tanto una carpeta) nueva -- `liberar_candado` borra la fila entera.
+
+    Fase 3 (2026-09-22), reversión explícita de la Fase 1: sin candado
+    existente, por DEFECTO continúa la ÚLTIMA captura independiente que ya
+    existe para el modelo (si hay una) -- antes siempre generaba una nueva,
+    y eso hacía parecer que "se perdió todo" al retomar. `nueva=True` (botón
+    explícito "Empezar captura nueva" en la interfaz) fuerza una carpeta
+    nueva aunque ya exista una anterior. `liberar_candado` sigue sin borrar
+    ninguna carpeta -- solo la fila del candado.
 
     El SELECT de abajo es solo para elegir `captura_ts` -- NO decide si el
     candado es tuyo (dos dispositivos pueden pasarlo a la vez: un SELECT no
@@ -180,7 +196,12 @@ def tomar_candado(settings: Settings, modelo: str, device_id: str) -> dict:
             raise FotoFuenteCandadoError(
                 f"Este modelo ya está tomado por otro dispositivo desde {existente['tomado_at']}."
             )
-        captura_ts = existente["captura_ts"] if existente is not None else _nuevo_captura_ts(settings, modelo)
+        if existente is not None:
+            captura_ts = existente["captura_ts"]
+        elif nueva:
+            captura_ts = _nuevo_captura_ts(settings, modelo)
+        else:
+            captura_ts = _ultima_captura_ts_independiente(settings, modelo) or _nuevo_captura_ts(settings, modelo)
         fila = history_db.tomar_bigdata_captura_lock(
             conn, modelo=modelo, device_id=device_id, captura_ts=captura_ts, ahora=datetime.now().isoformat(),
         )
@@ -437,6 +458,60 @@ def eliminar(
         clasif = _leer_clasificacion(root)
         clasif["fotos"].pop(nombre, None)
         _guardar_clasificacion(root, clasif)
+    return _estado_capturas(root)
+
+
+def _intercambiar_archivo(a: Path, b: Path) -> None:
+    """A→tmp, B→A, tmp→B -- nunca A→B directo (si b ya existiera, se
+    perdería). Tolera que CUALQUIERA de los dos no exista (una foto puede no
+    tener `corregida` mientras la otra sí): solo mueve lo que hay, nunca
+    crea un archivo de la nada ni falla porque falte uno."""
+    if not a.is_file() and not b.is_file():
+        return
+    tmp = a.with_name(a.name + ".swap")
+    a_existia = a.is_file()
+    if a_existia:
+        os.replace(a, tmp)
+    if b.is_file():
+        os.replace(b, a)
+    if a_existia:
+        os.replace(tmp, b)
+
+
+@_con_candado
+def mover_foto(
+    settings: Settings, modo: str, modelo: str, tipo: str, indice: int, hacia: str, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Fase 3: reordena dos fotos ADYACENTES intercambiando sus nombres de
+    archivo (el orden lo define el nombre, ver `_fotos`) -- en
+    `originales/`, en `corregidas/` (si alguna de las dos tiene) y en las
+    claves de `clasificacion.json`, todo bajo el mismo `_LOCK` que el resto
+    de las mutaciones. `hacia`: "arriba" (con la anterior) o "abajo" (con la
+    siguiente). La primera foto de ALLI es la que otras partes de la app
+    tratan como "producto completo" -- moverla es justamente cómo se
+    corrige eso desde la interfaz."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    modelo = _validar_modelo(modelo)
+    if hacia not in ("arriba", "abajo"):
+        raise FotoFuenteError(f"Dirección desconocida '{hacia}'.")
+    fotos = _fotos(root, tipo)
+    otro = indice - 1 if hacia == "arriba" else indice + 1
+    if not (0 <= indice < len(fotos)) or not (0 <= otro < len(fotos)):
+        raise FotoFuenteError("No se puede mover esa foto en esa dirección.")
+
+    a, b = fotos[indice], fotos[otro]
+    _intercambiar_archivo(a, b)
+    _intercambiar_archivo(_corregida_path(root, tipo, a.name), _corregida_path(root, tipo, b.name))
+    if tipo == "ESPEC":
+        clasif = _leer_clasificacion(root)
+        valor_a, valor_b = clasif["fotos"].pop(a.name, None), clasif["fotos"].pop(b.name, None)
+        if valor_b is not None:
+            clasif["fotos"][a.name] = valor_b
+        if valor_a is not None:
+            clasif["fotos"][b.name] = valor_a
+        _guardar_clasificacion(root, clasif)
+    _rearmar_pdf(root, modelo, tipo)
     return _estado_capturas(root)
 
 

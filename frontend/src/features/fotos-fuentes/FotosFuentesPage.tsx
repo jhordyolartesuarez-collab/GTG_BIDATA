@@ -9,6 +9,7 @@ import { CATEGORIAS_ESPEC } from '../../api/fotosFuentes'
 import type { CapturaParams, CategoriaEspec, ClasificacionEspec, EstadoCaptura, Modo, TipoFuente } from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { CameraCapture } from '../../components/camera/CameraCapture'
+import { ImagePreview } from '../../components/images/ImagePreview'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
 import { ApiClientError } from '../../api/client'
@@ -23,6 +24,11 @@ const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
 // placas que conviene enderezar -- Producto son fotos del objeto en sí,
 // donde corregir perspectiva no tiene sentido.
 const GRUPOS_ESCANEABLES: TipoFuente[] = ['MAN', 'ESPEC']
+
+// Fase 3: mismo tamaño táctil que el resto de la app (`min-h-11`, ver el
+// comentario de `.btn-secondary` en index.css) -- los `<select>` de la
+// bandeja eran chicos y de poco contraste para usar con el dedo.
+const SELECT_CLASS = 'min-h-11 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base'
 
 interface TrayItem {
   id: string
@@ -95,8 +101,16 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
     queryFn: () => api.verCandado(codigo),
     enabled: codigo !== '',
   })
-  const tomar = useMutation({
+  // El usuario nunca ve la palabra "candado" -- son dos acciones sobre la
+  // MISMA captura: "Continuar" (por defecto, fase 3) sigue donde quedó la
+  // última vez; "Empezar captura nueva" fuerza una carpeta distinta aunque
+  // ya haya una.
+  const continuar = useMutation({
     mutationFn: () => api.tomarCandado(codigo),
+    onSuccess: (res) => onAbrir(res.modelo),
+  })
+  const empezarNueva = useMutation({
+    mutationFn: () => api.tomarCandado(codigo, true),
     onSuccess: (res) => onAbrir(res.modelo),
   })
   const liberarForzado = useMutation({
@@ -170,7 +184,7 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
         </>
       )}
 
-      {codigo !== '' && candado.isLoading && <LoadingBlock label="Consultando el candado…" />}
+      {codigo !== '' && candado.isLoading && <LoadingBlock label="Buscando el modelo…" />}
       {codigo !== '' && candado.error && <ErrorBanner error={candado.error} />}
       {codigo !== '' && candado.data && (
         <div className="flex flex-col gap-1">
@@ -180,12 +194,12 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
           {candado.data.tomado && !candado.data.mio ? (
             <div className="card-surface card-surface--warning">
               <p className="text-sm">
-                {candado.data.modelo} está tomado por otro dispositivo desde {candado.data.tomado_at}.
+                Lo está capturando otro dispositivo desde {candado.data.tomado_at?.slice(11, 16)}.
               </p>
               <button
                 type="button" className="btn-secondary mt-2" disabled={liberarForzado.isPending}
                 onClick={() => {
-                  if (window.confirm(`¿Liberar el candado de ${candado.data!.modelo}, tomado por otro dispositivo?`)) liberarForzado.mutate()
+                  if (window.confirm(`¿Liberar la captura de ${candado.data!.modelo}, que está tomando otro dispositivo?`)) liberarForzado.mutate()
                 }}
               >
                 {liberarForzado.isPending ? 'Liberando…' : 'Liberar como administrador'}
@@ -193,20 +207,30 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
             </div>
           ) : candado.data.mio ? (
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-sm">Ya tenés el candado de {candado.data.modelo}.</p>
+              <p className="text-sm">Ya tenés abierta la captura de {candado.data.modelo}.</p>
               <button type="button" className="btn-secondary" onClick={() => onAbrir(candado.data!.modelo)}>Continuar</button>
             </div>
           ) : (
-            <button
-              type="button" className="btn-secondary self-start" disabled={tomar.isPending}
-              onClick={() => tomar.mutate()}
-            >
-              {tomar.isPending ? 'Tomando…' : `Tomar candado de ${candado.data.modelo}`}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button" className="btn-secondary" disabled={continuar.isPending || empezarNueva.isPending}
+                onClick={() => continuar.mutate()}
+              >
+                {continuar.isPending ? 'Abriendo…' : `Continuar captura de ${candado.data.modelo}`}
+              </button>
+              <button
+                type="button" className="text-sm text-[var(--color-text-muted)] underline"
+                disabled={continuar.isPending || empezarNueva.isPending}
+                onClick={() => empezarNueva.mutate()}
+              >
+                Empezar captura nueva
+              </button>
+            </div>
           )}
         </div>
       )}
-      {tomar.error && <ErrorBanner error={tomar.error} />}
+      {continuar.error && <ErrorBanner error={continuar.error} />}
+      {empezarNueva.error && <ErrorBanner error={empezarNueva.error} />}
     </section>
   )
 }
@@ -242,12 +266,17 @@ function NotaEspecForm({ params, modelo, clasificacion, onGuardado }: {
   )
 }
 
-function GrupoResumen({ params, modelo, tipo, titulo, ayuda, cantidad, importado, onCambio }: {
+function GrupoResumen({ params, modelo, tipo, titulo, ayuda, cantidad, importado, onCambio, onVerGrande }: {
   params: CapturaParams; modelo: string; tipo: TipoFuente; titulo: string; ayuda: string
-  cantidad: number; importado: boolean; onCambio: (e: EstadoCaptura) => void
+  cantidad: number; importado: boolean; onCambio: (e: EstadoCaptura) => void; onVerGrande: (url: string) => void
 }) {
   const eliminar = useMutation({
     mutationFn: () => api.eliminarFoto(params, modelo, tipo, cantidad - 1),
+    onSuccess: onCambio,
+  })
+  const mover = useMutation({
+    mutationFn: ({ indice, hacia }: { indice: number; hacia: 'arriba' | 'abajo' }) =>
+      api.moverFoto(params, modelo, tipo, indice, hacia),
     onSuccess: onCambio,
   })
   return (
@@ -270,18 +299,41 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, cantidad, importado
         </div>
       </div>
       {/* Miniaturas de lo ya subido, como en un chat -- un PDF importado no
-       * tiene fotos "originales" que miniaturizar, solo el PDF en sí. */}
+       * tiene fotos "originales" que miniaturizar, solo el PDF en sí. El
+       * orden acá es el orden del PDF -- la primera de Producto es la que
+       * el resto de la app trata como "producto completo". */}
       {!importado && cantidad > 0 && (
         <div className="flex gap-2 overflow-x-auto">
-          {Array.from({ length: cantidad }, (_, i) => (
-            <img
-              key={i} src={api.miniaturaUrl(params, modelo, tipo, i)} alt=""
-              className="h-12 w-12 shrink-0 rounded object-cover"
-            />
-          ))}
+          {Array.from({ length: cantidad }, (_, i) => {
+            const url = api.miniaturaUrl(params, modelo, tipo, i)
+            return (
+              <div key={i} className="flex shrink-0 flex-col items-center gap-1">
+                <button type="button" onClick={() => onVerGrande(url)} aria-label="Ver foto en grande">
+                  <img src={url} alt="" className="h-12 w-12 rounded object-cover" />
+                </button>
+                <div className="flex gap-1">
+                  <button
+                    type="button" className="btn-secondary px-1.5 py-0.5 text-xs" aria-label="Mover antes"
+                    disabled={i === 0 || mover.isPending}
+                    onClick={() => mover.mutate({ indice: i, hacia: 'arriba' })}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button" className="btn-secondary px-1.5 py-0.5 text-xs" aria-label="Mover después"
+                    disabled={i === cantidad - 1 || mover.isPending}
+                    onClick={() => mover.mutate({ indice: i, hacia: 'abajo' })}
+                  >
+                    ↓
+                  </button>
+                </div>
+              </div>
+            )
+          })}
         </div>
       )}
       {eliminar.error && <ErrorBanner error={eliminar.error} />}
+      {mover.error && <ErrorBanner error={mover.error} />}
     </div>
   )
 }
@@ -298,6 +350,7 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
   const pdfRef = useRef<HTMLInputElement>(null)
   const [camaraAbierta, setCamaraAbierta] = useState(false)
   const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
+  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
 
   const agregarATray = (files: FileList | null) => {
     if (!files) return
@@ -313,7 +366,19 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
       return prev.filter((t) => t.id !== id)
     })
   }
-  // "Enviar" nunca descarta fotos en silencio: mientras quede alguna sin
+  // Reordenar en la bandeja es solo el array local -- todavía no se subió
+  // nada, así que no hay ninguna llamada al servidor.
+  const moverEnTray = (id: string, hacia: 'arriba' | 'abajo') => {
+    setTray((prev) => {
+      const i = prev.findIndex((t) => t.id === id)
+      const j = hacia === 'arriba' ? i - 1 : i + 1
+      if (i < 0 || j < 0 || j >= prev.length) return prev
+      const copia = [...prev]
+      ;[copia[i], copia[j]] = [copia[j], copia[i]]
+      return copia
+    })
+  }
+  // "Subir" nunca descarta fotos en silencio: mientras quede alguna sin
   // grupo, queda deshabilitado hasta que se asigne o se quite de la bandeja.
   const sinAsignar = tray.filter((t) => t.grupo === '').length
 
@@ -322,27 +387,37 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
     onSuccess: cambiar,
   })
 
-  const finalizar = useMutation({
-    mutationFn: async () => {
-      // Secuencial: cada foto reconstruye el PDF, en paralelo se pisarían.
-      for (const item of tray.filter((t) => t.grupo !== '')) {
-        const nuevo = await api.agregarFoto(
-          params, modelo, item.grupo as TipoFuente, item.file,
-          item.grupo === 'ESPEC' && item.categoria ? item.categoria : undefined,
+  // Fase 3: "Subir" y "Terminar" ya no son un solo paso -- el usuario pidió
+  // explícitamente poder seguir agregando después de subir, sin que la
+  // pantalla se cierre y "parezca que se perdió todo". `subirBandeja` es la
+  // parte compartida; "Terminar" (solo independiente) la corre una última
+  // vez por si quedó algo pendiente y recién ahí libera y cierra.
+  const subirBandeja = async () => {
+    // Secuencial: cada foto reconstruye el PDF, en paralelo se pisarían.
+    for (const item of tray.filter((t) => t.grupo !== '')) {
+      const nuevo = await api.agregarFoto(
+        params, modelo, item.grupo as TipoFuente, item.file,
+        item.grupo === 'ESPEC' && item.categoria ? item.categoria : undefined,
+      )
+      cambiar(nuevo)
+      quitarDeTray(item.id)
+      if (item.corregida) {
+        // `indice_agregado`, no `nuevo[tipo].fotos - 1`: en modo packing
+        // otro dispositivo puede subir una foto al mismo grupo entre
+        // medio, y ese conteo recalculado apuntaría a la foto ajena.
+        const conCorreccion = await api.guardarCorregida(
+          params, modelo, item.grupo as TipoFuente, nuevo.indice_agregado, item.corregida,
         )
-        cambiar(nuevo)
-        quitarDeTray(item.id)
-        if (item.corregida) {
-          // `indice_agregado`, no `nuevo[tipo].fotos - 1`: en modo packing
-          // otro dispositivo puede subir una foto al mismo grupo entre
-          // medio, y ese conteo recalculado apuntaría a la foto ajena.
-          const conCorreccion = await api.guardarCorregida(
-            params, modelo, item.grupo as TipoFuente, nuevo.indice_agregado, item.corregida,
-          )
-          cambiar(conCorreccion)
-        }
+        cambiar(conCorreccion)
       }
-      if (params.modo === 'independiente') await api.liberarCandado(modelo)
+    }
+  }
+
+  const subir = useMutation({ mutationFn: subirBandeja })
+  const terminar = useMutation({
+    mutationFn: async () => {
+      await subirBandeja()
+      await api.liberarCandado(modelo)
     },
     onSuccess: onCerrar,
   })
@@ -367,6 +442,7 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
           <GrupoResumen
             key={g.tipo} params={params} modelo={modelo} tipo={g.tipo} titulo={g.titulo} ayuda={g.ayuda}
             cantidad={estado[g.tipo].fotos} importado={estado[g.tipo].importado} onCambio={cambiar}
+            onVerGrande={setVistaPrevia}
           />
         ))}
       </section>
@@ -427,16 +503,34 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
 
         {tray.length > 0 && (
           <div className="flex flex-col gap-2">
-            {tray.map((item) => (
+            {tray.map((item, i) => (
               <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2">
-                <img src={item.url} alt="" className="h-14 w-14 rounded object-cover" />
+                <button type="button" onClick={() => setVistaPrevia(item.url)} aria-label="Ver foto en grande">
+                  <img src={item.url} alt="" className="h-14 w-14 rounded object-cover" />
+                </button>
+                <div className="flex flex-col gap-1">
+                  <button
+                    type="button" className="btn-secondary px-1.5 py-0.5 text-xs" aria-label="Mover antes"
+                    disabled={i === 0}
+                    onClick={() => moverEnTray(item.id, 'arriba')}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button" className="btn-secondary px-1.5 py-0.5 text-xs" aria-label="Mover después"
+                    disabled={i === tray.length - 1}
+                    onClick={() => moverEnTray(item.id, 'abajo')}
+                  >
+                    ↓
+                  </button>
+                </div>
                 <select
                   value={item.grupo}
                   onChange={(e) => {
                     const grupo = e.target.value as TipoFuente | ''
                     setTray((prev) => prev.map((t) => (t.id === item.id ? { ...t, grupo } : t)))
                   }}
-                  className="rounded-md border border-[var(--color-border)] bg-transparent p-1 text-sm"
+                  className={SELECT_CLASS}
                 >
                   <option value="">Sin asignar</option>
                   <option value="MAN">Manual</option>
@@ -450,7 +544,7 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
                       const categoria = e.target.value as CategoriaEspec | ''
                       setTray((prev) => prev.map((t) => (t.id === item.id ? { ...t, categoria } : t)))
                     }}
-                    className="rounded-md border border-[var(--color-border)] bg-transparent p-1 text-sm"
+                    className={SELECT_CLASS}
                   >
                     <option value="">Sin categoría</option>
                     {CATEGORIAS_ESPEC.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -462,6 +556,8 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
           </div>
         )}
       </section>
+
+      {vistaPrevia && <ImagePreview src={vistaPrevia} onCerrar={() => setVistaPrevia(null)} />}
 
       {camaraAbierta && (
         <CameraCapture<TipoFuente>
@@ -487,7 +583,7 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
         />
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button" className="btn-secondary"
           onClick={() => {
@@ -501,19 +597,33 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
         </button>
         <button
           type="button"
-          className={`rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${finalizar.isPending ? 'button-loading' : ''}`}
-          disabled={finalizar.isPending || sinAsignar > 0}
-          onClick={() => finalizar.mutate()}
+          className={`rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${subir.isPending ? 'button-loading' : ''}`}
+          disabled={subir.isPending || tray.length === 0 || sinAsignar > 0}
+          onClick={() => subir.mutate()}
         >
-          {finalizar.isPending ? 'Enviando…' : 'Enviar'}
+          {subir.isPending ? 'Subiendo…' : 'Subir'}
         </button>
+        {/* Fase 3: "Subir" ya no cierra la pantalla -- se sigue viendo/
+         * agregando a la MISMA captura. "Terminar" (solo independiente,
+         * packing no tiene candado que liberar) es el paso explícito que
+         * sube lo que quede pendiente, libera y recién ahí cierra. */}
+        {params.modo === 'independiente' && (
+          <button
+            type="button" className="btn-secondary"
+            disabled={terminar.isPending || sinAsignar > 0}
+            onClick={() => terminar.mutate()}
+          >
+            {terminar.isPending ? 'Terminando…' : 'Terminar'}
+          </button>
+        )}
         {sinAsignar > 0 && (
-          <span className="self-center text-sm text-[var(--color-danger)]">
-            {sinAsignar} foto(s) sin grupo -- asignalas o quitalas antes de enviar.
+          <span className="text-sm text-[var(--color-danger)]">
+            {sinAsignar} foto(s) sin grupo -- asignalas o quitalas antes de subir.
           </span>
         )}
       </div>
-      {finalizar.error && <ErrorBanner error={finalizar.error} />}
+      {subir.error && <ErrorBanner error={subir.error} />}
+      {terminar.error && <ErrorBanner error={terminar.error} />}
     </div>
   )
 }

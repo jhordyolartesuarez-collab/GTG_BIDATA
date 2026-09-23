@@ -16,7 +16,12 @@ def test_csp_presente_en_endpoint_de_api(real_client):
     csp = r.headers["content-security-policy"]
     assert "default-src 'self'" in csp
     assert "script-src 'self'" in csp
-    assert "unsafe-eval" not in csp
+    # 'wasm-unsafe-eval' (compilar el WebAssembly de OpenCV.js, fase 2) SÍ
+    # tiene que estar -- lo que nunca debe aparecer es el token completo
+    # 'unsafe-eval' (JS arbitrario), que 'wasm-unsafe-eval' NO es aunque lo
+    # contenga como subcadena -- por eso se compara con las comillas.
+    assert "'wasm-unsafe-eval'" in csp
+    assert "'unsafe-eval'" not in csp
     assert "frame-ancestors 'none'" in csp
 
 

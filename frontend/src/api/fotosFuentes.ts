@@ -66,8 +66,13 @@ export const listarModelosPacking = (prefijo: string, numero: number) =>
 export const verCandado = (modelo: string) =>
   apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}`)
 
-export const tomarCandado = (modelo: string) =>
-  apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}/tomar`, { method: 'POST' })
+/** `nueva`: fase 3 -- por defecto (false) continúa la última captura
+ * independiente ya existente para el modelo, si hay una; `true` ("Empezar
+ * captura nueva" en la interfaz) fuerza una carpeta distinta. */
+export const tomarCandado = (modelo: string, nueva = false) =>
+  apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}/tomar`, {
+    method: 'POST', query: { nueva },
+  })
 
 export const liberarCandado = (modelo: string, forzar = false) =>
   apiRequest<{ liberado: boolean }>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}/liberar`, {
@@ -95,6 +100,10 @@ export const guardarCorregida = (p: CapturaParams, modelo: string, tipo: TipoFue
 
 export const eliminarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/eliminar/${indice}`, { method: 'POST', query: query(p) })
+
+/** Fase 3: reordena dos fotos ADYACENTES ya subidas ("arriba"/"abajo"). */
+export const moverFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, hacia: 'arriba' | 'abajo') =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/${indice}/mover`, { method: 'POST', query: { ...query(p), hacia } })
 
 export const importarManualPdf = (p: CapturaParams, modelo: string, pdf: Blob) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/MAN/pdf`, { method: 'POST', body: pdf, query: query(p) })

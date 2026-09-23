@@ -420,6 +420,10 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/fotos-fuentes/independiente/resolver",
         "/api/fotos-fuentes/{modo}/{modelo}/{tipo}",
         "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/eliminar/{indice}",
+        # Fase 3 (2026-09-22): reordena dos fotos adyacentes (intercambia
+        # nombres de originales/corregidas + clasificación ESPEC, rearma el
+        # PDF) -- nunca borra ni sube nada, solo cambia el orden.
+        "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/{indice}/mover",
         # Fase 2 (escáner en vivo, 2026-09-22): versión con corrección de
         # perspectiva/contraste de una foto ya subida. Nunca reemplaza el
         # original en `originales/` -- se guarda aparte y `_rearmar_pdf`/la

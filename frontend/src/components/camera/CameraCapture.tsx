@@ -67,6 +67,7 @@ export function CameraCapture<T extends string>({
   const [capturas, setCapturas] = useState<CapturaCamara<T>[]>([])
   const [destello, setDestello] = useState(false)
   const [cvListo, setCvListo] = useState(false)
+  const [cvError, setCvError] = useState(false)
   const escaneando = escaneable.includes(grupoActivo)
 
   useFocusTrap(containerRef, onCerrar)
@@ -121,7 +122,12 @@ export function CameraCapture<T extends string>({
           setCvListo(true)
         }
       })
-      .catch(() => undefined)
+      .catch(() => {
+        // Antes quedaba muda -- sin red, o el navegador rechazando el WASM
+        // (CSP, incidente real 2026-09-22), el usuario nunca se enteraba de
+        // por qué no aparecía el cuadrilátero. La cámara plana sigue andando.
+        if (!cancelado) setCvError(true)
+      })
     return () => {
       cancelado = true
     }
@@ -269,8 +275,13 @@ export function CameraCapture<T extends string>({
               {g.etiqueta}
             </button>
           ))}
-          {escaneando && !cvListo && (
-            <span className="text-xs text-white/70">Preparando el escáner…</span>
+          {escaneando && !cvListo && !cvError && (
+            <span className="text-xs text-white/70">Cargando escáner…</span>
+          )}
+          {escaneando && cvError && (
+            <span className="text-xs text-[var(--color-warning)]">
+              No se pudo cargar el escáner -- podés seguir fotografiando sin corrección automática.
+            </span>
           )}
         </div>
         <button type="button" className="btn-secondary" onClick={cerrar} aria-label="Cerrar cámara">✕</button>

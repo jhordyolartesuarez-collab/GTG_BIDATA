@@ -26,7 +26,12 @@ _DOCS_PATHS = ("/docs", "/redoc")
 
 _CSP = (
     "default-src 'self'; "
-    "script-src 'self'; "
+    # 'wasm-unsafe-eval' (no 'unsafe-eval'): el escáner en vivo (fase 2,
+    # docs/CAPTURA_FUENTES_EQUIPO.md) compila OpenCV.js a WebAssembly -- sin
+    # esto el navegador rechaza la compilación del .wasm (incidente real,
+    # 2026-09-22: el escáner nunca cargaba). Permite SOLO compilar/ejecutar
+    # WebAssembly, nunca `eval()`/`new Function()` de JS arbitrario.
+    "script-src 'self' 'wasm-unsafe-eval'; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; "
     "font-src 'self'; "

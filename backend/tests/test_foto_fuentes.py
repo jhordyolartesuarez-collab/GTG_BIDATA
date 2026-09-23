@@ -124,6 +124,39 @@ def _pdf_primera_pagina_como_jpg(ruta) -> bytes:
     return imagenes[0].data
 
 
+def test_mover_foto_intercambia_originales_corregidas_y_clasificacion(cfg):
+    """Solo una de las dos fotos tiene `corregida` (pedido explícito de la
+    orquestadora) -- el intercambio no debe fallar ni inventar un archivo
+    para la que no la tiene."""
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-13", "ESPEC", _jpg("red"), prefijo="2026", numero=1, categoria="PLACA")
+    r = ff.agregar(s, "PACKING", "AB-13", "ESPEC", _jpg("blue"), prefijo="2026", numero=1, categoria="STICKER")
+    indice_segunda = r["indice_agregado"]
+    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-13"
+
+    # Solo la SEGUNDA foto ("002.jpg") tiene corregida.
+    ff.guardar_corregida(s, "PACKING", "AB-13", "ESPEC", indice_segunda, _jpg("green"), prefijo="2026", numero=1)
+    assert (root / "ESPEC" / "corregidas" / "002.jpg").is_file()
+    assert not (root / "ESPEC" / "corregidas" / "001.jpg").exists()
+
+    ff.mover_foto(s, "PACKING", "AB-13", "ESPEC", indice_segunda, "arriba", prefijo="2026", numero=1)
+
+    # La corregida "viajó" con su foto: ahora en 001, no en 002.
+    assert (root / "ESPEC" / "corregidas" / "001.jpg").is_file()
+    assert not (root / "ESPEC" / "corregidas" / "002.jpg").exists()
+    # La clasificación viajó junto con cada foto.
+    estado = ff.estado(s, "AB-13", modo="PACKING", prefijo="2026", numero=1)
+    assert estado["ESPEC"]["clasificacion"]["fotos"] == {"001.jpg": "STICKER", "002.jpg": "PLACA"}
+    # El PDF refleja el nuevo orden: página 1 ahora es la corregida (verde).
+    pagina1 = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(root / "ESPEC" / "AB-13_ESPEC.pdf")))
+    assert _color_dominante(pagina1) == "green"
+
+    with pytest.raises(ff.FotoFuenteError):
+        ff.mover_foto(s, "PACKING", "AB-13", "ESPEC", 0, "arriba", prefijo="2026", numero=1)  # ya es la primera
+    with pytest.raises(ff.FotoFuenteError):
+        ff.mover_foto(s, "PACKING", "AB-13", "ESPEC", 0, "algo-raro", prefijo="2026", numero=1)
+
+
 def test_miniatura_rechaza_indice_fuera_de_rango_y_modelo_con_traversal(cfg):
     s = cfg
     ff.agregar(s, "PACKING", "AB-2b", "ALLI", _jpg(), prefijo="2026", numero=1)
@@ -227,12 +260,31 @@ def test_candado_independiente_dueno_conflicto_y_liberacion(cfg, tmp_path):
     ff.liberar_candado(s, "AB-6", "device-B", forzar=True)
     assert ff.estado_candado(s, "AB-6", "device-A")["tomado"] is False
 
-    # Tomarlo de nuevo crea una captura (carpeta) NUEVA, no reusa la anterior
-    # (la carpeta se materializa recién en el primer archivo subido).
+    # Fase 3: tomarlo de nuevo por DEFECTO continúa la ÚLTIMA captura
+    # independiente ya existente -- ya no crea una nueva en silencio (eso
+    # hacía parecer que "se perdió todo" al retomar). Sigue siendo un
+    # `tomado_at` nuevo (la fila del candado sí se reescribe), pero la
+    # CARPETA (captura_ts) es la misma.
     segunda_toma = ff.tomar_candado(s, "AB-6", "device-A")
     assert segunda_toma["tomado_at"] != primera_toma["tomado_at"]
     ff.agregar(s, "INDEPENDIENTE", "AB-6", "ALLI", _jpg("blue"), device_id="device-A")
     capturas = ff.listar_capturas(s, "AB-6")
+    assert len(capturas) == 1
+
+
+def test_tomar_candado_nueva_fuerza_captura_distinta(cfg, tmp_path):
+    """`nueva=True` (botón explícito "Empezar captura nueva") es la ÚNICA
+    forma de generar una carpeta distinta aunque ya exista una captura
+    independiente previa para el modelo."""
+    s = _con_zk(cfg, tmp_path, [("AB-12", "SKU-AB-12")])
+    ff.tomar_candado(s, "AB-12", "device-A")
+    ff.agregar(s, "INDEPENDIENTE", "AB-12", "ALLI", _jpg(), device_id="device-A")
+    ff.liberar_candado(s, "AB-12", "device-A")
+
+    ff.tomar_candado(s, "AB-12", "device-A", nueva=True)
+    ff.agregar(s, "INDEPENDIENTE", "AB-12", "ALLI", _jpg("blue"), device_id="device-A")
+
+    capturas = ff.listar_capturas(s, "AB-12")
     assert len(capturas) == 2
     assert len({c["root"] for c in capturas}) == 2
 

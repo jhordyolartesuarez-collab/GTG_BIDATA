@@ -47,9 +47,9 @@ def ver_candado(modelo: str, device_id: str = Depends(get_current_device_id),
 
 
 @router.post("/candado/{modelo}/tomar", dependencies=[_rate])
-def tomar_candado(modelo: str, device_id: str = Depends(get_current_device_id),
+def tomar_candado(modelo: str, nueva: bool = False, device_id: str = Depends(get_current_device_id),
                    settings: Settings = Depends(get_settings)):
-    return success_response(fotos.tomar_candado(settings, modelo, device_id))
+    return success_response(fotos.tomar_candado(settings, modelo, device_id, nueva=nueva))
 
 
 @router.post("/candado/{modelo}/liberar", dependencies=[_rate])
@@ -85,6 +85,15 @@ def eliminar(modo: str, modelo: str, tipo: str, indice: int, prefijo: str | None
              settings: Settings = Depends(get_settings)):
     return success_response(fotos.eliminar(
         settings, _modo(modo), modelo, tipo, indice, prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+@router.post("/{modo}/{modelo}/{tipo}/{indice}/mover", dependencies=[_rate])
+def mover_foto(modo: str, modelo: str, tipo: str, indice: int, hacia: str,
+                prefijo: str | None = None, numero: int | None = None,
+                device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
+    return success_response(fotos.mover_foto(
+        settings, _modo(modo), modelo, tipo, indice, hacia, prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
 

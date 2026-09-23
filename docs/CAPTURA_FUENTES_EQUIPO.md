@@ -19,10 +19,13 @@ reemplaza desde cero. Relacionado: [[INDEX]].
 - **Cada packing es una fuente nueva**: el mismo modelo en P2026-1 y luego
   en P2026-4 son dos capturas distintas, cada una en su carpeta. **A
   Copilot se envia siempre la ultima captura.**
-- **Flujo**: identificar -> fotos -> revisar -> enviar. Estilo WhatsApp:
+- **Flujo**: identificar -> fotos -> revisar -> subir. Estilo WhatsApp:
   se toman/eligen varias fotos, quedan en una bandeja, y se asignan por
-  grupo (Manual, Especificaciones, Producto) antes de enviar. Tambien se
-  pueden adjuntar PDF e imagenes existentes.
+  grupo (Manual, Especificaciones, Producto) antes de subir. Tambien se
+  pueden adjuntar PDF e imagenes existentes. **Revisado en Fase 3**: "Subir"
+  no cierra la pantalla (sube, limpia la bandeja, se sigue viendo/agregando
+  a la misma captura); en modo independiente, "Terminar" es el boton
+  explicito que ademas libera el candado y cierra.
 - **Manual (MAN)**: opcional, todas las paginas, una foto por pagina.
   Salida: un PDF. Se conservan las fotos originales. Opcion de **importar
   un PDF** conseguido por otro lado. Correccion de perspectiva, rotacion,
@@ -56,8 +59,14 @@ Cambiar solo si el usuario lo pide.
 7. "Ultima captura" = la creada mas recientemente, sea de packing o
    independiente.
 8. Candado de modo independiente: por modelo, dueño = dispositivo. Se
-   libera al Enviar o desde el mismo dispositivo; un admin puede liberarlo.
-   Sin TTL. Es un cuarto candado, distinto de los tres de CLAUDE.md sec. 1.
+   libera al Terminar o desde el mismo dispositivo; un admin puede
+   liberarlo. Sin TTL. Es un cuarto candado, distinto de los tres de
+   CLAUDE.md sec. 1. **Revisado en Fase 3** (prueba real, 2026-09-22): tomar
+   el candado sin uno activo continua por defecto la ULTIMA captura
+   independiente del modelo si ya existe una -- crear una carpeta nueva
+   exige el boton explicito "Empezar captura nueva". Antes (Fase 1) cada
+   toma sin candado activo generaba carpeta nueva siempre; eso hacia
+   parecer que "se perdia todo" al retomar un modelo ya empezado.
 
 ## Estructura en disco
 

@@ -3,9 +3,13 @@
 // fix aparte en el backend) ni por el fallback nativo. Esta prueba cubre la
 // parte de la lógica que SÍ es testeable en jsdom: una vez que un archivo
 // entra a la bandeja (por el input nativo o "Elegir de galería"), asignarle
-// un grupo y tocar "Enviar" tiene que terminar en un POST real. La apertura
+// un grupo y tocar "Subir" tiene que terminar en un POST real. La apertura
 // del selector de archivos nativo en sí (gesto de usuario, comportamiento de
 // iOS/Chrome) no es algo que jsdom pueda reproducir -- no se finge acá.
+//
+// Fase 3 (2026-09-22): "Subir" ya no cierra la pantalla ni libera nada --
+// "Terminar" (aparte, solo independiente) es quien libera. Se prueba cada
+// paso por separado.
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -34,12 +38,12 @@ function renderPage() {
   )
 }
 
-describe('FotosFuentesPage -- bandeja hasta Enviar (modo independiente)', () => {
+describe('FotosFuentesPage -- bandeja hasta Subir/Terminar (modo independiente)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('un archivo elegido por el input nativo llega a agregarFoto al asignar grupo y Enviar', async () => {
+  it('un archivo elegido por el input nativo llega a agregarFoto al asignar grupo y Subir; Terminar libera', async () => {
     const user = userEvent.setup()
     vi.mocked(api.verCandado).mockResolvedValue(
       { modelo: 'MOD-1', tomado: false } satisfies CandadoEstado,
@@ -59,7 +63,7 @@ describe('FotosFuentesPage -- bandeja hasta Enviar (modo independiente)', () => 
     await user.type(screen.getByPlaceholderText('Modelo o SKU'), '23419')
     await user.click(screen.getByRole('button', { name: 'Identificar' }))
 
-    await user.click(await screen.findByRole('button', { name: 'Tomar candado de MOD-1' }))
+    await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-1' }))
     await screen.findByText('Fotos de fuentes -- MOD-1')
 
     // El input de "Elegir de galería" (sin `capture`, a diferencia del
@@ -75,11 +79,16 @@ describe('FotosFuentesPage -- bandeja hasta Enviar (modo independiente)', () => 
     const selectGrupo = await screen.findByDisplayValue('Sin asignar')
     await user.selectOptions(selectGrupo, 'ALLI')
 
-    await user.click(screen.getByRole('button', { name: 'Enviar' }))
+    await user.click(screen.getByRole('button', { name: 'Subir' }))
 
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
       { modo: 'independiente' }, 'MOD-1', 'ALLI', archivo, undefined,
     ))
-    expect(api.liberarCandado).toHaveBeenCalledWith('MOD-1')
+    // "Subir" nunca libera ni cierra -- la pantalla sigue en la misma captura.
+    expect(api.liberarCandado).not.toHaveBeenCalled()
+    await screen.findByText('Fotos de fuentes -- MOD-1')
+
+    await user.click(screen.getByRole('button', { name: 'Terminar' }))
+    await waitFor(() => expect(api.liberarCandado).toHaveBeenCalledWith('MOD-1'))
   })
 })
