@@ -36,6 +36,7 @@ XLSM (product_service, safe_save_service, etc.). Solo reusa
 """
 from __future__ import annotations
 
+import functools
 import io
 import json
 import os
@@ -44,6 +45,7 @@ import subprocess
 import tempfile
 import threading
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
@@ -396,12 +398,105 @@ def actualizar_ruta_pipeline_dir(settings: Settings, *, ruta: str, usuario: str)
     }
 
 
-def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> list[str]:
-    """Modelos NEW de un packing, EXACTO a `extraer_modelos_packing_new.py`:
-    mismo archivo (`packings.source_excel` del `config.json` real del
-    pipeline), misma hoja, columnas por ENCABEZADO (nunca por posición),
-    mismo filtro (`Nª PCK` + prefijo de `Nª DESC PCK` cuando existe esa
-    columna, solo NEW), deduplicado preservando el orden de aparición.
+@dataclass(frozen=True)
+class _FilaPacking:
+    """Una fila ya normalizada de la hoja de packings -- ver
+    `_leer_filas_packing_cacheado`. `prefijo_real_crudo` se guarda SIN
+    normalizar (con el "P"/"p" inicial que tuviera en el Excel, o sin él)
+    porque el mensaje de error de `resolver_modelos_packing_con_new` lo
+    muestra tal cual venía, nunca reescrito."""
+    pck: int
+    tiene_desc_pck: bool
+    prefijo_real_crudo: str
+    new: bool
+    modelo: str
+
+
+@functools.lru_cache(maxsize=1)
+def _leer_filas_packing_cacheado(
+    source_excel: Path, mtime_ns: int, size: int, sheet: str, header_row: int, modelo_col: str,
+) -> tuple[bool, tuple[_FilaPacking, ...]]:
+    """Parsea la hoja de packings UNA sola vez por versión del archivo.
+
+    Medido por la orquestadora (Fase 6, 2026-09-23): abrir este Excel con
+    openpyxl en CADA llamada a `resolver_modelos_packing` era el 98% del
+    tiempo del catálogo de fotos (5.5s en frío, se repetía en cada vuelta a
+    `CapturaPanel` y en cada invalidación). `mtime_ns`+`size` en la clave --
+    el llamador hace el `stat()` (barato) y si el archivo no cambió desde la
+    última vez, esto ni se reejecuta. `maxsize=1`: solo el archivo de
+    packings vigente hace falta cacheado, nunca versiones viejas.
+
+    Devuelve TODAS las filas con un `Nª PCK` entero válido y un modelo no
+    vacío -- el filtro por prefijo/número/NEW es tarea del LLAMADOR
+    (`resolver_modelos_packing_con_new`), en memoria, para poder pedir el
+    mismo archivo ya leído con criterios distintos (otro packing, otro
+    `solo_new`) sin volver a abrirlo.
+    """
+    wb = openpyxl.load_workbook(source_excel, read_only=True, data_only=True)
+    try:
+        if sheet not in wb.sheetnames:
+            raise TogroupPackingInvalidoError(f"No existe la hoja '{sheet}' en '{source_excel}'. Hojas: {wb.sheetnames}.")
+        ws = wb[sheet]
+        rows_iter = ws.iter_rows(values_only=True)
+        for _ in range(header_row - 1):
+            next(rows_iter, None)
+        encabezados = list(next(rows_iter, ()) or ())
+        idx = {str(h).strip(): i for i, h in enumerate(encabezados) if h is not None}
+
+        faltantes = [c for c in ("Nª PCK", modelo_col) if c not in idx]
+        if faltantes:
+            raise TogroupPackingInvalidoError(f"Faltan columnas {faltantes} en la hoja '{sheet}'. Encontradas: {sorted(idx)}.")
+        tiene_columna_new = "NEW" in idx
+        idx_pck = idx["Nª PCK"]
+        idx_desc_pck = idx.get("Nª DESC PCK")  # opcional, igual que en el script original
+        idx_new = idx.get("NEW")
+        idx_modelo = idx[modelo_col]
+
+        filas: list[_FilaPacking] = []
+        for fila in rows_iter:
+            if fila is None:
+                continue
+            pck_valor = fila[idx_pck] if idx_pck < len(fila) else None
+            try:
+                pck = int(pck_valor)
+            except (TypeError, ValueError):
+                continue
+            tiene_desc_pck = idx_desc_pck is not None
+            prefijo_real_crudo = ""
+            if tiene_desc_pck:
+                desc = str(fila[idx_desc_pck] if idx_desc_pck < len(fila) else "" or "").strip()
+                marcador = f"-{pck}-"
+                prefijo_real_crudo = desc.split(marcador, 1)[0] if marcador in desc else desc
+            new = False
+            if tiene_columna_new:
+                new_valor = str(fila[idx_new] if idx_new < len(fila) else "" or "").strip().upper()
+                new = new_valor == "NEW"
+            modelo = str(fila[idx_modelo] if idx_modelo < len(fila) else "" or "").strip()
+            if not modelo or modelo.lower() == "nan":
+                continue
+            filas.append(_FilaPacking(
+                pck=pck, tiene_desc_pck=tiene_desc_pck, prefijo_real_crudo=prefijo_real_crudo, new=new, modelo=modelo,
+            ))
+        return tiene_columna_new, tuple(filas)
+    finally:
+        wb.close()
+
+
+def resolver_modelos_packing_con_new(
+    pipeline_dir: Path, prefijo: str, numero: int, solo_new: bool = True,
+) -> list[tuple[str, bool]]:
+    """Modelos de un packing con su flag `es_new`, EXACTO a
+    `extraer_modelos_packing_new.py` cuando `solo_new=True` (comportamiento
+    por defecto, ver `resolver_modelos_packing` -- wrapper fino de esto,
+    mismo filtro de siempre): mismo archivo (`packings.source_excel` del
+    `config.json` real del pipeline), misma hoja, columnas por ENCABEZADO
+    (nunca por posición), mismo filtro (`Nª PCK` + prefijo de `Nª DESC PCK`
+    cuando existe esa columna, solo NEW), deduplicado preservando el orden
+    de aparición.
+
+    Con `solo_new=False` (Fase 6, catálogo "Todos"): mismo packing/prefijo,
+    sin filtrar por NEW -- la columna NEW se vuelve opcional en ese modo
+    (si no existe, todos los modelos salen con `es_new=False`).
 
     Simplificación deliberada frente al script original: el prefijo/número
     siempre vienen explícitos de la interfaz (los dos campos del selector
@@ -409,10 +504,10 @@ def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> l
     faltan, porque en este flujo nunca faltan.
 
     Si el resultado queda vacío, nunca devuelve `[]`: levanta
-    `TogroupPackingInvalidoError` con el motivo específico (número
-    inexistente / prefijo que no coincide, con los prefijos reales
-    encontrados / packing sin ningún item NEW), reusando los datos ya
-    recorridos en el mismo loop -- sin releer el archivo.
+    `TogroupPackingInvalidoError`/`TogroupPackingSinColumnaNewError` con el
+    motivo específico (número inexistente / prefijo que no coincide, con
+    los prefijos reales encontrados / packing sin ningún item NEW / sin
+    columna NEW cuando se la necesita), reusando los datos ya recorridos.
 
     La comparación de prefijo tolera una "P"/"p" inicial de más o de menos
     en cualquiera de los dos lados (pedido explícito del usuario tras el
@@ -422,100 +517,78 @@ def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> l
     en ningún lado (ni en el resultado, ni en el mensaje de error).
     """
     cfg = _leer_config_packings(pipeline_dir)
-    if not cfg["source_excel"].exists():
-        raise TogroupPackingInvalidoError(f"No existe el Excel de packings: '{cfg['source_excel']}'.")
+    source_excel = cfg["source_excel"]
+    if not source_excel.exists():
+        raise TogroupPackingInvalidoError(f"No existe el Excel de packings: '{source_excel}'.")
+
+    st = source_excel.stat()
+    tiene_columna_new, filas = _leer_filas_packing_cacheado(
+        source_excel, st.st_mtime_ns, st.st_size, cfg["sheet"], cfg["header_row"], cfg["modelo_col"],
+    )
+    if solo_new and not tiene_columna_new:
+        # Confirmado corriendo el propio extraer_modelos_packing_new.py
+        # ORIGINAL contra el archivo real: falla igual (ValueError). No es
+        # un defecto de esta réplica -- el archivo productivo hoy no tiene
+        # esa columna. No se inventa otra interpretación, no se seleccionan
+        # todos los modelos, no se toca el archivo, no se arranca el
+        # scraper: se corta acá con un código propio y reconocible.
+        raise TogroupPackingSinColumnaNewError(
+            "El archivo de contenedores no contiene la columna NEW requerida para filtrar este packing."
+        )
 
     prefijo_normalizado = prefijo[1:] if prefijo[:1] in ("P", "p") else prefijo
-    wb = openpyxl.load_workbook(cfg["source_excel"], read_only=True, data_only=True)
-    try:
-        if cfg["sheet"] not in wb.sheetnames:
+    resultado: list[tuple[str, bool]] = []
+    vistos: set[str] = set()
+    pck_encontrado = False
+    prefijo_coincide = False
+    prefijos_reales: set[str] = set()
+    for fila in filas:
+        if fila.pck != numero:
+            continue
+        pck_encontrado = True
+        if fila.tiene_desc_pck:
+            crudo = fila.prefijo_real_crudo
+            prefijo_real_normalizado = crudo[1:] if crudo[:1] in ("P", "p") else crudo
+            if prefijo_real_normalizado != prefijo_normalizado:
+                prefijos_reales.add(crudo)
+                continue
+        prefijo_coincide = True
+        if solo_new and not fila.new:
+            continue
+        clave = fila.modelo.upper()
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+        resultado.append((fila.modelo, fila.new))
+
+    if not resultado:
+        # Diagnóstico barato con lo ya recorrido -- no reabre el archivo,
+        # no reinterpreta datos, no elige modelos alternativos. Solo dice
+        # en cuál de los filtros se quedó sin nada, para no obligar a abrir
+        # el Excel a mano cada vez (ver packing_columna_new_header_vacio).
+        if not pck_encontrado:
             raise TogroupPackingInvalidoError(
-                f"No existe la hoja '{cfg['sheet']}' en '{cfg['source_excel']}'. Hojas: {wb.sheetnames}."
+                f"No existe ningún packing número {numero} en la hoja '{cfg['sheet']}'."
             )
-        ws = wb[cfg["sheet"]]
-        rows_iter = ws.iter_rows(values_only=True)
-        for _ in range(cfg["header_row"] - 1):
-            next(rows_iter, None)
-        encabezados = list(next(rows_iter, ()) or ())
-        idx = {str(h).strip(): i for i, h in enumerate(encabezados) if h is not None}
-
-        faltantes = [c for c in ("Nª PCK", cfg["modelo_col"]) if c not in idx]
-        if faltantes:
+        if not prefijo_coincide:
+            encontrados = ", ".join(f"{p}-{numero}" for p in sorted(prefijos_reales))
             raise TogroupPackingInvalidoError(
-                f"Faltan columnas {faltantes} en la hoja '{cfg['sheet']}'. Encontradas: {sorted(idx)}."
+                f"No se encontraron packings con prefijo '{prefijo}' para el número {numero}. "
+                f"Prefijos que sí existen para ese número: {encontrados or 'ninguno reconocible'}."
             )
-        if "NEW" not in idx:
-            # Confirmado corriendo el propio extraer_modelos_packing_new.py
-            # ORIGINAL contra el archivo real: falla igual (ValueError). No es
-            # un defecto de esta réplica -- el archivo productivo hoy no tiene
-            # esa columna. No se inventa otra interpretación, no se seleccionan
-            # todos los modelos, no se toca el archivo, no se arranca el
-            # scraper: se corta acá con un código propio y reconocible.
-            raise TogroupPackingSinColumnaNewError(
-                "El archivo de contenedores no contiene la columna NEW requerida para filtrar este packing."
-            )
-        idx_pck = idx["Nª PCK"]
-        idx_desc_pck = idx.get("Nª DESC PCK")  # opcional, igual que en el script original
-        idx_new = idx["NEW"]
-        idx_modelo = idx[cfg["modelo_col"]]
-
-        modelos: list[str] = []
-        vistos: set[str] = set()
-        pck_encontrado = False
-        prefijo_coincide = False
-        prefijos_reales: set[str] = set()
-        for fila in rows_iter:
-            if fila is None:
-                continue
-            pck_valor = fila[idx_pck] if idx_pck < len(fila) else None
-            try:
-                if int(pck_valor) != int(numero):
-                    continue
-            except (TypeError, ValueError):
-                continue
-            pck_encontrado = True
-            if idx_desc_pck is not None:
-                desc = str(fila[idx_desc_pck] if idx_desc_pck < len(fila) else "" or "").strip()
-                marcador = f"-{numero}-"
-                prefijo_real = desc.split(marcador, 1)[0] if marcador in desc else desc
-                prefijo_real_normalizado = prefijo_real[1:] if prefijo_real[:1] in ("P", "p") else prefijo_real
-                if prefijo_real_normalizado != prefijo_normalizado:
-                    prefijos_reales.add(prefijo_real)
-                    continue
-            prefijo_coincide = True
-            new_valor = str(fila[idx_new] if idx_new < len(fila) else "" or "").strip().upper()
-            if new_valor != "NEW":
-                continue
-            modelo = str(fila[idx_modelo] if idx_modelo < len(fila) else "" or "").strip()
-            if not modelo or modelo.lower() == "nan":
-                continue
-            clave = modelo.upper()
-            if clave in vistos:
-                continue
-            vistos.add(clave)
-            modelos.append(modelo)
-
-        if not modelos:
-            # Diagnóstico barato con lo ya recorrido -- no reabre el archivo,
-            # no reinterpreta datos, no elige modelos alternativos. Solo dice
-            # en cuál de los tres filtros se quedó sin nada, para no obligar
-            # a abrir el Excel a mano cada vez (ver packing_columna_new_header_vacio).
-            if not pck_encontrado:
-                raise TogroupPackingInvalidoError(
-                    f"No existe ningún packing número {numero} en la hoja '{cfg['sheet']}'."
-                )
-            if not prefijo_coincide:
-                encontrados = ", ".join(f"{p}-{numero}" for p in sorted(prefijos_reales))
-                raise TogroupPackingInvalidoError(
-                    f"No se encontraron packings con prefijo '{prefijo}' para el número {numero}. "
-                    f"Prefijos que sí existen para ese número: {encontrados or 'ninguno reconocible'}."
-                )
+        if solo_new:
             raise TogroupPackingInvalidoError(
                 f"El packing {prefijo}-{numero} existe pero no tiene ningún item marcado NEW hoy."
             )
-        return modelos
-    finally:
-        wb.close()
+        raise TogroupPackingInvalidoError(f"El packing {prefijo}-{numero} existe pero no tiene ningún modelo.")
+    return resultado
+
+
+def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> list[str]:
+    """Modelos NEW de un packing -- wrapper fino de
+    `resolver_modelos_packing_con_new(..., solo_new=True)`, mismo
+    comportamiento exacto de siempre (ver ese docstring)."""
+    return [modelo for modelo, _es_new in resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=True)]
 
 
 # --------------------------------------------------------------------------

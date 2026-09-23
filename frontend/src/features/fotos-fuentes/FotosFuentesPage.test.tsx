@@ -56,9 +56,12 @@ vi.mock('../../components/camera/CameraCapture', () => ({
 
 function estadoVacio(): EstadoCaptura {
   return {
-    MAN: { fotos: 0, importado: false },
-    ESPEC: { fotos: 0, importado: false, clasificacion: { sin_placa: false, nota: '', fotos: {} }, categorias: [] },
-    ALLI: { fotos: 0, importado: false },
+    MAN: { fotos: 0, importado: false, versiones: [] },
+    ESPEC: {
+      fotos: 0, importado: false, versiones: [],
+      clasificacion: { sin_placa: false, nota: '', fotos: {} }, categorias: [],
+    },
+    ALLI: { fotos: 0, importado: false, versiones: [] },
     observaciones: { chips: [], texto: '' },
     existe_en_bd: false,
   }
@@ -91,7 +94,7 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     )
     vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
     vi.mocked(api.agregarFoto).mockResolvedValue(
-      { ...estadoVacio(), ALLI: { fotos: 1, importado: false }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
+      { ...estadoVacio(), ALLI: { fotos: 1, importado: false, versiones: [null] }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
     )
     vi.mocked(api.liberarCandado).mockResolvedValue({ liberado: true })
 
@@ -139,7 +142,7 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     vi.mocked(api.agregarFoto)
       .mockRejectedValueOnce(new Error('falló la red'))
       .mockResolvedValueOnce(
-        { ...estadoVacio(), MAN: { fotos: 1, importado: false }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
+        { ...estadoVacio(), MAN: { fotos: 1, importado: false, versiones: [null] }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
       )
 
     const { container } = renderPage()
@@ -194,9 +197,9 @@ describe('FotosFuentesPage -- la cola espera la corregida antes de subir (cámar
   it('si la corregida llega antes de subir, original y corregida salen juntos con el mismo índice', async () => {
     const user = userEvent.setup()
     vi.mocked(api.agregarFoto).mockResolvedValue(
-      { ...estadoVacio(), MAN: { fotos: 1, importado: false }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
+      { ...estadoVacio(), MAN: { fotos: 1, importado: false, versiones: [null] }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
     )
-    vi.mocked(api.guardarCorregida).mockResolvedValue({ ...estadoVacio(), MAN: { fotos: 1, importado: false } })
+    vi.mocked(api.guardarCorregida).mockResolvedValue({ ...estadoVacio(), MAN: { fotos: 1, importado: false, versiones: [null] } })
 
     await abrirCapturaYCamara(user)
     // Corregida ANTES de que el disparo llegue a subirse (la cola arranca a
@@ -213,7 +216,7 @@ describe('FotosFuentesPage -- la cola espera la corregida antes de subir (cámar
   it('si la corregida nunca llega, sube solo el original tras el tope y no reintenta', async () => {
     const user = userEvent.setup()
     vi.mocked(api.agregarFoto).mockResolvedValue(
-      { ...estadoVacio(), MAN: { fotos: 1, importado: false }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
+      { ...estadoVacio(), MAN: { fotos: 1, importado: false, versiones: [null] }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
     )
 
     await abrirCapturaYCamara(user)
@@ -240,13 +243,13 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
       tarjetas: [
         {
           modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 5,
-          tiene_referencia: true, tiene_llegada: true, estado: 'verde',
-          observaciones: { chips: ['Accesorio faltante'], texto: '' }, man: 1, espec: 0, alli: 2,
+          tiene_referencia: true, tiene_llegada: true, referencia_v: '111', llegada_v: '222', estado: 'verde',
+          observaciones: { chips: ['Accesorio faltante'], texto: '' }, es_new: true, man: 1, espec: 0, alli: 2,
         },
         {
           modelo: 'MOD-B', sku: null, descripcion: null, excel_row: null,
-          tiene_referencia: false, tiene_llegada: false, estado: 'rojo',
-          observaciones: { chips: [], texto: '' }, man: 0, espec: 0, alli: 0,
+          tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo',
+          observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
         },
       ],
     })
@@ -271,7 +274,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
 
     await screen.findByText('Fotos de fuentes -- MOD-A')
-    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1)
+    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, false)
   })
 
   it('con el packing ya confirmado en la URL, la grilla carga sola sin tocar "Buscar" (recargar deja todo igual)', async () => {
@@ -279,8 +282,8 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
       tarjetas: [
         {
           modelo: 'MOD-C', sku: null, descripcion: null, excel_row: 1,
-          tiene_referencia: false, tiene_llegada: false, estado: 'rojo',
-          observaciones: { chips: [], texto: '' }, man: 0, espec: 0, alli: 0,
+          tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo',
+          observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
         },
       ],
     })
@@ -288,7 +291,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     renderPage('/fotos-fuentes?modo=packing&prefijo=P2026&numero=1')
 
     await screen.findByText('MOD-C')
-    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1)
+    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, false)
     // El formulario de prefijo/número ya no aparece -- el espacio ya está confirmado.
     expect(screen.queryByLabelText('Prefijo (ej. P2026)')).not.toBeInTheDocument()
     screen.getByText('Packing P2026-1')

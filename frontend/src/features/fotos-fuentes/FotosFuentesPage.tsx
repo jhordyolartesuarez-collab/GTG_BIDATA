@@ -89,22 +89,25 @@ const CLASE_POR_ESTADO: Record<TarjetaCatalogo['estado'], string> = {
  * Tocar una imagen abre la vista grande; tocar el resto de la tarjeta abre
  * CapturaPanel -- dos botones de imagen + un botón de datos, nunca un botón
  * anidado dentro de otro. */
-function TarjetaComparacion({ t, prefijo, numero, onAbrir, onVerGrande }: {
-  t: TarjetaCatalogo; prefijo: string; numero: string
+function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande }: {
+  t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
   onAbrir: (modelo: string) => void
-  onVerGrande: (url: string) => void
+  onVerGrande: (srcGrande: string, srcChica: string) => void
 }) {
+  const referenciaChica = api.fotoReferenciaUrl(t.modelo, false, t.referencia_v)
+  const llegadaChica = api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_v)
   return (
     <div className={`card-surface flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button" className="flex flex-col gap-1" disabled={!t.tiene_referencia}
-          onClick={() => onVerGrande(api.fotoReferenciaUrl(t.modelo, true))}
+          onClick={() => onVerGrande(api.fotoReferenciaUrl(t.modelo, true, t.referencia_v), referenciaChica)}
         >
           <span className="text-xs text-[var(--color-text-muted)]">Referencia</span>
           {t.tiene_referencia ? (
             <img
-              src={api.fotoReferenciaUrl(t.modelo)} alt=""
+              src={referenciaChica} alt=""
+              loading="lazy" decoding="async"
               className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
             />
           ) : (
@@ -115,12 +118,13 @@ function TarjetaComparacion({ t, prefijo, numero, onAbrir, onVerGrande }: {
         </button>
         <button
           type="button" className="flex flex-col gap-1" disabled={!t.tiene_llegada}
-          onClick={() => onVerGrande(api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true))}
+          onClick={() => onVerGrande(api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, t.llegada_v), llegadaChica)}
         >
           <span className="text-xs text-[var(--color-text-muted)]">Llegó</span>
           {t.tiene_llegada ? (
             <img
-              src={api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo)} alt=""
+              src={llegadaChica} alt=""
+              loading="lazy" decoding="async"
               className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
             />
           ) : (
@@ -131,7 +135,14 @@ function TarjetaComparacion({ t, prefijo, numero, onAbrir, onVerGrande }: {
         </button>
       </div>
       <button type="button" className="flex flex-col gap-1 text-left" onClick={() => onAbrir(t.modelo)}>
-        <p className="text-base font-semibold">{t.modelo}</p>
+        <p className="text-base font-semibold">
+          {t.modelo}
+          {mostrarBadgeNew && t.es_new && (
+            <span className="ml-2 rounded-full bg-[var(--color-info-bg)] px-2 py-0.5 align-middle text-xs font-medium text-[var(--color-info)]">
+              NEW
+            </span>
+          )}
+        </p>
         {t.descripcion && <p className="line-clamp-2 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
         {t.sku && <p className="text-xs text-[var(--color-text-muted)]">SKU {t.sku}</p>}
         {t.excel_row === null && <p className="text-xs text-[var(--color-warning)]">Sin fila en ZK</p>}
@@ -161,15 +172,29 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 }) {
   const [prefijo, setPrefijo] = useState(prefijoConfirmado)
   const [numero, setNumero] = useState(numeroConfirmado)
-  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
+  // Fase 6: guarda las dos URL (grande + la chica ya en caché) para el
+  // upgrade progresivo de `ImagePreview`.
+  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
   const confirmado = prefijoConfirmado !== '' && numeroConfirmado !== ''
+
+  // Fase 6: filtro "Solo nuevos" (por defecto) / "Todos" -- persistido en la
+  // URL, mismo patrón REPLACE que el resto del estado de esta pantalla
+  // (`useSearchParams` propio: es un filtro de ESTA vista, no algo que
+  // `FotosFuentesPage` necesite conocer más arriba).
+  const [searchParams, setSearchParams] = useSearchParams()
+  const todos = searchParams.get('todos') === '1'
+  const elegirTodos = (valor: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (valor) params.set('todos', '1'); else params.delete('todos')
+    setSearchParams(params, { replace: true })
+  }
 
   // Fase 4: `useQuery` (no `useMutation`) enganchado a lo que YA está
   // confirmado en la URL -- así recargar la página vuelve a traer la misma
   // grilla sola, sin que el usuario tenga que tocar "Buscar" de nuevo.
   const catalogo = useQuery({
-    queryKey: ['fotos-fuentes-catalogo-packing', prefijoConfirmado, numeroConfirmado],
-    queryFn: () => api.catalogoPacking(prefijoConfirmado, Number(numeroConfirmado)),
+    queryKey: ['fotos-fuentes-catalogo-packing', prefijoConfirmado, numeroConfirmado, todos],
+    queryFn: () => api.catalogoPacking(prefijoConfirmado, Number(numeroConfirmado), todos),
     enabled: confirmado,
   })
   const sinNew = catalogo.error instanceof ApiClientError && catalogo.error.codigo === CODIGO_PACKING_SIN_NEW
@@ -201,8 +226,41 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
           <p className="text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
           <button type="button" className="btn-secondary" onClick={onCambiar}>Cambiar packing</button>
         </div>
-        {catalogo.isLoading && <LoadingBlock label="Buscando modelos NEW…" />}
-        {sinNew ? <PackingSinNewBanner /> : catalogo.error && <ErrorBanner error={catalogo.error} onRetry={() => catalogo.refetch()} />}
+        {/* Fase 6: segmentado "Solo nuevos"/"Todos" -- mismo patrón de chip
+         * (`btn-secondary` + fondo activo) que el selector de modo/grupo de
+         * esta misma página, no un componente nuevo (no hay ninguno
+         * compartido de este tipo en el repo). */}
+        <div className="flex gap-2" role="tablist" aria-label="Filtro de modelos">
+          <button
+            type="button" role="tab" aria-selected={!todos}
+            className={`btn-secondary ${!todos ? 'bg-[var(--color-info-bg)]' : ''}`}
+            onClick={() => elegirTodos(false)}
+          >
+            Solo nuevos
+          </button>
+          <button
+            type="button" role="tab" aria-selected={todos}
+            className={`btn-secondary ${todos ? 'bg-[var(--color-info-bg)]' : ''}`}
+            onClick={() => elegirTodos(true)}
+          >
+            Todos
+          </button>
+        </div>
+        {catalogo.isLoading && <LoadingBlock label="Buscando modelos…" />}
+        {catalogo.error && (
+          <div className="flex flex-col gap-2">
+            {sinNew ? <PackingSinNewBanner /> : <ErrorBanner error={catalogo.error} onRetry={() => catalogo.refetch()} />}
+            {/* Cambiar a "Todos" nunca empeora estas 3 fallas (número
+             * inexistente/prefijo no coincide siguen fallando igual) y
+             * resuelve la 4ª (sin ningún item NEW hoy, o sin columna NEW) --
+             * más simple que distinguir el motivo exacto acá. */}
+            {!todos && (
+              <button type="button" className="btn-secondary self-start" onClick={() => elegirTodos(true)}>
+                Ver Todos
+              </button>
+            )}
+          </div>
+        )}
         {catalogo.data && tarjetas.length > 0 && (
           <p className="text-sm text-[var(--color-text-muted)]">
             {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
@@ -211,19 +269,24 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
       </div>
       {catalogo.data && (
         tarjetas.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-muted)]">Sin modelos NEW en este packing.</p>
+          <p className="text-sm text-[var(--color-text-muted)]">
+            {todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
+          </p>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {tarjetas.map((t) => (
               <TarjetaComparacion
-                key={t.modelo} t={t} prefijo={prefijoConfirmado} numero={numeroConfirmado}
-                onAbrir={onAbrir} onVerGrande={setVistaPrevia}
+                key={t.modelo} t={t} prefijo={prefijoConfirmado} numero={numeroConfirmado} mostrarBadgeNew={todos}
+                onAbrir={onAbrir}
+                onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
               />
             ))}
           </div>
         )
       )}
-      {vistaPrevia && <ImagePreview src={vistaPrevia} onCerrar={() => setVistaPrevia(null)} />}
+      {vistaPrevia && (
+        <ImagePreview src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} onCerrar={() => setVistaPrevia(null)} />
+      )}
     </section>
   )
 }
@@ -510,7 +573,7 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
       {!importado && cantidad > 0 && (
         <div className="flex flex-col gap-2">
           {Array.from({ length: cantidad }, (_, i) => {
-            const url = api.miniaturaUrl(params, modelo, tipo, i)
+            const url = api.miniaturaUrl(params, modelo, tipo, i, estado[tipo].versiones[i])
             return (
               <div key={i} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2">
                 <button type="button" onClick={() => onVerGrande(url)} aria-label="Ver foto en grande">

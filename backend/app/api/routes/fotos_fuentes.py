@@ -37,31 +37,39 @@ def modelos_packing(prefijo: str, numero: int, _=Depends(require_admin), setting
 
 
 @router.get("/packing/{prefijo}/{numero}/catalogo", dependencies=[_rate])
-def catalogo_packing(prefijo: str, numero: int, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
-    return success_response({"tarjetas": fotos.catalogo_packing(settings, prefijo, numero)})
+def catalogo_packing(prefijo: str, numero: int, todos: bool = False, _=Depends(require_admin),
+                      settings: Settings = Depends(get_settings)):
+    return success_response({"tarjetas": fotos.catalogo_packing(settings, prefijo, numero, solo_new=not todos)})
 
 
-_FOTO_CATALOGO_HEADERS = {
-    # `max-age=60` corto: no depende de índice (no se corre al borrar nada),
-    # pero SÍ puede cambiar (nueva captura del equipo, portal actualizado) --
-    # nunca `immutable` como /assets/*. `private`: es una foto detrás de
-    # sesión de admin, nunca en un cache compartido.
-    "Cache-Control": "private, max-age=60",
-}
+# `max-age=60` corto: no depende de índice (no se corre al borrar nada), pero
+# SÍ puede cambiar (nueva captura del equipo, portal actualizado). `private`:
+# son fotos detrás de sesión de admin, nunca en un cache compartido/CDN --
+# tanto acá como en la versión `immutable` de abajo.
+_FOTO_CATALOGO_HEADERS = {"Cache-Control": "private, max-age=60"}
+# Fase 6: cuando el cliente manda `v` (el catálogo ya lo dio) Y coincide con
+# la versión actual, la URL entera queda atada a ESE contenido exacto -- se
+# puede cachear un año sin volver a pedirla nunca (medido: sin esto, el
+# celular volvía a bajar todo por Funnel en cada render). Si `v` no coincide,
+# `obtener_foto_*` tira 409 antes de llegar acá -- nunca se sirve contenido
+# nuevo bajo una URL `immutable` vieja.
+_FOTO_CATALOGO_HEADERS_INMUTABLE = {"Cache-Control": "private, max-age=31536000, immutable"}
 
 
 @router.get("/catalogo/{modelo}/referencia", dependencies=[_rate_catalogo])
-def foto_referencia(modelo: str, grande: bool = False, _=Depends(require_admin),
+def foto_referencia(modelo: str, grande: bool = False, v: str | None = None, _=Depends(require_admin),
                      settings: Settings = Depends(get_settings)):
-    contenido = fotos.obtener_foto_referencia(settings, modelo, grande=grande)
-    return Response(content=contenido, media_type="image/jpeg", headers=_FOTO_CATALOGO_HEADERS)
+    contenido = fotos.obtener_foto_referencia(settings, modelo, grande=grande, v=v)
+    headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
+    return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
 @router.get("/packing/{prefijo}/{numero}/catalogo/{modelo}/llegada", dependencies=[_rate_catalogo])
-def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, _=Depends(require_admin),
-                  settings: Settings = Depends(get_settings)):
-    contenido = fotos.obtener_foto_llegada(settings, prefijo, numero, modelo, grande=grande)
-    return Response(content=contenido, media_type="image/jpeg", headers=_FOTO_CATALOGO_HEADERS)
+def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, v: str | None = None,
+                  _=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    contenido = fotos.obtener_foto_llegada(settings, prefijo, numero, modelo, grande=grande, v=v)
+    headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
+    return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
 @router.post("/independiente/resolver", dependencies=[_rate])
@@ -150,16 +158,21 @@ def establecer_categoria_espec(modo: str, modelo: str, indice: int, categoria: s
 
 
 @router.get("/{modo}/{modelo}/{tipo}/{indice}/miniatura", dependencies=[_rate])
-def miniatura(modo: str, modelo: str, tipo: str, indice: int, prefijo: str | None = None,
+def miniatura(modo: str, modelo: str, tipo: str, indice: int, v: str | None = None, prefijo: str | None = None,
               numero: int | None = None, device_id: str = Depends(get_current_device_id),
               settings: Settings = Depends(get_settings)):
-    # `no-store`: el indice es una POSICION en la lista ordenada, no un id
-    # estable -- borrar una foto de en medio corre el resto, así que cachear
-    # por indice arriesgaría servir la miniatura de otra foto.
+    # Fase 6: `indice` es una POSICIÓN en la lista ordenada, no un id
+    # estable -- borrar/reordenar corre el resto, así que cachear por índice
+    # a secas arriesgaría servir la miniatura de OTRA foto. Con `v` (el
+    # `estado[tipo].versiones[indice]` que ya devuelve el propio estado), la
+    # URL queda atada a ESE contenido exacto -- `obtener_miniatura` tira 409
+    # si `indice` ahora apunta a otra cosa, así que se puede cachear un año.
+    # Sin `v`, se mantiene `no-store` como siempre.
     contenido = fotos.obtener_miniatura(
-        settings, _modo(modo), modelo, tipo, indice, prefijo=prefijo, numero=numero, device_id=device_id,
+        settings, _modo(modo), modelo, tipo, indice, prefijo=prefijo, numero=numero, device_id=device_id, v=v,
     )
-    return Response(content=contenido, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+    headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else {"Cache-Control": "no-store"}
+    return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
 @router.post("/{modo}/{modelo}/{tipo}/{indice}/corregida", dependencies=[_rate])

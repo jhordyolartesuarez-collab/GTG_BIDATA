@@ -30,12 +30,19 @@ export interface Observaciones {
   texto: string
 }
 
+/** Fase 6: `versiones[i]` es la versión (`mtime_ns` como texto) de la foto
+ * que se MUESTRA en el índice `i` -- pasarla a `miniaturaUrl` arma una URL
+ * `immutable`. Cambia sola cuando llega una corregida o se reordena, aunque
+ * el nombre de archivo no cambie. */
 export interface EstadoCaptura {
-  MAN: { fotos: number; importado: boolean }
+  MAN: { fotos: number; importado: boolean; versiones: (string | null)[] }
   /** `categorias[i]` es la categoría (o `null`) de la foto en el índice `i`
    * -- se pone/cambia DESPUÉS de subir, nunca al momento de la toma. */
-  ESPEC: { fotos: number; importado: boolean; clasificacion: ClasificacionEspec; categorias: (CategoriaEspec | null)[] }
-  ALLI: { fotos: number; importado: boolean }
+  ESPEC: {
+    fotos: number; importado: boolean; versiones: (string | null)[]
+    clasificacion: ClasificacionEspec; categorias: (CategoriaEspec | null)[]
+  }
+  ALLI: { fotos: number; importado: boolean; versiones: (string | null)[] }
   /** Fase 5: de toda la captura, no solo de ESPEC. */
   observaciones: Observaciones
   existe_en_bd?: boolean
@@ -99,8 +106,17 @@ export interface TarjetaCatalogo {
   excel_row: number | null
   tiene_referencia: boolean
   tiene_llegada: boolean
+  /** Fase 6: `mtime_ns` de la foto fuente, como texto -- pasar tal cual a
+   * `fotoReferenciaUrl`/`fotoLlegadaUrl` arma una URL `immutable` cacheable
+   * un año. `null` si `tiene_referencia`/`tiene_llegada` es `false`. */
+  referencia_v: string | null
+  llegada_v: string | null
   estado: EstadoTarjeta
   observaciones: Observaciones
+  /** Fase 6: si este modelo está marcado NEW hoy -- en la vista "Solo
+   * nuevos" siempre es `true` (es lo que la filtra); en "Todos" distingue
+   * cuáles son nuevos de los que no. */
+  es_new: boolean
   /** Conteo por tipo de la última captura (packing o independiente) -- 0 si
    * nunca se capturó. */
   man: number
@@ -108,25 +124,34 @@ export interface TarjetaCatalogo {
   alli: number
 }
 
-export const catalogoPacking = (prefijo: string, numero: number) =>
-  apiRequest<{ tarjetas: TarjetaCatalogo[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo`)
+/** `todos`: Fase 6 -- por defecto (false) solo los modelos NEW de hoy
+ * (comportamiento de siempre); `true` trae TODOS los modelos del packing,
+ * NEW o no (la columna NEW se vuelve opcional del lado del servidor). */
+export const catalogoPacking = (prefijo: string, numero: number, todos = false) =>
+  apiRequest<{ tarjetas: TarjetaCatalogo[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo`, {
+    query: todos ? { todos: 1 } : undefined,
+  })
 
 /** Para un <img src> directo, igual que `miniaturaUrl`. "Referencia"
- * (antigua): SIEMPRE la imagen de portal, nunca una foto de BIGDATA. */
-export const fotoReferenciaUrl = (modelo: string, grande = false) => {
+ * (antigua): SIEMPRE la imagen de portal, nunca una foto de BIGDATA.
+ * `v`: pasar `referencia_v` de la tarjeta del catálogo -- con `v`, la URL
+ * queda `immutable` (cacheable un año); sin él, cache corta de siempre. */
+export const fotoReferenciaUrl = (modelo: string, grande = false, v?: string | null) => {
   const url = new URL(`/api/fotos-fuentes/catalogo/${encodeURIComponent(modelo)}/referencia`, BASE_URL)
   if (grande) url.searchParams.set('grande', 'true')
+  if (v) url.searchParams.set('v', v)
   return url.toString()
 }
 
 /** "Llegó" (nueva): la PRIMERA foto de Producto de la captura de ESTE
- * packing puntual -- nunca la última captura global. */
-export const fotoLlegadaUrl = (prefijo: string, numero: number, modelo: string, grande = false) => {
+ * packing puntual -- nunca la última captura global. `v`: ver `fotoReferenciaUrl`. */
+export const fotoLlegadaUrl = (prefijo: string, numero: number, modelo: string, grande = false, v?: string | null) => {
   const url = new URL(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo/${encodeURIComponent(modelo)}/llegada`,
     BASE_URL,
   )
   if (grande) url.searchParams.set('grande', 'true')
+  if (v) url.searchParams.set('v', v)
   return url.toString()
 }
 
@@ -203,9 +228,12 @@ export const guardarObservaciones = (p: CapturaParams, modelo: string, chips: Ch
 
 /** Para un <img src> directo -- nunca pasa por `apiRequest` (el navegador ya
  * manda la cookie de sesión solo en una petición del mismo origen). */
-export const miniaturaUrl = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number) => {
+/** `v`: Fase 6 -- pasar `estado[tipo].versiones[indice]`. Con `v`, la URL
+ * queda `immutable` (cacheable un año); sin él, `no-store` como siempre. */
+export const miniaturaUrl = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, v?: string | null) => {
   const url = new URL(`${base(p, modelo)}/${tipo}/${indice}/miniatura`, BASE_URL)
   if (p.prefijo) url.searchParams.set('prefijo', p.prefijo)
   if (p.numero !== undefined) url.searchParams.set('numero', String(p.numero))
+  if (v) url.searchParams.set('v', v)
   return url.toString()
 }

@@ -18,6 +18,15 @@ def _jpg(color="red"):
     return b.getvalue()
 
 
+def _pdf(s, modelo, tipo):
+    """Fase 6: el PDF se arma en DIFERIDO (ver `_marcar_pdf_pendiente`/
+    `_asegurar_pdf` en foto_fuentes_service.py) -- el archivo puede no
+    existir todavía si nadie lo pidió. Pasar siempre por el lector real
+    (`resolver_fuentes_bigdata`), nunca leer `<root>/<tipo>/<modelo>_<tipo>.pdf`
+    directo del disco."""
+    return ff.resolver_fuentes_bigdata(s, modelo)["archivos"][tipo]
+
+
 @pytest.fixture
 def cfg(tmp_path, settings):
     """META_DB_PATH y BIGDATA_DIR aislados en tmp_path; EXCEL_PATH/ZK_PATH
@@ -86,10 +95,9 @@ def test_man_espec_alli_generan_pdf_unido_en_modo_packing(cfg):
     ff.agregar(s, "PACKING", "AB-1", "ALLI", _jpg(), prefijo="2026", numero=1)
     ff.agregar(s, "PACKING", "AB-1", "ALLI", _jpg(), prefijo="2026", numero=1)
 
-    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-1"
-    assert len(PdfReader(root / "MAN" / "AB-1_MAN.pdf").pages) == 2
-    assert (root / "ESPEC" / "AB-1_ESPEC.pdf").is_file()
-    assert (root / "ALLI" / "AB-1_ALLI.pdf").is_file()
+    assert len(PdfReader(_pdf(s, "AB-1", "MAN")).pages) == 2
+    assert _pdf(s, "AB-1", "ESPEC") is not None
+    assert _pdf(s, "AB-1", "ALLI") is not None
 
     estado = ff.estado(s, "AB-1", modo="PACKING", prefijo="2026", numero=1)
     assert estado["MAN"]["fotos"] == 2 and estado["ESPEC"]["fotos"] == 1 and estado["ALLI"]["fotos"] == 2
@@ -99,7 +107,7 @@ def test_man_espec_alli_generan_pdf_unido_en_modo_packing(cfg):
     # Borrar la primera de MAN reconstruye el PDF a 1 pagina, sin re-numerar
     # (la clasificacion de ESPEC queda intacta -- se borra por nombre, no por indice).
     ff.eliminar(s, "PACKING", "AB-1", "MAN", 0, prefijo="2026", numero=1)
-    assert len(PdfReader(root / "MAN" / "AB-1_MAN.pdf").pages) == 1
+    assert len(PdfReader(_pdf(s, "AB-1", "MAN")).pages) == 1
 
 
 def test_agregar_devuelve_el_indice_que_creo_esa_llamada(cfg):
@@ -129,7 +137,7 @@ def test_corregida_se_usa_en_pdf_y_miniatura_sin_tocar_el_original(cfg):
     assert (root / "MAN" / "originales" / "001.jpg").read_bytes() == original_bytes
     assert (root / "MAN" / "corregidas" / "001.jpg").is_file()
     # El PDF y la miniatura reflejan la corregida (azul), no el original (rojo).
-    pagina_pdf = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(root / "MAN" / "AB-10_MAN.pdf")))
+    pagina_pdf = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(_pdf(s, "AB-10", "MAN"))))
     assert _color_dominante(pagina_pdf) == "blue"
     miniatura = Image.open(io.BytesIO(ff.obtener_miniatura(s, "PACKING", "AB-10", "MAN", indice, prefijo="2026", numero=1)))
     assert _color_dominante(miniatura) == "blue"
@@ -140,6 +148,41 @@ def test_corregida_se_usa_en_pdf_y_miniatura_sin_tocar_el_original(cfg):
     # Borrar la foto borra también su corregida.
     ff.eliminar(s, "PACKING", "AB-10", "MAN", indice, prefijo="2026", numero=1)
     assert not (root / "MAN" / "corregidas" / "001.jpg").exists()
+
+
+def test_miniatura_version_cambia_con_corregida_y_v_vieja_da_409_tras_eliminar(cfg):
+    """Fase 6, ajuste explícito de la orquestadora: `versiones[i]` (expuesta
+    en `estado()`) cambia cuando llega una corregida para esa foto -- y una
+    `v` vieja que apuntaba a un índice que ahora es OTRA foto (tras
+    `eliminar` una de más adelante) tira 409, nunca sirve la miniatura
+    equivocada bajo una URL que se creía `immutable`."""
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-14", "MAN", _jpg("red"), prefijo="2026", numero=1)
+    r = ff.agregar(s, "PACKING", "AB-14", "MAN", _jpg("blue"), prefijo="2026", numero=1)
+    indice_segunda = r["indice_agregado"]
+
+    estado_antes = ff.estado(s, "AB-14", modo="PACKING", prefijo="2026", numero=1)
+    v_antes = estado_antes["MAN"]["versiones"][indice_segunda]
+    assert v_antes is not None
+    ff.obtener_miniatura(s, "PACKING", "AB-14", "MAN", indice_segunda, prefijo="2026", numero=1, v=v_antes)  # ok
+
+    # Llega una corregida para esa misma foto -- la versión de ESE índice cambia.
+    ff.guardar_corregida(s, "PACKING", "AB-14", "MAN", indice_segunda, _jpg("green"), prefijo="2026", numero=1)
+    estado_despues = ff.estado(s, "AB-14", modo="PACKING", prefijo="2026", numero=1)
+    v_despues = estado_despues["MAN"]["versiones"][indice_segunda]
+    assert v_despues != v_antes
+
+    with pytest.raises(ff.FotoFuenteVersionDesactualizadaError) as exc_info:
+        ff.obtener_miniatura(s, "PACKING", "AB-14", "MAN", indice_segunda, prefijo="2026", numero=1, v=v_antes)
+    assert exc_info.value.status_code == 409
+
+    # Borrar la PRIMERA foto corre a la segunda (ahora corregida/verde) al
+    # índice 0 -- la `v` vieja del índice 0 (que era la roja) ya no
+    # corresponde a lo que hay ahí.
+    v_indice_0_antes = estado_despues["MAN"]["versiones"][0]
+    ff.eliminar(s, "PACKING", "AB-14", "MAN", 0, prefijo="2026", numero=1)
+    with pytest.raises(ff.FotoFuenteVersionDesactualizadaError):
+        ff.obtener_miniatura(s, "PACKING", "AB-14", "MAN", 0, prefijo="2026", numero=1, v=v_indice_0_antes)
 
 
 def _color_dominante(img):
@@ -179,7 +222,7 @@ def test_mover_foto_intercambia_originales_corregidas_y_clasificacion(cfg):
     estado = ff.estado(s, "AB-13", modo="PACKING", prefijo="2026", numero=1)
     assert estado["ESPEC"]["clasificacion"]["fotos"] == {"001.jpg": "STICKER", "002.jpg": "PLACA"}
     # El PDF refleja el nuevo orden: página 1 ahora es la corregida (verde).
-    pagina1 = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(root / "ESPEC" / "AB-13_ESPEC.pdf")))
+    pagina1 = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(_pdf(s, "AB-13", "ESPEC"))))
     assert _color_dominante(pagina1) == "green"
 
     with pytest.raises(ff.FotoFuenteError):
@@ -246,6 +289,127 @@ def test_importar_pdf_de_manual_bloquea_fotos_y_viceversa(cfg):
     ff.agregar(s, "PACKING", "AB-4", "MAN", _jpg(), prefijo="2026", numero=1)
     with pytest.raises(ff.FotoFuenteError):
         ff.importar_manual_pdf(s, "PACKING", "AB-4", b"%PDF-1.4 x", prefijo="2026", numero=1)
+
+
+def test_pdf_se_arma_en_diferido_recien_al_pedirlo(cfg):
+    """Fase 6: `agregar` ya NO rearma el PDF en el momento (medido: 0.43s la
+    foto 1, 1.64s la 40, bajo el `_LOCK` global que bloquea a TODOS los
+    dispositivos del packing) -- solo marca "pendiente" borrando el PDF
+    vigente (`_marcar_pdf_pendiente`). Recién se arma cuando alguien lo pide
+    de verdad (`resolver_fuentes_bigdata` -> `_asegurar_pdf`)."""
+    s = cfg
+    for color in ("red", "blue", "green"):
+        ff.agregar(s, "PACKING", "AB-30", "MAN", _jpg(color), prefijo="2026", numero=1)
+
+    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-30"
+    assert not (root / "MAN" / "AB-30_MAN.pdf").exists()  # todavía pendiente, nadie lo pidió
+
+    fuentes = ff.resolver_fuentes_bigdata(s, "AB-30")
+    assert len(PdfReader(fuentes["archivos"]["MAN"]).pages) == 3
+    assert (root / "MAN" / "AB-30_MAN.pdf").is_file()  # ahora sí
+
+    # Pedirlo de nuevo sin ninguna mutación de por medio no lo vuelve a
+    # armar -- mismo archivo en disco.
+    mtime_antes = (root / "MAN" / "AB-30_MAN.pdf").stat().st_mtime_ns
+    ff.resolver_fuentes_bigdata(s, "AB-30")
+    assert (root / "MAN" / "AB-30_MAN.pdf").stat().st_mtime_ns == mtime_antes
+
+
+def test_man_importado_nunca_se_toca_al_mutar_otro_grupo(cfg):
+    """Ajuste explícito de la orquestadora: un PDF de manual IMPORTADO
+    (marcador `.importado`) ES el PDF -- no hay fotos de las que rearmarlo.
+    Ninguna mutación de OTRO grupo (ni ningún camino que llegue a MAN) lo
+    puede borrar ni rearmar; tiene que quedar byte a byte igual."""
+    s = cfg
+    contenido_original = b"%PDF-1.4 contenido original del manual importado"
+    ff.importar_manual_pdf(s, "PACKING", "AB-31", contenido_original, prefijo="2026", numero=1)
+    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-31"
+    ruta_man = root / "MAN" / "AB-31_MAN.pdf"
+    assert ruta_man.read_bytes() == contenido_original
+
+    # Mutaciones de OTROS grupos -- ninguna debería tocar MAN.
+    ff.agregar(s, "PACKING", "AB-31", "ESPEC", _jpg(), prefijo="2026", numero=1, categoria="PLACA")
+    ff.agregar(s, "PACKING", "AB-31", "ALLI", _jpg(), prefijo="2026", numero=1)
+    r = ff.agregar(s, "PACKING", "AB-31", "ALLI", _jpg("blue"), prefijo="2026", numero=1)
+    ff.guardar_corregida(s, "PACKING", "AB-31", "ALLI", r["indice_agregado"], _jpg("green"), prefijo="2026", numero=1)
+    ff.mover_foto(s, "PACKING", "AB-31", "ALLI", 0, "abajo", prefijo="2026", numero=1)
+    ff.eliminar(s, "PACKING", "AB-31", "ESPEC", 0, prefijo="2026", numero=1)
+    assert ruta_man.read_bytes() == contenido_original
+
+    # El lector (resolver_fuentes_bigdata / _asegurar_pdf) tampoco lo toca.
+    fuentes = ff.resolver_fuentes_bigdata(s, "AB-31")
+    assert fuentes["archivos"]["MAN"] == ruta_man
+    assert ruta_man.read_bytes() == contenido_original
+
+    # mover_a_grupo hacia MAN se rechaza de entrada (destino importado) --
+    # ningún camino llega a rearmar/pisar el importado.
+    with pytest.raises(ff.FotoFuenteError):
+        ff.mover_a_grupo(s, "PACKING", "AB-31", "ALLI", 0, "MAN", prefijo="2026", numero=1)
+    assert ruta_man.read_bytes() == contenido_original
+
+
+def test_asegurar_pdf_bajo_el_mismo_lock_no_pierde_una_foto_concurrente(cfg, monkeypatch):
+    """Ajuste explícito de la orquestadora: `_asegurar_pdf` (lado lector)
+    corre bajo el MISMO `_LOCK` que `agregar` (lado mutador). Sin esto, un
+    `agregar` que entra justo mientras se arma el PDF podría terminar con un
+    PDF que YA NO incluye la foto recién subida -- y nadie la volvería a
+    marcar pendiente (esa foto ya se subió; ningún mutador posterior la
+    toca de nuevo), quedando perdida para siempre del PDF."""
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-32", "MAN", _jpg("red"), prefijo="2026", numero=1)
+    ff.agregar(s, "PACKING", "AB-32", "MAN", _jpg("blue"), prefijo="2026", numero=1)
+
+    original = ff._rearmar_pdf
+    entro_a_armar = threading.Event()
+    seguir_armando = threading.Event()
+    resultado: dict = {}
+
+    def _rearmar_pdf_lento(root, modelo, tipo):
+        # `resolver_fuentes_bigdata` llama `_asegurar_pdf` para los 3 tipos
+        # (MAN/ESPEC/ALLI) -- acá solo hay fotos en MAN, así que es el único
+        # que de verdad entra a rearmar (los otros dos, sin fotos, ni
+        # siquiera llegan a este monkeypatch -- `_fotos` vacío hace que
+        # `_rearmar_pdf` real solo haga `unlink`, pero acá NUNCA se llega a
+        # eso porque `destino.is_file()` ya es False y no hay nada pendiente
+        # que journalear). Solo interesa medir el caso MAN.
+        if tipo != "MAN":
+            original(root, modelo, tipo)
+            return
+        entro_a_armar.set()
+        assert seguir_armando.wait(timeout=5), "el hilo lector no se liberó -- ¿_asegurar_pdf no tomó el lock?"
+        original(root, modelo, tipo)
+        # Todavía DENTRO de `_asegurar_pdf` acá -- sigue bajo su `_LOCK`, así
+        # que leer el PDF recién armado en este punto exacto es seguro: el
+        # mutador (más abajo) sigue bloqueado esperando el mismo lock y no
+        # puede haberlo borrado todavía. Leerlo DESPUÉS de los `join()` sería
+        # tarde -- el mutador ya lo habría vuelto a marcar pendiente.
+        destino = ff._pdf_destino(root, modelo, tipo)
+        resultado["paginas_durante_el_armado"] = len(PdfReader(destino).pages)
+
+    monkeypatch.setattr(ff, "_rearmar_pdf", _rearmar_pdf_lento)
+
+    hilo_lector = threading.Thread(target=lambda: ff.resolver_fuentes_bigdata(s, "AB-32"))
+    hilo_lector.start()
+    assert entro_a_armar.wait(timeout=5)  # ya está armando, con _LOCK tomado
+
+    # "Otro dispositivo" sube una foto más MIENTRAS se arma -- tiene que
+    # quedar bloqueado por el mismo _LOCK hasta que el lector termine.
+    hilo_mutador = threading.Thread(
+        target=lambda: ff.agregar(s, "PACKING", "AB-32", "MAN", _jpg("green"), prefijo="2026", numero=1)
+    )
+    hilo_mutador.start()
+
+    seguir_armando.set()  # el lector arma con las 2 fotos que había al entrar
+    hilo_lector.join(timeout=5)
+    hilo_mutador.join(timeout=5)
+
+    assert resultado["paginas_durante_el_armado"] == 2
+
+    # La 3ª foto, subida DESPUÉS de que el lector soltara el lock, volvió a
+    # marcar el PDF pendiente -- el PRÓXIMO lector arma las 3, nunca se
+    # queda pisado en 2 para siempre.
+    fuentes_finales = ff.resolver_fuentes_bigdata(s, "AB-32")
+    assert len(PdfReader(fuentes_finales["archivos"]["MAN"]).pages) == 3
 
 
 def test_ultima_captura_se_decide_por_creada_at_nunca_por_mtime(cfg):
@@ -457,6 +621,68 @@ def test_catalogo_packing_referencia_es_siempre_portal_y_llegada_es_de_este_pack
         ff.obtener_foto_llegada(s, "2026", 1, "MOD-B")
 
 
+def test_foto_referencia_version_desactualizada_da_409_y_sin_foto_da_404(cfg, tmp_path):
+    """Fase 6: URL versionada `?v=` -- coincide, sirve normal (y puede
+    cachearse `immutable` un año del lado del cliente); no coincide, 409 (el
+    cliente tiene una URL vieja, nunca se sirve contenido nuevo bajo ella);
+    sin foto, 404 SIEMPRE, incluso pidiendo una versión."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
+    carpeta_portal = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-A_ALLI"
+    carpeta_portal.mkdir(parents=True)
+    (carpeta_portal / "MOD-A_A.jpg").write_bytes(_jpg("blue"))
+
+    tarjeta = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}["MOD-A"]
+    assert tarjeta["referencia_v"] is not None
+
+    ff.obtener_foto_referencia(s, "MOD-A", v=tarjeta["referencia_v"])  # versión correcta, no tira nada
+
+    with pytest.raises(ff.FotoFuenteVersionDesactualizadaError) as exc_info:
+        ff.obtener_foto_referencia(s, "MOD-A", v="123")  # versión vieja/inventada
+    assert exc_info.value.status_code == 409
+
+    with pytest.raises(ff.FotoFuenteNoEncontradaError) as exc_info2:
+        ff.obtener_foto_referencia(s, "MOD-B-SIN-FOTO", v="123")
+    assert exc_info2.value.status_code == 404
+
+
+def test_catalogo_packing_todos_incluye_no_new_con_es_new_correcto(cfg, tmp_path):
+    """Fase 6, Tanda C: por defecto (`solo_new=True`, "Solo nuevos") el
+    comportamiento es EXACTO al de siempre. `solo_new=False` ("Todos")
+    también trae los modelos que no están NEW hoy, cada uno con su propio
+    `es_new`."""
+    s = _con_zk(cfg, tmp_path, [("MOD-NEW", "SKU-N"), ("MOD-VIEJO", "SKU-V")])
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir(exist_ok=True)
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {
+            "source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL",
+            "header_row": 4, "modelo_col": "CODIGO",
+        },
+    }), encoding="utf-8")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    ws.append([]); ws.append([]); ws.append([])
+    ws.append(["Item", "CODIGO", "X", "Y", "Nª PCK", "Nª DESC PCK", "Descripcion", "NEW"])
+    ws.append([1, "MOD-NEW", None, None, 1, "P2026-1-001", "desc", "NEW"])
+    ws.append([2, "MOD-VIEJO", None, None, 1, "P2026-1-002", "desc", "USADO"])
+    wb.save(tmp_path / "contenedores.xlsx")
+    s = s.model_copy(update={
+        "TOGROUP_PIPELINE_DIR": pipeline_dir,
+        "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
+    })
+
+    solo_nuevos = ff.catalogo_packing(s, "P2026", 1)
+    assert [t["modelo"] for t in solo_nuevos] == ["MOD-NEW"]
+    assert solo_nuevos[0]["es_new"] is True
+
+    todos = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1, solo_new=False)}
+    assert set(todos) == {"MOD-NEW", "MOD-VIEJO"}
+    assert todos["MOD-NEW"]["es_new"] is True
+    assert todos["MOD-VIEJO"]["es_new"] is False
+
+
 def test_foto_grande_es_mas_grande_que_la_miniatura(cfg, tmp_path):
     s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
@@ -589,9 +815,9 @@ def test_mover_a_grupo_rearma_los_dos_pdf_y_lleva_corregida_y_clasificacion(cfg)
     assert not (root / "ESPEC" / "corregidas" / "002.jpg").exists()
     assert (root / "ALLI" / "corregidas" / "001.jpg").is_file()
     # Los 2 PDF quedan coherentes con lo que hay en cada carpeta.
-    pagina_alli = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(root / "ALLI" / "AB-22_ALLI.pdf")))
+    pagina_alli = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(_pdf(s, "AB-22", "ALLI"))))
     assert _color_dominante(pagina_alli) == "green"  # la corregida, no el original azul
-    pagina_espec = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(root / "ESPEC" / "AB-22_ESPEC.pdf")))
+    pagina_espec = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(_pdf(s, "AB-22", "ESPEC"))))
     assert _color_dominante(pagina_espec) == "red"
 
     # Entra a ESPEC de vuelta SIN inventar categoría (perdió el PLACA que

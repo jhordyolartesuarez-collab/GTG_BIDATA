@@ -142,6 +142,66 @@ calidad, Fase 5).
     al prompt de Copilot como una linea aparte de las especificaciones,
     SOLO en las plantillas v3 y "custom" (v1/v2 quedan intactas a
     proposito).
+- **Fase 6** (2026-09-23), fluidez -- medida por la orquestadora contra
+  BIGDATA real (fotos de 3000x4000, 1.76MB) sobre una COPIA temporal, nunca
+  la real (`backend/scripts/medir_fotos_fuentes.py`, repetible):
+  - **Tanda A -- escaner.** El Worker de OpenCV.js era el cuello de botella
+    de CARGA (3.4s de compilacion), no de deteccion/correccion (6.7ms/238ms,
+    ya andaban bien): antes se creaba y terminaba en cada apertura de camara,
+    pagando esa carga cada vez. Ahora `scannerWorkerSingleton.ts` lo hace un
+    singleton de MODULO -- se crea una sola vez por pestana, nunca se
+    termina al cerrar camara, se precalienta al montar `CapturaPanel`
+    (entrar a un producto). El manejo de mensajes por apertura sigue
+    aislado (`addEventListener`/`removeEventListener`, nunca `onmessage=`
+    unico, que se pisaria entre aperturas). De paso: layout horizontal
+    (celular apaisado o ventana poco alta, `useVentanaApaisadaBaja`), estado
+    visible del escaner (cargando/buscando/detectado/error), toggle
+    ON/OFF, y `escalarPuntosDeteccion` extraida como funcion pura con test
+    (antes `CameraCapture.tsx` no tenia ningun test de geometria).
+  - **Tanda B -- catalogo/subida/miniaturas.** Tres cuellos de botella
+    reales, medidos:
+    1. *Catalogo*: `resolver_modelos_packing` abria
+       `DESCARGA CONTENEDORES.xlsx` con openpyxl en CADA llamada (98% del
+       tiempo). Ahora `_leer_filas_packing_cacheado`
+       (`functools.lru_cache(maxsize=1)`, clave ruta+`mtime_ns`+tamano)
+       parsea la hoja UNA vez por version del archivo; el filtro por
+       prefijo/numero/`solo_new` queda en memoria
+       (`resolver_modelos_packing_con_new`). Beneficia tambien a TOGroup
+       (mismo parseo) sin cambiarle el comportamiento.
+    2. *Subida*: `agregar` rearmaba el PDF COMPLETO en cada foto, bajo el
+       `_LOCK` GLOBAL (0.43s la foto 1, 1.64s la 40 -- un manual de 40
+       bloqueaba a TODOS los dispositivos del packing por ~40s). Ahora el
+       PDF se arma en DIFERIDO: cada mutacion solo "marca pendiente"
+       (`_marcar_pdf_pendiente`, borra el PDF vigente -- sin marcador nuevo,
+       sobrevive un reinicio del backend gratis) y `_asegurar_pdf` lo rearma
+       recien cuando `resolver_fuentes_bigdata` lo necesita de verdad (unico
+       lector real, confirmado por grep). `_asegurar_pdf` corre bajo el
+       MISMO `_LOCK` que las mutaciones (si no, un `agregar` concurrente
+       mientras se arma deja un PDF con una pagina de menos que nadie
+       vuelve a marcar pendiente). Un PDF IMPORTADO (`.importado`) nunca se
+       marca pendiente ni se rearma -- el guard vive en la funcion
+       compartida, no en cada call-site.
+    3. *Miniaturas*: generarlas en el servidor tarda 28ms -- la cache en
+       DISCO del plan original se descarto (YAGNI). Lo que si importaba:
+       `Cache-Control: no-store` hacia que el celular volviera a bajar todo
+       por Funnel en cada render. Ahora la URL lleva `?v=<mtime_ns de la
+       foto>` (el catalogo lo da, `referencia_v`/`llegada_v`) -- con `v`
+       correcto, `private, max-age=31536000, immutable` (nunca `public`:
+       son fotos detras de sesion); si `v` no coincide, 409
+       (`FotoFuenteVersionDesactualizadaError`, nunca se sirve contenido
+       nuevo bajo una URL vieja); sin foto, 404
+       (`FotoFuenteNoEncontradaError`). Blob local instantaneo al capturar
+       (ya existia via la cola de subida), `loading="lazy"`/
+       `decoding="async"`, y `ImagePreview` con upgrade progresivo (muestra
+       la miniatura chica YA cacheada mientras la grande carga atras).
+  - **Tanda C -- filtro "Solo nuevos"/"Todos".** `catalogo_packing` acepta
+    `solo_new` (`?todos=1` en la ruta); con `solo_new=False` la columna NEW
+    se vuelve opcional y cada tarjeta lleva `es_new`. Selector segmentado
+    persistido en la URL (mismo patron `useSearchParams` REPLACE de esta
+    pantalla), badge NEW en modo "Todos", banner "Ver Todos" cuando "Solo
+    nuevos" queda vacio (nunca empeora los otros errores del packing --
+    numero inexistente/prefijo no coincide siguen fallando igual en
+    "Todos", solo que ahi tambien se ve el mismo error).
 
 ## Pendiente de verificar
 

@@ -82,6 +82,24 @@ class FotoFuenteCandadoError(DomainError):
     status_code = 409
 
 
+class FotoFuenteNoEncontradaError(FotoFuenteError):
+    """Endpoint BINARIO (`foto_referencia`/`foto_llegada`) sin foto
+    disponible -- 404, no 400: no es una petición inválida, es un recurso
+    que no existe (mismo patrón que `ProductImageNotFoundError`)."""
+    codigo = "FOTO_FUENTE_NO_ENCONTRADA"
+    status_code = 404
+
+
+class FotoFuenteVersionDesactualizadaError(FotoFuenteError):
+    """Fase 6: la URL versionada (`?v=`) ya no coincide con la versión
+    ACTUAL de la foto -- el cliente tiene una URL vieja apuntando a
+    contenido que cambió. Nunca se sirve el archivo nuevo bajo esa URL
+    vieja (perdería la garantía de `immutable`); el cliente tiene que pedir
+    la URL nueva (con el `v` que devuelve el catálogo)."""
+    codigo = "FOTO_FUENTE_VERSION_DESACTUALIZADA"
+    status_code = 409
+
+
 def _validar_modelo(modelo: str) -> str:
     modelo = modelo.strip()
     if not _MODELO_OK.match(modelo) or ".." in modelo:
@@ -106,6 +124,20 @@ def listar_modelos_packing(settings: Settings, prefijo: str, numero: int) -> lis
 
     pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
     return pipeline.resolver_modelos_packing(pipeline_dir, prefijo, numero)
+
+
+def listar_modelos_packing_con_new(
+    settings: Settings, prefijo: str, numero: int, *, solo_new: bool = True,
+) -> list[tuple[str, bool]]:
+    """Fase 6: como `listar_modelos_packing`, pero con el flag `es_new` por
+    modelo -- `solo_new=False` ("Todos") también incluye los que no son NEW.
+    Wrapper fino sobre `resolver_modelos_packing_con_new`, mismo motivo de
+    import perezoso que `listar_modelos_packing` (evita el ciclo de
+    imports)."""
+    from app.services import togroup_pipeline_service as pipeline
+
+    pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
+    return pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=solo_new)
 
 
 def resolver_codigos_independiente(settings: Settings, codigos: list[str]) -> list[dict]:
@@ -372,6 +404,50 @@ def _rearmar_pdf(root: Path, modelo: str, tipo: str) -> None:
     _reemplazar(destino, buf.getvalue())
 
 
+def _marcar_pdf_pendiente(root: Path, modelo: str, tipo: str) -> None:
+    """Fase 6 (2026-09-23): medido por la orquestadora -- `_rearmar_pdf`
+    inmediato en cada mutación decodifica TODAS las fotos del grupo bajo el
+    mismo `_LOCK` global (0.43s la foto 1, 1.64s la 40; un manual de 40
+    páginas suma 40s de candado bloqueando a TODOS los dispositivos del
+    packing). En vez de rearmar acá, solo se borra el PDF vigente --
+    "pendiente" es simplemente que el archivo no existe en disco, mismo
+    patrón que ya usaba `_rearmar_pdf` cuando `fotos` quedaba vacío. Se
+    rearma recién cuando alguien lo necesita (`_asegurar_pdf`, lado lector);
+    sobrevive un reinicio del backend gratis, sin ningún marcador nuevo.
+
+    Un PDF IMPORTADO (`.importado`) nunca se toca acá: no hay fotos de las
+    que rearmarlo, así que "marcarlo pendiente" borrando el archivo sería
+    perder el único PDF que existe para esa fuente. En la práctica ningún
+    llamador actual llega hasta acá con un tipo importado (`agregar`/
+    `mover_a_grupo` ya lo rechazan antes), pero el guard vive aquí para que
+    sea IMPOSIBLE por construcción, no por accidente de los call-sites."""
+    if _importado_marker(root, tipo).exists():
+        return
+    _pdf_destino(root, modelo, tipo).unlink(missing_ok=True)
+
+
+@_con_candado
+def _asegurar_pdf(root: Path, modelo: str, tipo: str) -> Optional[Path]:
+    """Arma el PDF de `tipo` si falta y hay fotos para armarlo -- llamado del
+    lado del LECTOR (`resolver_fuentes_bigdata`), nunca en cada mutación (ver
+    `_marcar_pdf_pendiente`). Bajo el mismo `_LOCK` que las mutaciones: sin
+    esto, un `agregar` concurrente justo mientras esto arma el PDF deja un
+    PDF de N-1 páginas que ya nadie vuelve a marcar pendiente (la foto N ya
+    se subió antes de este `_asegurar_pdf`, así que ningún mutador posterior
+    la va a volver a tocar). Con el mismo `_LOCK`, las dos operaciones nunca
+    se entrelazan: o el `agregar` termina antes (este rearma con la foto ya
+    puesta) o termina después (su propio `_marcar_pdf_pendiente` vuelve a
+    borrar el PDF que este acaba de armar, quedando pendiente para el
+    próximo lector). Un PDF importado nunca se rearma ni se pisa -- se
+    devuelve tal cual si existe."""
+    destino = _pdf_destino(root, modelo, tipo)
+    if _importado_marker(root, tipo).exists():
+        return destino if destino.is_file() else None
+    if not destino.is_file():
+        _rearmar_pdf(root, modelo, tipo)
+    return destino if destino.is_file() else None
+
+
 def _importado_marker(root: Path, tipo: str) -> Path:
     return _carpeta_tipo(root, tipo) / ".importado"
 
@@ -472,7 +548,7 @@ def agregar(
     n = int(fotos[-1].stem) + 1 if fotos else 1
     nombre = f"{n:03d}.jpg"
     _reemplazar(_originales(root, tipo) / nombre, jpg)
-    _rearmar_pdf(root, modelo, tipo)
+    _marcar_pdf_pendiente(root, modelo, tipo)
     if tipo == "ESPEC" and categoria:
         clasif = _leer_clasificacion(root)
         clasif["fotos"][nombre] = categoria
@@ -500,7 +576,7 @@ def eliminar(
     nombre = fotos[indice].name
     fotos[indice].unlink()
     _corregida_path(root, tipo, nombre).unlink(missing_ok=True)
-    _rearmar_pdf(root, modelo, tipo)
+    _marcar_pdf_pendiente(root, modelo, tipo)
     if tipo == "ESPEC":
         clasif = _leer_clasificacion(root)
         clasif["fotos"].pop(nombre, None)
@@ -558,7 +634,7 @@ def mover_foto(
         if valor_a is not None:
             clasif["fotos"][b.name] = valor_a
         _guardar_clasificacion(root, clasif)
-    _rearmar_pdf(root, modelo, tipo)
+    _marcar_pdf_pendiente(root, modelo, tipo)
     return _estado_capturas(root)
 
 
@@ -627,8 +703,8 @@ def mover_a_grupo(
         clasif["fotos"].pop(origen.name, None)
         _guardar_clasificacion(root, clasif)
 
-    _rearmar_pdf(root, modelo, tipo_origen)
-    _rearmar_pdf(root, modelo, tipo_destino)
+    _marcar_pdf_pendiente(root, modelo, tipo_origen)
+    _marcar_pdf_pendiente(root, modelo, tipo_destino)
     return _estado_capturas(root)
 
 
@@ -649,7 +725,7 @@ def guardar_corregida(
         raise FotoFuenteError("Foto inexistente.")
     jpg = _normalizar(datos)
     _reemplazar(_corregida_path(root, tipo, fotos[indice].name), jpg)
-    _rearmar_pdf(root, modelo, tipo)
+    _marcar_pdf_pendiente(root, modelo, tipo)
     return _estado_capturas(root)
 
 
@@ -675,7 +751,19 @@ def importar_manual_pdf(
 def _estado_capturas(root: Path) -> dict:
     out: dict = {}
     for tipo in TIPOS:
-        out[tipo] = {"fotos": len(_fotos(root, tipo)), "importado": _importado_marker(root, tipo).exists()}
+        fotos_tipo = _fotos(root, tipo)
+        out[tipo] = {
+            "fotos": len(fotos_tipo),
+            "importado": _importado_marker(root, tipo).exists(),
+            # Fase 6: versión (mtime_ns) de la foto que se MUESTRA en cada
+            # índice -- la corregida si existe, si no la original (mismo
+            # criterio que `_ruta_mostrar`, que ya usan el PDF y la
+            # miniatura). Alineada por índice con `_fotos`, igual que
+            # `categorias` de ESPEC más abajo -- cuando llega una corregida
+            # o se reordena, la versión de ESE índice cambia sola, aunque el
+            # nombre del archivo no.
+            "versiones": [_version_foto(_ruta_mostrar(root, tipo, p)) for p in fotos_tipo],
+        }
     clasif = _leer_clasificacion(root)
     out["ESPEC"]["clasificacion"] = clasif
     # Fase 4: categoría por foto YA SUBIDA, alineada por índice (mismo orden
@@ -727,16 +815,30 @@ def _miniatura_desde(ruta: Path, lado: int) -> bytes:
 def obtener_miniatura(
     settings: Settings, modo: str, modelo: str, tipo: str, indice: int, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+    v: Optional[str] = None,
 ) -> bytes:
     """`indice` en el mismo orden que `agregar`/`eliminar` (sorted por
     nombre). Nunca expone la ruta del servidor: solo pasa por
     `_resolver_captura` (mismo `_validar_modelo`/candado que todo lo demás)
-    + el mismo chequeo de rango que `eliminar`."""
+    + el mismo chequeo de rango que `eliminar`.
+
+    Fase 6: `v` (opcional) es el mismo contrato de `obtener_foto_referencia`/
+    `obtener_foto_llegada` -- si no coincide con la versión ACTUAL de la
+    foto que se muestra en `indice`, 409. Cubre el caso que motivó
+    `no-store` en primer lugar: `indice` es una POSICIÓN, no un id estable
+    (borrar/mover una foto corre el resto) -- con `v`, una URL vieja
+    apuntando a un índice que ahora es OTRA foto nunca se sirve como si
+    fuera la misma."""
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     fotos = _fotos(root, tipo)
     if not 0 <= indice < len(fotos):
         raise FotoFuenteError("Foto inexistente.")
-    return _miniatura_desde(_ruta_mostrar(root, tipo, fotos[indice]), _MINIATURA_LADO)
+    ruta = _ruta_mostrar(root, tipo, fotos[indice])
+    if v is not None and _version_foto(ruta) != v:
+        raise FotoFuenteVersionDesactualizadaError(
+            "Esta foto cambió (se reordenó, se corrigió o se borró otra antes) -- pedí la versión nueva."
+        )
+    return _miniatura_desde(ruta, _MINIATURA_LADO)
 
 
 def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
@@ -772,18 +874,40 @@ def foto_llegada(settings: Settings, prefijo: str, numero: int, modelo: str) -> 
     return _ruta_mostrar(root, "ALLI", fotos_alli[0])
 
 
-def _obtener_foto(ruta: Optional[Path], *, grande: bool) -> bytes:
+def _version_foto(ruta: Optional[Path]) -> Optional[str]:
+    """Fase 6: versión para la URL immutable de una foto de catálogo --
+    `mtime_ns` del archivo FUENTE que se resolvió (`foto_referencia`/
+    `foto_llegada`), no un contador propio: cambia solo cuando el archivo
+    realmente cambia (nueva captura, portal actualizado), nunca con solo
+    leerlo. `None` si no hay archivo."""
     if ruta is None:
-        raise FotoFuenteError("Sin foto disponible.")
+        return None
+    try:
+        return str(ruta.stat().st_mtime_ns)
+    except OSError:
+        return None
+
+
+def _obtener_foto(ruta: Optional[Path], *, grande: bool, v: Optional[str] = None) -> bytes:
+    if ruta is None:
+        raise FotoFuenteNoEncontradaError("Sin foto disponible.")
+    if v is not None and _version_foto(ruta) != v:
+        # El cliente tiene una URL vieja (`?v=` desactualizado) -- nunca se
+        # sirve el contenido NUEVO bajo esa URL vieja marcada `immutable`.
+        raise FotoFuenteVersionDesactualizadaError(
+            "La foto cambió desde que se generó este enlace -- pedí la versión nueva."
+        )
     return _miniatura_desde(ruta, _MINIATURA_GRANDE_LADO if grande else _MINIATURA_CATALOGO_LADO)
 
 
-def obtener_foto_referencia(settings: Settings, modelo: str, *, grande: bool = False) -> bytes:
-    return _obtener_foto(foto_referencia(settings, modelo), grande=grande)
+def obtener_foto_referencia(settings: Settings, modelo: str, *, grande: bool = False, v: Optional[str] = None) -> bytes:
+    return _obtener_foto(foto_referencia(settings, modelo), grande=grande, v=v)
 
 
-def obtener_foto_llegada(settings: Settings, prefijo: str, numero: int, modelo: str, *, grande: bool = False) -> bytes:
-    return _obtener_foto(foto_llegada(settings, prefijo, numero, modelo), grande=grande)
+def obtener_foto_llegada(
+    settings: Settings, prefijo: str, numero: int, modelo: str, *, grande: bool = False, v: Optional[str] = None,
+) -> bytes:
+    return _obtener_foto(foto_llegada(settings, prefijo, numero, modelo), grande=grande, v=v)
 
 
 def _estado_color(conteos: dict) -> str:
@@ -800,20 +924,25 @@ def _estado_color(conteos: dict) -> str:
     return "ambar"
 
 
-def catalogo_packing(settings: Settings, prefijo: str, numero: int) -> list[dict]:
+def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new: bool = True) -> list[dict]:
     """Tarjetas para la vista de catálogo de un packing: modelo, SKU,
     descripción y el número de fila en ZK_ORDENAMIENTO.xlsx (TOTAL_ZK) -- el
     orden de la grilla es ESE, no el orden del packing (pedido explícito del
     usuario). Un modelo sin fila en ZK queda al final, marcado
     (`excel_row=None`). `tiene_referencia`/`tiene_llegada` evitan que el
-    cliente pida una imagen que no existe."""
+    cliente pida una imagen que no existe.
+
+    Fase 6: `solo_new=False` ("Todos") también incluye modelos que no están
+    marcados NEW hoy -- cada tarjeta lleva su propio `es_new` (la columna
+    NEW se vuelve opcional en ese modo, ver
+    `resolver_modelos_packing_con_new`)."""
     from app.services import zk_consulta_service
     from app.utils.normalization import normalize_modelo
 
-    modelos = listar_modelos_packing(settings, prefijo, numero)
+    modelos_con_new = listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new)
     cache = zk_consulta_service.get_consulta_cache(settings)
     tarjetas = []
-    for modelo in modelos:
+    for modelo, es_new in modelos_con_new:
         filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
         fila = filas[0] if filas else None
         sku = fila.valores.get("SKU") if fila else None
@@ -832,15 +961,24 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int) -> list[dict
         # en 0, sin observaciones) -- no hace falta chequear existencia antes.
         root_packing = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo
         conteos_packing = _estado_capturas(root_packing)
+        # Fase 6: una sola resolución de cada ruta -- `tiene_*` Y la versión
+        # de la URL immutable (`referencia_v`/`llegada_v`) salen de la MISMA
+        # ruta ya resuelta, nunca de dos llamadas separadas a
+        # `foto_referencia`/`foto_llegada` (cada una recorre BASURA_UI/disco).
+        ruta_referencia = foto_referencia(settings, modelo)
+        ruta_llegada = foto_llegada(settings, prefijo, numero, modelo)
         tarjetas.append({
             "modelo": modelo,
             "sku": str(sku).strip() if sku is not None else None,
             "descripcion": str(descripcion).strip() if descripcion is not None else None,
             "excel_row": fila.excel_row if fila else None,
-            "tiene_referencia": foto_referencia(settings, modelo) is not None,
-            "tiene_llegada": foto_llegada(settings, prefijo, numero, modelo) is not None,
+            "tiene_referencia": ruta_referencia is not None,
+            "tiene_llegada": ruta_llegada is not None,
+            "referencia_v": _version_foto(ruta_referencia),
+            "llegada_v": _version_foto(ruta_llegada),
             "estado": _estado_color(conteos_packing),
             "observaciones": conteos_packing["observaciones"],
+            "es_new": es_new,
             "man": conteos["MAN"]["fotos"] if conteos else 0,
             "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
             "alli": conteos["ALLI"]["fotos"] if conteos else 0,
@@ -854,16 +992,18 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int) -> list[dict
 def resolver_fuentes_bigdata(settings: Settings, modelo: str) -> Optional[dict]:
     """La última captura BIGDATA (packing o independiente) de un modelo, con
     sus 3 PDF (los que existan). `None` si no hay ninguna captura -- el
-    llamador sigue con BASURA_UI/portal, comportamiento actual sin cambios."""
+    llamador sigue con BASURA_UI/portal, comportamiento actual sin cambios.
+
+    Fase 6: único lector real de estos PDF (confirmado por `grep` en todo
+    `backend/app` -- no hay ruta de descarga aparte) -- por eso es el único
+    lugar que llama `_asegurar_pdf` (rearma el que esté pendiente, ver
+    `_marcar_pdf_pendiente`)."""
     captura = ultima_captura(settings, modelo)
     if captura is None:
         return None
     modelo = _validar_modelo(modelo)
     root = captura["root"]
-    archivos = {}
-    for tipo in TIPOS:
-        pdf = _pdf_destino(root, modelo, tipo)
-        archivos[tipo] = pdf if pdf.is_file() else None
+    archivos = {tipo: _asegurar_pdf(root, modelo, tipo) for tipo in TIPOS}
     if not any(archivos.values()):
         return None
     return {
