@@ -30,3 +30,20 @@ export function ordenarEsquinas(puntos: Punto[]): [Punto, Punto, Punto, Punto] {
   const abajoIzq = porResta[0]
   return [arribaIzq, arribaDer, abajoDer, abajoIzq]
 }
+
+/** Fase 6: escala los puntos que devuelve el worker -- detectados sobre un
+ * frame REDUCIDO (p.ej. 320px de ancho, ver `INTERVALO_DETECCION_MS` en
+ * CameraCapture.tsx; detectar sobre el frame completo sería demasiado lento
+ * para sostener ~8fps) -- al tamaño real del `<video>`, para dibujar el
+ * cuadrilátero alineado sobre la imagen a resolución completa. Pura, sin DOM,
+ * para poder testearla sin un `<video>` real. */
+export function escalarPuntosDeteccion(
+  puntos: Punto[],
+  tamDeteccion: { ancho: number; alto: number },
+  tamVideo: { ancho: number; alto: number },
+): Punto[] {
+  return puntos.map((p) => ({
+    x: (p.x * tamVideo.ancho) / tamDeteccion.ancho,
+    y: (p.y * tamVideo.alto) / tamDeteccion.alto,
+  }))
+}

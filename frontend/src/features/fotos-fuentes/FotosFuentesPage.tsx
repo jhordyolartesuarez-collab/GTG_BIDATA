@@ -20,6 +20,7 @@ import type {
 } from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { CameraCapture } from '../../components/camera/CameraCapture'
+import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerSingleton'
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
@@ -613,6 +614,14 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
   const [camaraAbierta, setCamaraAbierta] = useState(false)
   const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
   const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
+
+  // Fase 6: precalienta el Worker del escáner (singleton, 3.4s de carga de
+  // OpenCV.js medidos) al entrar a la captura de este modelo -- antes de que
+  // el usuario toque "Tomar fotos", para que la primera apertura de cámara
+  // ya lo encuentre listo o casi.
+  useEffect(() => {
+    precalentarWorkerEscaner()
+  }, [])
 
   const encolar = (id: string, file: File, grupo: TipoFuente, esperaCorregida = false) => {
     setCola((prev) => [...prev, { id, file, url: URL.createObjectURL(file), grupo, esperaCorregida, estado: 'pendiente' }])

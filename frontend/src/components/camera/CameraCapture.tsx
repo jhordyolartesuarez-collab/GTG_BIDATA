@@ -29,7 +29,11 @@
 // `postMessage` (con transfer del buffer) y recibe el resultado por mensaje.
 import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
-import type { Punto } from './documentScanner'
+import { useVentanaApaisadaBaja } from '../technical-sheet/useVentanaApaisadaBaja'
+import { escalarPuntosDeteccion, type Punto } from './documentScanner'
+import {
+  obtenerEstadoWorkerEscaner, obtenerWorkerEscaner, suscribirseEstadoWorkerEscaner,
+} from './scannerWorkerSingleton'
 
 // Tipos del protocolo del worker, duplicados a propósito (no importados de
 // scannerWorker.ts): ese archivo vive en su propio tsconfig (lib WebWorker,
@@ -118,9 +122,16 @@ export function CameraCapture<T extends string>({
   // Solo para pintar la tira -- la subida en sí la maneja el padre (`estadoPorId`).
   const [tomas, setTomas] = useState<Toma[]>([])
   const [destello, setDestello] = useState(false)
-  const [cvListo, setCvListo] = useState(false)
-  const [cvError, setCvError] = useState(false)
-  const escaneando = escaneable.includes(grupoActivo)
+  const [cvListo, setCvListo] = useState(() => obtenerEstadoWorkerEscaner() === 'listo')
+  const [cvError, setCvError] = useState(() => obtenerEstadoWorkerEscaner() === 'error')
+  // Fase 6: apagar el escáner a mano (batería/CPU, o cuando el cuadrilátero
+  // molesta más de lo que ayuda) sin tener que cambiar de grupo.
+  const [escanerActivado, setEscanerActivado] = useState(true)
+  // Fase 6: estado visible del último tick de detección -- antes solo se
+  // veía el cuadrilátero (o nada) sobre el video, sin ningún texto.
+  const [detectado, setDetectado] = useState(false)
+  const apaisadaBaja = useVentanaApaisadaBaja()
+  const escaneando = escaneable.includes(grupoActivo) && escanerActivado
 
   useFocusTrap(containerRef, onCerrar)
 
@@ -180,37 +191,31 @@ export function CameraCapture<T extends string>({
     ctx.stroke()
   }
 
-  // Crea el Worker del escáner -- solo si hay algún grupo escaneable, y solo
-  // una vez por apertura de cámara. Si la carga de OpenCV.js falla adentro
-  // (sin red, navegador sin WASM), la cámara sigue funcionando en modo foto
-  // directa: nunca bloquea.
+  // Fase 6: el Worker es un singleton de módulo (ver scannerWorkerSingleton.ts
+  // -- medido: 3.4s de carga+compilación de OpenCV.js, no se paga de nuevo en
+  // cada apertura de cámara). Acá solo se toma la referencia y se agrega UN
+  // listener de mensajes propio de ESTA apertura (nunca `worker.onmessage =`,
+  // que pisaría el de cualquier otra apertura) -- se quita al cerrar. El
+  // estado de carga se sigue por separado (`obtenerEstadoWorkerEscaner`),
+  // porque el worker puede haber terminado de cargar ANTES de esta apertura.
   useEffect(() => {
     if (escaneable.length === 0) return
-    const worker = new Worker(new URL('./scannerWorker.ts', import.meta.url), { type: 'module' })
+    const worker = obtenerWorkerEscaner()
     workerRef.current = worker
-    worker.onmessage = (e: MessageEvent<MensajeWorkerSaliente>) => {
+    const handler = (e: MessageEvent<MensajeWorkerSaliente>) => {
       const msg = e.data
-      if (msg.tipo === 'listo') {
-        setCvListo(true)
-        return
-      }
-      if (msg.tipo === 'error-carga') {
-        // Antes quedaba muda -- sin red, o el navegador rechazando el WASM
-        // (CSP, incidente real 2026-09-22), el usuario nunca se enteraba de
-        // por qué no aparecía el cuadrilátero. La cámara plana sigue andando.
-        setCvError(true)
-        return
-      }
       if (msg.tipo === 'contorno') {
         detectandoRef.current = false
         const video = videoRef.current
         const { ancho, alto } = detTamRef.current
+        setDetectado(Boolean(msg.puntos))
         quadRef.current = video && msg.puntos
           ? {
-              puntos: msg.puntos.map((p) => ({
-                x: (p.x * video.videoWidth) / ancho,
-                y: (p.y * video.videoHeight) / alto,
-              })),
+              puntos: escalarPuntosDeteccion(
+                msg.puntos,
+                { ancho, alto },
+                { ancho: video.videoWidth, alto: video.videoHeight },
+              ),
               ts: Date.now(),
             }
           : null
@@ -227,8 +232,14 @@ export function CameraCapture<T extends string>({
         correccionesPendientesRef.current.delete(msg.id)
       }
     }
+    worker.addEventListener('message', handler)
+    const desuscribirEstado = suscribirseEstadoWorkerEscaner((nuevoEstado) => {
+      setCvListo(nuevoEstado === 'listo')
+      setCvError(nuevoEstado === 'error')
+    })
     return () => {
-      worker.terminate()
+      worker.removeEventListener('message', handler)
+      desuscribirEstado()
       workerRef.current = null
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -264,6 +275,7 @@ export function CameraCapture<T extends string>({
         intervaloRef.current = null
       }
       quadRef.current = null
+      setDetectado(false)
       dibujarOverlay()
     }
     if (!escaneando || !cvListo) {
@@ -338,69 +350,126 @@ export function CameraCapture<T extends string>({
     onCerrar()
   }
 
-  return (
-    <div ref={containerRef} role="dialog" aria-modal="true" aria-label="Cámara" className="fixed inset-0 z-50 flex flex-col bg-black">
-      <div className="flex items-center justify-between gap-2 p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {grupos.map((g) => (
-            <button
-              key={g.valor} type="button"
-              className={`btn-secondary ${g.valor === grupoActivo ? 'bg-[var(--color-info-bg)]' : ''}`}
-              onClick={() => setGrupoActivo(g.valor)}
-            >
-              {g.etiqueta}
-            </button>
-          ))}
-          {escaneando && !cvListo && !cvError && (
-            <span className="text-xs text-white/70">Cargando escáner…</span>
-          )}
-          {escaneando && cvError && (
-            <span className="text-xs text-[var(--color-warning)]">
-              No se pudo cargar el escáner -- podés seguir fotografiando sin corrección automática.
-            </span>
-          )}
-        </div>
-        <button type="button" className="btn-secondary" onClick={cerrar} aria-label="Cerrar cámara">✕</button>
-      </div>
-
-      <div className="relative flex-1 overflow-hidden">
-        {/* iOS: sin playsInline+muted+autoPlay, Safari abre el reproductor a
-         * pantalla completa o directamente no arranca la vista previa. */}
-        <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
-        <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-cover" aria-hidden="true" />
-        {destello && <div className="absolute inset-0 bg-white" aria-hidden="true" />}
-      </div>
-
-      <div className="flex flex-col gap-2 p-3">
-        {/* Ya no hay "quitar" -- cada toma ya se entregó a la cola de subida
-         * del padre apenas se disparó. Esta tira es solo el estado de esa
-         * subida (un id ausente en `estadoPorId` ya se subió con éxito). */}
-        {tomas.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto">
-            {tomas.map((t) => {
-              const estado = estadoPorId[t.id]
-              return (
-                <div key={t.id} className="relative shrink-0">
-                  <img src={t.url} alt="" className="h-14 w-14 rounded object-cover" />
-                  {estado === 'error' && (
-                    <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-danger)] text-xs text-white" aria-label="Error al subir">!</span>
-                  )}
-                  {(estado === 'pendiente' || estado === 'subiendo') && (
-                    <span className="absolute inset-0 flex items-center justify-center rounded bg-black/40 text-xs text-white" aria-label="Subiendo">…</span>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-        <div className="flex items-center justify-center gap-4">
+  const barraSuperior = (
+    <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {grupos.map((g) => (
           <button
-            type="button" onClick={disparar} aria-label="Tomar foto"
-            className="h-16 w-16 rounded-full border-4 border-white bg-white/20"
-          />
-          <button type="button" className="btn-secondary" onClick={cerrar}>Listo</button>
-        </div>
+            key={g.valor} type="button"
+            className={`btn-secondary ${g.valor === grupoActivo ? 'bg-[var(--color-info-bg)]' : ''}`}
+            onClick={() => setGrupoActivo(g.valor)}
+          >
+            {g.etiqueta}
+          </button>
+        ))}
+        {/* Fase 6: apagar el escáner a mano sin cambiar de grupo -- útil
+         * cuando el cuadrilátero se equivoca seguido o solo se quiere ir
+         * rápido con fotos planas. */}
+        {escaneable.length > 0 && (
+          <button
+            type="button"
+            className={`btn-secondary ${escanerActivado ? 'bg-[var(--color-info-bg)]' : ''}`}
+            onClick={() => setEscanerActivado((v) => !v)}
+            aria-pressed={escanerActivado}
+          >
+            Escáner {escanerActivado ? 'ON' : 'OFF'}
+          </button>
+        )}
       </div>
+      <button type="button" className="btn-secondary" onClick={cerrar} aria-label="Cerrar cámara">✕</button>
+    </div>
+  )
+
+  const estadoEscaner = escaneando && (
+    <div className="px-3 pb-1" role="status">
+      {!cvListo && !cvError && <span className="text-xs text-white/70">Cargando escáner…</span>}
+      {cvError && (
+        <span className="text-xs text-[var(--color-warning)]">
+          No se pudo cargar el escáner -- podés seguir fotografiando sin corrección automática.
+        </span>
+      )}
+      {cvListo && !cvError && (
+        <span className={`text-xs ${detectado ? 'text-[var(--color-success)]' : 'text-white/70'}`}>
+          {detectado ? 'Documento detectado' : 'Buscando documento…'}
+        </span>
+      )}
+    </div>
+  )
+
+  const zonaVideo = (
+    <div className="relative flex-1 overflow-hidden">
+      {/* iOS: sin playsInline+muted+autoPlay, Safari abre el reproductor a
+       * pantalla completa o directamente no arranca la vista previa. */}
+      <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
+      <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-cover" aria-hidden="true" />
+      {destello && <div className="absolute inset-0 bg-white" aria-hidden="true" />}
+    </div>
+  )
+
+  // Ya no hay "quitar" -- cada toma ya se entregó a la cola de subida del
+  // padre apenas se disparó. Esta tira es solo el estado de esa subida (un
+  // id ausente en `estadoPorId` ya se subió con éxito).
+  const tiraTomas = tomas.length > 0 && (
+    <div className="flex gap-2 overflow-x-auto p-3 pt-0">
+      {tomas.map((t) => {
+        const estado = estadoPorId[t.id]
+        return (
+          <div key={t.id} className="relative shrink-0">
+            <img src={t.url} alt="" className="h-14 w-14 rounded object-cover" />
+            {estado === 'error' && (
+              <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-danger)] text-xs text-white" aria-label="Error al subir">!</span>
+            )}
+            {(estado === 'pendiente' || estado === 'subiendo') && (
+              <span className="absolute inset-0 flex items-center justify-center rounded bg-black/40 text-xs text-white" aria-label="Subiendo">…</span>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+
+  const controles = (
+    <div className="flex items-center justify-center gap-4 p-3">
+      <button
+        type="button" onClick={disparar} aria-label="Tomar foto"
+        className="h-16 w-16 shrink-0 rounded-full border-4 border-white bg-white/20"
+      />
+      <button type="button" className="btn-secondary" onClick={cerrar}>Listo</button>
+    </div>
+  )
+
+  // Fase 6: en horizontal (celular apaisado o ventana de escritorio poco
+  // alta, ver useVentanaApaisadaBaja) el video a toda altura no deja lugar
+  // para apilar toolbar+tira+controles debajo -- pasan a una columna angosta
+  // a la izquierda (mismo patrón de 256px que la ficha técnica en
+  // TechnicalSheetPreview.tsx), el video ocupa el resto a toda altura.
+  return (
+    <div
+      ref={containerRef} role="dialog" aria-modal="true" aria-label="Cámara"
+      className={`fixed inset-0 z-50 flex bg-black ${apaisadaBaja ? 'flex-row' : 'flex-col'}`}
+    >
+      {apaisadaBaja ? (
+        <>
+          <div className="flex w-64 shrink-0 flex-col overflow-y-auto">
+            {barraSuperior}
+            {estadoEscaner}
+            <div className="flex-1" />
+            {tiraTomas}
+            {controles}
+          </div>
+          {zonaVideo}
+        </>
+      ) : (
+        <>
+          {barraSuperior}
+          {estadoEscaner}
+          {zonaVideo}
+          <div className="flex flex-col gap-2">
+            {tiraTomas}
+            {controles}
+          </div>
+        </>
+      )}
     </div>
   )
 }
