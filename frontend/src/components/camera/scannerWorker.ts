@@ -9,8 +9,15 @@
 //    hace `module.exports = factory()` -- `mod.default` YA ES la promesa
 //    que esa factory devuelve (`cv(Module)`, patrón MODULARIZE de
 //    Emscripten), no una función. Llamarla como función tiraba
-//    "TypeError: d is not a function" siempre. Corregido abajo: se toma
-//    `mod.default` tal cual (una promesa), nunca se invoca.
+//    "TypeError: d is not a function" siempre. Corregido con un import
+//    ESTÁTICO (ver más abajo) -- un `import(...)` dinámico seguía roto por
+//    otro motivo: el interop CJS->ESM que mete Vite (`__toESM`) envuelve
+//    `mod.default` en un objeto con `Promise.prototype` (queda "thenable"
+//    sin ser una Promise real) -- devolverlo desde un `.then()` hace que el
+//    motor intente llamar `Promise.prototype.then` sobre un receiver
+//    incompatible y tira "TypeError: Method Promise.prototype.then called
+//    on incompatible receiver". Un import estático no pasa por ese interop
+//    con `.then()` encadenado, así que el problema desaparece.
 // 2. Aunque se esperara bien esa promesa, el runtime de embind hace `eval()`
 //    real (no solo compilar el .wasm) -- con la CSP de la app
 //    (`script-src 'self' 'wasm-unsafe-eval'`, sin `'unsafe-eval'` a
@@ -31,6 +38,7 @@
 // en documentScanner.ts -- es pura, no toca `cv`, y CameraCapture.tsx no la
 // necesita (solo el worker la usa, para corregir perspectiva).
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import cvListo from '@techstark/opencv-js'
 import { ordenarEsquinas, type Punto } from './documentScanner'
 
 export type MensajeEntrante =
@@ -47,11 +55,9 @@ export type MensajeSaliente =
 let cvPromise: Promise<any> | null = null
 
 function cargarCv(): Promise<any> {
-  if (!cvPromise) {
-    // `mod.default` es la promesa ya en marcha (ver el punto 1 de arriba) --
-    // nunca `mod.default()`.
-    cvPromise = import('@techstark/opencv-js').then((mod) => (mod as any).default)
-  }
+  // `cvListo` (el default estático de arriba) YA ES la promesa en marcha
+  // (ver el punto 1 de arriba) -- nunca se invoca como función.
+  if (!cvPromise) cvPromise = Promise.resolve(cvListo as any)
   return cvPromise
 }
 
