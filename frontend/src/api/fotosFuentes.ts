@@ -17,7 +17,9 @@ export interface ClasificacionEspec {
 
 export interface EstadoCaptura {
   MAN: { fotos: number; importado: boolean }
-  ESPEC: { fotos: number; importado: boolean; clasificacion: ClasificacionEspec }
+  /** `categorias[i]` es la categoría (o `null`) de la foto en el índice `i`
+   * -- se pone/cambia DESPUÉS de subir, nunca al momento de la toma. */
+  ESPEC: { fotos: number; importado: boolean; clasificacion: ClasificacionEspec; categorias: (CategoriaEspec | null)[] }
   ALLI: { fotos: number; importado: boolean }
   existe_en_bd?: boolean
 }
@@ -72,6 +74,10 @@ export interface TarjetaCatalogo {
   descripcion: string | null
   excel_row: number | null
   tiene_foto: boolean
+  /** Fase 4: conteo por tipo de la última captura -- 0 si nunca se capturó. */
+  man: number
+  espec: number
+  alli: number
 }
 
 export const catalogoPacking = (prefijo: string, numero: number) =>
@@ -122,6 +128,20 @@ export const eliminarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente,
 /** Fase 3: reordena dos fotos ADYACENTES ya subidas ("arriba"/"abajo"). */
 export const moverFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, hacia: 'arriba' | 'abajo') =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/${indice}/mover`, { method: 'POST', query: { ...query(p), hacia } })
+
+/** Fase 4: reclasifica una foto YA SUBIDA a otro grupo -- rearma los 2 PDF,
+ * lleva su `corregida` si tiene, nunca inventa categoría al entrar a ESPEC. */
+export const moverAGrupo = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, tipoDestino: TipoFuente) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/${indice}/mover-a-grupo`, {
+    method: 'POST', query: { ...query(p), tipo_destino: tipoDestino },
+  })
+
+/** Fase 4: pone/cambia/borra (`categoria` vacío) la categoría de una foto
+ * ESPEC ya subida -- ya no se elige al momento de la toma. */
+export const establecerCategoriaEspec = (p: CapturaParams, modelo: string, indice: number, categoria: CategoriaEspec | '') =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/ESPEC/${indice}/categoria`, {
+    method: 'POST', query: { ...query(p), categoria: categoria || undefined },
+  })
 
 export const importarManualPdf = (p: CapturaParams, modelo: string, pdf: Blob) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/MAN/pdf`, { method: 'POST', body: pdf, query: query(p) })

@@ -116,6 +116,26 @@ def mover_foto(modo: str, modelo: str, tipo: str, indice: int, hacia: str,
     ))
 
 
+@router.post("/{modo}/{modelo}/{tipo}/{indice}/mover-a-grupo", dependencies=[_rate])
+def mover_a_grupo(modo: str, modelo: str, tipo: str, indice: int, tipo_destino: str,
+                   prefijo: str | None = None, numero: int | None = None,
+                   device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
+    return success_response(fotos.mover_a_grupo(
+        settings, _modo(modo), modelo, tipo, indice, tipo_destino,
+        prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+@router.post("/{modo}/{modelo}/ESPEC/{indice}/categoria", dependencies=[_rate])
+def establecer_categoria_espec(modo: str, modelo: str, indice: int, categoria: str | None = None,
+                                prefijo: str | None = None, numero: int | None = None,
+                                device_id: str = Depends(get_current_device_id),
+                                settings: Settings = Depends(get_settings)):
+    return success_response(fotos.establecer_categoria_espec(
+        settings, _modo(modo), modelo, indice, categoria, prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
 @router.get("/{modo}/{modelo}/{tipo}/{indice}/miniatura", dependencies=[_rate])
 def miniatura(modo: str, modelo: str, tipo: str, indice: int, prefijo: str | None = None,
               numero: int | None = None, device_id: str = Depends(get_current_device_id),

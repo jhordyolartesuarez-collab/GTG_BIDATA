@@ -19,13 +19,20 @@ reemplaza desde cero. Relacionado: [[INDEX]].
 - **Cada packing es una fuente nueva**: el mismo modelo en P2026-1 y luego
   en P2026-4 son dos capturas distintas, cada una en su carpeta. **A
   Copilot se envia siempre la ultima captura.**
-- **Flujo**: identificar -> fotos -> revisar -> subir. Estilo WhatsApp:
-  se toman/eligen varias fotos, quedan en una bandeja, y se asignan por
-  grupo (Manual, Especificaciones, Producto) antes de subir. Tambien se
-  pueden adjuntar PDF e imagenes existentes. **Revisado en Fase 3**: "Subir"
-  no cierra la pantalla (sube, limpia la bandeja, se sigue viendo/agregando
-  a la misma captura); en modo independiente, "Terminar" es el boton
-  explicito que ademas libera el candado y cierra.
+- **Flujo**: identificar -> fotos -> subir. Estilo WhatsApp, un paso mas
+  literal desde la Fase 4: el servidor ES la bandeja, no el cliente. Un chip
+  de grupo activo (Manual, Especificaciones, Producto) decide a que fuente
+  va cada foto (camara o galeria) apenas entra -- se sube EN EL MOMENTO, sin
+  boton "Subir" ni bloqueo de "fotos sin grupo". Tambien se pueden adjuntar
+  PDF e imagenes existentes. La categoria ESPEC y el grupo de una foto YA
+  SUBIDA se pueden cambiar despues (nunca antes de subir). En modo
+  independiente, "Terminar" libera el candado y cierra -- ya no re-sube
+  nada, solo espera a que la cola termine.
+  **Revisado en Fase 3**: "Subir" dejo de cerrar la pantalla. **Revisado en
+  Fase 4**: "Subir" desaparecio del todo (ver arriba); el packing pasa de
+  buscador a espacio de trabajo persistente (estado en la URL + ultimo
+  packing en localStorage), con una grilla de tarjetas (contador MAN/ESPEC/
+  ALLI por tarjeta) en vez de una lista de botones.
 - **Manual (MAN)**: opcional, todas las paginas, una foto por pagina.
   Salida: un PDF. Se conservan las fotos originales. Opcion de **importar
   un PDF** conseguido por otro lado. Correccion de perspectiva, rotacion,
@@ -90,6 +97,15 @@ la clasificacion de cada foto en un `.json` pequeño junto a las fotos.
   `construir_fuentes`/el bridge tomen la ultima captura de BIGDATA.
 - **Fase 2**: escaner en vivo en el navegador (bordes, perspectiva,
   brillo) para MAN y ESPEC. Unica fase que justifica una dependencia nueva.
+- **Fase 3**: fixes de la primera prueba real en celular (Permissions-Policy
+  de camara, SKU crudo como modelo, catalogo de packing en grilla en vez de
+  lista, reordenar fotos, vista previa).
+- **Fase 4** (2026-09-22): el packing como espacio de trabajo persistente
+  (URL + localStorage, ver "Flujo" arriba) y el servidor como bandeja
+  (subida inmediata al grupo activo, cola cliente con reintento visible,
+  `mover_a_grupo` y categoria ESPEC editables despues de subir, contadores
+  por tarjeta). Tambien: `orientation: 'any'` del manifest PWA sacado
+  (ignoraba el bloqueo de rotacion del sistema en Android).
 
 ## Pendiente de verificar
 

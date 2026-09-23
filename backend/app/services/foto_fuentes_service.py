@@ -516,6 +516,76 @@ def mover_foto(
 
 
 @_con_candado
+def establecer_categoria_espec(
+    settings: Settings, modo: str, modelo: str, indice: int, categoria: Optional[str], *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Fase 4: la categoría ESPEC se pone/cambia DESPUÉS de subir la foto
+    (antes solo se podía elegir en el momento de `agregar`) -- `categoria`
+    vacío/None borra la categoría de esa foto, nunca inventa una."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    fotos = _fotos(root, "ESPEC")
+    if not 0 <= indice < len(fotos):
+        raise FotoFuenteError("Foto inexistente.")
+    if categoria and categoria not in CATEGORIAS_ESPEC:
+        raise FotoFuenteError(f"Categoría ESPEC desconocida '{categoria}'.")
+    clasif = _leer_clasificacion(root)
+    if categoria:
+        clasif["fotos"][fotos[indice].name] = categoria
+    else:
+        clasif["fotos"].pop(fotos[indice].name, None)
+    _guardar_clasificacion(root, clasif)
+    return _estado_capturas(root)
+
+
+@_con_candado
+def mover_a_grupo(
+    settings: Settings, modo: str, modelo: str, tipo_origen: str, indice: int, tipo_destino: str, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Fase 4: reclasifica una foto YA SUBIDA de un grupo a otro -- la mueve
+    de archivo (y su `corregida`, si tiene) y rearma los 2 PDF (origen y
+    destino). Si sale de ESPEC, borra su entrada de `clasificacion.json`; si
+    entra a ESPEC, queda SIN categoría (nunca se inventa una -- se pone
+    después con `establecer_categoria_espec`). Rechaza el destino si ya tiene
+    un PDF importado (no hay fotos individuales ahí para mezclar)."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    modelo = _validar_modelo(modelo)
+    if tipo_origen == tipo_destino:
+        raise FotoFuenteError("El destino tiene que ser un grupo distinto del origen.")
+    if _importado_marker(root, tipo_destino).exists():
+        raise FotoFuenteError("El destino tiene un PDF importado; no se puede mover una foto ahí.")
+    fotos_origen = _fotos(root, tipo_origen)
+    if not 0 <= indice < len(fotos_origen):
+        raise FotoFuenteError("Foto inexistente.")
+    fotos_destino = _fotos(root, tipo_destino)
+    if len(fotos_destino) >= _MAX_FOTOS:
+        raise FotoFuenteError(f"Máximo {_MAX_FOTOS} fotos por fuente.")
+
+    origen = fotos_origen[indice]
+    n = int(fotos_destino[-1].stem) + 1 if fotos_destino else 1
+    nombre_destino = f"{n:03d}.jpg"
+    destino = _originales(root, tipo_destino) / nombre_destino
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(origen, destino)
+
+    corregida_origen = _corregida_path(root, tipo_origen, origen.name)
+    if corregida_origen.is_file():
+        corregida_destino = _corregida_path(root, tipo_destino, nombre_destino)
+        corregida_destino.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(corregida_origen, corregida_destino)
+
+    if tipo_origen == "ESPEC":
+        clasif = _leer_clasificacion(root)
+        clasif["fotos"].pop(origen.name, None)
+        _guardar_clasificacion(root, clasif)
+
+    _rearmar_pdf(root, modelo, tipo_origen)
+    _rearmar_pdf(root, modelo, tipo_destino)
+    return _estado_capturas(root)
+
+
+@_con_candado
 def guardar_corregida(
     settings: Settings, modo: str, modelo: str, tipo: str, indice: int, datos: bytes, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
@@ -559,7 +629,13 @@ def _estado_capturas(root: Path) -> dict:
     out: dict = {}
     for tipo in TIPOS:
         out[tipo] = {"fotos": len(_fotos(root, tipo)), "importado": _importado_marker(root, tipo).exists()}
-    out["ESPEC"]["clasificacion"] = _leer_clasificacion(root)
+    clasif = _leer_clasificacion(root)
+    out["ESPEC"]["clasificacion"] = clasif
+    # Fase 4: categoría por foto YA SUBIDA, alineada por índice (mismo orden
+    # que `_fotos`) -- la categoría se pone/cambia DESPUÉS de subir, nunca al
+    # momento de la toma, así que el cliente necesita saber cuál tiene cada
+    # miniatura para mostrar el selector con el valor actual.
+    out["ESPEC"]["categorias"] = [clasif["fotos"].get(p.name) for p in _fotos(root, "ESPEC")]
     return out
 
 
@@ -656,12 +732,21 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int) -> list[dict
         fila = filas[0] if filas else None
         sku = fila.valores.get("SKU") if fila else None
         descripcion = fila.valores.get("NOMBRE") if fila else None
+        # Fase 4: contadores MAN/ESPEC/ALLI por tarjeta -- reusa
+        # `_estado_capturas` (fuente única del conteo, la misma que ve
+        # `CapturaPanel`) sobre la última captura, nunca reimplementa el
+        # conteo acá. Sin ninguna captura, los 3 quedan en 0.
+        captura = ultima_captura(settings, modelo)
+        conteos = _estado_capturas(captura["root"]) if captura else None
         tarjetas.append({
             "modelo": modelo,
             "sku": str(sku).strip() if sku is not None else None,
             "descripcion": str(descripcion).strip() if descripcion is not None else None,
             "excel_row": fila.excel_row if fila else None,
             "tiene_foto": foto_catalogo(settings, modelo) is not None,
+            "man": conteos["MAN"]["fotos"] if conteos else 0,
+            "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
+            "alli": conteos["ALLI"]["fotos"] if conteos else 0,
         })
     tarjetas.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
     return tarjetas

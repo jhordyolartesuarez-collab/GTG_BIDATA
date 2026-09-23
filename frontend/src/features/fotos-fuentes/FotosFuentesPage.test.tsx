@@ -2,18 +2,20 @@
 // al backend -- ni por la cámara integrada (bloqueada por Permissions-Policy,
 // fix aparte en el backend) ni por el fallback nativo. Esta prueba cubre la
 // parte de la lógica que SÍ es testeable en jsdom: una vez que un archivo
-// entra a la bandeja (por el input nativo o "Elegir de galería"), asignarle
-// un grupo y tocar "Subir" tiene que terminar en un POST real. La apertura
-// del selector de archivos nativo en sí (gesto de usuario, comportamiento de
-// iOS/Chrome) no es algo que jsdom pueda reproducir -- no se finge acá.
+// entra a la cola (por el input nativo o "Elegir de galería"), se sube SOLO
+// al grupo activo. La apertura del selector de archivos nativo en sí (gesto
+// de usuario, comportamiento de iOS/Chrome) no es algo que jsdom pueda
+// reproducir -- no se finge acá.
 //
-// Fase 3 (2026-09-22): "Subir" ya no cierra la pantalla ni libera nada --
-// "Terminar" (aparte, solo independiente) es quien libera. Se prueba cada
-// paso por separado.
+// Fase 4 (2026-09-22): el servidor es la bandeja -- ya no hay "Subir" ni
+// bloqueo de "fotos sin grupo" (el grupo se elige ANTES, con el chip
+// activo). El estado vive en la URL (`useSearchParams`), así que estas
+// pruebas necesitan un `MemoryRouter` (antes no).
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { FotosFuentesPage } from './FotosFuentesPage'
 import * as api from '../../api/fotosFuentes'
 import * as togroupApi from '../../api/togroupPipeline'
@@ -23,31 +25,62 @@ vi.mock('../../api/fotosFuentes')
 // `SelectorPacking` monta `PackingPrefijoNumero` -> `RutaConfigCard`, que
 // consulta la ruta del Excel de packings compartida con TOGroup.
 vi.mock('../../api/togroupPipeline')
+// La cámara real (`getUserMedia`, un <video>/<canvas> de verdad) no es algo
+// que jsdom pueda reproducir -- se reemplaza por dos botones que disparan
+// `onCaptura`/`onCorregida` directamente, para poder probar la espera de la
+// corregida en `CapturaPanel` (la lógica bajo prueba acá, no la cámara en sí).
+vi.mock('../../components/camera/CameraCapture', () => ({
+  CameraCapture: (props: {
+    onCaptura: (f: { id: string; file: File; grupo: string; esperaCorregida: boolean }) => void
+    onCorregida: (id: string, corregida: File) => void
+  }) => (
+    <div>
+      <button
+        type="button"
+        onClick={() => props.onCaptura({
+          id: 'foto-camara', file: new File([new Uint8Array([1])], 'cam.jpg', { type: 'image/jpeg' }),
+          grupo: 'MAN', esperaCorregida: true,
+        })}
+      >
+        disparar con escáner
+      </button>
+      <button
+        type="button"
+        onClick={() => props.onCorregida('foto-camara', new File([new Uint8Array([2])], 'cam-corregida.jpg', { type: 'image/jpeg' }))}
+      >
+        llega la corregida
+      </button>
+    </div>
+  ),
+}))
 
 function estadoVacio(): EstadoCaptura {
   return {
     MAN: { fotos: 0, importado: false },
-    ESPEC: { fotos: 0, importado: false, clasificacion: { sin_placa: false, nota: '', fotos: {} } },
+    ESPEC: { fotos: 0, importado: false, clasificacion: { sin_placa: false, nota: '', fotos: {} }, categorias: [] },
     ALLI: { fotos: 0, importado: false },
     existe_en_bd: false,
   }
 }
 
-function renderPage() {
+function renderPage(ruta?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <QueryClientProvider client={client}>
-      <FotosFuentesPage />
-    </QueryClientProvider>,
+    <MemoryRouter initialEntries={ruta ? [ruta] : undefined}>
+      <QueryClientProvider client={client}>
+        <FotosFuentesPage />
+      </QueryClientProvider>
+    </MemoryRouter>,
   )
 }
 
-describe('FotosFuentesPage -- bandeja hasta Subir/Terminar (modo independiente)', () => {
+describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
   })
 
-  it('un archivo elegido por el input nativo llega a agregarFoto al asignar grupo y Subir; Terminar libera', async () => {
+  it('un archivo elegido por el input nativo sube SOLO al grupo activo, sin botón "Subir"; Terminar libera', async () => {
     const user = userEvent.setup()
     vi.mocked(api.verCandado).mockResolvedValue(
       { modelo: 'MOD-1', tomado: false } satisfies CandadoEstado,
@@ -70,6 +103,11 @@ describe('FotosFuentesPage -- bandeja hasta Subir/Terminar (modo independiente)'
     await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-1' }))
     await screen.findByText('Fotos de fuentes -- MOD-1')
 
+    // Grupo activo ANTES de agregar el archivo -- ya no hay un <select> por
+    // foto para elegirlo después. `findBy`: CapturaPanel todavía está
+    // cargando `verEstado` en el tick anterior.
+    await user.click(await screen.findByRole('tab', { name: 'Producto' }))
+
     // El input de "Elegir de galería" (sin `capture`, a diferencia del
     // fallback de cámara que sí lo tiene) -- no hay forma accesible de
     // apuntarle porque está `hidden` a propósito (el botón real es el que
@@ -79,38 +117,128 @@ describe('FotosFuentesPage -- bandeja hasta Subir/Terminar (modo independiente)'
     const archivo = new File([new Uint8Array([1, 2, 3])], 'foto.jpg', { type: 'image/jpeg' })
     await user.upload(inputGaleria as HTMLInputElement, archivo)
 
-    // Asignar el grupo "Producto" a la foto recién agregada a la bandeja.
-    const selectGrupo = await screen.findByDisplayValue('Sin asignar')
-    await user.selectOptions(selectGrupo, 'ALLI')
-
-    await user.click(screen.getByRole('button', { name: 'Subir' }))
-
+    // Se sube SOLO, sin ningún botón "Subir" de por medio.
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
-      { modo: 'independiente' }, 'MOD-1', 'ALLI', archivo, undefined,
+      { modo: 'independiente' }, 'MOD-1', 'ALLI', archivo,
     ))
-    // "Subir" nunca libera ni cierra -- la pantalla sigue en la misma captura.
     expect(api.liberarCandado).not.toHaveBeenCalled()
     await screen.findByText('Fotos de fuentes -- MOD-1')
 
     await user.click(screen.getByRole('button', { name: 'Terminar' }))
     await waitFor(() => expect(api.liberarCandado).toHaveBeenCalledWith('MOD-1'))
   })
+
+  it('un archivo que falla al subir queda en error y se reintenta', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-2', tomado: false } satisfies CandadoEstado)
+    vi.mocked(api.tomarCandado).mockResolvedValue(
+      { modelo: 'MOD-2', tomado: true, mio: true, device_id: 'este', tomado_at: '2026-09-22T10:00:00' } satisfies CandadoEstado,
+    )
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    vi.mocked(api.agregarFoto)
+      .mockRejectedValueOnce(new Error('falló la red'))
+      .mockResolvedValueOnce(
+        { ...estadoVacio(), MAN: { fotos: 1, importado: false }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
+      )
+
+    const { container } = renderPage()
+
+    await user.click(screen.getByRole('tab', { name: 'Independiente' }))
+    await user.type(screen.getByPlaceholderText('Modelo o SKU'), '99887')
+    await user.click(screen.getByRole('button', { name: 'Identificar' }))
+    await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-2' }))
+    await screen.findByText('Fotos de fuentes -- MOD-2')
+    await screen.findByRole('tab', { name: 'Manual' }) // espera a que CapturaPanel termine de cargar `verEstado`
+
+    const inputGaleria = container.querySelector('input[type="file"][accept="image/*"]:not([capture])')
+    if (!inputGaleria) throw new Error('No se encontró el input de galería')
+    const archivo = new File([new Uint8Array([1, 2, 3])], 'foto.jpg', { type: 'image/jpeg' })
+    await user.upload(inputGaleria as HTMLInputElement, archivo)
+
+    await screen.findByText('Hay fotos con error -- reintentá o descartá para seguir.')
+    expect(api.agregarFoto).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }))
+
+    await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByText(/Hay fotos con error/)).not.toBeInTheDocument())
+  })
 })
 
-describe('FotosFuentesPage -- catálogo de packing (Fase 3 Tanda B)', () => {
+describe('FotosFuentesPage -- la cola espera la corregida antes de subir (cámara)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
+    // `navigator.mediaDevices.getUserMedia` tiene que EXISTIR para que
+    // "Tomar fotos" abra la cámara (mockeada arriba) en vez de caer al
+    // input nativo -- basta con que la propiedad esté, nunca se llama de
+    // verdad (la cámara real está reemplazada por el mock del módulo).
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn() }, configurable: true })
+  })
+
+  async function abrirCapturaYCamara(user: ReturnType<typeof userEvent.setup>) {
+    vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-CAM', tomado: false } satisfies CandadoEstado)
+    vi.mocked(api.tomarCandado).mockResolvedValue(
+      { modelo: 'MOD-CAM', tomado: true, mio: true, device_id: 'este', tomado_at: '2026-09-22T10:00:00' } satisfies CandadoEstado,
+    )
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    renderPage()
+    await user.click(screen.getByRole('tab', { name: 'Independiente' }))
+    await user.type(screen.getByPlaceholderText('Modelo o SKU'), '11223')
+    await user.click(screen.getByRole('button', { name: 'Identificar' }))
+    await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-CAM' }))
+    await user.click(await screen.findByRole('button', { name: '📷 Tomar fotos' }))
+  }
+
+  it('si la corregida llega antes de subir, original y corregida salen juntos con el mismo índice', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.agregarFoto).mockResolvedValue(
+      { ...estadoVacio(), MAN: { fotos: 1, importado: false }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
+    )
+    vi.mocked(api.guardarCorregida).mockResolvedValue({ ...estadoVacio(), MAN: { fotos: 1, importado: false } })
+
+    await abrirCapturaYCamara(user)
+    // Corregida ANTES de que el disparo llegue a subirse (la cola arranca a
+    // procesar recién en el siguiente tick) -- caso "llega a tiempo".
+    await user.click(screen.getByRole('button', { name: 'disparar con escáner' }))
+    await user.click(screen.getByRole('button', { name: 'llega la corregida' }))
+
+    await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(api.guardarCorregida).toHaveBeenCalledTimes(1))
+    const [, , , indiceUsado] = vi.mocked(api.guardarCorregida).mock.calls[0]
+    expect(indiceUsado).toBe(0) // el `indice_agregado` que devolvió ESE agregarFoto, no uno recalculado
+  })
+
+  it('si la corregida nunca llega, sube solo el original tras el tope y no reintenta', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.agregarFoto).mockResolvedValue(
+      { ...estadoVacio(), MAN: { fotos: 1, importado: false }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
+    )
+
+    await abrirCapturaYCamara(user)
+    await user.click(screen.getByRole('button', { name: 'disparar con escáner' }))
+    // Nunca se toca "llega la corregida" -- se deja vencer el tope (~3s) real.
+
+    await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledTimes(1), { timeout: 4000 })
+    expect(api.guardarCorregida).not.toHaveBeenCalled()
+  }, 6000)
+})
+
+describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
     vi.mocked(togroupApi.packingSource).mockResolvedValue({
       ruta: null, existe: false, advertencia: null, actualizado_at: null, actualizado_por: null,
     })
   })
 
-  it('la grilla muestra las tarjetas y tocar una abre su captura', async () => {
+  it('la grilla muestra las tarjetas con sus contadores y tocar una abre su captura', async () => {
     const user = userEvent.setup()
     vi.mocked(api.catalogoPacking).mockResolvedValue({
       tarjetas: [
-        { modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 5, tiene_foto: true },
-        { modelo: 'MOD-B', sku: null, descripcion: null, excel_row: null, tiene_foto: false },
+        { modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 5, tiene_foto: true, man: 1, espec: 0, alli: 2 },
+        { modelo: 'MOD-B', sku: null, descripcion: null, excel_row: null, tiene_foto: false, man: 0, espec: 0, alli: 0 },
       ],
     })
     vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-A', tomado: false })
@@ -125,9 +253,27 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 3 Tanda B)', () => {
 
     await screen.findByText('MOD-A')
     screen.getByText('MOD-B')
+    screen.getByText('MAN 1 · ESPEC 0 · ALLI 2')
 
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
 
     await screen.findByText('Fotos de fuentes -- MOD-A')
+    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1)
+  })
+
+  it('con el packing ya confirmado en la URL, la grilla carga sola sin tocar "Buscar" (recargar deja todo igual)', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [
+        { modelo: 'MOD-C', sku: null, descripcion: null, excel_row: 1, tiene_foto: false, man: 0, espec: 0, alli: 0 },
+      ],
+    })
+
+    renderPage('/fotos-fuentes?modo=packing&prefijo=P2026&numero=1')
+
+    await screen.findByText('MOD-C')
+    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1)
+    // El formulario de prefijo/número ya no aparece -- el espacio ya está confirmado.
+    expect(screen.queryByLabelText('Prefijo (ej. P2026)')).not.toBeInTheDocument()
+    screen.getByText('Packing P2026-1')
   })
 })

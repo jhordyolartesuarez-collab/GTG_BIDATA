@@ -10,6 +10,15 @@
 // siempre se genera una versión con perspectiva corregida (`corregida`) --
 // nunca bloquea ni reemplaza la foto plana, que sigue siendo la que se ve en
 // la tira de miniaturas.
+//
+// Fase 4 (2026-09-22): cada disparo se entrega al padre EN EL MOMENTO
+// (`onCaptura`), ya no se retiene hasta un "Listo" final -- si el usuario
+// saca 20 páginas y la pestaña se cierra o el celular se queda sin batería
+// antes de tocar "Listo", ya no se pierde nada (todo lo disparado ya está en
+// la cola de subida del padre). La `corregida` puede llegar un poco después
+// (el cálculo de perspectiva es async) via `onCorregida`. Sin nada que
+// "confirmar", ya no hay "quitar" acá -- borrar una foto ya subida se hace
+// en la sección de lo subido, con el índice real del servidor.
 import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { cargarCv, corregirPerspectiva, detectarContorno, type Punto } from './documentScanner'
@@ -19,23 +28,35 @@ export interface GrupoCamara<T extends string> {
   etiqueta: string
 }
 
-interface CapturaCamara<T extends string> {
+type EstadoToma = 'pendiente' | 'subiendo' | 'error'
+
+interface Toma {
   id: string
-  file: File
   url: string
-  grupo: T
-  corregida?: File
 }
 
 interface CameraCaptureProps<T extends string> {
   /** Chips de grupo arriba de la cámara -- cambian el grupo de las fotos
-   * SIGUIENTES, nunca de las ya tomadas (esas se reasignan en la bandeja). */
+   * SIGUIENTES, nunca de las ya tomadas. */
   grupos: GrupoCamara<T>[]
   grupoInicial: T
   /** Grupos con escáner en vivo activo (fase 2). Vacío u omitido: cámara
    * plana de siempre, OpenCV.js nunca se descarga. */
   escaneable?: T[]
-  onListo: (fotos: { file: File; grupo: T; corregida?: File }[]) => void
+  /** Cada disparo, apenas se genera el archivo -- el padre lo encola para
+   * subir de inmediato (misma cola que la galería). `esperaCorregida`: hubo
+   * un cuadrilátero vigente al disparar, así que una `onCorregida` para
+   * este mismo `id` viene en camino (la cola espera un poco antes de subir
+   * este item en particular; los demás no esperan nada). */
+  onCaptura: (foto: { id: string; file: File; grupo: T; esperaCorregida: boolean }) => void
+  /** La versión con perspectiva corregida de un disparo ya entregado por
+   * `onCaptura` -- llega unos milisegundos después (el cálculo es async). */
+  onCorregida: (id: string, corregida: File) => void
+  /** Estado de subida de cada `id` ya entregado (dueño: el padre, misma
+   * cola). Un id ausente se pinta como ya resuelto (subido con éxito). */
+  estadoPorId: Record<string, EstadoToma>
+  /** Ya no recibe nada -- solo cierra la cámara (nada que "confirmar", todo
+   * lo disparado ya se entregó por `onCaptura`). */
   onCerrar: () => void
   /** `getUserMedia` no existe o el permiso se negó -- el padre decide el
    * fallback (hoy: el `<input capture>` de siempre), este componente no
@@ -52,7 +73,7 @@ const INTERVALO_DETECCION_MS = 125
 const QUAD_VIGENCIA_MS = 400
 
 export function CameraCapture<T extends string>({
-  grupos, grupoInicial, escaneable = [], onListo, onCerrar, onNoSoportado,
+  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, estadoPorId, onCerrar, onNoSoportado,
 }: CameraCaptureProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -64,7 +85,8 @@ export function CameraCapture<T extends string>({
   const quadRef = useRef<{ puntos: Punto[]; ts: number } | null>(null)
   const intervaloRef = useRef<number | null>(null)
   const [grupoActivo, setGrupoActivo] = useState<T>(grupoInicial)
-  const [capturas, setCapturas] = useState<CapturaCamara<T>[]>([])
+  // Solo para pintar la tira -- la subida en sí la maneja el padre (`estadoPorId`).
+  const [tomas, setTomas] = useState<Toma[]>([])
   const [destello, setDestello] = useState(false)
   const [cvListo, setCvListo] = useState(false)
   const [cvError, setCvError] = useState(false)
@@ -225,7 +247,8 @@ export function CameraCapture<T extends string>({
     canvas.toBlob((blob) => {
       if (!blob) return
       const file = new File([blob], `foto-${Date.now()}.jpg`, { type: 'image/jpeg' })
-      setCapturas((prev) => [...prev, { id, file, url: URL.createObjectURL(file), grupo: grupoActivo }])
+      setTomas((prev) => [...prev, { id, url: URL.createObjectURL(file) }])
+      onCaptura({ id, file, grupo: grupoActivo, esperaCorregida: conCorreccion })
 
       if (!conCorreccion) return
       try {
@@ -233,10 +256,10 @@ export function CameraCapture<T extends string>({
         corregidoCanvas.toBlob((corregidoBlob) => {
           if (!corregidoBlob) return
           const corregida = new File([corregidoBlob], `foto-${Date.now()}-corregida.jpg`, { type: 'image/jpeg' })
-          setCapturas((prev) => prev.map((c) => (c.id === id ? { ...c, corregida } : c)))
+          onCorregida(id, corregida)
         }, 'image/jpeg', 0.9)
       } catch {
-        // La corrección falló -- la foto plana ya se agregó arriba, nunca bloquea.
+        // La corrección falló -- la foto plana ya se entregó arriba, nunca bloquea.
       }
     }, 'image/jpeg', 0.9)
     navigator.vibrate?.(30)
@@ -244,22 +267,9 @@ export function CameraCapture<T extends string>({
     setTimeout(() => setDestello(false), 120)
   }
 
-  const quitarCaptura = (id: string) => {
-    setCapturas((prev) => {
-      const item = prev.find((c) => c.id === id)
-      if (item) URL.revokeObjectURL(item.url)
-      return prev.filter((c) => c.id !== id)
-    })
-  }
-
   const cerrar = () => {
-    capturas.forEach((c) => URL.revokeObjectURL(c.url))
+    tomas.forEach((t) => URL.revokeObjectURL(t.url))
     onCerrar()
-  }
-
-  const listo = () => {
-    onListo(capturas.map((c) => ({ file: c.file, grupo: c.grupo, corregida: c.corregida })))
-    capturas.forEach((c) => URL.revokeObjectURL(c.url))
   }
 
   return (
@@ -296,16 +306,25 @@ export function CameraCapture<T extends string>({
       </div>
 
       <div className="flex flex-col gap-2 p-3">
-        {capturas.length > 0 && (
+        {/* Ya no hay "quitar" -- cada toma ya se entregó a la cola de subida
+         * del padre apenas se disparó. Esta tira es solo el estado de esa
+         * subida (un id ausente en `estadoPorId` ya se subió con éxito). */}
+        {tomas.length > 0 && (
           <div className="flex gap-2 overflow-x-auto">
-            {capturas.map((c) => (
-              <button
-                key={c.id} type="button" onClick={() => quitarCaptura(c.id)}
-                className="shrink-0" aria-label="Quitar foto"
-              >
-                <img src={c.url} alt="" className="h-14 w-14 rounded object-cover" />
-              </button>
-            ))}
+            {tomas.map((t) => {
+              const estado = estadoPorId[t.id]
+              return (
+                <div key={t.id} className="relative shrink-0">
+                  <img src={t.url} alt="" className="h-14 w-14 rounded object-cover" />
+                  {estado === 'error' && (
+                    <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-danger)] text-xs text-white" aria-label="Error al subir">!</span>
+                  )}
+                  {(estado === 'pendiente' || estado === 'subiendo') && (
+                    <span className="absolute inset-0 flex items-center justify-center rounded bg-black/40 text-xs text-white" aria-label="Subiendo">…</span>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
         <div className="flex items-center justify-center gap-4">
@@ -313,9 +332,7 @@ export function CameraCapture<T extends string>({
             type="button" onClick={disparar} aria-label="Tomar foto"
             className="h-16 w-16 rounded-full border-4 border-white bg-white/20"
           />
-          <button type="button" className="btn-secondary" disabled={capturas.length === 0} onClick={listo}>
-            Listo ({capturas.length})
-          </button>
+          <button type="button" className="btn-secondary" onClick={cerrar}>Listo</button>
         </div>
       </div>
     </div>

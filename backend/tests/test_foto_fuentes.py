@@ -438,3 +438,91 @@ def test_catalogo_packing_ordena_por_fila_de_zk_con_fallback_de_foto(cfg, tmp_pa
     assert azul[2] > azul[0] and azul[2] > azul[1]  # azul domina
     with pytest.raises(ff.FotoFuenteError):
         ff.obtener_foto_catalogo(s, "MOD-B")
+
+
+def test_catalogo_packing_incluye_contadores_por_tipo(cfg, tmp_path):
+    """Fase 4: cada tarjeta trae MAN/ESPEC/ALLI de la última captura, sin
+    ninguna captura los 3 quedan en 0 -- reusa `_estado_capturas`, nunca
+    reimplementa el conteo."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A"), ("MOD-B", "SKU-B")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "MOD-B"])
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), prefijo="2026", numero=1)
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), prefijo="2026", numero=1)
+    ff.agregar(s, "PACKING", "MOD-A", "MAN", _jpg(), prefijo="2026", numero=1)
+
+    tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
+
+    assert tarjetas["MOD-A"]["alli"] == 2 and tarjetas["MOD-A"]["man"] == 1 and tarjetas["MOD-A"]["espec"] == 0
+    assert tarjetas["MOD-B"]["man"] == 0 and tarjetas["MOD-B"]["espec"] == 0 and tarjetas["MOD-B"]["alli"] == 0
+
+
+def test_estado_capturas_expone_categorias_espec_alineadas_por_indice(cfg):
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-20", "ESPEC", _jpg("red"), prefijo="2026", numero=1, categoria="PLACA")
+    ff.agregar(s, "PACKING", "AB-20", "ESPEC", _jpg("blue"), prefijo="2026", numero=1)  # sin categoría
+
+    estado = ff.estado(s, "AB-20", modo="PACKING", prefijo="2026", numero=1)
+
+    assert estado["ESPEC"]["categorias"] == ["PLACA", None]
+
+
+def test_establecer_categoria_espec_pone_cambia_y_borra(cfg):
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-21", "ESPEC", _jpg(), prefijo="2026", numero=1)
+
+    estado = ff.establecer_categoria_espec(s, "PACKING", "AB-21", 0, "STICKER", prefijo="2026", numero=1)
+    assert estado["ESPEC"]["categorias"] == ["STICKER"]
+
+    estado = ff.establecer_categoria_espec(s, "PACKING", "AB-21", 0, "TABLA", prefijo="2026", numero=1)
+    assert estado["ESPEC"]["categorias"] == ["TABLA"]
+
+    estado = ff.establecer_categoria_espec(s, "PACKING", "AB-21", 0, None, prefijo="2026", numero=1)
+    assert estado["ESPEC"]["categorias"] == [None]
+
+    with pytest.raises(ff.FotoFuenteError):
+        ff.establecer_categoria_espec(s, "PACKING", "AB-21", 0, "NO-EXISTE", prefijo="2026", numero=1)
+    with pytest.raises(ff.FotoFuenteError):
+        ff.establecer_categoria_espec(s, "PACKING", "AB-21", 5, "PLACA", prefijo="2026", numero=1)
+
+
+def test_mover_a_grupo_rearma_los_dos_pdf_y_lleva_corregida_y_clasificacion(cfg):
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-22", "ESPEC", _jpg("red"), prefijo="2026", numero=1)
+    r = ff.agregar(s, "PACKING", "AB-22", "ESPEC", _jpg("blue"), prefijo="2026", numero=1, categoria="PLACA")
+    indice = r["indice_agregado"]
+    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-22"
+    ff.guardar_corregida(s, "PACKING", "AB-22", "ESPEC", indice, _jpg("green"), prefijo="2026", numero=1)
+    assert (root / "ESPEC" / "corregidas" / "002.jpg").is_file()
+
+    estado = ff.mover_a_grupo(s, "PACKING", "AB-22", "ESPEC", indice, "ALLI", prefijo="2026", numero=1)
+
+    # Se fue de ESPEC la foto con PLACA -- queda solo la roja (001), que
+    # nunca tuvo categoría.
+    assert estado["ESPEC"]["fotos"] == 1 and estado["ESPEC"]["categorias"] == [None]
+    assert estado["ALLI"]["fotos"] == 1
+    # La corregida viajó con la foto -- ya no está en ESPEC, sí en ALLI.
+    assert not (root / "ESPEC" / "corregidas" / "002.jpg").exists()
+    assert (root / "ALLI" / "corregidas" / "001.jpg").is_file()
+    # Los 2 PDF quedan coherentes con lo que hay en cada carpeta.
+    pagina_alli = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(root / "ALLI" / "AB-22_ALLI.pdf")))
+    assert _color_dominante(pagina_alli) == "green"  # la corregida, no el original azul
+    pagina_espec = Image.open(io.BytesIO(_pdf_primera_pagina_como_jpg(root / "ESPEC" / "AB-22_ESPEC.pdf")))
+    assert _color_dominante(pagina_espec) == "red"
+
+    # Entra a ESPEC de vuelta SIN inventar categoría (perdió el PLACA que
+    # tenía antes de salir) -- pero la corregida sigue viajando con ella.
+    estado = ff.mover_a_grupo(s, "PACKING", "AB-22", "ALLI", 0, "ESPEC", prefijo="2026", numero=1)
+    assert estado["ESPEC"]["fotos"] == 2 and estado["ESPEC"]["categorias"] == [None, None]
+    assert estado["ALLI"]["fotos"] == 0
+    assert (root / "ESPEC" / "corregidas" / "002.jpg").is_file()
+
+
+def test_mover_a_grupo_rechaza_mismo_tipo_y_destino_importado(cfg):
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-23", "ALLI", _jpg(), prefijo="2026", numero=1)
+    ff.importar_manual_pdf(s, "PACKING", "AB-23", b"%PDF-1.4 fake", prefijo="2026", numero=1)
+
+    with pytest.raises(ff.FotoFuenteError):
+        ff.mover_a_grupo(s, "PACKING", "AB-23", "ALLI", 0, "ALLI", prefijo="2026", numero=1)
+    with pytest.raises(ff.FotoFuenteError):
+        ff.mover_a_grupo(s, "PACKING", "AB-23", "ALLI", 0, "MAN", prefijo="2026", numero=1)  # MAN ya es PDF importado

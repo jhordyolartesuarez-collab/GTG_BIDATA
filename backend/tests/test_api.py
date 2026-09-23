@@ -431,6 +431,12 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/{indice}/corregida",
         "/api/fotos-fuentes/{modo}/{modelo}/MAN/pdf",
         "/api/fotos-fuentes/{modo}/{modelo}/ESPEC/nota",
+        # Fase 4 (2026-09-22): reclasifica una foto ya subida a otro grupo
+        # (mueve archivo+corregida, rearma los 2 PDF, nunca inventa
+        # categoría al entrar a ESPEC) y pone/cambia/borra la categoría
+        # ESPEC de una foto ya subida -- ninguna sube ni borra fotos.
+        "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/{indice}/mover-a-grupo",
+        "/api/fotos-fuentes/{modo}/{modelo}/ESPEC/{indice}/categoria",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (
