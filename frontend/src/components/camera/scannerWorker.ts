@@ -171,7 +171,8 @@ self.onmessage = (e: MessageEvent<MensajeEntrante>) => {
     try {
       puntos = detectarContorno(cv, msg.imageData)
     } catch {
-      puntos = null
+      // puntos ya es null -- solo evita que el hilo principal se quede
+      // esperando esta respuesta para siempre.
     }
     postMessage({ tipo: 'contorno', puntos } satisfies MensajeSaliente)
     return

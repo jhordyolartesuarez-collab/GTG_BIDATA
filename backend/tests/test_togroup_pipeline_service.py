@@ -902,6 +902,44 @@ def test_construir_prompt_determinista_misma_entrada_mismo_resultado(tmp_path, s
     assert "1,5 kg" not in prompt_1
 
 
+def test_observaciones_de_calidad_solo_se_agregan_al_prompt_desde_v3(tmp_path, settings):
+    """Fase 5 (2026-09-22, mesa de revisión de calidad del packing).
+    `construir_fuentes` las guarda separadas de "especificaciones" (no sabe
+    la versión del prompt) -- `construir_prompt_determinista` las agrega en
+    TODAS las versiones MENOS v1/v2 (esas dos plantillas quedan intactas a
+    propósito; v3 y "custom", la que manda la cola real, sí las reciben)."""
+    import io
+
+    from PIL import Image
+
+    from app.services import foto_fuentes_service
+
+    zk_rows = [["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    s = s.model_copy(update={"BIGDATA_DIR": tmp_path / "BIGDATA"})
+    zk_consulta_service.invalidate_cache()
+
+    buf = io.BytesIO()
+    Image.new("RGB", (300, 200), "red").save(buf, "JPEG")
+    foto_fuentes_service.agregar(s, "PACKING", "MOD1", "ALLI", buf.getvalue(), prefijo="2026", numero=1)
+    foto_fuentes_service.guardar_observaciones(
+        s, "PACKING", "MOD1", chips=["Accesorio faltante"], texto="Faltó el cargador",
+        prefijo="2026", numero=1,
+    )
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+    assert fuentes["observaciones_calidad"] == [
+        "Observaciones de calidad al recibir: Accesorio faltante; Faltó el cargador"
+    ]
+    # Nunca mezcladas en "especificaciones" -- esta función no sabe la versión.
+    assert not any("Observaciones de calidad" in e for e in fuentes["especificaciones"])
+
+    assert "Observaciones de calidad al recibir" not in pipeline.construir_prompt_determinista(s, fuentes, version="v1")
+    assert "Observaciones de calidad al recibir" not in pipeline.construir_prompt_determinista(s, fuentes, version="v2")
+    assert "Observaciones de calidad al recibir" in pipeline.construir_prompt_determinista(s, fuentes, version="v3")
+    assert "Observaciones de calidad al recibir" in pipeline.construir_prompt_determinista(s, fuentes, version="custom")
+
+
 def test_construir_fuentes_manual_faltante(tmp_path, settings):
     zk_rows = [["MOD1", "SKU1", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
     s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)

@@ -41,14 +41,27 @@ def catalogo_packing(prefijo: str, numero: int, _=Depends(require_admin), settin
     return success_response({"tarjetas": fotos.catalogo_packing(settings, prefijo, numero)})
 
 
-@router.get("/catalogo/{modelo}/foto", dependencies=[_rate_catalogo])
-def foto_catalogo(modelo: str, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
-    contenido = fotos.obtener_foto_catalogo(settings, modelo)
+_FOTO_CATALOGO_HEADERS = {
     # `max-age=60` corto: no depende de índice (no se corre al borrar nada),
     # pero SÍ puede cambiar (nueva captura del equipo, portal actualizado) --
     # nunca `immutable` como /assets/*. `private`: es una foto detrás de
     # sesión de admin, nunca en un cache compartido.
-    return Response(content=contenido, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})
+    "Cache-Control": "private, max-age=60",
+}
+
+
+@router.get("/catalogo/{modelo}/referencia", dependencies=[_rate_catalogo])
+def foto_referencia(modelo: str, grande: bool = False, _=Depends(require_admin),
+                     settings: Settings = Depends(get_settings)):
+    contenido = fotos.obtener_foto_referencia(settings, modelo, grande=grande)
+    return Response(content=contenido, media_type="image/jpeg", headers=_FOTO_CATALOGO_HEADERS)
+
+
+@router.get("/packing/{prefijo}/{numero}/catalogo/{modelo}/llegada", dependencies=[_rate_catalogo])
+def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, _=Depends(require_admin),
+                  settings: Settings = Depends(get_settings)):
+    contenido = fotos.obtener_foto_llegada(settings, prefijo, numero, modelo, grande=grande)
+    return Response(content=contenido, media_type="image/jpeg", headers=_FOTO_CATALOGO_HEADERS)
 
 
 @router.post("/independiente/resolver", dependencies=[_rate])
@@ -187,5 +200,17 @@ async def guardar_nota_espec(modo: str, modelo: str, request: Request, prefijo: 
     body = await request.json()
     return success_response(fotos.guardar_nota_espec(
         settings, _modo(modo), modelo, sin_placa=bool(body.get("sin_placa")), nota=str(body.get("nota") or ""),
+        prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+@router.post("/{modo}/{modelo}/observaciones", dependencies=[_rate])
+async def guardar_observaciones(modo: str, modelo: str, request: Request, prefijo: str | None = None,
+                                 numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                                 settings: Settings = Depends(get_settings)):
+    body = await request.json()
+    return success_response(fotos.guardar_observaciones(
+        settings, _modo(modo), modelo,
+        chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))

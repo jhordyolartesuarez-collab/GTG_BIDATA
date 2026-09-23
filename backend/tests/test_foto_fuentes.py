@@ -404,40 +404,125 @@ def test_resolver_codigos_independiente_masivo(cfg, tmp_path):
     assert resultados[2]["error"]
 
 
-def test_catalogo_packing_ordena_por_fila_de_zk_con_fallback_de_foto(cfg, tmp_path):
+def test_catalogo_packing_ordena_por_fila_de_zk(cfg, tmp_path):
     """Fase 3, Tanda B. El packing trae los modelos en el orden B, A, SINZK
     -- el catálogo tiene que salir ordenado por FILA DE ZK (A antes que B,
     ninguno de los dos es el orden del packing) y el que no tiene fila en ZK
-    va al final, marcado. Cubre también las dos fuentes de foto: MOD-A tiene
-    una captura BIGDATA propia (gana), MOD-C solo tiene la imagen de portal
-    (fallback), MOD-B no tiene ninguna ("sin foto")."""
+    va al final, marcado."""
     s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A"), ("MOD-B", "SKU-B"), ("MOD-C", "SKU-C")])
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-B", "MOD-A", "MOD-C", "MOD-SINZK"])
-
-    # MOD-A: foto propia en su última captura BIGDATA (gana sobre el portal).
-    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), prefijo="2026", numero=1)
-    # MOD-C: sin captura BIGDATA, pero SÍ imagen de portal (la misma que usa
-    # `construir_fuentes` para Copilot) -- fallback.
-    carpeta_portal = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-C_ALLI"
-    carpeta_portal.mkdir(parents=True)
-    (carpeta_portal / "MOD-C_A.jpg").write_bytes(_jpg("blue"))
-    # MOD-B: ninguna de las dos -- "sin foto".
 
     tarjetas = ff.catalogo_packing(s, "P2026", 1)
 
     assert [t["modelo"] for t in tarjetas] == ["MOD-A", "MOD-B", "MOD-C", "MOD-SINZK"]
     assert tarjetas[0]["sku"] == "SKU-A" and tarjetas[0]["descripcion"] == "Producto MOD-A"
-    assert tarjetas[0]["tiene_foto"] is True
-    assert tarjetas[1]["tiene_foto"] is False  # MOD-B, sin ninguna fuente
-    assert tarjetas[2]["tiene_foto"] is True  # MOD-C, portal
-    assert tarjetas[3]["excel_row"] is None and tarjetas[3]["tiene_foto"] is False  # MOD-SINZK
+    assert tarjetas[3]["excel_row"] is None
 
-    verde = Image.open(io.BytesIO(ff.obtener_foto_catalogo(s, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
-    azul = Image.open(io.BytesIO(ff.obtener_foto_catalogo(s, "MOD-C"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
-    assert verde[1] > verde[0] and verde[1] > verde[2]  # verde domina
-    assert azul[2] > azul[0] and azul[2] > azul[1]  # azul domina
+
+def test_catalogo_packing_referencia_es_siempre_portal_y_llegada_es_de_este_packing(cfg, tmp_path):
+    """Fase 5. "Referencia" (antigua) es SIEMPRE la imagen de portal, nunca
+    una foto de BIGDATA. "Llegó" (nueva) es la PRIMERA foto ALLI de la
+    captura de ESTE packing puntual -- nunca `ultima_captura` (que podría
+    ser una captura independiente posterior, de otro contexto): se prueba
+    agregando una captura independiente MÁS RECIENTE con una foto ALLI
+    distinta, y confirmando que "Llegó" sigue siendo la del packing."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A"), ("MOD-B", "SKU-B")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "MOD-B"])
+
+    carpeta_portal = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-A_ALLI"
+    carpeta_portal.mkdir(parents=True)
+    (carpeta_portal / "MOD-A_A.jpg").write_bytes(_jpg("blue"))
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), prefijo="2026", numero=1)
+
+    # Captura independiente MÁS RECIENTE del mismo modelo -- sería la que
+    # gana `ultima_captura`, pero "Llegó" no debe usarla.
+    ff.tomar_candado(s, "MOD-A", "device-1")
+    ff.agregar(s, "INDEPENDIENTE", "MOD-A", "ALLI", _jpg("red"), device_id="device-1")
+    assert ff.ultima_captura(s, "MOD-A")["modo"] == "INDEPENDIENTE"
+
+    tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
+    assert tarjetas["MOD-A"]["tiene_referencia"] is True
+    assert tarjetas["MOD-A"]["tiene_llegada"] is True
+    assert tarjetas["MOD-B"]["tiene_referencia"] is False
+    assert tarjetas["MOD-B"]["tiene_llegada"] is False
+
+    azul = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
+    verde = Image.open(io.BytesIO(ff.obtener_foto_llegada(s, "2026", 1, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
+    assert azul[2] > azul[0] and azul[2] > azul[1]  # azul domina (portal)
+    assert verde[1] > verde[0] and verde[1] > verde[2]  # verde domina (packing, no la roja independiente)
+
     with pytest.raises(ff.FotoFuenteError):
-        ff.obtener_foto_catalogo(s, "MOD-B")
+        ff.obtener_foto_referencia(s, "MOD-B")
+    with pytest.raises(ff.FotoFuenteError):
+        ff.obtener_foto_llegada(s, "2026", 1, "MOD-B")
+
+
+def test_foto_grande_es_mas_grande_que_la_miniatura(cfg, tmp_path):
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
+    # Más grande que las dos miniaturas (400/1600) -- si la foto de origen
+    # fuera más chica que 1600, `Image.thumbnail` nunca agranda y la prueba
+    # no distinguiría "chica" de "grande" (ambas quedarían en el tamaño
+    # original, sin comprimir).
+    grande_origen = io.BytesIO()
+    Image.new("RGB", (2000, 1500), "green").save(grande_origen, "JPEG")
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", grande_origen.getvalue(), prefijo="2026", numero=1)
+
+    chica = Image.open(io.BytesIO(ff.obtener_foto_llegada(s, "2026", 1, "MOD-A")))
+    grande = Image.open(io.BytesIO(ff.obtener_foto_llegada(s, "2026", 1, "MOD-A", grande=True)))
+    assert max(grande.size) > max(chica.size)
+
+
+def test_catalogo_packing_estado_rojo_verde_ambar(cfg, tmp_path):
+    """Fase 5. ROJO: nada capturado. VERDE: hay Producto y (Especificaciones
+    o "sin placa"). Todo lo demás: ÁMBAR. Calculado sobre la captura de ESTE
+    packing -- nunca `ultima_captura`."""
+    s = _con_zk(cfg, tmp_path, [("MOD-ROJO", "S1"), ("MOD-AMBAR", "S2"), ("MOD-VERDE", "S3"), ("MOD-SINPLACA", "S4")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-ROJO", "MOD-AMBAR", "MOD-VERDE", "MOD-SINPLACA"])
+
+    ff.agregar(s, "PACKING", "MOD-AMBAR", "ALLI", _jpg(), prefijo="2026", numero=1)  # solo Producto
+
+    ff.agregar(s, "PACKING", "MOD-VERDE", "ALLI", _jpg(), prefijo="2026", numero=1)
+    ff.agregar(s, "PACKING", "MOD-VERDE", "ESPEC", _jpg(), prefijo="2026", numero=1)
+
+    ff.agregar(s, "PACKING", "MOD-SINPLACA", "ALLI", _jpg(), prefijo="2026", numero=1)
+    ff.guardar_nota_espec(s, "PACKING", "MOD-SINPLACA", sin_placa=True, nota="", prefijo="2026", numero=1)
+
+    tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
+    assert tarjetas["MOD-ROJO"]["estado"] == "rojo"
+    assert tarjetas["MOD-AMBAR"]["estado"] == "ambar"
+    assert tarjetas["MOD-VERDE"]["estado"] == "verde"
+    assert tarjetas["MOD-SINPLACA"]["estado"] == "verde"
+
+
+def test_catalogo_packing_expone_observaciones_de_calidad(cfg, tmp_path):
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
+
+    tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
+    assert tarjetas["MOD-A"]["observaciones"] == {"chips": [], "texto": ""}
+
+    ff.guardar_observaciones(
+        s, "PACKING", "MOD-A", chips=["Accesorio faltante", "Otro"], texto="Faltó el cargador",
+        prefijo="2026", numero=1,
+    )
+    tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
+    assert tarjetas["MOD-A"]["observaciones"] == {"chips": ["Accesorio faltante", "Otro"], "texto": "Faltó el cargador"}
+    # Las observaciones no cambian el color -- sigue rojo, sin ninguna fuente.
+    assert tarjetas["MOD-A"]["estado"] == "rojo"
+
+
+def test_guardar_observaciones_rechaza_chip_desconocido_y_recorta_texto(cfg, tmp_path):
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
+
+    with pytest.raises(ff.FotoFuenteError):
+        ff.guardar_observaciones(s, "PACKING", "MOD-A", chips=["Inventado"], texto="", prefijo="2026", numero=1)
+
+    estado = ff.guardar_observaciones(
+        s, "PACKING", "MOD-A", chips=[], texto="x" * 600, prefijo="2026", numero=1,
+    )
+    assert len(estado["observaciones"]["texto"]) == 500
 
 
 def test_catalogo_packing_incluye_contadores_por_tipo(cfg, tmp_path):

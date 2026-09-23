@@ -13,8 +13,11 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
-import { CATEGORIAS_ESPEC } from '../../api/fotosFuentes'
-import type { CapturaParams, CategoriaEspec, ClasificacionEspec, EstadoCaptura, Modo, TipoFuente } from '../../api/fotosFuentes'
+import { CATEGORIAS_ESPEC, OBSERVACIONES_CHIPS } from '../../api/fotosFuentes'
+import type {
+  CapturaParams, CategoriaEspec, ChipObservacion, ClasificacionEspec, EstadoCaptura, Modo, Observaciones,
+  TarjetaCatalogo, TipoFuente,
+} from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { CameraCapture } from '../../components/camera/CameraCapture'
 import { ImagePreview } from '../../components/images/ImagePreview'
@@ -71,6 +74,84 @@ function borrarUltimoPacking() {
   }
 }
 
+// Fase 5: color de borde por `estado` -- reusa los 3 modificadores de
+// `.card-surface` que ya existen en index.css (mismos tokens que el resto de
+// la app, nunca hex a mano).
+const CLASE_POR_ESTADO: Record<TarjetaCatalogo['estado'], string> = {
+  rojo: 'card-surface--error',
+  verde: 'card-surface--success',
+  ambar: 'card-surface--warning',
+}
+
+/** Fase 5: mesa de revisión de calidad -- Referencia (portal, antigua) al
+ * lado de Llegó (BIGDATA de ESTE packing, nueva), mismo alto, sin recortar.
+ * Tocar una imagen abre la vista grande; tocar el resto de la tarjeta abre
+ * CapturaPanel -- dos botones de imagen + un botón de datos, nunca un botón
+ * anidado dentro de otro. */
+function TarjetaComparacion({ t, prefijo, numero, onAbrir, onVerGrande }: {
+  t: TarjetaCatalogo; prefijo: string; numero: string
+  onAbrir: (modelo: string) => void
+  onVerGrande: (url: string) => void
+}) {
+  return (
+    <div className={`card-surface flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
+      <div className="grid grid-cols-2 gap-2">
+        <button
+          type="button" className="flex flex-col gap-1" disabled={!t.tiene_referencia}
+          onClick={() => onVerGrande(api.fotoReferenciaUrl(t.modelo, true))}
+        >
+          <span className="text-xs text-[var(--color-text-muted)]">Referencia</span>
+          {t.tiene_referencia ? (
+            <img
+              src={api.fotoReferenciaUrl(t.modelo)} alt=""
+              className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
+            />
+          ) : (
+            <div className="flex h-32 w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
+              sin foto
+            </div>
+          )}
+        </button>
+        <button
+          type="button" className="flex flex-col gap-1" disabled={!t.tiene_llegada}
+          onClick={() => onVerGrande(api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true))}
+        >
+          <span className="text-xs text-[var(--color-text-muted)]">Llegó</span>
+          {t.tiene_llegada ? (
+            <img
+              src={api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo)} alt=""
+              className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
+            />
+          ) : (
+            <div className="flex h-32 w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
+              sin foto
+            </div>
+          )}
+        </button>
+      </div>
+      <button type="button" className="flex flex-col gap-1 text-left" onClick={() => onAbrir(t.modelo)}>
+        <p className="text-base font-semibold">{t.modelo}</p>
+        {t.descripcion && <p className="line-clamp-2 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
+        {t.sku && <p className="text-xs text-[var(--color-text-muted)]">SKU {t.sku}</p>}
+        {t.excel_row === null && <p className="text-xs text-[var(--color-warning)]">Sin fila en ZK</p>}
+        <p className="text-xs text-[var(--color-text-muted)]">MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</p>
+        {t.observaciones.chips.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-1">
+            {t.observaciones.chips.map((chip) => (
+              <span
+                key={chip}
+                className="rounded-full bg-[var(--color-warning-bg)] px-2 py-0.5 text-xs font-medium text-[var(--color-warning)]"
+              >
+                {chip}
+              </span>
+            ))}
+          </div>
+        )}
+      </button>
+    </div>
+  )
+}
+
 function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onCambiar, onAbrir }: {
   prefijoConfirmado: string; numeroConfirmado: string
   onConfirmar: (prefijo: string, numero: string) => void
@@ -79,6 +160,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 }) {
   const [prefijo, setPrefijo] = useState(prefijoConfirmado)
   const [numero, setNumero] = useState(numeroConfirmado)
+  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
   const confirmado = prefijoConfirmado !== '' && numeroConfirmado !== ''
 
   // Fase 4: `useQuery` (no `useMutation`) enganchado a lo que YA está
@@ -106,42 +188,41 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
     )
   }
 
+  const tarjetas = catalogo.data?.tarjetas ?? []
+  const listos = tarjetas.filter((t) => t.estado === 'verde').length
+  const parciales = tarjetas.filter((t) => t.estado === 'ambar').length
+  const sinFuentes = tarjetas.filter((t) => t.estado === 'rojo').length
+
   return (
-    <section className="card-surface flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
-        <button type="button" className="btn-secondary" onClick={onCambiar}>Cambiar packing</button>
+    <section className="flex flex-col gap-3">
+      <div className="card-surface flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
+          <button type="button" className="btn-secondary" onClick={onCambiar}>Cambiar packing</button>
+        </div>
+        {catalogo.isLoading && <LoadingBlock label="Buscando modelos NEW…" />}
+        {sinNew ? <PackingSinNewBanner /> : catalogo.error && <ErrorBanner error={catalogo.error} onRetry={() => catalogo.refetch()} />}
+        {catalogo.data && tarjetas.length > 0 && (
+          <p className="text-sm text-[var(--color-text-muted)]">
+            {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
+          </p>
+        )}
       </div>
-      {catalogo.isLoading && <LoadingBlock label="Buscando modelos NEW…" />}
-      {sinNew ? <PackingSinNewBanner /> : catalogo.error && <ErrorBanner error={catalogo.error} onRetry={() => catalogo.refetch()} />}
       {catalogo.data && (
-        catalogo.data.tarjetas.length === 0 ? (
+        tarjetas.length === 0 ? (
           <p className="text-sm text-[var(--color-text-muted)]">Sin modelos NEW en este packing.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {catalogo.data.tarjetas.map((t) => (
-              <button
-                key={t.modelo} type="button"
-                className="card-surface interactive-card flex flex-col gap-1 p-2 text-left"
-                onClick={() => onAbrir(t.modelo)}
-              >
-                {t.tiene_foto ? (
-                  <img src={api.fotoCatalogoUrl(t.modelo)} alt="" className="aspect-square w-full rounded object-cover" />
-                ) : (
-                  <div className="flex aspect-square w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
-                    sin foto
-                  </div>
-                )}
-                <p className="text-sm font-semibold">{t.modelo}</p>
-                {t.descripcion && <p className="line-clamp-2 text-xs text-[var(--color-text-muted)]">{t.descripcion}</p>}
-                {t.sku && <p className="text-xs text-[var(--color-text-muted)]">SKU {t.sku}</p>}
-                {t.excel_row === null && <p className="text-xs text-[var(--color-warning)]">Sin fila en ZK</p>}
-                <p className="text-xs text-[var(--color-text-muted)]">MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</p>
-              </button>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {tarjetas.map((t) => (
+              <TarjetaComparacion
+                key={t.modelo} t={t} prefijo={prefijoConfirmado} numero={numeroConfirmado}
+                onAbrir={onAbrir} onVerGrande={setVistaPrevia}
+              />
             ))}
           </div>
         )
       )}
+      {vistaPrevia && <ImagePreview src={vistaPrevia} onCerrar={() => setVistaPrevia(null)} />}
     </section>
   )
 }
@@ -321,6 +402,53 @@ function NotaEspecForm({ params, modelo, clasificacion, onGuardado }: {
         onClick={() => guardar.mutate()}
       >
         {guardar.isPending ? 'Guardando…' : 'Guardar nota'}
+      </button>
+      {guardar.error && <ErrorBanner error={guardar.error} />}
+    </div>
+  )
+}
+
+/** Fase 5: chips fijos + nota corta de la mesa de revisión de calidad --
+ * mismo mecanismo en packing e independiente, arriba de todo en CapturaPanel
+ * (pedido explícito). Nunca cambian el color de la tarjeta del catálogo. */
+function ObservacionesForm({ params, modelo, observaciones, onGuardado }: {
+  params: CapturaParams; modelo: string; observaciones: Observaciones; onGuardado: (e: EstadoCaptura) => void
+}) {
+  const [chips, setChips] = useState<ChipObservacion[]>(observaciones.chips)
+  const textoRef = useRef<HTMLTextAreaElement>(null)
+  const guardar = useMutation({
+    mutationFn: () => api.guardarObservaciones(params, modelo, chips, textoRef.current!.value),
+    onSuccess: onGuardado,
+  })
+  const alternar = (chip: ChipObservacion) => {
+    setChips((prev) => (prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip]))
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Observaciones de calidad">
+        {OBSERVACIONES_CHIPS.map((chip) => {
+          const activo = chips.includes(chip)
+          return (
+            <button
+              key={chip} type="button" aria-pressed={activo} onClick={() => alternar(chip)}
+              className={`rounded-full border px-3 py-1 text-sm ${
+                activo
+                  ? 'border-[var(--color-warning)] bg-[var(--color-warning-bg)] font-medium text-[var(--color-warning)]'
+                  : 'border-[var(--color-border)] hover:bg-[var(--color-neutral-bg)]'
+              }`}
+            >
+              {chip}
+            </button>
+          )
+        })}
+      </div>
+      <textarea
+        ref={textoRef} defaultValue={observaciones.texto} maxLength={500}
+        placeholder="Detalle corto de lo observado al comparar con la referencia (opcional)"
+        className="min-h-16 rounded-md border border-[var(--color-border)] bg-transparent p-2 text-sm"
+      />
+      <button type="button" className="btn-secondary self-start" disabled={guardar.isPending} onClick={() => guardar.mutate()}>
+        {guardar.isPending ? 'Guardando…' : 'Guardar observaciones'}
       </button>
       {guardar.error && <ErrorBanner error={guardar.error} />}
     </div>
@@ -591,6 +719,11 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
 
   return (
     <div className="flex flex-col gap-3">
+      <section className="card-surface flex flex-col gap-2">
+        <p className="text-sm font-medium">Observaciones de calidad al recibir</p>
+        <ObservacionesForm params={params} modelo={modelo} observaciones={estado.observaciones} onGuardado={cambiar} />
+      </section>
+
       {estado.existe_en_bd && (
         <div className="card-surface card-surface--warning">
           <p className="text-sm">
@@ -794,8 +927,14 @@ export function FotosFuentesPage() {
     )
   }
 
+  // Fase 5: con un packing confirmado, la grilla de comparación de calidad
+  // usa todo el ancho disponible (tarjetas grandes, 2 imágenes lado a lado)
+  // -- CapturaPanel (arriba) se queda en max-w-xl, y el selector/formulario
+  // de packing sin confirmar todavía tampoco necesita el ancho extra.
+  const grillaAncha = modo === 'packing' && prefijoUrl !== '' && numeroUrl !== ''
+
   return (
-    <div className="mx-auto flex max-w-xl flex-col gap-3">
+    <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
       <h1 className="text-xl font-semibold">Fotos de fuentes</h1>
       <div className="flex gap-2" role="tablist">
         <button

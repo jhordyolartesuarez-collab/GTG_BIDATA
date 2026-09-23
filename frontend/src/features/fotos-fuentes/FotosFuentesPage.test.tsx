@@ -59,6 +59,7 @@ function estadoVacio(): EstadoCaptura {
     MAN: { fotos: 0, importado: false },
     ESPEC: { fotos: 0, importado: false, clasificacion: { sin_placa: false, nota: '', fotos: {} }, categorias: [] },
     ALLI: { fotos: 0, importado: false },
+    observaciones: { chips: [], texto: '' },
     existe_en_bd: false,
   }
 }
@@ -237,8 +238,16 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     const user = userEvent.setup()
     vi.mocked(api.catalogoPacking).mockResolvedValue({
       tarjetas: [
-        { modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 5, tiene_foto: true, man: 1, espec: 0, alli: 2 },
-        { modelo: 'MOD-B', sku: null, descripcion: null, excel_row: null, tiene_foto: false, man: 0, espec: 0, alli: 0 },
+        {
+          modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 5,
+          tiene_referencia: true, tiene_llegada: true, estado: 'verde',
+          observaciones: { chips: ['Accesorio faltante'], texto: '' }, man: 1, espec: 0, alli: 2,
+        },
+        {
+          modelo: 'MOD-B', sku: null, descripcion: null, excel_row: null,
+          tiene_referencia: false, tiene_llegada: false, estado: 'rojo',
+          observaciones: { chips: [], texto: '' }, man: 0, espec: 0, alli: 0,
+        },
       ],
     })
     vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-A', tomado: false })
@@ -254,7 +263,11 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     await screen.findByText('MOD-A')
     screen.getByText('MOD-B')
     screen.getByText('MAN 1 · ESPEC 0 · ALLI 2')
+    // Chip de observación visible en la tarjeta.
+    screen.getByText('Accesorio faltante')
 
+    // Tocar la imagen NO abre la captura (abre la vista grande); tocar el
+    // resto de la tarjeta (modelo/descripción/SKU/contadores) sí.
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
 
     await screen.findByText('Fotos de fuentes -- MOD-A')
@@ -264,7 +277,11 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
   it('con el packing ya confirmado en la URL, la grilla carga sola sin tocar "Buscar" (recargar deja todo igual)', async () => {
     vi.mocked(api.catalogoPacking).mockResolvedValue({
       tarjetas: [
-        { modelo: 'MOD-C', sku: null, descripcion: null, excel_row: 1, tiene_foto: false, man: 0, espec: 0, alli: 0 },
+        {
+          modelo: 'MOD-C', sku: null, descripcion: null, excel_row: 1,
+          tiene_referencia: false, tiene_llegada: false, estado: 'rojo',
+          observaciones: { chips: [], texto: '' }, man: 0, espec: 0, alli: 0,
+        },
       ],
     })
 

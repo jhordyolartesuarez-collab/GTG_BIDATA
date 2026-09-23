@@ -437,6 +437,10 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # ESPEC de una foto ya subida -- ninguna sube ni borra fotos.
         "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/{indice}/mover-a-grupo",
         "/api/fotos-fuentes/{modo}/{modelo}/ESPEC/{indice}/categoria",
+        # Fase 5 (2026-09-22): observaciones de calidad al recibir (mesa de
+        # revisión del packing) -- chips fijos + nota corta, nunca sube ni
+        # borra fotos.
+        "/api/fotos-fuentes/{modo}/{modelo}/observaciones",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (

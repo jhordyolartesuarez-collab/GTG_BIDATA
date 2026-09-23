@@ -1188,6 +1188,18 @@ def _contar_paginas_pdf_best_effort(ruta: Path) -> Optional[int]:
         return None
 
 
+def _texto_observaciones_calidad(observaciones: dict) -> list[str]:
+    """Fase 5: chips + nota de la mesa de revisión de calidad del packing,
+    comprimidos en UNA sola línea para el prompt (lista vacía si no hay nada
+    marcado -- nunca se inventa una observación)."""
+    partes = [*observaciones.get("chips", [])]
+    if observaciones.get("texto"):
+        partes.append(observaciones["texto"])
+    if not partes:
+        return []
+    return [f"Observaciones de calidad al recibir: {'; '.join(partes)}"]
+
+
 def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str) -> dict[str, Any]:
     """Paquete determinístico de fuentes para UN modelo -- nunca binarios,
     solo texto/metadatos/rutas RELATIVAS a una base (BIGDATA o BASURA_UI, ver
@@ -1208,6 +1220,9 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
     from app.services import foto_fuentes_service
 
     especificaciones: list[str] = []
+    # Fase 5: solo se llena cuando hay captura BIGDATA de ESTE packing con
+    # observaciones -- BASURA_UI/portal (rama `else` de abajo) nunca las tiene.
+    observaciones_calidad: list[str] = []
     hoja_specs: Optional[str] = None
     medida: Optional[str] = None
     peso: Optional[str] = None
@@ -1252,6 +1267,13 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
                 "El producto no tiene placa ni etiqueta visible (marcado por el equipo al capturar ESPEC)."]
         if clasificacion.get("nota"):
             especificaciones = [*especificaciones, f"Nota del equipo sobre ESPEC: {clasificacion['nota']}"]
+        # Fase 5 (mesa de revisión de calidad del packing): a diferencia de
+        # arriba, estas NO se mezclan en `especificaciones` acá -- esta
+        # función no sabe con qué versión de plantilla se va a armar el
+        # prompt (eso lo decide `construir_prompt_determinista`, más abajo en
+        # este archivo), y las observaciones solo deben llegar en v3/custom,
+        # nunca en v1/v2 (plantillas ya auditadas, que se quedan intactas).
+        observaciones_calidad = _texto_observaciones_calidad(captura_bigdata.get("observaciones") or {})
     else:
         pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
         base_fuentes = pipeline_dir / "BASURA_UI"
@@ -1293,6 +1315,10 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
         "sku_ingresado": sku_ingresado,
         "descripcion": descripcion,
         "especificaciones": especificaciones,
+        # Fase 5: separadas de "especificaciones" a propósito -- ver el
+        # comentario en la rama `if captura_bigdata is not None` de arriba.
+        # `construir_prompt_determinista` decide si las agrega, según versión.
+        "observaciones_calidad": observaciones_calidad,
         "medida": medida,
         "peso": peso,
         "imagen": {
@@ -1416,8 +1442,17 @@ def construir_prompt_determinista(
         plantilla = togroup_prompt_templates.get_template(version)
     togroup_prompt_builder.validar_plantilla(plantilla)
 
+    especificaciones = list(fuentes.get("especificaciones") or [])
+    # Fase 5: observaciones de calidad al recibir (mesa de revisión del
+    # packing) -- en TODAS las versiones MENOS v1/v2 (plantillas ya
+    # auditadas, que se quedan intactas a propósito). v3 y "custom" (la que
+    # de verdad manda la cola, ver PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA)
+    # SÍ las reciben -- ese es el objetivo: que lleguen a un envío real.
+    if version not in ("v1", "v2"):
+        especificaciones = [*especificaciones, *(fuentes.get("observaciones_calidad") or [])]
+
     resultado = togroup_prompt_builder.crear_prompt(
-        plantilla, fuentes["modelo"], fuentes.get("descripcion") or "", fuentes.get("especificaciones") or [],
+        plantilla, fuentes["modelo"], fuentes.get("descripcion") or "", especificaciones,
     )
     # v1 conserva su texto original ("No se adjunta" para ambos casos, ya
     # auditado); v2 exige la frase explícita MANUAL NO DISPONIBLE (corrección

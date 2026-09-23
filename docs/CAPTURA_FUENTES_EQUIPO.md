@@ -86,7 +86,10 @@ BIGDATA/
 
 Cada grupo: `originales/` (fotos crudas) + el PDF unido
 (`<MODELO>_MAN.pdf`, `<MODELO>_ESPEC.pdf`, `<MODELO>_ALLI.pdf`). ESPEC guarda
-la clasificacion de cada foto en un `.json` pequeño junto a las fotos.
+la clasificacion de cada foto en un `.json` pequeño junto a las fotos. Cada
+captura (packing o independiente) guarda ademas, en su raiz,
+`observaciones.json` (chips fijos + nota corta de la mesa de revision de
+calidad, Fase 5).
 
 ## Fases
 
@@ -106,6 +109,39 @@ la clasificacion de cada foto en un `.json` pequeño junto a las fotos.
   `mover_a_grupo` y categoria ESPEC editables despues de subir, contadores
   por tarjeta). Tambien: `orientation: 'any'` del manifest PWA sacado
   (ignoraba el bloqueo de rotacion del sistema en Android).
+- **Fase 5** (2026-09-22), dos tandas:
+  - **Tanda A -- el escaner nunca funciono de verdad.** La Fase 2 se habia
+    dado por arreglada sin cargarla nunca en un navegador real -- la leccion
+    de esta tanda es esa: "typecheck pasa" y "el test unitario pasa" no
+    prueban que algo cargue en un navegador de verdad. Cargarlo mostro dos
+    bugs reales: `cargarCv()` llamaba `mod.default()` tratando el export por
+    defecto como una factory, cuando en realidad `mod.default` YA ES la
+    promesa que esa factory devuelve (el UMD de @techstark/opencv-js hace
+    `module.exports = factory()`); y aunque se esperara bien esa promesa, el
+    runtime de embind hace `eval()` real, que la CSP de la app bloquea a
+    proposito (`script-src 'self' 'wasm-unsafe-eval'`, sin `'unsafe-eval'`).
+    Solucion: todo lo que toca OpenCV.js corre en un Web Worker de modulo
+    propio (`scannerWorker.ts`, comunicado con `CameraCapture.tsx` via
+    `ImageData` por `postMessage`), servido como un chunk con nombre
+    determinista (`assets/scanner-worker-[hash].js`) al que
+    `security_headers.py` le da una CSP propia con `'unsafe-eval'` -- SOLO a
+    esa respuesta, nunca al resto de la app. De paso: el chunk de OpenCV.js
+    (~15.5MB) se sirve comprimido con `GZipMiddleware`, pero envolviendo
+    UNICAMENTE el mount de `/assets` (nunca `app` entero), para que sea
+    imposible que toque la ruta SSE real de la API. Script de verificacion
+    repetible: `frontend/scripts/verificar_escaner_worker.mjs`.
+  - **Tanda B -- el catalogo de packing como mesa de revision de calidad.**
+    Reemplaza al grupo de WhatsApp que hoy usa el equipo: cada tarjeta
+    muestra dos fotos lado a lado, "Referencia" (la imagen de portal,
+    siempre) y "Llego" (la primera foto ALLI de la captura de ESE packing
+    puntual, nunca la ultima captura global -- a proposito distinto del
+    campo `man`/`espec`/`alli` de Fase 4, que sigue siendo de la ultima
+    captura). Borde de color por estado (rojo/verde/ambar), calculado en el
+    servidor sobre esa misma captura puntual. El equipo de calidad marca
+    chips fijos + una nota corta (`observaciones.json`) al comparar -- van
+    al prompt de Copilot como una linea aparte de las especificaciones,
+    SOLO en las plantillas v3 y "custom" (v1/v2 quedan intactas a
+    proposito).
 
 ## Pendiente de verificar
 

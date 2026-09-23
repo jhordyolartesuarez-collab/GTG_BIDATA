@@ -40,6 +40,12 @@ MODOS = ("PACKING", "INDEPENDIENTE")
 CATEGORIAS_ESPEC = (
     "PLACA", "STICKER", "CAJA", "TABLA", "GRABADO", "ACCESORIOS", "ADVERTENCIAS", "MEDIDAS",
 )
+#: Fase 5 (2026-09-22): chips fijos de la mesa de revisión de calidad del
+#: packing -- nunca texto libre en los chips (ver `guardar_observaciones`),
+#: solo la nota de texto corto acompaña con detalle.
+OBSERVACIONES_CHIPS = (
+    "Accesorio faltante", "Diferencia de diseño", "Cambio de descripción", "Especificaciones no coinciden", "Otro",
+)
 _MAX_LADO = 2000
 _MAX_FOTOS = 40
 _MODELO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,60}$")
@@ -391,6 +397,47 @@ def _guardar_clasificacion(root: Path, datos: dict) -> None:
     os.replace(tmp, ruta)
 
 
+# --- Observaciones de calidad al recibir (Fase 5, mesa de revisión) --------
+
+def _observaciones_path(root: Path) -> Path:
+    return root / "observaciones.json"
+
+
+def _leer_observaciones(root: Path) -> dict:
+    ruta = _observaciones_path(root)
+    if not ruta.is_file():
+        return {"chips": [], "texto": ""}
+    return json.loads(ruta.read_text(encoding="utf-8"))
+
+
+def _guardar_observaciones_archivo(root: Path, datos: dict) -> None:
+    ruta = _observaciones_path(root)
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ruta.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, ruta)
+
+
+@_con_candado
+def guardar_observaciones(
+    settings: Settings, modo: str, modelo: str, *, chips: list[str], texto: str,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """El equipo de calidad marca qué no coincidió al comparar la foto
+    Referencia (portal) contra la Llegó (BIGDATA de este packing) -- chips
+    FIJOS (`OBSERVACIONES_CHIPS`, nunca se inventa uno nuevo) + una nota
+    corta. Mismo mecanismo en packing e independiente, sin ramas por modo.
+    Van al prompt de Copilot (ver `togroup_pipeline_service.construir_fuentes`
+    / `resolver_fuentes_bigdata`) -- nunca cambian el color de la tarjeta,
+    que sale solo de las fuentes (ver `_estado_color` en `catalogo_packing`)."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    invalidos = [c for c in chips if c not in OBSERVACIONES_CHIPS]
+    if invalidos:
+        raise FotoFuenteError(f"Chip de observación desconocido: '{invalidos[0]}'.")
+    _guardar_observaciones_archivo(root, {"chips": list(chips), "texto": (texto or "").strip()[:500]})
+    return _estado_capturas(root)
+
+
 @_con_candado
 def guardar_nota_espec(
     settings: Settings, modo: str, modelo: str, *, sin_placa: bool, nota: str,
@@ -636,6 +683,10 @@ def _estado_capturas(root: Path) -> dict:
     # momento de la toma, así que el cliente necesita saber cuál tiene cada
     # miniatura para mostrar el selector con el valor actual.
     out["ESPEC"]["categorias"] = [clasif["fotos"].get(p.name) for p in _fotos(root, "ESPEC")]
+    # Fase 5: observaciones de calidad al recibir -- de toda la captura, no
+    # solo de ESPEC (a diferencia de `clasificacion`, que sí es específica de
+    # esas fotos).
+    out["observaciones"] = _leer_observaciones(root)
     return out
 
 
@@ -657,8 +708,12 @@ def estado(
 _MINIATURA_LADO = 240
 #: Tarjeta de catálogo (Fase 3, Tanda B): más grande que la miniatura de la
 #: bandeja/lo-ya-subido, pero SIEMPRE una reducción -- nunca el original de
-#: 2000px ni el jpg de portal completo (ver `obtener_foto_catalogo`).
+#: 2000px ni el jpg de portal completo.
 _MINIATURA_CATALOGO_LADO = 400
+#: Vista grande (Fase 5, ImagePreview de la tarjeta de comparación): sigue
+#: siendo una reducción, nunca el original crudo -- solo más grande que la
+#: miniatura de la grilla.
+_MINIATURA_GRANDE_LADO = 1600
 
 
 def _miniatura_desde(ruta: Path, lado: int) -> bytes:
@@ -684,19 +739,13 @@ def obtener_miniatura(
     return _miniatura_desde(_ruta_mostrar(root, tipo, fotos[indice]), _MINIATURA_LADO)
 
 
-def foto_catalogo(settings: Settings, modelo: str) -> Optional[Path]:
-    """La foto para una tarjeta de catálogo de packing: la PRIMERA foto de
-    Producto (ALLI, `originales/` -- nunca el PDF unido) de la última
-    captura del equipo, si existe; si no, la MISMA imagen de portal que ya
-    usa `construir_fuentes` para Copilot (`MODELO_A.*` vía
-    `_encontrar_imagen`). `None` si no hay ninguna -- nunca bloquea el
-    catálogo entero, el llamador muestra "sin foto" para esa tarjeta."""
+def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
+    """Imagen "Referencia" (antigua) de la tarjeta de comparación de calidad
+    (Fase 5): SIEMPRE la imagen de portal que ya usa `construir_fuentes` para
+    Copilot (`MODELO_A.*` vía `_encontrar_imagen`) -- nunca una foto de
+    BIGDATA. `None` si no hay -- nunca bloquea el catálogo entero, el
+    llamador muestra "sin foto" para esa tarjeta."""
     modelo = _validar_modelo(modelo)
-    captura = ultima_captura(settings, modelo)
-    if captura is not None:
-        fotos_alli = _fotos(captura["root"], "ALLI")
-        if fotos_alli:
-            return _ruta_mostrar(captura["root"], "ALLI", fotos_alli[0])
     try:
         from app.services import togroup_pipeline_service as pipeline
 
@@ -707,11 +756,48 @@ def foto_catalogo(settings: Settings, modelo: str) -> Optional[Path]:
         return None
 
 
-def obtener_foto_catalogo(settings: Settings, modelo: str) -> bytes:
-    ruta = foto_catalogo(settings, modelo)
+def foto_llegada(settings: Settings, prefijo: str, numero: int, modelo: str) -> Optional[Path]:
+    """Imagen "Llegó" (nueva) de la tarjeta de comparación de calidad (Fase
+    5): la PRIMERA foto de Producto (ALLI, `originales/` -- nunca el PDF
+    unido) de la captura de ESTE packing puntual
+    (`PACKING/<prefijo-numero>/<modelo>`) -- nunca `ultima_captura` (que
+    podría ser una captura independiente posterior, de otro contexto: lo que
+    "llegó" en este packing es siempre ESTA carpeta, no la más reciente en
+    cualquier lado)."""
+    modelo = _validar_modelo(modelo)
+    root = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo
+    fotos_alli = _fotos(root, "ALLI")
+    if not fotos_alli:
+        return None
+    return _ruta_mostrar(root, "ALLI", fotos_alli[0])
+
+
+def _obtener_foto(ruta: Optional[Path], *, grande: bool) -> bytes:
     if ruta is None:
-        raise FotoFuenteError(f"Sin foto disponible para '{modelo}'.")
-    return _miniatura_desde(ruta, _MINIATURA_CATALOGO_LADO)
+        raise FotoFuenteError("Sin foto disponible.")
+    return _miniatura_desde(ruta, _MINIATURA_GRANDE_LADO if grande else _MINIATURA_CATALOGO_LADO)
+
+
+def obtener_foto_referencia(settings: Settings, modelo: str, *, grande: bool = False) -> bytes:
+    return _obtener_foto(foto_referencia(settings, modelo), grande=grande)
+
+
+def obtener_foto_llegada(settings: Settings, prefijo: str, numero: int, modelo: str, *, grande: bool = False) -> bytes:
+    return _obtener_foto(foto_llegada(settings, prefijo, numero, modelo), grande=grande)
+
+
+def _estado_color(conteos: dict) -> str:
+    """Fase 5: color de la tarjeta de comparación de calidad, calculado
+    SIEMPRE sobre la captura de ESTE packing (nunca `ultima_captura`, mismo
+    motivo que `foto_llegada`). ROJO: nada capturado. VERDE: hay foto de
+    Producto y (hay foto de Especificaciones o se marcó "sin placa/etiqueta"
+    en la nota). Todo lo demás: ÁMBAR (parcial)."""
+    man, espec, alli = conteos["MAN"], conteos["ESPEC"], conteos["ALLI"]
+    if man["fotos"] == 0 and espec["fotos"] == 0 and alli["fotos"] == 0 and not man["importado"]:
+        return "rojo"
+    if alli["fotos"] >= 1 and (espec["fotos"] >= 1 or espec["clasificacion"]["sin_placa"]):
+        return "verde"
+    return "ambar"
 
 
 def catalogo_packing(settings: Settings, prefijo: str, numero: int) -> list[dict]:
@@ -719,8 +805,8 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int) -> list[dict
     descripción y el número de fila en ZK_ORDENAMIENTO.xlsx (TOTAL_ZK) -- el
     orden de la grilla es ESE, no el orden del packing (pedido explícito del
     usuario). Un modelo sin fila en ZK queda al final, marcado
-    (`excel_row=None`). `tiene_foto` evita que el cliente pida una imagen
-    que no existe."""
+    (`excel_row=None`). `tiene_referencia`/`tiene_llegada` evitan que el
+    cliente pida una imagen que no existe."""
     from app.services import zk_consulta_service
     from app.utils.normalization import normalize_modelo
 
@@ -734,16 +820,27 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int) -> list[dict
         descripcion = fila.valores.get("NOMBRE") if fila else None
         # Fase 4: contadores MAN/ESPEC/ALLI por tarjeta -- reusa
         # `_estado_capturas` (fuente única del conteo, la misma que ve
-        # `CapturaPanel`) sobre la última captura, nunca reimplementa el
-        # conteo acá. Sin ninguna captura, los 3 quedan en 0.
+        # `CapturaPanel`) sobre la ÚLTIMA captura (packing o independiente,
+        # comportamiento sin cambios desde Fase 4). Sin ninguna captura, los
+        # 3 quedan en 0.
         captura = ultima_captura(settings, modelo)
         conteos = _estado_capturas(captura["root"]) if captura else None
+        # Fase 5: color + observaciones de la mesa de revisión de calidad --
+        # a propósito sobre la captura de ESTE packing puntual, no la última
+        # captura de arriba (ver docstring de `foto_llegada`/`_estado_color`).
+        # `_estado_capturas` tolera una carpeta que todavía no existe (conteo
+        # en 0, sin observaciones) -- no hace falta chequear existencia antes.
+        root_packing = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo
+        conteos_packing = _estado_capturas(root_packing)
         tarjetas.append({
             "modelo": modelo,
             "sku": str(sku).strip() if sku is not None else None,
             "descripcion": str(descripcion).strip() if descripcion is not None else None,
             "excel_row": fila.excel_row if fila else None,
-            "tiene_foto": foto_catalogo(settings, modelo) is not None,
+            "tiene_referencia": foto_referencia(settings, modelo) is not None,
+            "tiene_llegada": foto_llegada(settings, prefijo, numero, modelo) is not None,
+            "estado": _estado_color(conteos_packing),
+            "observaciones": conteos_packing["observaciones"],
             "man": conteos["MAN"]["fotos"] if conteos else 0,
             "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
             "alli": conteos["ALLI"]["fotos"] if conteos else 0,
@@ -769,4 +866,10 @@ def resolver_fuentes_bigdata(settings: Settings, modelo: str) -> Optional[dict]:
         archivos[tipo] = pdf if pdf.is_file() else None
     if not any(archivos.values()):
         return None
-    return {"archivos": archivos, "clasificacion": _leer_clasificacion(root), "captura": captura}
+    return {
+        "archivos": archivos, "clasificacion": _leer_clasificacion(root), "captura": captura,
+        # Fase 5: observaciones de calidad al recibir -- `construir_fuentes`
+        # las guarda aparte de `especificaciones` (no conoce la versión del
+        # prompt); las agrega o no `construir_prompt_determinista` según versión.
+        "observaciones": _leer_observaciones(root),
+    }

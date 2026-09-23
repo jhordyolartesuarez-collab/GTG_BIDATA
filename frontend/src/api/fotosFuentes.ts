@@ -15,12 +15,29 @@ export interface ClasificacionEspec {
   fotos: Record<string, CategoriaEspec>
 }
 
+/** Fase 5: chips fijos de la mesa de revisión de calidad del packing --
+ * nunca texto libre en los chips (ver `OBSERVACIONES_CHIPS`), solo la nota
+ * de texto corto acompaña con detalle. */
+export type ChipObservacion =
+  | 'Accesorio faltante' | 'Diferencia de diseño' | 'Cambio de descripción' | 'Especificaciones no coinciden' | 'Otro'
+
+export const OBSERVACIONES_CHIPS: ChipObservacion[] = [
+  'Accesorio faltante', 'Diferencia de diseño', 'Cambio de descripción', 'Especificaciones no coinciden', 'Otro',
+]
+
+export interface Observaciones {
+  chips: ChipObservacion[]
+  texto: string
+}
+
 export interface EstadoCaptura {
   MAN: { fotos: number; importado: boolean }
   /** `categorias[i]` es la categoría (o `null`) de la foto en el índice `i`
    * -- se pone/cambia DESPUÉS de subir, nunca al momento de la toma. */
   ESPEC: { fotos: number; importado: boolean; clasificacion: ClasificacionEspec; categorias: (CategoriaEspec | null)[] }
   ALLI: { fotos: number; importado: boolean }
+  /** Fase 5: de toda la captura, no solo de ESPEC. */
+  observaciones: Observaciones
   existe_en_bd?: boolean
 }
 
@@ -65,16 +82,27 @@ const base = ({ modo }: CapturaParams, modelo: string) =>
 export const listarModelosPacking = (prefijo: string, numero: number) =>
   apiRequest<{ modelos: string[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}`)
 
+export type EstadoTarjeta = 'rojo' | 'verde' | 'ambar'
+
 /** Fase 3, Tanda B: una tarjeta por modelo NEW del packing, en el orden de
  * ZK_ORDENAMIENTO.xlsx (no el del packing) -- `excel_row: null` = sin fila
- * en ZK, va al final. `tiene_foto` evita pedir una imagen que no existe. */
+ * en ZK, va al final. `tiene_referencia`/`tiene_llegada` evitan pedir una
+ * imagen que no existe (Fase 5: dos fotos separadas, ver `fotoReferenciaUrl`/
+ * `fotoLlegadaUrl`). `estado`: color de la mesa de revisión de calidad,
+ * calculado en el servidor sobre la captura de ESTE packing (nunca sobre
+ * `man`/`espec`/`alli`, que siguen siendo de la ÚLTIMA captura, sin cambios
+ * desde Fase 4). */
 export interface TarjetaCatalogo {
   modelo: string
   sku: string | null
   descripcion: string | null
   excel_row: number | null
-  tiene_foto: boolean
-  /** Fase 4: conteo por tipo de la última captura -- 0 si nunca se capturó. */
+  tiene_referencia: boolean
+  tiene_llegada: boolean
+  estado: EstadoTarjeta
+  observaciones: Observaciones
+  /** Conteo por tipo de la última captura (packing o independiente) -- 0 si
+   * nunca se capturó. */
   man: number
   espec: number
   alli: number
@@ -83,9 +111,24 @@ export interface TarjetaCatalogo {
 export const catalogoPacking = (prefijo: string, numero: number) =>
   apiRequest<{ tarjetas: TarjetaCatalogo[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo`)
 
-/** Para un <img src> directo, igual que `miniaturaUrl`. */
-export const fotoCatalogoUrl = (modelo: string) =>
-  new URL(`/api/fotos-fuentes/catalogo/${encodeURIComponent(modelo)}/foto`, BASE_URL).toString()
+/** Para un <img src> directo, igual que `miniaturaUrl`. "Referencia"
+ * (antigua): SIEMPRE la imagen de portal, nunca una foto de BIGDATA. */
+export const fotoReferenciaUrl = (modelo: string, grande = false) => {
+  const url = new URL(`/api/fotos-fuentes/catalogo/${encodeURIComponent(modelo)}/referencia`, BASE_URL)
+  if (grande) url.searchParams.set('grande', 'true')
+  return url.toString()
+}
+
+/** "Llegó" (nueva): la PRIMERA foto de Producto de la captura de ESTE
+ * packing puntual -- nunca la última captura global. */
+export const fotoLlegadaUrl = (prefijo: string, numero: number, modelo: string, grande = false) => {
+  const url = new URL(
+    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo/${encodeURIComponent(modelo)}/llegada`,
+    BASE_URL,
+  )
+  if (grande) url.searchParams.set('grande', 'true')
+  return url.toString()
+}
 
 export const verCandado = (modelo: string) =>
   apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}`)
@@ -149,6 +192,13 @@ export const importarManualPdf = (p: CapturaParams, modelo: string, pdf: Blob) =
 export const guardarNotaEspec = (p: CapturaParams, modelo: string, sinPlaca: boolean, nota: string) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/ESPEC/nota`, {
     method: 'POST', query: query(p), body: { sin_placa: sinPlaca, nota },
+  })
+
+/** Fase 5: observaciones de calidad al recibir (mesa de revisión del
+ * packing) -- chips fijos + nota corta, de toda la captura (no solo ESPEC). */
+export const guardarObservaciones = (p: CapturaParams, modelo: string, chips: ChipObservacion[], texto: string) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/observaciones`, {
+    method: 'POST', query: query(p), body: { chips, texto },
   })
 
 /** Para un <img src> directo -- nunca pasa por `apiRequest` (el navegador ya
