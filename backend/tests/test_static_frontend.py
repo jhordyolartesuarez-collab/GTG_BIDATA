@@ -34,6 +34,10 @@ def built_dist(tmp_path):
     (assets / "index-abc123.js").write_text("console.log('hola')", encoding="utf-8")
     (dist / "manifest.webmanifest").write_text('{"name":"BD_MEJORADA"}', encoding="utf-8")
     (dist / "sw.js").write_text("// service worker", encoding="utf-8")
+    # Fase 5 (2026-09-22): archivo "grande" sintético (> minimum_size=1024 de
+    # GZipMiddleware) para probar la compresión del mount de /assets --
+    # representa el chunk real de opencv-scanner-*.js (~15.5MB sin comprimir).
+    (assets / "opencv-scanner-abc123.js").write_text("console.log('cv');" * 200, encoding="utf-8")
     return dist
 
 
@@ -73,6 +77,34 @@ def test_manifest_se_sirve_con_content_type_correcto(mounted_client):
 def test_asset_inexistente_bajo_assets_es_404(mounted_client):
     r = mounted_client.get("/assets/no-existe.js")
     assert r.status_code == 404
+
+
+# --- Fase 5 (2026-09-22): gzip SOLO en el mount de /assets ------------------
+# `GZipMiddleware` envuelve únicamente el ASGI app de este mount (ver
+# mount_frontend) -- nunca `app` entero, así que no puede tocar la ruta SSE
+# real de la API (`text/event-stream`, togroup_pipeline.py) ni ninguna otra
+# respuesta: no está en su camino. httpx (que usa TestClient) manda
+# `Accept-Encoding: gzip` por defecto y descomprime la respuesta de forma
+# transparente, pero conserva la cabecera `Content-Encoding` tal como llegó.
+
+def test_asset_grande_se_sirve_comprimido_con_gzip(mounted_client):
+    r = mounted_client.get("/assets/opencv-scanner-abc123.js")
+    assert r.status_code == 200
+    assert r.headers.get("content-encoding") == "gzip"
+    assert "cv" in r.text  # httpx ya lo descomprimió de forma transparente
+
+
+def test_asset_chico_no_se_comprime_bajo_minimum_size(mounted_client):
+    r = mounted_client.get("/assets/index-abc123.js")
+    assert r.status_code == 200
+    assert "content-encoding" not in r.headers
+
+
+def test_gzip_no_toca_nada_fuera_del_mount_de_assets(mounted_client):
+    r_api = mounted_client.get("/api/ping")
+    assert "content-encoding" not in r_api.headers
+    r_index = mounted_client.get("/")
+    assert "content-encoding" not in r_index.headers
 
 
 def test_index_html_raiz(mounted_client):

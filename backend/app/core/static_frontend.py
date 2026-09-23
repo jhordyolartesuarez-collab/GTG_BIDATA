@@ -28,6 +28,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 from app.core.config import Settings
 from app.core.response import error_response
@@ -65,9 +66,17 @@ def mount_frontend(app: FastAPI, settings: Settings) -> None:
 
     assets_dir = dist_dir / "assets"
     if assets_dir.is_dir():
+        # Fase 5 (2026-09-22): el chunk de OpenCV.js pesa ~15.5MB sin
+        # comprimir -- por Tailscale Funnel al celular tardaba mucho.
+        # `GZipMiddleware` envuelve SOLO este mount (no `app` entero): así es
+        # imposible que toque la ruta SSE real de la API
+        # (`text/event-stream`, ver togroup_pipeline.py) o cualquier otra
+        # respuesta -- no hace falta revisar caso por caso, simplemente no
+        # está en su camino. `minimum_size=1024`: no vale la pena comprimir
+        # los assets chicos (JS/CSS normales ya vienen minificados).
         app.mount(
             "/assets",
-            StaticFiles(directory=str(assets_dir)),
+            GZipMiddleware(StaticFiles(directory=str(assets_dir)), minimum_size=1024),
             name="frontend-assets",
         )
 

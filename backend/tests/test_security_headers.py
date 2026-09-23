@@ -2,6 +2,11 @@
 app/core/security_headers.py, aplicado al `app` global real."""
 from __future__ import annotations
 
+from fastapi import FastAPI, Response
+from fastapi.testclient import TestClient
+
+from app.core.security_headers import install_security_headers
+
 
 def test_cabeceras_basicas_presentes_en_endpoint_publico(real_client):
     r = real_client.get("/api/auth/status")
@@ -40,3 +45,54 @@ def test_api_json_sin_cache_por_defecto(real_client):
 def test_no_hay_hsts_en_http_local(real_client):
     r = real_client.get("/api/auth/status")
     assert "strict-transport-security" not in r.headers
+
+
+# --- Fase 5 (2026-09-22): CSP propia del worker del escáner --------------
+# App aislada (mismo patrón que test_static_frontend.py), sin depender de un
+# frontend/dist real construido con el worker adentro -- `install_security_
+# headers` matchea por PATRÓN de nombre, no por que el archivo exista de
+# verdad, así que una ruta sintética alcanza para probar la lógica.
+
+def _app_con_cabeceras():
+    app = FastAPI()
+    install_security_headers(app)
+
+    @app.get("/assets/scanner-worker-abc123.js")
+    def _worker():
+        return Response(content="// worker", media_type="text/javascript")
+
+    @app.get("/assets/opencv-scanner-abc123.js")
+    def _opencv_chunk():
+        return Response(content="// opencv", media_type="text/javascript")
+
+    @app.get("/api/algo")
+    def _algo():
+        return {"ok": True}
+
+    return TestClient(app)
+
+
+def test_csp_del_worker_del_escaner_permite_unsafe_eval_encerrado_ahi():
+    client = _app_con_cabeceras()
+    r = client.get("/assets/scanner-worker-abc123.js")
+    csp = r.headers["content-security-policy"]
+    assert "'unsafe-eval'" in csp
+    assert "'wasm-unsafe-eval'" in csp
+    assert "default-src 'self'" in csp
+
+
+def test_csp_fuera_del_worker_no_cambia():
+    """Ni el resto de /assets/* (el chunk de opencv-scanner-*.js en sí,
+    que también hace eval pero no puede -- por eso corre DENTRO del worker)
+    ni la API llevan 'unsafe-eval'."""
+    client = _app_con_cabeceras()
+
+    r_opencv = client.get("/assets/opencv-scanner-abc123.js")
+    csp_opencv = r_opencv.headers["content-security-policy"]
+    assert "'unsafe-eval'" not in csp_opencv
+    assert "'wasm-unsafe-eval'" in csp_opencv
+
+    r_api = client.get("/api/algo")
+    csp_api = r_api.headers["content-security-policy"]
+    assert "'unsafe-eval'" not in csp_api
+    assert "'wasm-unsafe-eval'" in csp_api

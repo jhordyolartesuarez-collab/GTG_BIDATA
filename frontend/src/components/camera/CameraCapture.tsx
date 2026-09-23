@@ -19,9 +19,29 @@
 // (el cálculo de perspectiva es async) via `onCorregida`. Sin nada que
 // "confirmar", ya no hay "quitar" acá -- borrar una foto ya subida se hace
 // en la sección de lo subido, con el índice real del servidor.
+//
+// Fase 5 (2026-09-22): TODO lo que toca OpenCV.js corre en scannerWorker.ts
+// (Web Worker de módulo, ver ese archivo para el motivo -- dos bugs reales
+// del escáner que nunca se había probado en un navegador real: `cargarCv`
+// llamaba mal el export, y el runtime de embind necesita `eval()`, que la
+// CSP de la app bloquea a propósito fuera de ese worker). Este componente ya
+// no importa nada de `cv` -- le manda `ImageData` al worker por
+// `postMessage` (con transfer del buffer) y recibe el resultado por mensaje.
 import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
-import { cargarCv, corregirPerspectiva, detectarContorno, type Punto } from './documentScanner'
+import type { Punto } from './documentScanner'
+
+// Tipos del protocolo del worker, duplicados a propósito (no importados de
+// scannerWorker.ts): ese archivo vive en su propio tsconfig (lib WebWorker,
+// sin DOM, ver tsconfig.scannerworker.json) -- importar sus tipos acá
+// mezclaría los dos proyectos de TypeScript por una duplicación de unas
+// pocas líneas que no vale la pena evitar.
+type MensajeWorkerSaliente =
+  | { tipo: 'listo'; tieneMat: boolean }
+  | { tipo: 'error-carga' }
+  | { tipo: 'contorno'; puntos: Punto[] | null }
+  | { tipo: 'corregida'; id: string; imageData: ImageData }
+  | { tipo: 'error'; id: string }
 
 export interface GrupoCamara<T extends string> {
   valor: T
@@ -80,8 +100,18 @@ export function CameraCapture<T extends string>({
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const deteccionCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- ver documentScanner.ts
-  const cvRef = useRef<any>(null)
+  const workerRef = useRef<Worker | null>(null)
+  // Evita mandar una detección nueva mientras la anterior no volvió -- el
+  // worker procesa de a una, así que apilar ticks solo generaría cola.
+  const detectandoRef = useRef(false)
+  // Tamaño del frame reducido de la ÚLTIMA detección mandada -- para escalar
+  // los puntos que devuelve el worker a coordenadas reales del video (fijo
+  // en la práctica una vez abierta la cámara, pero se recalcula por tick).
+  const detTamRef = useRef({ ancho: 320, alto: 0 })
+  // Una corrección de perspectiva pendiente por foto (`id`) -- el worker
+  // procesa los mensajes en orden pero varias pueden estar en vuelo si el
+  // usuario dispara rápido.
+  const correccionesPendientesRef = useRef(new Map<string, { resolve: (img: ImageData) => void; reject: () => void }>())
   const quadRef = useRef<{ puntos: Punto[]; ts: number } | null>(null)
   const intervaloRef = useRef<number | null>(null)
   const [grupoActivo, setGrupoActivo] = useState<T>(grupoInicial)
@@ -131,31 +161,6 @@ export function CameraCapture<T extends string>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Carga diferida de OpenCV.js -- solo si hay algún grupo escaneable, y
-  // solo una vez por apertura de cámara. Si falla (sin red, navegador sin
-  // WASM), la cámara sigue funcionando en modo foto directa: nunca bloquea.
-  useEffect(() => {
-    if (escaneable.length === 0) return
-    let cancelado = false
-    cargarCv()
-      .then((cv) => {
-        if (!cancelado) {
-          cvRef.current = cv
-          setCvListo(true)
-        }
-      })
-      .catch(() => {
-        // Antes quedaba muda -- sin red, o el navegador rechazando el WASM
-        // (CSP, incidente real 2026-09-22), el usuario nunca se enteraba de
-        // por qué no aparecía el cuadrilátero. La cámara plana sigue andando.
-        if (!cancelado) setCvError(true)
-      })
-    return () => {
-      cancelado = true
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   const dibujarOverlay = () => {
     const overlay = overlayRef.current
     const video = videoRef.current
@@ -175,29 +180,78 @@ export function CameraCapture<T extends string>({
     ctx.stroke()
   }
 
+  // Crea el Worker del escáner -- solo si hay algún grupo escaneable, y solo
+  // una vez por apertura de cámara. Si la carga de OpenCV.js falla adentro
+  // (sin red, navegador sin WASM), la cámara sigue funcionando en modo foto
+  // directa: nunca bloquea.
+  useEffect(() => {
+    if (escaneable.length === 0) return
+    const worker = new Worker(new URL('./scannerWorker.ts', import.meta.url), { type: 'module' })
+    workerRef.current = worker
+    worker.onmessage = (e: MessageEvent<MensajeWorkerSaliente>) => {
+      const msg = e.data
+      if (msg.tipo === 'listo') {
+        setCvListo(true)
+        return
+      }
+      if (msg.tipo === 'error-carga') {
+        // Antes quedaba muda -- sin red, o el navegador rechazando el WASM
+        // (CSP, incidente real 2026-09-22), el usuario nunca se enteraba de
+        // por qué no aparecía el cuadrilátero. La cámara plana sigue andando.
+        setCvError(true)
+        return
+      }
+      if (msg.tipo === 'contorno') {
+        detectandoRef.current = false
+        const video = videoRef.current
+        const { ancho, alto } = detTamRef.current
+        quadRef.current = video && msg.puntos
+          ? {
+              puntos: msg.puntos.map((p) => ({
+                x: (p.x * video.videoWidth) / ancho,
+                y: (p.y * video.videoHeight) / alto,
+              })),
+              ts: Date.now(),
+            }
+          : null
+        dibujarOverlay()
+        return
+      }
+      if (msg.tipo === 'corregida') {
+        correccionesPendientesRef.current.get(msg.id)?.resolve(msg.imageData)
+        correccionesPendientesRef.current.delete(msg.id)
+        return
+      }
+      if (msg.tipo === 'error') {
+        correccionesPendientesRef.current.get(msg.id)?.reject()
+        correccionesPendientesRef.current.delete(msg.id)
+      }
+    }
+    return () => {
+      worker.terminate()
+      workerRef.current = null
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   const detectarTick = () => {
     const video = videoRef.current
-    const cv = cvRef.current
-    if (!video || !cv || video.videoWidth === 0) return
+    const worker = workerRef.current
+    if (!video || !worker || video.videoWidth === 0 || detectandoRef.current) return
     if (!deteccionCanvasRef.current) deteccionCanvasRef.current = document.createElement('canvas')
     const detCanvas = deteccionCanvasRef.current
     const anchoDet = 320
     const altoDet = Math.round((video.videoHeight / video.videoWidth) * anchoDet)
     detCanvas.width = anchoDet
     detCanvas.height = altoDet
-    detCanvas.getContext('2d')?.drawImage(video, 0, 0, anchoDet, altoDet)
+    const ctx = detCanvas.getContext('2d')
+    ctx?.drawImage(video, 0, 0, anchoDet, altoDet)
+    const imageData = ctx?.getImageData(0, 0, anchoDet, altoDet)
+    if (!imageData) return
 
-    const contorno = detectarContorno(cv, detCanvas)
-    quadRef.current = contorno
-      ? {
-          puntos: contorno.map((p) => ({
-            x: (p.x * video.videoWidth) / anchoDet,
-            y: (p.y * video.videoHeight) / altoDet,
-          })),
-          ts: Date.now(),
-        }
-      : null
-    dibujarOverlay()
+    detTamRef.current = { ancho: anchoDet, alto: altoDet }
+    detectandoRef.current = true
+    worker.postMessage({ tipo: 'detectar', imageData }, [imageData.data.buffer])
   }
 
   // Arranca/para el bucle de detección: solo con el chip escaneable activo,
@@ -226,7 +280,6 @@ export function CameraCapture<T extends string>({
       document.removeEventListener('visibilitychange', onVisibilidad)
       detener()
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [escaneando, cvListo])
 
   const disparar = () => {
@@ -238,11 +291,12 @@ export function CameraCapture<T extends string>({
     // puede mostrarlo recortado/escalado sin que eso afecte la resolución).
     canvas.width = video.videoWidth
     canvas.height = video.videoHeight
-    canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const ctx = canvas.getContext('2d')
+    ctx?.drawImage(video, 0, 0, canvas.width, canvas.height)
 
     const q = quadRef.current
-    const cv = cvRef.current
-    const conCorreccion = escaneando && cv && q && Date.now() - q.ts <= QUAD_VIGENCIA_MS
+    const worker = workerRef.current
+    const conCorreccion = Boolean(escaneando && worker && cvListo && q && Date.now() - q.ts <= QUAD_VIGENCIA_MS)
 
     canvas.toBlob((blob) => {
       if (!blob) return
@@ -250,17 +304,29 @@ export function CameraCapture<T extends string>({
       setTomas((prev) => [...prev, { id, url: URL.createObjectURL(file) }])
       onCaptura({ id, file, grupo: grupoActivo, esperaCorregida: conCorreccion })
 
-      if (!conCorreccion) return
-      try {
-        const corregidoCanvas = corregirPerspectiva(cv, canvas, q.puntos)
-        corregidoCanvas.toBlob((corregidoBlob) => {
-          if (!corregidoBlob) return
-          const corregida = new File([corregidoBlob], `foto-${Date.now()}-corregida.jpg`, { type: 'image/jpeg' })
-          onCorregida(id, corregida)
-        }, 'image/jpeg', 0.9)
-      } catch {
-        // La corrección falló -- la foto plana ya se entregó arriba, nunca bloquea.
-      }
+      if (!conCorreccion || !worker || !q || !ctx) return
+      // La corrección corre en el worker (fase 5) -- se le manda la imagen a
+      // resolución completa + las esquinas, y se espera SU respuesta para
+      // este `id` en particular (nunca bloquea el resto de la cámara).
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+      new Promise<ImageData>((resolve, reject) => {
+        correccionesPendientesRef.current.set(id, { resolve, reject })
+        worker.postMessage({ tipo: 'corregir', id, imageData, esquinas: q.puntos }, [imageData.data.buffer])
+      })
+        .then((corregidaData) => {
+          const corrCanvas = document.createElement('canvas')
+          corrCanvas.width = corregidaData.width
+          corrCanvas.height = corregidaData.height
+          corrCanvas.getContext('2d')?.putImageData(corregidaData, 0, 0)
+          corrCanvas.toBlob((corregidoBlob) => {
+            if (!corregidoBlob) return
+            const corregida = new File([corregidoBlob], `foto-${Date.now()}-corregida.jpg`, { type: 'image/jpeg' })
+            onCorregida(id, corregida)
+          }, 'image/jpeg', 0.9)
+        })
+        .catch(() => {
+          // La corrección falló -- la foto plana ya se entregó arriba, nunca bloquea.
+        })
     }, 'image/jpeg', 0.9)
     navigator.vibrate?.(30)
     setDestello(true)

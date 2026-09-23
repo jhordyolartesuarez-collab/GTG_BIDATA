@@ -20,6 +20,8 @@ documentada, sin `unsafe-eval` en ningún caso.
 """
 from __future__ import annotations
 
+import re
+
 from fastapi import FastAPI, Request
 
 _DOCS_PATHS = ("/docs", "/redoc")
@@ -41,6 +43,20 @@ _CSP = (
     "form-action 'self'"
 )
 
+# Fase 5 (2026-09-22): 'wasm-unsafe-eval' NO alcanza para OpenCV.js -- el
+# runtime de embind hace `eval()` real (no solo compilar el .wasm), y con la
+# CSP de arriba el navegador lo bloqueaba de verdad ("EvalError: ...
+# 'unsafe-eval' is not an allowed source of script", confirmado cargando el
+# escáner en un navegador real). Agregar 'unsafe-eval' a `_CSP` expondría TODO
+# el frontend a `eval()`/`new Function()` arbitrario -- en cambio, todo lo que
+# toca OpenCV.js corre en un Web Worker propio (scannerWorker.ts), servido
+# como un chunk con nombre determinista (`assets/scanner-worker-[hash].js`,
+# ver vite.config.ts). Esta CSP alternativa se aplica SOLO a la respuesta de
+# ESE archivo -- ninguna otra ruta (ni siquiera el resto de /assets/*, ni el
+# chunk de opencv-scanner-*.js en sí) la recibe.
+_WORKER_ASSET_PATTERN = re.compile(r"^/assets/scanner-worker-[^/]+\.js$")
+_CSP_WORKER_ESCANER = "default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'"
+
 
 def install_security_headers(app: FastAPI) -> None:
     @app.middleware("http")
@@ -56,7 +72,9 @@ def install_security_headers(app: FastAPI) -> None:
         response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
         response.headers["X-Frame-Options"] = "DENY"
         if not request.url.path.startswith(_DOCS_PATHS):
-            response.headers["Content-Security-Policy"] = _CSP
+            response.headers["Content-Security-Policy"] = (
+                _CSP_WORKER_ESCANER if _WORKER_ASSET_PATTERN.match(request.url.path) else _CSP
+            )
         if request.url.path.startswith("/api/") and "cache-control" not in response.headers:
             # No pisa el Cache-Control que un endpoint ya haya fijado a
             # propósito (p. ej. GET /api/products/{sku}/image, que sí quiere

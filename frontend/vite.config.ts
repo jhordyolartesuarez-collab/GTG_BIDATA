@@ -49,6 +49,17 @@ function nombreDeChunk(chunkInfo: { moduleIds: string[]; name: string }): string
   return 'assets/[name]-[hash].js'
 }
 
+// Fase 5 (2026-09-22): el Web Worker del escáner (frontend/src/components/
+// camera/scannerWorker.ts) necesita un nombre determinista IGUAL que el
+// chunk de OpenCV.js, por el mismo motivo -- pero además security_headers.py
+// del backend matchea `/assets/scanner-worker-[hash].js` por patrón exacto
+// para darle a ESA respuesta (y solo a ella) la CSP con `'unsafe-eval'` que
+// el runtime de embind necesita (ver el docstring de scannerWorker.ts).
+// `worker.rollupOptions.output` es un build de Rollup SEPARADO del
+// principal -- `nombreDeChunk` de arriba se reusa tal cual para el chunk de
+// opencv-js que ese grafo también genera (el worker lo importa en diferido
+// igual que antes lo hacía el hilo principal).
+
 export default defineConfig({
   plugins: [
     react(),
@@ -62,10 +73,11 @@ export default defineConfig({
       devOptions: { enabled: false },
       includeAssets: ['favicon.svg'],
       injectManifest: {
-        // Nunca precachear el chunk de OpenCV.js (~13MB): el escáner es
-        // opt-in (se abre solo al fotografiar Manual/Especificaciones), no
-        // algo que deba bajar toda persona que instala la PWA.
-        globIgnores: ['**/opencv-scanner-*.js'],
+        // Nunca precachear el chunk de OpenCV.js (~13MB) ni el worker que lo
+        // carga (fase 5): el escáner es opt-in (se abre solo al fotografiar
+        // Manual/Especificaciones), no algo que deba bajar toda persona que
+        // instala la PWA.
+        globIgnores: ['**/opencv-scanner-*.js', '**/scanner-worker-*.js'],
       },
       manifest: {
         name: 'GTG.BIDATA',
@@ -90,6 +102,15 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
+        chunkFileNames: nombreDeChunk,
+      },
+    },
+  },
+  worker: {
+    format: 'es',
+    rollupOptions: {
+      output: {
+        entryFileNames: 'assets/scanner-worker-[hash].js',
         chunkFileNames: nombreDeChunk,
       },
     },
