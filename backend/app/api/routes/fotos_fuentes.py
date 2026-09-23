@@ -32,6 +32,14 @@ def modelos_packing(prefijo: str, numero: int, _=Depends(require_admin), setting
     return success_response({"modelos": fotos.listar_modelos_packing(settings, prefijo, numero)})
 
 
+@router.post("/independiente/resolver", dependencies=[_rate])
+async def resolver_codigos_independiente(request: Request, _=Depends(require_admin),
+                                          settings: Settings = Depends(get_settings)):
+    body = await request.json()
+    codigos = [str(c) for c in (body.get("codigos") or [])]
+    return success_response({"resultados": fotos.resolver_codigos_independiente(settings, codigos)})
+
+
 @router.get("/candado/{modelo}", dependencies=[_rate])
 def ver_candado(modelo: str, device_id: str = Depends(get_current_device_id),
                  settings: Settings = Depends(get_settings)):

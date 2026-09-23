@@ -9,6 +9,9 @@ import { CATEGORIAS_ESPEC } from '../../api/fotosFuentes'
 import type { CapturaParams, CategoriaEspec, ClasificacionEspec, EstadoCaptura, Modo, TipoFuente } from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { CameraCapture } from '../../components/camera/CameraCapture'
+import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
+import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
+import { ApiClientError } from '../../api/client'
 
 const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
   { tipo: 'MAN', titulo: 'Manual', ayuda: 'Una foto por página, en orden. También se puede importar un PDF ya armado.' },
@@ -40,33 +43,22 @@ function SelectorPacking({ onAbrir }: { onAbrir: (modelo: string, prefijo: strin
   const modelos = useMutation({
     mutationFn: () => api.listarModelosPacking(prefijo.trim(), Number(numero)),
   })
+  const sinNew = modelos.error instanceof ApiClientError && modelos.error.codigo === CODIGO_PACKING_SIN_NEW
   return (
     <section className="card-surface flex flex-col gap-3">
-      <div className="flex flex-wrap items-end gap-4">
-        <label className="text-sm">
-          Prefijo (ej. 2026)
-          <input
-            className="mt-1 block w-28 rounded-md border border-[var(--color-border)] bg-transparent p-1.5"
-            value={prefijo} onChange={(e) => setPrefijo(e.target.value)}
-          />
-        </label>
-        <label className="text-sm">
-          Número (ej. 1)
-          <input
-            type="number"
-            className="mt-1 block w-20 rounded-md border border-[var(--color-border)] bg-transparent p-1.5"
-            value={numero} onChange={(e) => setNumero(e.target.value)}
-          />
-        </label>
-        <button
-          type="button" className="btn-secondary"
-          disabled={!prefijo.trim() || !numero.trim() || modelos.isPending}
-          onClick={() => modelos.mutate()}
-        >
-          {modelos.isPending ? 'Buscando…' : 'Buscar modelos NEW'}
-        </button>
-      </div>
-      {modelos.error && <ErrorBanner error={modelos.error} />}
+      <PackingPrefijoNumero
+        prefijo={prefijo} numero={numero}
+        onPrefijoChange={setPrefijo} onNumeroChange={setNumero}
+        disabled={modelos.isPending}
+      />
+      <button
+        type="button" className="btn-secondary self-start"
+        disabled={!prefijo.trim() || !numero.trim() || modelos.isPending}
+        onClick={() => modelos.mutate()}
+      >
+        {modelos.isPending ? 'Buscando…' : 'Buscar modelos NEW'}
+      </button>
+      {sinNew ? <PackingSinNewBanner /> : modelos.error && <ErrorBanner error={modelos.error} />}
       {modelos.data && (
         modelos.data.modelos.length === 0 ? (
           <p className="text-sm text-[var(--color-text-muted)]">Sin modelos NEW en este packing.</p>
@@ -88,64 +80,131 @@ function SelectorPacking({ onAbrir }: { onAbrir: (modelo: string, prefijo: strin
 }
 
 function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void }) {
+  // `codigo` es lo que dispara la consulta: puede ser un Modelo o un SKU tal
+  // cual lo tipeó el usuario (o un modelo YA resuelto, si vino del modo
+  // masivo) -- `verCandado` resuelve contra ZK del lado del servidor antes
+  // de mirar cualquier candado (fase 2.1: antes tomaba el código crudo tal
+  // cual, así que un SKU creaba una carpeta con el SKU en vez del modelo).
+  const [masivo, setMasivo] = useState(false)
   const [texto, setTexto] = useState('')
-  const [modelo, setModelo] = useState('')
+  const [codigo, setCodigo] = useState('')
+  const [codigosTexto, setCodigosTexto] = useState('')
+
   const candado = useQuery({
-    queryKey: ['fotos-fuentes-candado', modelo],
-    queryFn: () => api.verCandado(modelo),
-    enabled: modelo !== '',
+    queryKey: ['fotos-fuentes-candado', codigo],
+    queryFn: () => api.verCandado(codigo),
+    enabled: codigo !== '',
   })
   const tomar = useMutation({
-    mutationFn: () => api.tomarCandado(modelo),
-    onSuccess: () => onAbrir(modelo),
+    mutationFn: () => api.tomarCandado(codigo),
+    onSuccess: (res) => onAbrir(res.modelo),
   })
   const liberarForzado = useMutation({
-    mutationFn: () => api.liberarCandado(modelo, true),
+    mutationFn: () => api.liberarCandado(candado.data?.modelo ?? codigo, true),
     onSuccess: () => candado.refetch(),
+  })
+  const resolverMasivo = useMutation({
+    mutationFn: () => api.resolverCodigosIndependiente(
+      codigosTexto.split(/\r?\n/).map((c) => c.trim()).filter(Boolean),
+    ),
   })
 
   return (
     <section className="card-surface flex flex-col gap-3">
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => { e.preventDefault(); setModelo(texto.trim().toUpperCase()) }}
-      >
-        <input
-          value={texto} onChange={(e) => setTexto(e.target.value)}
-          placeholder="Modelo o SKU" autoCapitalize="characters"
-          className="min-h-11 flex-1 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base"
-        />
-        <button type="submit" className="btn-secondary">Identificar</button>
-      </form>
-      {modelo !== '' && candado.isLoading && <LoadingBlock label="Consultando el candado…" />}
-      {modelo !== '' && candado.data && (
-        candado.data.tomado && !candado.data.mio ? (
-          <div className="card-surface card-surface--warning">
-            <p className="text-sm">
-              {modelo} está tomado por otro dispositivo desde {candado.data.tomado_at}.
-            </p>
-            <button
-              type="button" className="btn-secondary mt-2" disabled={liberarForzado.isPending}
-              onClick={() => {
-                if (window.confirm(`¿Liberar el candado de ${modelo}, tomado por otro dispositivo?`)) liberarForzado.mutate()
-              }}
-            >
-              {liberarForzado.isPending ? 'Liberando…' : 'Liberar como administrador'}
-            </button>
-          </div>
-        ) : candado.data.mio ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm">Ya tenés el candado de {modelo}.</p>
-            <button type="button" className="btn-secondary" onClick={() => onAbrir(modelo)}>Continuar</button>
-          </div>
-        ) : (
+      <div className="flex gap-2">
+        <button
+          type="button" className={`btn-secondary ${!masivo ? 'bg-[var(--color-info-bg)]' : ''}`}
+          onClick={() => setMasivo(false)}
+        >
+          Uno por uno
+        </button>
+        <button
+          type="button" className={`btn-secondary ${masivo ? 'bg-[var(--color-info-bg)]' : ''}`}
+          onClick={() => setMasivo(true)}
+        >
+          Pegar varios
+        </button>
+      </div>
+
+      {!masivo ? (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => { e.preventDefault(); setCodigo(texto.trim().toUpperCase()) }}
+        >
+          <input
+            value={texto} onChange={(e) => setTexto(e.target.value)}
+            placeholder="Modelo o SKU" autoCapitalize="characters"
+            className="min-h-11 flex-1 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base"
+          />
+          <button type="submit" className="btn-secondary">Identificar</button>
+        </form>
+      ) : (
+        <>
+          <textarea
+            className="h-32 w-full rounded-md border border-[var(--color-border)] bg-transparent p-2 font-mono text-sm"
+            value={codigosTexto} onChange={(e) => setCodigosTexto(e.target.value)}
+            placeholder="Un modelo o SKU por línea"
+          />
           <button
-            type="button" className="btn-secondary" disabled={tomar.isPending}
-            onClick={() => tomar.mutate()}
+            type="button" className="btn-secondary self-start" disabled={resolverMasivo.isPending}
+            onClick={() => resolverMasivo.mutate()}
           >
-            {tomar.isPending ? 'Tomando…' : `Tomar candado de ${modelo}`}
+            {resolverMasivo.isPending ? 'Resolviendo…' : 'Resolver'}
           </button>
-        )
+          {resolverMasivo.error && <ErrorBanner error={resolverMasivo.error} />}
+          {resolverMasivo.data && (
+            <ul className="flex flex-col gap-1">
+              {resolverMasivo.data.resultados.map((r) => (
+                <li key={r.codigo} className="text-sm">
+                  {r.modelo ? (
+                    <button type="button" className="btn-secondary" onClick={() => setCodigo(r.modelo!)}>
+                      {r.codigo} → {r.modelo}
+                    </button>
+                  ) : (
+                    <span className="text-[var(--color-danger)]">{r.codigo}: {r.error}</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      {codigo !== '' && candado.isLoading && <LoadingBlock label="Consultando el candado…" />}
+      {codigo !== '' && candado.error && <ErrorBanner error={candado.error} />}
+      {codigo !== '' && candado.data && (
+        <div className="flex flex-col gap-1">
+          {candado.data.modelo !== codigo && (
+            <p className="text-xs text-[var(--color-text-muted)]">Resuelto a {candado.data.modelo}.</p>
+          )}
+          {candado.data.tomado && !candado.data.mio ? (
+            <div className="card-surface card-surface--warning">
+              <p className="text-sm">
+                {candado.data.modelo} está tomado por otro dispositivo desde {candado.data.tomado_at}.
+              </p>
+              <button
+                type="button" className="btn-secondary mt-2" disabled={liberarForzado.isPending}
+                onClick={() => {
+                  if (window.confirm(`¿Liberar el candado de ${candado.data!.modelo}, tomado por otro dispositivo?`)) liberarForzado.mutate()
+                }}
+              >
+                {liberarForzado.isPending ? 'Liberando…' : 'Liberar como administrador'}
+              </button>
+            </div>
+          ) : candado.data.mio ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm">Ya tenés el candado de {candado.data.modelo}.</p>
+              <button type="button" className="btn-secondary" onClick={() => onAbrir(candado.data!.modelo)}>Continuar</button>
+            </div>
+          ) : (
+            <button
+              type="button" className="btn-secondary self-start" disabled={tomar.isPending}
+              onClick={() => tomar.mutate()}
+            >
+              {tomar.isPending ? 'Tomando…' : `Tomar candado de ${candado.data.modelo}`}
+            </button>
+          )}
+        </div>
       )}
       {tomar.error && <ErrorBanner error={tomar.error} />}
     </section>
@@ -334,7 +393,26 @@ function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaParams; mod
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) importar.mutate(f) }}
         />
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary" onClick={() => setCamaraAbierta(true)}>📷 Tomar fotos</button>
+          <button
+            type="button" className="btn-secondary"
+            onClick={() => {
+              // Chequeo SÍNCRONO, dentro del mismo gesto de este click: si
+              // `getUserMedia` ni siquiera existe, el `.click()` nativo tiene
+              // que salir de ACÁ (no de un catch async más adelante) para
+              // que el navegador lo trate como originado por el usuario y
+              // realmente abra el selector -- confirmado que el fallback
+              // async solo (el de CameraCapture->onNoSoportado) no subía
+              // nada en la prueba real del 2026-09-22.
+              if (!navigator.mediaDevices?.getUserMedia) {
+                setCamaraNoSoportada(true)
+                camaraNativaRef.current?.click()
+                return
+              }
+              setCamaraAbierta(true)
+            }}
+          >
+            📷 Tomar fotos
+          </button>
           <button type="button" className="btn-secondary" onClick={() => galeriaRef.current?.click()}>🖼️ Elegir de galería</button>
           <button type="button" className="btn-secondary" disabled={importar.isPending} onClick={() => pdfRef.current?.click()}>
             {importar.isPending ? 'Importando…' : 'Importar PDF de manual'}

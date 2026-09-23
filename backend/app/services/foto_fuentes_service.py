@@ -102,16 +102,47 @@ def listar_modelos_packing(settings: Settings, prefijo: str, numero: int) -> lis
     return pipeline.resolver_modelos_packing(pipeline_dir, prefijo, numero)
 
 
+def resolver_codigos_independiente(settings: Settings, codigos: list[str]) -> list[dict]:
+    """Modelo o SKU -> modelo real de ZK_ORDENAMIENTO.xlsx (TOTAL_ZK), UNA
+    sola carga de caché para toda la lista. Mismo criterio estricto que
+    `togroup_pipeline_service.crear_lote` en modo "modelos"
+    (`resolver_codigo`): nunca una coincidencia aproximada, un código
+    ambiguo o inexistente queda con `modelo=None` y el motivo en `error` --
+    nunca se inventa ni se elige entre duplicados. Import local: ver
+    `listar_modelos_packing`, mismo motivo (ciclo de imports)."""
+    from app.services import togroup_pipeline_service as pipeline
+    from app.services import zk_consulta_service
+
+    cache = zk_consulta_service.get_consulta_cache(settings)
+    resultados = []
+    for codigo in codigos:
+        modelo, _estado, observacion = pipeline.resolver_codigo(cache, codigo)
+        resultados.append({"codigo": codigo, "modelo": modelo, "error": observacion})
+    return resultados
+
+
+def resolver_modelo(settings: Settings, codigo: str) -> str:
+    """Un solo código -- ver `resolver_codigos_independiente`. Usada por el
+    candado independiente: modo independiente NUNCA crea una captura con el
+    código crudo que tipeó el usuario (podría ser un SKU), siempre con el
+    modelo real."""
+    resultado = resolver_codigos_independiente(settings, [codigo])[0]
+    if resultado["modelo"] is None:
+        raise FotoFuenteError(resultado["error"] or f"'{codigo}' no se encontró.")
+    return resultado["modelo"]
+
+
 # --- Candado de modo independiente ------------------------------------------
 
-def estado_candado(settings: Settings, modelo: str, device_id: str) -> dict:
+def estado_candado(settings: Settings, codigo: str, device_id: str) -> dict:
+    modelo = resolver_modelo(settings, codigo)
     modelo = _validar_modelo(modelo)
     with history_db.session(settings.META_DB_PATH) as conn:
         candado = history_db.get_bigdata_captura_lock(conn, modelo)
     if candado is None:
-        return {"tomado": False}
+        return {"modelo": modelo, "tomado": False}
     return {
-        "tomado": True, "mio": candado["device_id"] == device_id,
+        "modelo": modelo, "tomado": True, "mio": candado["device_id"] == device_id,
         "device_id": candado["device_id"], "tomado_at": candado["tomado_at"],
     }
 
@@ -136,7 +167,12 @@ def tomar_candado(settings: Settings, modelo: str, device_id: str) -> dict:
     El SELECT de abajo es solo para elegir `captura_ts` -- NO decide si el
     candado es tuyo (dos dispositivos pueden pasarlo a la vez: un SELECT no
     bloquea). Quien decide es `tomar_bigdata_captura_lock` (INSERT con
-    `ON CONFLICT DO NOTHING`) + releer la fila después."""
+    `ON CONFLICT DO NOTHING`) + releer la fila después.
+
+    Resuelve el código PRIMERO (`resolver_modelo`) -- defensa en profundidad,
+    nunca crea una captura con el código crudo aunque algo llame esta
+    función sin pasar por `estado_candado` antes."""
+    modelo = resolver_modelo(settings, modelo)
     modelo = _validar_modelo(modelo)
     with history_db.session(settings.META_DB_PATH) as conn:
         existente = history_db.get_bigdata_captura_lock(conn, modelo)
@@ -152,10 +188,15 @@ def tomar_candado(settings: Settings, modelo: str, device_id: str) -> dict:
             raise FotoFuenteCandadoError(
                 f"Este modelo ya está tomado por otro dispositivo desde {fila['tomado_at']}."
             )
-    return {"tomado": True, "mio": True, "device_id": fila["device_id"], "tomado_at": fila["tomado_at"]}
+    return {"tomado": True, "mio": True, "modelo": modelo, "device_id": fila["device_id"], "tomado_at": fila["tomado_at"]}
 
 
 def liberar_candado(settings: Settings, modelo: str, device_id: str, *, forzar: bool = False) -> None:
+    """`modelo` es la clave EXACTA del candado -- a propósito, nunca se
+    resuelve acá (a diferencia de `estado_candado`/`tomar_candado`): liberar
+    nunca crea nada, así que no necesita esa defensa, y resolver rompería
+    liberar un candado viejo cuyo código ya no resuelve igual (o cuyo dueño
+    lo tomó con el modelo real directamente, no con un SKU)."""
     modelo = _validar_modelo(modelo)
     with history_db.session(settings.META_DB_PATH) as conn:
         existente = history_db.get_bigdata_captura_lock(conn, modelo)

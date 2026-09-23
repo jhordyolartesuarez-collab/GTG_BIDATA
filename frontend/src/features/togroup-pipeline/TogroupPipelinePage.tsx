@@ -14,6 +14,7 @@ import {
   CODIGO_PACKING_SIN_NEW, PackingSinNewBanner, type ModoPanel,
 } from './togroupPipelineShared'
 import { RutaConfigCard } from './RutaConfigCard'
+import { PackingPrefijoNumero } from './PackingPrefijoNumero'
 import { PlantillaPersonalizadaCard } from './PlantillaPersonalizadaCard'
 import { FuentesPromptModal } from './FuentesPromptModal'
 import { CopilotCard } from './CopilotCard'
@@ -335,39 +336,10 @@ export function TogroupPipelinePage() {
             />
           </>
         ) : (
-          <div className="flex flex-wrap gap-4">
-            <label className="text-sm">
-              Prefijo (ej. P2026)
-              <input
-                type="text"
-                className="mt-1 block w-32 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5"
-                value={packingPrefijo}
-                onChange={(e) => setPackingPrefijo(e.target.value)}
-                disabled={crear.isPending || loteActivo}
-              />
-            </label>
-            <label className="text-sm">
-              Número (ej. 55)
-              <input
-                type="number"
-                className="mt-1 block w-24 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5"
-                value={packingNumero}
-                onChange={(e) => setPackingNumero(e.target.value)}
-                disabled={crear.isPending || loteActivo}
-              />
-            </label>
-          </div>
-        )}
-        {modo === 'packing' && (
-          <RutaConfigCard
-            titulo="Archivo de packings"
-            loadingLabel="Consultando la ruta configurada…"
-            tipo="archivo"
-            inputId="togroup-packing-ruta"
-            inputLabel="Ruta nueva (archivo .xlsx, local o UNC)"
-            queryKey={['togroup-packing-source']}
-            queryFn={api.packingSource}
-            mutationFn={api.guardarPackingSource}
+          <PackingPrefijoNumero
+            prefijo={packingPrefijo} numero={packingNumero}
+            onPrefijoChange={setPackingPrefijo} onNumeroChange={setPackingNumero}
+            disabled={crear.isPending || loteActivo}
           />
         )}
 

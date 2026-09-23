@@ -6,6 +6,8 @@ from PIL import Image
 from pypdf import PdfReader
 
 from app.services import foto_fuentes_service as ff
+from app.services import zk_consulta_service
+from tests.test_zk_consulta_service import build_zk
 
 
 def _jpg(color="red"):
@@ -24,6 +26,25 @@ def cfg(tmp_path, settings):
         "META_DB_PATH": tmp_path / "meta.sqlite3",
         "BIGDATA_DIR": tmp_path / "BIGDATA",
     })
+
+
+def _con_zk(base_settings, tmp_path, modelos: list[tuple[str, str]]):
+    """`cfg` + ZK_ORDENAMIENTO.xlsx SINTÉTICO con `modelos` = [(CODIGO, SKU), ...]
+    -- necesario desde que el candado independiente resuelve contra ZK real
+    (fase 2.1). `invalidate_cache()`: la caché de `zk_consulta_service` es
+    por ruta resuelta, y cada prueba usa una ruta nueva bajo `tmp_path`, pero
+    se invalida igual (mismo patrón que test_togroup_pipeline_service.py)."""
+    zk_path = tmp_path / "zk_sintetico.xlsx"
+    build_zk(
+        zk_path,
+        total_zk_rows=[
+            [codigo, sku, f"Producto {codigo}", "MARCA", "FAM", "SUB", "MAQUINARIA", "01", "VIGENTE"]
+            for codigo, sku in modelos
+        ],
+        sistemas_rows=[],
+    )
+    zk_consulta_service.invalidate_cache()
+    return base_settings.model_copy(update={"ZK_PATH": zk_path})
 
 
 def test_man_espec_alli_generan_pdf_unido_en_modo_packing(cfg):
@@ -184,8 +205,8 @@ def test_ultima_captura_se_decide_por_creada_at_nunca_por_mtime(cfg):
     assert fuentes["captura"]["packing_id"] == "P2026-4"
 
 
-def test_candado_independiente_dueno_conflicto_y_liberacion(cfg):
-    s = cfg
+def test_candado_independiente_dueno_conflicto_y_liberacion(cfg, tmp_path):
+    s = _con_zk(cfg, tmp_path, [("AB-6", "SKU-AB-6")])
     ff.tomar_candado(s, "AB-6", "device-A")
     assert ff.estado_candado(s, "AB-6", "device-A")["mio"] is True
     assert ff.estado_candado(s, "AB-6", "device-B")["mio"] is False
@@ -216,7 +237,7 @@ def test_candado_independiente_dueno_conflicto_y_liberacion(cfg):
     assert len({c["root"] for c in capturas}) == 2
 
 
-def test_tomar_bigdata_captura_lock_nunca_pisa_al_dueno(cfg):
+def test_tomar_bigdata_captura_lock_nunca_pisa_al_dueno(cfg, tmp_path):
     """`tomar_bigdata_captura_lock` es INSERT + ON CONFLICT DO NOTHING, no
     DO UPDATE: simula la carrera real -- dos dispositivos pasan el SELECT de
     `tomar_candado` casi a la vez (el SELECT no bloquea), pero solo uno debe
@@ -224,7 +245,7 @@ def test_tomar_bigdata_captura_lock_nunca_pisa_al_dueno(cfg):
     la orquestadora, en vez de pasar por `ff.tomar_candado` dos veces."""
     from app.services import history_db
 
-    s = cfg
+    s = _con_zk(cfg, tmp_path, [("AB-8", "SKU-AB-8")])
     ff.tomar_candado(s, "AB-8", "device-A")
     with history_db.session(s.META_DB_PATH) as conn:
         fila = history_db.tomar_bigdata_captura_lock(
@@ -234,3 +255,67 @@ def test_tomar_bigdata_captura_lock_nunca_pisa_al_dueno(cfg):
     assert fila["device_id"] == "device-A"
     assert ff.estado_candado(s, "AB-8", "device-B")["mio"] is False
     assert ff.estado_candado(s, "AB-8", "device-A")["mio"] is True
+
+
+def test_independiente_con_sku_resuelve_a_modelo_real(cfg, tmp_path):
+    """Bug real 2026-09-22: el usuario escribió el SKU '23419' y el modo
+    independiente lo tomó como modelo literal, creando
+    BIGDATA/INDEPENDIENTE/23419. Con ZK de por medio, tiene que resolver al
+    modelo real antes de tomar el candado o crear cualquier carpeta."""
+    s = _con_zk(cfg, tmp_path, [("XL-20011022", "23419")])
+
+    estado = ff.estado_candado(s, "23419", "device-A")
+    assert estado == {"modelo": "XL-20011022", "tomado": False}
+
+    tomado = ff.tomar_candado(s, "23419", "device-A")
+    assert tomado["modelo"] == "XL-20011022"
+    ff.agregar(s, "INDEPENDIENTE", "XL-20011022", "ALLI", _jpg(), device_id="device-A")
+
+    assert not (s.BIGDATA_DIR / "INDEPENDIENTE" / "23419").exists()
+    assert (s.BIGDATA_DIR / "INDEPENDIENTE" / "XL-20011022").is_dir()
+
+
+def test_independiente_codigo_inexistente_o_ambiguo_no_crea_nada(cfg, tmp_path):
+    s = _con_zk(cfg, tmp_path, [("DUP", "1"), ("DUP", "2")])  # mismo CODIGO dos veces -> ambiguo
+
+    with pytest.raises(ff.FotoFuenteError):
+        ff.estado_candado(s, "NOEXISTE", "device-A")
+    with pytest.raises(ff.FotoFuenteError):
+        ff.tomar_candado(s, "NOEXISTE", "device-A")
+    with pytest.raises(ff.FotoFuenteError):
+        ff.tomar_candado(s, "DUP", "device-A")  # ambiguo, tampoco crea nada
+
+    assert not s.BIGDATA_DIR.exists()
+    from app.services import history_db
+    with history_db.session(s.META_DB_PATH) as conn:
+        assert history_db.get_bigdata_captura_lock(conn, "NOEXISTE") is None
+        assert history_db.get_bigdata_captura_lock(conn, "DUP") is None
+
+
+def test_liberar_candado_usa_la_clave_exacta_sin_resolver(cfg, tmp_path):
+    """Ajuste explícito de la orquestadora: `liberar_candado` NUNCA resuelve
+    -- si resolviera, un candado tomado con un SKU que hoy ya no resuelve
+    igual (o que se liberó con el modelo real directamente) quedaría
+    imposible de soltar desde la app."""
+    s = _con_zk(cfg, tmp_path, [("XL-1", "SKU-1")])
+    ff.tomar_candado(s, "SKU-1", "device-A")  # toma, resuelve y guarda bajo "XL-1"
+
+    # Liberar con el SKU (sin resolver) no encuentra el candado real bajo
+    # "XL-1" -- no libera nada, pero tampoco rompe.
+    ff.liberar_candado(s, "SKU-1", "device-A")
+    assert ff.estado_candado(s, "SKU-1", "device-A")["tomado"] is True
+
+    # Liberar con la clave EXACTA (el modelo ya resuelto) sí funciona.
+    ff.liberar_candado(s, "XL-1", "device-A")
+    assert ff.estado_candado(s, "SKU-1", "device-A")["tomado"] is False
+
+
+def test_resolver_codigos_independiente_masivo(cfg, tmp_path):
+    s = _con_zk(cfg, tmp_path, [("XL-1", "SKU-1"), ("XL-2", "SKU-2")])
+
+    resultados = ff.resolver_codigos_independiente(s, ["SKU-1", "XL-2", "NOEXISTE"])
+
+    assert resultados[0] == {"codigo": "SKU-1", "modelo": "XL-1", "error": None}
+    assert resultados[1] == {"codigo": "XL-2", "modelo": "XL-2", "error": None}
+    assert resultados[2]["modelo"] is None
+    assert resultados[2]["error"]

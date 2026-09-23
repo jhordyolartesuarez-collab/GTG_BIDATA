@@ -43,7 +43,12 @@ def install_security_headers(app: FastAPI) -> None:
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        # camera=(self): la cámara integrada de captura de fuentes (fase 2,
+        # docs/CAPTURA_FUENTES_EQUIPO.md) usa getUserMedia -- camera=() la
+        # bloqueaba por completo (incidente real, 2026-09-22: el usuario
+        # probó en su celular y la cámara nunca abrió). Micrófono/
+        # geolocalización siguen bloqueados: nada en la app los usa.
+        response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
         response.headers["X-Frame-Options"] = "DENY"
         if not request.url.path.startswith(_DOCS_PATHS):
             response.headers["Content-Security-Policy"] = _CSP

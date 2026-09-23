@@ -413,6 +413,11 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # barata (suben/borran fotos y PDF, toman/liberan el candado).
         "/api/fotos-fuentes/candado/{modelo}/tomar",
         "/api/fotos-fuentes/candado/{modelo}/liberar",
+        # Fase 2.1 (2026-09-22): resuelve Modelo/SKU -> modelo real contra ZK
+        # (mismo `resolver_codigo` que ya usa `crear_lote` modo "modelos") en
+        # lote, para el modo masivo de captura independiente. Nunca toca el
+        # candado ni crea nada -- solo lectura de ZK_ORDENAMIENTO.xlsx.
+        "/api/fotos-fuentes/independiente/resolver",
         "/api/fotos-fuentes/{modo}/{modelo}/{tipo}",
         "/api/fotos-fuentes/{modo}/{modelo}/{tipo}/eliminar/{indice}",
         # Fase 2 (escáner en vivo, 2026-09-22): versión con corrección de

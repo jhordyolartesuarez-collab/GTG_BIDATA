@@ -30,11 +30,22 @@ export interface EstadoTrasAgregar extends EstadoCaptura {
   indice_agregado: number
 }
 
+/** `modelo` es siempre el RESUELTO (fase 2.1) -- `verCandado`/`tomarCandado`
+ * aceptan un código crudo (modelo o SKU) y resuelven contra ZK antes de
+ * tocar cualquier candado; nunca hay que usar el texto que tipeó el usuario
+ * para nada más que esta primera llamada. */
 export interface CandadoEstado {
+  modelo: string
   tomado: boolean
   mio?: boolean
   device_id?: string
   tomado_at?: string
+}
+
+export interface ResolucionCodigo {
+  codigo: string
+  modelo: string | null
+  error: string | null
 }
 
 /** Coordenadas de la captura: packing exige prefijo+número, independiente no
@@ -61,6 +72,13 @@ export const tomarCandado = (modelo: string) =>
 export const liberarCandado = (modelo: string, forzar = false) =>
   apiRequest<{ liberado: boolean }>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}/liberar`, {
     method: 'POST', query: { forzar },
+  })
+
+/** Modo masivo (fase 2.1): resuelve varios Modelo/SKU contra ZK de una --
+ * nunca toca ningún candado, solo lectura. */
+export const resolverCodigosIndependiente = (codigos: string[]) =>
+  apiRequest<{ resultados: ResolucionCodigo[] }>('/api/fotos-fuentes/independiente/resolver', {
+    method: 'POST', body: { codigos },
   })
 
 export const verEstado = (p: CapturaParams, modelo: string) =>
