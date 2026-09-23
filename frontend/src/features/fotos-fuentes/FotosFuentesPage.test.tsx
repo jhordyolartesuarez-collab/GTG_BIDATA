@@ -16,9 +16,13 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { FotosFuentesPage } from './FotosFuentesPage'
 import * as api from '../../api/fotosFuentes'
+import * as togroupApi from '../../api/togroupPipeline'
 import type { CandadoEstado, EstadoCaptura, EstadoTrasAgregar } from '../../api/fotosFuentes'
 
 vi.mock('../../api/fotosFuentes')
+// `SelectorPacking` monta `PackingPrefijoNumero` -> `RutaConfigCard`, que
+// consulta la ruta del Excel de packings compartida con TOGroup.
+vi.mock('../../api/togroupPipeline')
 
 function estadoVacio(): EstadoCaptura {
   return {
@@ -90,5 +94,40 @@ describe('FotosFuentesPage -- bandeja hasta Subir/Terminar (modo independiente)'
 
     await user.click(screen.getByRole('button', { name: 'Terminar' }))
     await waitFor(() => expect(api.liberarCandado).toHaveBeenCalledWith('MOD-1'))
+  })
+})
+
+describe('FotosFuentesPage -- catálogo de packing (Fase 3 Tanda B)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(togroupApi.packingSource).mockResolvedValue({
+      ruta: null, existe: false, advertencia: null, actualizado_at: null, actualizado_por: null,
+    })
+  })
+
+  it('la grilla muestra las tarjetas y tocar una abre su captura', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [
+        { modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 5, tiene_foto: true },
+        { modelo: 'MOD-B', sku: null, descripcion: null, excel_row: null, tiene_foto: false },
+      ],
+    })
+    vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-A', tomado: false })
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+
+    renderPage()
+
+    await user.click(screen.getByRole('tab', { name: 'Por packing' }))
+    await user.type(screen.getByLabelText('Prefijo (ej. P2026)'), 'P2026')
+    await user.type(screen.getByLabelText('Número (ej. 55)'), '1')
+    await user.click(screen.getByRole('button', { name: 'Buscar modelos NEW' }))
+
+    await screen.findByText('MOD-A')
+    screen.getByText('MOD-B')
+
+    await user.click(screen.getByRole('button', { name: /MOD-A/ }))
+
+    await screen.findByText('Fotos de fuentes -- MOD-A')
   })
 })

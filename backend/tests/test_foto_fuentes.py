@@ -1,7 +1,9 @@
 import io
+import json
 import threading
 
 import pytest
+from openpyxl import Workbook
 from PIL import Image
 from pypdf import PdfReader
 
@@ -45,6 +47,35 @@ def _con_zk(base_settings, tmp_path, modelos: list[tuple[str, str]]):
     )
     zk_consulta_service.invalidate_cache()
     return base_settings.model_copy(update={"ZK_PATH": zk_path})
+
+
+def _con_packing_source(base_settings, tmp_path, prefijo: str, numero: int, modelos: list[str]):
+    """`cfg` + Excel de contenedores SINTÉTICO con `modelos` como filas NEW
+    del packing `prefijo-numero` -- mismo layout exacto que
+    test_togroup_pipeline_service.test_resolver_modelos_packing_replica_el_filtro_original
+    (fila libre x3, encabezado en la 4, `Nª PCK`/`Nª DESC PCK`/`NEW`)."""
+    pipeline_dir = tmp_path / "pipeline"
+    pipeline_dir.mkdir(exist_ok=True)
+    (pipeline_dir / "config.json").write_text(json.dumps({
+        "packings": {
+            "source_excel": str(tmp_path / "contenedores.xlsx"), "sheet": "GNRL",
+            "header_row": 4, "modelo_col": "CODIGO",
+        },
+    }), encoding="utf-8")
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "GNRL"
+    ws.append([]); ws.append([]); ws.append([])
+    ws.append(["Item", "CODIGO", "X", "Y", "Nª PCK", "Nª DESC PCK", "Descripcion", "NEW"])
+    for i, modelo in enumerate(modelos, start=1):
+        ws.append([i, modelo, None, None, numero, f"{prefijo}-{numero}-{i:03d}", f"desc {modelo}", "NEW"])
+    wb.save(tmp_path / "contenedores.xlsx")
+    return base_settings.model_copy(update={
+        "TOGROUP_PIPELINE_DIR": pipeline_dir,
+        # `_requerir_pipeline_configurado` exige los dos -- nunca se
+        # ejecuta de verdad en estas pruebas (nada invoca el venv).
+        "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
+    })
 
 
 def test_man_espec_alli_generan_pdf_unido_en_modo_packing(cfg):
@@ -371,3 +402,39 @@ def test_resolver_codigos_independiente_masivo(cfg, tmp_path):
     assert resultados[1] == {"codigo": "XL-2", "modelo": "XL-2", "error": None}
     assert resultados[2]["modelo"] is None
     assert resultados[2]["error"]
+
+
+def test_catalogo_packing_ordena_por_fila_de_zk_con_fallback_de_foto(cfg, tmp_path):
+    """Fase 3, Tanda B. El packing trae los modelos en el orden B, A, SINZK
+    -- el catálogo tiene que salir ordenado por FILA DE ZK (A antes que B,
+    ninguno de los dos es el orden del packing) y el que no tiene fila en ZK
+    va al final, marcado. Cubre también las dos fuentes de foto: MOD-A tiene
+    una captura BIGDATA propia (gana), MOD-C solo tiene la imagen de portal
+    (fallback), MOD-B no tiene ninguna ("sin foto")."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A"), ("MOD-B", "SKU-B"), ("MOD-C", "SKU-C")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-B", "MOD-A", "MOD-C", "MOD-SINZK"])
+
+    # MOD-A: foto propia en su última captura BIGDATA (gana sobre el portal).
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), prefijo="2026", numero=1)
+    # MOD-C: sin captura BIGDATA, pero SÍ imagen de portal (la misma que usa
+    # `construir_fuentes` para Copilot) -- fallback.
+    carpeta_portal = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-C_ALLI"
+    carpeta_portal.mkdir(parents=True)
+    (carpeta_portal / "MOD-C_A.jpg").write_bytes(_jpg("blue"))
+    # MOD-B: ninguna de las dos -- "sin foto".
+
+    tarjetas = ff.catalogo_packing(s, "P2026", 1)
+
+    assert [t["modelo"] for t in tarjetas] == ["MOD-A", "MOD-B", "MOD-C", "MOD-SINZK"]
+    assert tarjetas[0]["sku"] == "SKU-A" and tarjetas[0]["descripcion"] == "Producto MOD-A"
+    assert tarjetas[0]["tiene_foto"] is True
+    assert tarjetas[1]["tiene_foto"] is False  # MOD-B, sin ninguna fuente
+    assert tarjetas[2]["tiene_foto"] is True  # MOD-C, portal
+    assert tarjetas[3]["excel_row"] is None and tarjetas[3]["tiene_foto"] is False  # MOD-SINZK
+
+    verde = Image.open(io.BytesIO(ff.obtener_foto_catalogo(s, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
+    azul = Image.open(io.BytesIO(ff.obtener_foto_catalogo(s, "MOD-C"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
+    assert verde[1] > verde[0] and verde[1] > verde[2]  # verde domina
+    assert azul[2] > azul[0] and azul[2] > azul[1]  # azul domina
+    with pytest.raises(ff.FotoFuenteError):
+        ff.obtener_foto_catalogo(s, "MOD-B")

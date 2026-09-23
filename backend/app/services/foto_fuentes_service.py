@@ -579,6 +579,18 @@ def estado(
 
 
 _MINIATURA_LADO = 240
+#: Tarjeta de catálogo (Fase 3, Tanda B): más grande que la miniatura de la
+#: bandeja/lo-ya-subido, pero SIEMPRE una reducción -- nunca el original de
+#: 2000px ni el jpg de portal completo (ver `obtener_foto_catalogo`).
+_MINIATURA_CATALOGO_LADO = 400
+
+
+def _miniatura_desde(ruta: Path, lado: int) -> bytes:
+    img = Image.open(ruta).convert("RGB")
+    img.thumbnail((lado, lado))
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=80)
+    return out.getvalue()
 
 
 def obtener_miniatura(
@@ -593,11 +605,66 @@ def obtener_miniatura(
     fotos = _fotos(root, tipo)
     if not 0 <= indice < len(fotos):
         raise FotoFuenteError("Foto inexistente.")
-    img = Image.open(_ruta_mostrar(root, tipo, fotos[indice])).convert("RGB")
-    img.thumbnail((_MINIATURA_LADO, _MINIATURA_LADO))
-    out = io.BytesIO()
-    img.save(out, "JPEG", quality=80)
-    return out.getvalue()
+    return _miniatura_desde(_ruta_mostrar(root, tipo, fotos[indice]), _MINIATURA_LADO)
+
+
+def foto_catalogo(settings: Settings, modelo: str) -> Optional[Path]:
+    """La foto para una tarjeta de catálogo de packing: la PRIMERA foto de
+    Producto (ALLI, `originales/` -- nunca el PDF unido) de la última
+    captura del equipo, si existe; si no, la MISMA imagen de portal que ya
+    usa `construir_fuentes` para Copilot (`MODELO_A.*` vía
+    `_encontrar_imagen`). `None` si no hay ninguna -- nunca bloquea el
+    catálogo entero, el llamador muestra "sin foto" para esa tarjeta."""
+    modelo = _validar_modelo(modelo)
+    captura = ultima_captura(settings, modelo)
+    if captura is not None:
+        fotos_alli = _fotos(captura["root"], "ALLI")
+        if fotos_alli:
+            return _ruta_mostrar(captura["root"], "ALLI", fotos_alli[0])
+    try:
+        from app.services import togroup_pipeline_service as pipeline
+
+        pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
+        imagen_path, _obs = pipeline._encontrar_imagen(pipeline_dir / "BASURA_UI", modelo)
+        return imagen_path
+    except Exception:
+        return None
+
+
+def obtener_foto_catalogo(settings: Settings, modelo: str) -> bytes:
+    ruta = foto_catalogo(settings, modelo)
+    if ruta is None:
+        raise FotoFuenteError(f"Sin foto disponible para '{modelo}'.")
+    return _miniatura_desde(ruta, _MINIATURA_CATALOGO_LADO)
+
+
+def catalogo_packing(settings: Settings, prefijo: str, numero: int) -> list[dict]:
+    """Tarjetas para la vista de catálogo de un packing: modelo, SKU,
+    descripción y el número de fila en ZK_ORDENAMIENTO.xlsx (TOTAL_ZK) -- el
+    orden de la grilla es ESE, no el orden del packing (pedido explícito del
+    usuario). Un modelo sin fila en ZK queda al final, marcado
+    (`excel_row=None`). `tiene_foto` evita que el cliente pida una imagen
+    que no existe."""
+    from app.services import zk_consulta_service
+    from app.utils.normalization import normalize_modelo
+
+    modelos = listar_modelos_packing(settings, prefijo, numero)
+    cache = zk_consulta_service.get_consulta_cache(settings)
+    tarjetas = []
+    for modelo in modelos:
+        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
+        fila = filas[0] if filas else None
+        sku = fila.valores.get("SKU") if fila else None
+        descripcion = fila.valores.get("NOMBRE") if fila else None
+        tarjetas.append({
+            "modelo": modelo,
+            "sku": str(sku).strip() if sku is not None else None,
+            "descripcion": str(descripcion).strip() if descripcion is not None else None,
+            "excel_row": fila.excel_row if fila else None,
+            "tiene_foto": foto_catalogo(settings, modelo) is not None,
+        })
+    tarjetas.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
+    return tarjetas
 
 
 # --- Consumido por togroup_pipeline_service.construir_fuentes ---------------

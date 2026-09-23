@@ -18,6 +18,10 @@ router = APIRouter(prefix="/api/fotos-fuentes", tags=["fotos-fuentes"])
 
 _rate = Depends(rate_limit("fotos_fuentes", limit=240, window_seconds=60))
 _MAX_BYTES = 25 * 1024 * 1024
+# Bucket propio (Tanda B, catálogo de packing): un packing de 60 modelos
+# pide 60 fotos de golpe al abrir la grilla -- con el bucket compartido de
+# subidas eso se comería el cupo de otro dispositivo subiendo en paralelo.
+_rate_catalogo = Depends(rate_limit("fotos_fuentes_catalogo", limit=300, window_seconds=60))
 
 
 def _modo(valor: str) -> str:
@@ -30,6 +34,21 @@ def _modo(valor: str) -> str:
 @router.get("/packing/{prefijo}/{numero}", dependencies=[_rate])
 def modelos_packing(prefijo: str, numero: int, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
     return success_response({"modelos": fotos.listar_modelos_packing(settings, prefijo, numero)})
+
+
+@router.get("/packing/{prefijo}/{numero}/catalogo", dependencies=[_rate])
+def catalogo_packing(prefijo: str, numero: int, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    return success_response({"tarjetas": fotos.catalogo_packing(settings, prefijo, numero)})
+
+
+@router.get("/catalogo/{modelo}/foto", dependencies=[_rate_catalogo])
+def foto_catalogo(modelo: str, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    contenido = fotos.obtener_foto_catalogo(settings, modelo)
+    # `max-age=60` corto: no depende de índice (no se corre al borrar nada),
+    # pero SÍ puede cambiar (nueva captura del equipo, portal actualizado) --
+    # nunca `immutable` como /assets/*. `private`: es una foto detrás de
+    # sesión de admin, nunca en un cache compartido.
+    return Response(content=contenido, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=60"})
 
 
 @router.post("/independiente/resolver", dependencies=[_rate])

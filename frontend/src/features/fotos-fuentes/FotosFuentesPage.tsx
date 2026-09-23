@@ -46,36 +46,50 @@ const nuevoId = () => Math.random().toString(36).slice(2)
 function SelectorPacking({ onAbrir }: { onAbrir: (modelo: string, prefijo: string, numero: number) => void }) {
   const [prefijo, setPrefijo] = useState('')
   const [numero, setNumero] = useState('')
-  const modelos = useMutation({
-    mutationFn: () => api.listarModelosPacking(prefijo.trim(), Number(numero)),
+  // Fase 3, Tanda B: la grilla de tarjetas (catálogo, orden de ZK) reemplaza
+  // la lista de botones (orden del packing) -- misma acción "Buscar", un
+  // solo pedido más rico en vez de la lista simple de antes.
+  const catalogo = useMutation({
+    mutationFn: () => api.catalogoPacking(prefijo.trim(), Number(numero)),
   })
-  const sinNew = modelos.error instanceof ApiClientError && modelos.error.codigo === CODIGO_PACKING_SIN_NEW
+  const sinNew = catalogo.error instanceof ApiClientError && catalogo.error.codigo === CODIGO_PACKING_SIN_NEW
   return (
     <section className="card-surface flex flex-col gap-3">
       <PackingPrefijoNumero
         prefijo={prefijo} numero={numero}
         onPrefijoChange={setPrefijo} onNumeroChange={setNumero}
-        disabled={modelos.isPending}
+        disabled={catalogo.isPending}
       />
       <button
         type="button" className="btn-secondary self-start"
-        disabled={!prefijo.trim() || !numero.trim() || modelos.isPending}
-        onClick={() => modelos.mutate()}
+        disabled={!prefijo.trim() || !numero.trim() || catalogo.isPending}
+        onClick={() => catalogo.mutate()}
       >
-        {modelos.isPending ? 'Buscando…' : 'Buscar modelos NEW'}
+        {catalogo.isPending ? 'Buscando…' : 'Buscar modelos NEW'}
       </button>
-      {sinNew ? <PackingSinNewBanner /> : modelos.error && <ErrorBanner error={modelos.error} />}
-      {modelos.data && (
-        modelos.data.modelos.length === 0 ? (
+      {sinNew ? <PackingSinNewBanner /> : catalogo.error && <ErrorBanner error={catalogo.error} />}
+      {catalogo.data && (
+        catalogo.data.tarjetas.length === 0 ? (
           <p className="text-sm text-[var(--color-text-muted)]">Sin modelos NEW en este packing.</p>
         ) : (
-          <div className="flex flex-wrap gap-2">
-            {modelos.data.modelos.map((m) => (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {catalogo.data.tarjetas.map((t) => (
               <button
-                key={m} type="button" className="btn-secondary"
-                onClick={() => onAbrir(m, prefijo.trim(), Number(numero))}
+                key={t.modelo} type="button"
+                className="card-surface interactive-card flex flex-col gap-1 p-2 text-left"
+                onClick={() => onAbrir(t.modelo, prefijo.trim(), Number(numero))}
               >
-                {m}
+                {t.tiene_foto ? (
+                  <img src={api.fotoCatalogoUrl(t.modelo)} alt="" className="aspect-square w-full rounded object-cover" />
+                ) : (
+                  <div className="flex aspect-square w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
+                    sin foto
+                  </div>
+                )}
+                <p className="text-sm font-semibold">{t.modelo}</p>
+                {t.descripcion && <p className="line-clamp-2 text-xs text-[var(--color-text-muted)]">{t.descripcion}</p>}
+                {t.sku && <p className="text-xs text-[var(--color-text-muted)]">SKU {t.sku}</p>}
+                {t.excel_row === null && <p className="text-xs text-[var(--color-warning)]">Sin fila en ZK</p>}
               </button>
             ))}
           </div>

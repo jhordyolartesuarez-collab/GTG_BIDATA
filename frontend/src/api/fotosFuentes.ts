@@ -63,6 +63,24 @@ const base = ({ modo }: CapturaParams, modelo: string) =>
 export const listarModelosPacking = (prefijo: string, numero: number) =>
   apiRequest<{ modelos: string[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}`)
 
+/** Fase 3, Tanda B: una tarjeta por modelo NEW del packing, en el orden de
+ * ZK_ORDENAMIENTO.xlsx (no el del packing) -- `excel_row: null` = sin fila
+ * en ZK, va al final. `tiene_foto` evita pedir una imagen que no existe. */
+export interface TarjetaCatalogo {
+  modelo: string
+  sku: string | null
+  descripcion: string | null
+  excel_row: number | null
+  tiene_foto: boolean
+}
+
+export const catalogoPacking = (prefijo: string, numero: number) =>
+  apiRequest<{ tarjetas: TarjetaCatalogo[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo`)
+
+/** Para un <img src> directo, igual que `miniaturaUrl`. */
+export const fotoCatalogoUrl = (modelo: string) =>
+  new URL(`/api/fotos-fuentes/catalogo/${encodeURIComponent(modelo)}/foto`, BASE_URL).toString()
+
 export const verCandado = (modelo: string) =>
   apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}`)
 
