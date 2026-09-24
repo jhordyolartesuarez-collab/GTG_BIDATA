@@ -137,6 +137,27 @@ export function FiltroSoloNuevosTabs({ todos, onChange }: { todos: boolean; onCh
   )
 }
 
+// Tanda B (2026-09-24): buscar en el catálogo ya cargado por SKU, modelo o
+// descripción -- sin mayúsculas ni tildes. `normalize('NFD')` + quitar los
+// diacríticos (stdlib, sin dependencia nueva) es la forma estándar de
+// comparar sin tildes en JS.
+function normalizar(texto: string): string {
+  return texto
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+}
+
+function coincideBusqueda(t: TarjetaCatalogo, termino: string): boolean {
+  if (!termino) return true
+  const n = normalizar(termino)
+  return (
+    normalizar(t.modelo).includes(n) ||
+    normalizar(t.sku ?? '').includes(n) ||
+    normalizar(t.descripcion ?? '').includes(n)
+  )
+}
+
 const GRID_CLASE_POR_DEFECTO = 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3'
 
 /** Datos + grilla del catálogo de un packing (sin la barra de filtro, ver
@@ -156,6 +177,7 @@ export function CatalogoPackingGrid({
   mostrarResumen?: boolean
 }) {
   const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
+  const [busqueda, setBusqueda] = useState('')
   const catalogo = useQuery({
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
     queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
@@ -163,13 +185,27 @@ export function CatalogoPackingGrid({
   const sinNew = catalogo.error instanceof ApiClientError && catalogo.error.codigo === CODIGO_PACKING_SIN_NEW
 
   const tarjetas = catalogo.data?.tarjetas ?? []
+  // El resumen (listos/parciales/sin fuentes) siempre describe el packing
+  // completo, no el filtro de búsqueda -- por eso se calcula sobre
+  // `tarjetas`, nunca sobre `tarjetasFiltradas`.
   const listos = tarjetas.filter((t) => t.estado === 'verde').length
   const parciales = tarjetas.filter((t) => t.estado === 'ambar').length
   const sinFuentes = tarjetas.filter((t) => t.estado === 'rojo').length
+  const tarjetasFiltradas = tarjetas.filter((t) => coincideBusqueda(t, busqueda))
 
   return (
     <div className="flex flex-col gap-3">
       {catalogo.isLoading && <LoadingBlock label="Buscando modelos…" />}
+      {catalogo.data && tarjetas.length > 0 && (
+        <input
+          type="search"
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          placeholder="Buscar por SKU, modelo o descripción…"
+          aria-label="Buscar en el catálogo"
+          className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-base sm:max-w-xs"
+        />
+      )}
       {catalogo.error && (
         <div className="flex flex-col gap-2">
           {sinNew ? <PackingSinNewBanner /> : <ErrorBanner error={catalogo.error} onRetry={() => catalogo.refetch()} />}
@@ -194,9 +230,11 @@ export function CatalogoPackingGrid({
           <p className="text-sm text-[var(--color-text-muted)]">
             {todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
           </p>
+        ) : tarjetasFiltradas.length === 0 ? (
+          <p className="text-sm text-[var(--color-text-muted)]">Sin resultados para "{busqueda}".</p>
         ) : (
           <div className={gridClassName}>
-            {tarjetas.map((t) => (
+            {tarjetasFiltradas.map((t) => (
               <TarjetaComparacion
                 key={t.modelo} t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
                 onAbrir={onAbrir}
