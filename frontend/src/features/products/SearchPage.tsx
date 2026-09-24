@@ -8,6 +8,7 @@ import { useDebouncedValue } from '../../utils/useDebouncedValue'
 import { ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente } from '../../components/common/StatusBadge'
 import { useAuth } from '../auth/AuthContext'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
 import { DryRunPanel } from '../../components/audit/DryRunPanel'
 import { ProductResultActions } from '../../components/export/ProductResultActions'
@@ -609,6 +610,7 @@ function BulkSearch() {
 }
 
 export function SearchPage() {
+  useDocumentTitle('Buscar productos')
   const { user } = useAuth()
   // CONTROL_CALIDAD (equipo de calidad) solo revisa fichas en modo lectura --
   // búsqueda masiva, borradores acumulados y "editar en grilla" son todos
@@ -616,16 +618,18 @@ export function SearchPage() {
   // intentaran).
   if (user?.role === 'CONTROL_CALIDAD') {
     return (
-      <div className="space-y-4">
-        <h1 className="text-xl font-semibold">Buscar productos</h1>
+      <div className="page-shell space-y-4">
+        <h1 className="page-title">Buscar productos</h1>
+        <p className="text-sm text-[var(--color-text-muted)]">Busca un producto por Modelo o SKU y abrí su ficha en solo lectura.</p>
         <IndividualSearch soloLectura />
       </div>
     )
   }
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Buscar productos</h1>
+    <div className="page-shell space-y-4">
+      <h1 className="page-title">Buscar productos</h1>
+      <p className="text-sm text-[var(--color-text-muted)]">Búsqueda individual o masiva por Modelo/SKU, con alta desde ZK si no existe.</p>
       <IndividualSearch soloLectura={false} />
       <BulkSearch />
       <AccumulatedChangesPanel />

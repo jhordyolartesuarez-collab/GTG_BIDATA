@@ -21,6 +21,7 @@ import { CatalogoPackingGrid, FiltroSoloNuevosTabs, useResumenCatalogo } from '.
 import { useZoom } from '../../components/technical-sheet/useZoom'
 import { usePinchZoom } from '../../components/technical-sheet/usePinchZoom'
 import type { CapturaParams } from '../../api/fotosFuentes'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 // Ancho mínimo de una tarjeta a zoom 100% -- con `auto-fill`, el navegador
 // calcula solo cuántas entran (nunca se cuentan columnas a mano). Con el
@@ -51,6 +52,9 @@ export function FotosFuentesPlantillaPage() {
   const numero = searchParams.get('numero') ?? ''
   const modelo = searchParams.get('modelo')
   const todos = searchParams.get('todos') === '1'
+  useDocumentTitle(
+    modelo ? `Fotos de fuentes -- ${modelo}` : prefijo && numero ? `Fotos de fuentes -- ${prefijo}-${numero}` : 'Fotos de fuentes',
+  )
 
   const elegirTodos = (valor: boolean) => {
     const params = new URLSearchParams(searchParams)
@@ -187,7 +191,7 @@ export function FotosFuentesPlantillaPage() {
       <div ref={areaRef} className="p-4">
         {modelo ? (
           <div className="mx-auto flex max-w-xl flex-col gap-3">
-            <h1 className="text-xl font-semibold">Fotos de fuentes -- {modelo}</h1>
+            <h1 className="page-title">Fotos de fuentes -- {modelo}</h1>
             <CapturaPanel params={params} modelo={modelo} onCerrar={volverAGrilla} />
           </div>
         ) : (

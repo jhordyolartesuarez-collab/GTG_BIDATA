@@ -19,6 +19,7 @@ import {
 import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
 import { buildProductEditUrl } from '../../utils/productRoutes'
 import { useVolver } from '../../utils/useVolver'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import type { ClasificacionIdentidadZK, ZKCandidatoIdentidad } from '../../types/api'
 // Los 9 campos confiables de ZK (sección 3 del encargo) -- mismo orden que
 // `zk_consulta_service.CONSULTA_FIELD_SOURCES` en el backend.
@@ -139,6 +140,7 @@ function MotivoBloqueo({
  * (ProductExcelGrid modo ADD + preview-add + dry-run): no hay una segunda vía
  * de escritura, solo una forma distinta de rellenar las filas iniciales. */
 export function CreateFromZkPage() {
+  useDocumentTitle('Nuevo producto desde ZK')
   const volver = useVolver()
   const workspace = useSearchWorkspace()
   const [params] = useSearchParams()
@@ -363,7 +365,7 @@ export function CreateFromZkPage() {
         >
           ← Volver
         </Link>
-        <h1 className="text-xl font-semibold">Nuevo producto desde ZK</h1>
+        <h1 className="page-title">Nuevo producto desde ZK</h1>
         <p className="text-sm text-[var(--color-warning)]">
           Ninguno de los {targets.length} modelos se puede crear todavía:
         </p>
@@ -396,7 +398,7 @@ export function CreateFromZkPage() {
       </Link>
 
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">
+        <h1 className="page-title">
           {rows.length > 1 ? `Nuevos productos desde ZK (${rows.length})` : 'Nuevo producto desde ZK'}
         </h1>
         <span className="rounded-full bg-[var(--color-info-bg)] px-3 py-1 text-xs font-semibold text-[var(--color-info)]">

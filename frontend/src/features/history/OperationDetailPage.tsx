@@ -5,6 +5,7 @@ import * as actualizarDataApi from '../../api/actualizarData'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { buildProductEditUrl } from '../../utils/productRoutes'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 const MODO_PLAN_LABEL: Record<actualizarDataApi.ModoPlan, string> = {
   SOLO_CAMBIOS_SUSTANTIVOS: 'Solo cambios sustantivos',
@@ -26,6 +27,7 @@ function triEstado(valor: boolean, indeterminado: boolean) {
 
 export function OperationDetailPage() {
   const { operationId } = useParams<{ operationId: string }>()
+  useDocumentTitle(operationId ? `Operación ${operationId.slice(0, 12)}` : 'Detalle de operación')
   const query = useQuery({
     queryKey: ['history', 'detail', operationId],
     queryFn: ({ signal }) => historyApi.detalleOperacion(operationId ?? '', signal),
@@ -53,13 +55,13 @@ export function OperationDetailPage() {
   const requiereRevision = Boolean(diagnostico?.requiere_conciliacion)
 
   return (
-    <div className="space-y-4">
+    <div className="page-shell space-y-4">
       <Link to="/historial" className="text-sm text-[var(--color-info)] underline">
         ← Volver al historial
       </Link>
 
       <header>
-        <h1 className="text-xl font-semibold">
+        <h1 className="page-title">
           {requiereRevision ? 'Operación requiere revisión' : 'Detalle de la operación'}
         </h1>
         <p className="font-mono text-xs text-[var(--color-text-muted)]">

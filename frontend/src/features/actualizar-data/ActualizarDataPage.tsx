@@ -12,6 +12,7 @@ import { useAuth } from '../auth/AuthContext'
 import { buildCreateFromZkUrl } from '../../utils/productRoutes'
 import { ComparacionTabla, ComparacionTarjetas, type SeleccionState } from './ComparacionTabla'
 import { PlanPanel } from './PlanPanel'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 /** «Solo en ZK» no es una `SeccionActualizarData`: no hay fila en BD_PRODUCTOS
  * que comparar, así que el backend la sirve por un endpoint de solo lectura
@@ -98,6 +99,7 @@ function Fuente({ titulo, fuente }: { titulo: string; fuente: api.FuenteEstado }
 }
 
 export function ActualizarDataPage() {
+  useDocumentTitle('Actualizar DATA')
   const { user } = useAuth()
   const [analisisId, setAnalisisId] = useState<string | null>(null)
   const [seccion, setSeccion] = useState<SeccionChip | null>('cambios')
@@ -197,8 +199,8 @@ export function ActualizarDataPage() {
 
   return (
     <div className="space-y-4">
-      <header className="space-y-2">
-        <h1 className="text-xl font-semibold">Actualizar DATA</h1>
+      <header className="page-shell space-y-2">
+        <h1 className="page-title">Actualizar DATA</h1>
         <p className="max-w-3xl text-sm text-[var(--color-text-muted)]">
           Compara los nueve campos de identificación de cada producto de BD_PRODUCTOS contra
           ZK_ORDENAMIENTO, reproduciendo exactamente la lógica de la hoja CONSULTA. Sustituye el

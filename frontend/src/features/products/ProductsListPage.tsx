@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -25,6 +26,7 @@ import { StatusBadge, toneForFtWeb, toneForVigente, toneForBool } from '../../co
 const PAGE_SIZE = 25
 
 export function ProductsListPage() {
+  useDocumentTitle('Lista de productos')
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [q, setQ] = useState(params.get('q') ?? '')
@@ -137,7 +139,10 @@ export function ProductsListPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Lista de productos</h1>
+      <h1 className="page-title">Lista de productos</h1>
+      <p className="text-sm text-[var(--color-text-muted)]">
+        Todos los productos de BD_PRODUCTOS, con filtros por marca, familia y pendientes.
+      </p>
 
       {chips.length > 0 && (
         <div className="rounded-lg border border-[var(--color-info)] bg-[var(--color-info-bg)] p-3">

@@ -15,6 +15,7 @@ import {
   useSearchWorkspace,
 } from '../search/searchWorkspace'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { CalculatedTag, StatusBadge, toneForFtWeb, toneForVigente } from '../../components/common/StatusBadge'
 import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
 import { DryRunPanel } from '../../components/audit/DryRunPanel'
@@ -153,6 +154,7 @@ export function ProductEditPage() {
 }
 
 function ProductEditPageInner({ modelo }: { modelo: string }) {
+  useDocumentTitle(`Editar ${modelo}`)
   const navigate = useNavigate()
   const volver = useVolver()
   const { user } = useAuth()
@@ -351,7 +353,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="page-shell space-y-4">
       {tieneWorkspace ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm">
           <div className="flex items-center gap-2">
@@ -410,7 +412,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-semibold">{String(producto.modelo)}</h1>
+          <h1 className="page-title">{String(producto.modelo)}</h1>
           <p className="text-sm text-[var(--color-text-muted)]">
             SKU {String(producto.sku)} · Fila Excel {producto.excel_row}
           </p>

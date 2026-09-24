@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as auditApi from '../../api/audit'
@@ -14,6 +15,7 @@ import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
 import type { ColumnChange, ProductAuditDetail } from '../../types/api'
 
 export function AddProductsPage() {
+  useDocumentTitle('Agregar productos')
   const { user } = useAuth()
   const gridRef = useRef<ProductExcelGridHandle>(null)
   const [parsedRows, setParsedRows] = useState<Record<string, string | null>[]>([])
@@ -74,7 +76,7 @@ export function AddProductsPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Agregar productos</h1>
+      <h1 className="page-title">Agregar productos</h1>
       <p className="text-sm text-[var(--color-text-muted)]">
         No es necesario pegar Nº ORDEN, AVANCE, VIGENTE ni FT.WEB -- la aplicación los calcula. Un Modelo que
         aún no aparezca en ZK_ORDENAMIENTO.xlsx quedará bloqueado: GTG.BIDATA no crea registros en ZK, solo

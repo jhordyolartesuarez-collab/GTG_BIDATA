@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/globalMigration'
@@ -442,6 +443,7 @@ function InstruccionesValidacion({ estado }: { estado: GlobalMigrationStatus }) 
 }
 
 export function GlobalMigrationPage() {
+  useDocumentTitle('Migración de columnas calculadas')
   const queryClient = useQueryClient()
   const [operationId, setOperationId] = useState<string | null>(null)
 
@@ -481,9 +483,9 @@ export function GlobalMigrationPage() {
     bloqueos.length === 0
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
+    <div className="page-shell space-y-4 p-4">
       <header className="space-y-1">
-        <h1 className="text-xl font-semibold">Migración de columnas calculadas</h1>
+        <h1 className="page-title">Migración de columnas calculadas</h1>
         <p className="text-sm text-[var(--color-text-muted)]">
           Convierte AVANCE, VIGENTE y FT. WEB de fórmula heredada a valor calculado por GTG.BIDATA.
           Esta pantalla <strong>nunca modifica el archivo productivo</strong>: genera una copia para

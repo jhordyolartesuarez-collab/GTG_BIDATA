@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
@@ -27,6 +28,7 @@ import type {
 } from '../../types/api'
 
 export function TogroupPipelinePage() {
+  useDocumentTitle('Fichas técnicas TOGroup')
   const [modo, setModo] = useState<TogroupModoLote>('modelos')
   const [codigosTexto, setCodigosTexto] = useState('')
   const [packingPrefijo, setPackingPrefijo] = useState('')
@@ -253,9 +255,9 @@ export function TogroupPipelinePage() {
 
   return (
     <div className="page-enter space-y-6 p-4">
-      <div className="mx-auto w-full max-w-6xl space-y-6">
+      <div className="page-shell space-y-6">
       <header>
-        <h1 className="text-xl font-semibold">Fichas técnicas TOGroup</h1>
+        <h1 className="page-title">Fichas técnicas TOGroup</h1>
         <p className="text-sm text-[var(--color-text-muted)]">
           Lista de modelos: pegá un Modelo o SKU por línea (un SKU se resuelve automáticamente
           contra ZK_ORDENAMIENTO.xlsx). Packing: filtra los modelos NEW de un packing directamente
@@ -375,7 +377,7 @@ export function TogroupPipelinePage() {
 
       {estadoLote && (
         <>
-        <div className="mx-auto w-full max-w-6xl space-y-4">
+        <div className="page-shell space-y-4">
           <div className="card-surface">
             <p className="font-semibold">
               Estado del lote: {estadoLote.estado}

@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -15,6 +16,7 @@ const ESTADO_TONE: Record<string, 'success' | 'danger' | 'warning' | 'neutral'> 
 }
 
 export function HistoryPage() {
+  useDocumentTitle('Historial')
   const [params, setParams] = useSearchParams()
   const [modelo, setModelo] = useState(params.get('modelo') ?? '')
   const page = Number(params.get('page') ?? '1')
@@ -56,8 +58,11 @@ export function HistoryPage() {
   }
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Historial</h1>
+    <div className="page-shell space-y-4">
+      <h1 className="page-title">Historial</h1>
+      <p className="text-sm text-[var(--color-text-muted)]">
+        Todas las operaciones de guardado real sobre BD_PRODUCTOS, filtrables por Modelo/SKU/usuario.
+      </p>
 
       <form
         className="flex flex-wrap gap-2 card-surface"

@@ -24,6 +24,7 @@ import { ImagePreview } from '../../components/images/ImagePreview'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
 import { useVolver } from '../../utils/useVolver'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
   { tipo: 'MAN', titulo: 'Manual', ayuda: 'Una foto por página, en orden. También se puede importar un PDF ya armado.' },
@@ -800,6 +801,7 @@ export function FotosFuentesPage() {
   const prefijoUrl = searchParams.get('prefijo') ?? ''
   const numeroUrl = searchParams.get('numero') ?? ''
   const modeloUrl = searchParams.get('modelo')
+  useDocumentTitle(modeloUrl ? `Fotos de fuentes -- ${modeloUrl}` : 'Fotos de fuentes')
 
   // Sin ningún parámetro (entrada desde el menú): si hay un packing
   // confirmado antes, reabrirlo directamente -- una sola vez, nunca en loop.
@@ -844,7 +846,7 @@ export function FotosFuentesPage() {
       : { modo: 'independiente' }
     return (
       <div className="mx-auto flex max-w-xl flex-col gap-3">
-        <h1 className="text-xl font-semibold">Fotos de fuentes -- {modeloUrl}</h1>
+        <h1 className="page-title">Fotos de fuentes -- {modeloUrl}</h1>
         <CapturaPanel params={params} modelo={modeloUrl} onCerrar={volver} />
       </div>
     )
@@ -858,7 +860,10 @@ export function FotosFuentesPage() {
 
   return (
     <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
-      <h1 className="text-xl font-semibold">Fotos de fuentes</h1>
+      <h1 className="page-title">Fotos de fuentes</h1>
+      <p className="text-sm text-[var(--color-text-muted)]">
+        Sube fotos del producto para el catálogo, por packing o por Modelo/SKU directo.
+      </p>
       <div className="flex gap-2" role="tablist">
         <button
           type="button" role="tab" aria-selected={modo === 'packing'}

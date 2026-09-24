@@ -444,6 +444,25 @@ textarea,
   @apply rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2;
 }
 
+/* Ancho y título de página compartidos (Tanda 3, plan mega UX/UI
+   2026-09-24). `.page-shell` centra a max-w-6xl las páginas de contenido/
+   formulario; las páginas de tabla/grilla (EditGrid, Agregar, Híbrido, Lista
+   de productos, resultados de Fichas TOGroup, comparación de ACTUALIZAR
+   DATA) se quedan a ancho completo A PROPÓSITO y no llevan esta clase. Sin
+   `@layer` (igual que el resto de este archivo): una página no puede
+   "agrandar" este ancho agregando una utilidad al lado, la decisión es
+   binaria -- se usa `.page-shell` o no se usa. */
+.page-shell {
+  @apply mx-auto w-full max-w-6xl;
+}
+
+/* Unifica 5 variantes sueltas de `text-xl font-semibold` en 22 sitios.
+   LoginPage y el título de la ficha técnica (`.ts-title`) quedan fuera a
+   propósito -- tienen su propia identidad visual. */
+.page-title {
+  @apply text-xl font-semibold;
+}
+
 /* Shell de tabla (hallazgo #3): mismo trío borde+radio+superficie que
    .card-surface de arriba, pero SIN padding ni sombra -- para contenedores
    de <table> que no quieren el acolchado de una tarjeta de contenido. */

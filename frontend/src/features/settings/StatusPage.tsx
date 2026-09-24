@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useQuery } from '@tanstack/react-query'
 import * as statusApi from '../../api/status'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
@@ -58,6 +59,7 @@ function Row({
 }
 
 export function StatusPage() {
+  useDocumentTitle('Estado técnico')
   const query = useQuery({
     queryKey: ['status', 'technical'],
     queryFn: ({ signal }) => statusApi.technicalStatus(signal),
@@ -68,8 +70,8 @@ export function StatusPage() {
   const s = query.data!
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Estado técnico</h1>
+    <div className="page-shell space-y-4">
+      <h1 className="page-title">Estado técnico</h1>
       <p className="text-sm text-[var(--color-text-muted)]">
         Solo informativo. Las rutas, `WRITE_ENABLED`, `ALLOW_ORIGINAL_REPLACEMENT` y la ruta de producción son
         configuración administrativa del servidor -- no se pueden cambiar desde aquí.

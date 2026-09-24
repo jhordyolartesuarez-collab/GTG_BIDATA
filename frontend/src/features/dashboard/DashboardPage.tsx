@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import * as dashboardApi from '../../api/dashboard'
 import { LoadingBlock, ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { buildProductEditUrl } from '../../utils/productRoutes'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import {
   ORIGEN_DASHBOARD,
   buildProductsUrl,
@@ -403,6 +404,7 @@ function CampoValorDetallePanel({ onClose }: { onClose: () => void }) {
 }
 
 export function DashboardPage() {
+  useDocumentTitle('Dashboard')
   const [verDetalle, setVerDetalle] = useState(false)
   const dashboardQuery = useQuery({
     queryKey: ['dashboard', 'complete'],
@@ -463,9 +465,9 @@ export function DashboardPage() {
   const filasPendientes = (catalogoQuery.data ?? []).filter((f) => f.grupo === 'seccion')
 
   return (
-    <div className="space-y-4">
+    <div className="page-shell space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Dashboard</h1>
+        <h1 className="page-title">Dashboard</h1>
         <div className="flex items-center gap-3 text-sm text-[var(--color-text-muted)]">
           <span>
             Última actualización: {lastUpdated}
@@ -481,6 +483,9 @@ export function DashboardPage() {
           </button>
         </div>
       </div>
+      <p className="text-sm text-[var(--color-text-muted)]">
+        Resumen del estado de BD_PRODUCTOS: pendientes, avance y filtros rápidos hacia el listado.
+      </p>
 
       {/* Nunca se oculta que se están mostrando datos anteriores, y nunca se
           sustituyen por una pantalla vacía mientras llega el recálculo. */}

@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -31,6 +32,7 @@ const ORIGEN_WORKSPACE = 'workspace'
  * no hace falta repetirla aquí. El formulario de pegado manual se oculta en
  * ese modo (una sola fuente de filas a la vez, nunca mezcladas). */
 export function EditGridPage() {
+  useDocumentTitle('Editar productos (grilla)')
   const { user } = useAuth()
   const volver = useVolver()
   const queryClient = useQueryClient()
@@ -160,7 +162,10 @@ export function EditGridPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Editar productos (grilla)</h1>
+      <h1 className="page-title">Editar productos (grilla)</h1>
+      <p className="text-sm text-[var(--color-text-muted)]">
+        Edición masiva estilo Excel sobre los productos ya en BD_PRODUCTOS.
+      </p>
 
       {desdeWorkspace ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm">

@@ -79,8 +79,9 @@ const ITEMS: HelpItem[] = [
 
 export function HelpPage() {
   return (
-    <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Ayuda</h1>
+    <div className="page-shell space-y-4">
+      <h1 className="page-title">Ayuda</h1>
+      <p className="text-sm text-[var(--color-text-muted)]">Preguntas frecuentes sobre cada pantalla de la aplicación.</p>
       <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
         {ITEMS.map((item) => (
           <details key={item.question} className="p-4">

@@ -11,11 +11,13 @@ import { EmptyState } from '../../components/feedback/StateViews'
 import { TechnicalSheetPreview } from '../../components/technical-sheet/TechnicalSheetPreview'
 import { buildTechnicalSheetData, productToLogicalRecord } from '../../utils/technicalSheetMapping'
 import { parseProductEditSearch } from '../../utils/productRoutes'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 export function TechnicalSheetPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { modelo } = parseProductEditSearch(searchParams)
+  useDocumentTitle(modelo ? `Ficha ${modelo}` : 'Ficha técnica')
 
   const query = useQuery({
     queryKey: ['producto-ficha', modelo],

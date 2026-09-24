@@ -1,3 +1,4 @@
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as auditApi from '../../api/audit'
@@ -25,6 +26,7 @@ const CATEGORIAS: { value: ClasificacionHibrida | 'TODOS'; label: string }[] = [
 ]
 
 export function HybridPage() {
+  useDocumentTitle('Modo híbrido')
   const { user } = useAuth()
   const gridRef = useRef<ProductExcelGridHandle>(null)
   const [filtro, setFiltro] = useState<ClasificacionHibrida | 'TODOS'>('TODOS')
@@ -175,7 +177,7 @@ export function HybridPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold">Modo híbrido</h1>
+      <h1 className="page-title">Modo híbrido</h1>
       <p className="text-sm text-[var(--color-text-muted)]">
         Pega una tabla que puede contener productos existentes, nuevos, conflictivos o duplicados dentro del
         mismo lote. No se podrá continuar si la operación queda bloqueada.

@@ -2,6 +2,7 @@
 // CELULAR: una tarjeta por dispositivo (no una tabla ancha), botones grandes y
 // bien separados, confirmación antes de revocar, y nada que dependa de hover.
 import { useState } from 'react'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as devicesApi from '../../api/devices'
 import type { Device } from '../../api/devices'
@@ -183,6 +184,7 @@ function DeviceCard({
 }
 
 export function DevicesPage() {
+  useDocumentTitle('Dispositivos')
   const queryClient = useQueryClient()
   const [aviso, setAviso] = useState<string | null>(null)
 
@@ -240,9 +242,9 @@ export function DevicesPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="page-shell space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">Dispositivos</h1>
+        <h1 className="page-title">Dispositivos</h1>
         {/* Indicador visible de solicitudes pendientes. */}
         {pendientes.length > 0 && (
           <StatusBadge label={`${pendientes.length} solicitud(es) pendiente(s)`} tone="warning" />

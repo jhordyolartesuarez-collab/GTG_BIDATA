@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as reconciliationApi from '../../api/reconciliation'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import type {
   Classification,
   FileEvidence,
@@ -158,6 +159,7 @@ function TarjetaPendiente({ card }: { card: PendingOperationCard }) {
 }
 
 export function ReconciliationCenterPage() {
+  useDocumentTitle('Centro de conciliación')
   const query = useQuery({
     queryKey: ['reconciliation', 'pending'],
     queryFn: ({ signal }) => reconciliationApi.pendientes(signal),
@@ -171,9 +173,9 @@ export function ReconciliationCenterPage() {
   const sinConciliar = pendientes.filter((p) => !p.ya_conciliada)
 
   return (
-    <div className="space-y-4">
+    <div className="page-shell space-y-4">
       <header>
-        <h1 className="text-xl font-semibold">Centro de conciliación</h1>
+        <h1 className="page-title">Centro de conciliación</h1>
         <p className="text-sm text-[var(--color-text-muted)]">
           Operaciones de guardado que quedaron sin confirmar sobre <strong>{archivo_alias}</strong>.
         </p>
@@ -565,6 +567,7 @@ function PasoConciliacion({
 }
 
 export function ReconciliationWizardPage() {
+  useDocumentTitle('Conciliación')
   const { operationId } = useParams<{ operationId: string }>()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -603,7 +606,7 @@ export function ReconciliationWizardPage() {
 
   if (resuelto) {
     return (
-      <div className="space-y-4">
+      <div className="page-shell space-y-4">
         <div
           role="status"
           className="rounded-lg border-2 border-[var(--color-success)] bg-[var(--color-success-bg)] p-4 text-[var(--color-success)]"
@@ -627,12 +630,12 @@ export function ReconciliationWizardPage() {
 
   return (
     // pb-24 deja sitio a la barra fija de acciones del móvil.
-    <div className="space-y-4 pb-24">
+    <div className="page-shell space-y-4 pb-24">
       <Link to="/administracion/conciliacion" className="text-sm text-[var(--color-info)] underline">
         ← Volver al Centro de conciliación
       </Link>
 
-      <h1 ref={encabezadoRef} tabIndex={-1} className="text-xl font-semibold outline-none">
+      <h1 ref={encabezadoRef} tabIndex={-1} className="page-title outline-none">
         Paso {paso + 1} de 5 · {PASOS[paso]}
       </h1>
 

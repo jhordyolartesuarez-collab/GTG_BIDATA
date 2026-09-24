@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -18,6 +19,7 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>
 
 export function LoginPage() {
+  useDocumentTitle('Iniciar sesión')
   const { user, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation() as { state?: { from?: string } }
