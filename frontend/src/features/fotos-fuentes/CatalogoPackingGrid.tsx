@@ -3,7 +3,7 @@
 // (SelectorPacking, dentro de AppShell) COMO la plantilla en ventana propia
 // (FotosFuentesPlantillaPage, sin AppShell, más columnas) -- misma consulta,
 // mismas tarjetas, sin duplicar la lógica de fetch/error/resumen.
-import { useState } from 'react'
+import { useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
@@ -165,13 +165,17 @@ const GRID_CLASE_POR_DEFECTO = 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-co
  * pegajosa mientras esto scrollea debajo). `gridClassName`: la plantilla usa
  * más columnas (más ancho disponible en ventana propia). */
 export function CatalogoPackingGrid({
-  prefijo, numero, todos, onAbrir, onVerTodos, gridClassName = GRID_CLASE_POR_DEFECTO, mostrarResumen = true,
+  prefijo, numero, todos, onAbrir, onVerTodos, gridClassName = GRID_CLASE_POR_DEFECTO, gridStyle, mostrarResumen = true,
 }: {
   prefijo: string; numero: string; todos: boolean
   onAbrir: (modelo: string) => void
   /** Botón "Ver Todos" en el banner de error cuando `!todos` -- ver comentario abajo. */
   onVerTodos: (todos: boolean) => void
   gridClassName?: string
+  /** Tanda D: la plantilla arma `grid-template-columns` a mano (columnas por
+   * zoom, ver FotosFuentesPlantillaPage.tsx) -- `gridClassName` ahí solo
+   * aporta `display:grid` + `gap`, sin los cortes fijos de Tailwind. */
+  gridStyle?: CSSProperties
   /** La plantilla (Fase 7) muestra el resumen en su barra pegajosa en vez de
    * acá (mismo `useResumenCatalogo`, misma queryKey -- sin pedido doble). */
   mostrarResumen?: boolean
@@ -233,7 +237,7 @@ export function CatalogoPackingGrid({
         ) : tarjetasFiltradas.length === 0 ? (
           <p className="text-sm text-[var(--color-text-muted)]">Sin resultados para "{busqueda}".</p>
         ) : (
-          <div className={gridClassName}>
+          <div className={gridClassName} style={gridStyle}>
             {tarjetasFiltradas.map((t) => (
               <TarjetaComparacion
                 key={t.modelo} t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
@@ -253,7 +257,12 @@ export function CatalogoPackingGrid({
 
 /** Resumen liviano (listos/parciales/sin fuentes) para la barra pegajosa de
  * la plantilla -- misma queryKey que `CatalogoPackingGrid` de abajo, así que
- * React Query deduplica: nunca dos pedidos de red por el mismo catálogo. */
+ * React Query deduplica: nunca dos pedidos de red por el mismo catálogo.
+ * `modelos` (Tanda D): orden real del catálogo, para el indicador "N de M" y
+ * las flechas anterior/siguiente con un modelo abierto -- SIN el filtro de
+ * búsqueda de la grilla (ese vive dentro de `CatalogoPackingGrid`, no acá):
+ * las flechas navegan el packing completo (NEW o todos, según `todos`),
+ * nunca un subconjunto que puede cambiar mientras se escribe. */
 export function useResumenCatalogo(prefijo: string, numero: string, todos: boolean) {
   const catalogo = useQuery({
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
@@ -265,5 +274,6 @@ export function useResumenCatalogo(prefijo: string, numero: string, todos: boole
     parciales: tarjetas.filter((t) => t.estado === 'ambar').length,
     sinFuentes: tarjetas.filter((t) => t.estado === 'rojo').length,
     total: tarjetas.length,
+    modelos: tarjetas.map((t) => t.modelo),
   }
 }

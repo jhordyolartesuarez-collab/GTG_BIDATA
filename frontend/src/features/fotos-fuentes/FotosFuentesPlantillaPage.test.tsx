@@ -74,3 +74,93 @@ describe('FotosFuentesPlantillaPage', () => {
     await screen.findByText('MOD-A')
   })
 })
+
+// Tanda D (2026-09-24, pedido de Jhordy: "que se parezca bastante a los del
+// PDF"): zoom sobre la grilla, indicador "N de M" + saltar a un modelo, y
+// navegación por teclado (←/→/Esc) con un modelo abierto.
+describe('FotosFuentesPlantillaPage -- mecánicas de visor (Tanda D)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  function tresTarjetas() {
+    return ['MOD-A', 'MOD-B', 'MOD-C'].map((modelo) => ({
+      modelo, sku: null, descripcion: null, excel_row: 1,
+      tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo' as const,
+      observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
+    }))
+  }
+
+  it('en la grilla muestra los controles de zoom ("Ajustar al ancho" incluido) y ningún control de navegación de modelo', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tresTarjetas() })
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+
+    await screen.findByText('MOD-A')
+    screen.getByRole('button', { name: 'Alejar' })
+    screen.getByRole('button', { name: 'Acercar' })
+    screen.getByRole('button', { name: 'Ajustar al ancho' })
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Saltar a un modelo')).not.toBeInTheDocument()
+  })
+
+  it('con un modelo abierto muestra "N de M", habilita/deshabilita las flechas en los extremos y ofrece saltar a otro modelo', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tresTarjetas() })
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+
+    await user.click(await screen.findByRole('button', { name: /MOD-A/ }))
+    await screen.findByText('Fotos de fuentes -- MOD-A')
+
+    expect(screen.getByText('1 de 3')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Modelo anterior' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Modelo siguiente' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Alejar' })).not.toBeInTheDocument()
+
+    const salto = screen.getByLabelText('Saltar a un modelo')
+    await user.selectOptions(salto, 'MOD-C')
+    await screen.findByText('Fotos de fuentes -- MOD-C')
+    expect(screen.getByText('3 de 3')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Modelo siguiente' })).toBeDisabled()
+  })
+
+  it('← / → navegan entre modelos y Escape vuelve a la grilla', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tresTarjetas() })
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+
+    await user.click(await screen.findByRole('button', { name: /MOD-A/ }))
+    await screen.findByText('Fotos de fuentes -- MOD-A')
+
+    await user.keyboard('{ArrowRight}')
+    await screen.findByText('Fotos de fuentes -- MOD-B')
+
+    await user.keyboard('{Escape}')
+    await screen.findByText('MOD-A')
+    expect(screen.queryByText(/Fotos de fuentes --/)).not.toBeInTheDocument()
+  })
+
+  it('con un modal abierto (p. ej. la cámara), ←/→ no cambian de modelo -- evita perder tomas en curso', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tresTarjetas() })
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+
+    await user.click(await screen.findByRole('button', { name: /MOD-A/ }))
+    await screen.findByText('Fotos de fuentes -- MOD-A')
+
+    // Simula un modal abierto ENCIMA (la cámara real es `aria-modal="true"`;
+    // no hace falta montarla de verdad para probar la guardia del listener).
+    const modal = document.createElement('div')
+    modal.setAttribute('aria-modal', 'true')
+    document.body.appendChild(modal)
+    try {
+      await user.keyboard('{ArrowRight}')
+      expect(screen.queryByText('Fotos de fuentes -- MOD-B')).not.toBeInTheDocument()
+      screen.getByText('Fotos de fuentes -- MOD-A')
+    } finally {
+      modal.remove()
+    }
+  })
+})
