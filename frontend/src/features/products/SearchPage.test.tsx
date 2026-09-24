@@ -49,6 +49,23 @@ function renderPage() {
   )
 }
 
+// Con destinos reales para comprobar a dónde navega Enter (Tanda 5) --
+// mismo patrón que CreateFromZkPage.test.tsx.
+function renderPageConRutas() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/buscar']}>
+        <Routes>
+          <Route path="/buscar" element={<SearchPage />} />
+          <Route path="/productos/editar" element={<div>EDITOR-DESTINO</div>} />
+          <Route path="/ficha" element={<div>FICHA-DESTINO</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
 describe('SearchPage — búsqueda automática', () => {
   beforeEach(() => {
     vi.mocked(productsApi.listarProductos).mockResolvedValue(pagina([item('241208', '10006')]))
@@ -185,6 +202,38 @@ describe('SearchPage — búsqueda automática', () => {
     // opciones Modelo/SKU y una consulta global encontraría ambas.
     const opciones = within(selector).getAllByRole('option').map((o) => o.textContent)
     expect(opciones).toEqual(['Modelo', 'SKU'])
+  })
+
+  it('con un solo resultado, Enter abre el editor (Tanda 5: facilidad de uso)', async () => {
+    renderPageConRutas()
+    const user = userEvent.setup()
+    const input = screen.getByLabelText('Valor a buscar')
+
+    await user.type(input, '241208')
+    await screen.findByText('241208')
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByText('EDITOR-DESTINO')).toBeInTheDocument()
+  })
+
+  it('con un término recién tipeado que todavía no se resolvió (debounce/consulta en curso), Enter NO navega a un resultado de la búsqueda anterior', async () => {
+    renderPageConRutas()
+    const user = userEvent.setup()
+    const input = screen.getByLabelText('Valor a buscar')
+
+    // Deja que la primera búsqueda resuelva y muestre su resultado.
+    await user.type(input, '241208')
+    await screen.findByText('241208')
+
+    // Cambia el término y aprieta Enter DE INMEDIATO -- ni el debounce
+    // (300 ms) ni la consulta nueva alcanzaron a resolver todavía, así que
+    // `items` sigue siendo el resultado de "241208" (placeholderData).
+    await user.clear(input)
+    await user.type(input, '999999')
+    await user.keyboard('{Enter}')
+
+    expect(screen.queryByText('EDITOR-DESTINO')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Valor a buscar')).toBeInTheDocument()
   })
 })
 
@@ -571,5 +620,17 @@ describe('SearchPage — CONTROL_CALIDAD (Tanda A: solo lectura)', () => {
 
     await screen.findByText('No se encontró en BD_PRODUCTOS')
     expect(productsApi.zkIdentidad).not.toHaveBeenCalled()
+  })
+
+  it('con un solo resultado, Enter abre la ficha de solo lectura, no el editor (Tanda 5)', async () => {
+    renderPageConRutas()
+    const user = userEvent.setup()
+    const input = screen.getByLabelText('Valor a buscar')
+
+    await user.type(input, '241208')
+    await screen.findByText('241208')
+    await user.keyboard('{Enter}')
+
+    expect(await screen.findByText('FICHA-DESTINO')).toBeInTheDocument()
   })
 })

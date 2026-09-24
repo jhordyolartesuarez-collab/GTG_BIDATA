@@ -75,6 +75,21 @@ const ITEMS: HelpItem[] = [
     question: '¿Cómo cierro sesión?',
     answer: 'Usa el botón "Cerrar sesión" en la esquina superior derecha, disponible en cualquier pantalla.',
   },
+  {
+    question: '¿Por qué ahora aparece un cuadro de confirmación en vez del aviso del navegador?',
+    answer:
+      'Las acciones que piden confirmar (revocar un dispositivo, liberar una captura, enviar algo a Copilot) usan un cuadro propio de la aplicación en vez del aviso genérico del navegador -- respeta el tema visual elegido y se puede cerrar con Escape, igual que antes.',
+  },
+  {
+    question: '¿Cómo abro un resultado de búsqueda sin usar el mouse?',
+    answer:
+      'En "Buscar productos", con las flechas ↑/↓ elegís un resultado de la lista y con Enter lo abrís (el editor si sos administrador, la ficha de solo lectura si sos de calidad). Si hay un solo resultado, Enter lo abre directo.',
+  },
+  {
+    question: '¿Por qué cambió el título de la pestaña del navegador?',
+    answer:
+      'Cada pantalla ahora pone su propio nombre en el título de la pestaña (por ejemplo "Buscar productos · GTG.BIDATA") -- útil para encontrarla rápido cuando hay varias pestañas abiertas, sobre todo la ficha técnica y fotos de fuentes, que muestran además el Modelo o el packing.',
+  },
 ]
 
 export function HelpPage() {

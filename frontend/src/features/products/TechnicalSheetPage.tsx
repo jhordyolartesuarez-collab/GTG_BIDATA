@@ -4,7 +4,7 @@
 // datos que devuelve la API para ese Modelo. Ruta protegida por sesión, sin
 // datos del producto en la URL.
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { EmptyState } from '../../components/feedback/StateViews'
@@ -25,12 +25,30 @@ export function TechnicalSheetPage() {
     enabled: !!modelo,
   })
 
-  if (!modelo) return <EmptyState title="Falta indicar el Modelo de la ficha a mostrar." />
+  if (!modelo) {
+    return (
+      <div className="page-shell space-y-3">
+        <EmptyState title="Falta indicar el Modelo de la ficha a mostrar." />
+        <Link to="/buscar" className="text-sm font-medium text-[var(--color-info)] underline">
+          Volver a buscar
+        </Link>
+      </div>
+    )
+  }
   if (query.isLoading) return <LoadingBlock label="Cargando ficha técnica…" />
   if (query.isError) return <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />
 
   const producto = query.data?.producto
-  if (!producto) return <EmptyState title={`No se encontró ningún producto con Modelo "${modelo}".`} />
+  if (!producto) {
+    return (
+      <div className="page-shell space-y-3">
+        <EmptyState title={`No se encontró ningún producto con Modelo "${modelo}".`} />
+        <Link to="/buscar" className="text-sm font-medium text-[var(--color-info)] underline">
+          Volver a buscar
+        </Link>
+      </div>
+    )
+  }
 
   const registro = productToLogicalRecord(producto)
   const actual = buildTechnicalSheetData((logico) => registro[logico])

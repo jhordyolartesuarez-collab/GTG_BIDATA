@@ -19,6 +19,7 @@ import type {
 } from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
+import { useAuth } from '../auth/AuthContext'
 import { CameraCapture } from '../../components/camera/CameraCapture'
 import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerSingleton'
 import { ImagePreview } from '../../components/images/ImagePreview'
@@ -153,6 +154,7 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
   const [codigo, setCodigo] = useState('')
   const [codigosTexto, setCodigosTexto] = useState('')
   const confirm = useConfirm()
+  const { user } = useAuth()
 
   const candado = useQuery({
     queryKey: ['fotos-fuentes-candado', codigo],
@@ -207,6 +209,7 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
             value={texto} onChange={(e) => setTexto(e.target.value)}
             placeholder="Modelo o SKU" autoCapitalize="characters"
             className="input-field min-h-11 flex-1 text-base"
+            autoFocus
           />
           <button type="submit" className="btn-secondary">Identificar</button>
         </form>
@@ -254,21 +257,28 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
               <p className="text-sm">
                 Lo está capturando otro dispositivo desde {candado.data.tomado_at?.slice(11, 16)}.
               </p>
-              <button
-                type="button" className="btn-secondary mt-2" disabled={liberarForzado.isPending}
-                onClick={async () => {
-                  if (
-                    await confirm(
-                      `¿Liberar la captura de ${candado.data!.modelo}, que está tomando otro dispositivo?`,
-                      { tono: 'danger' },
-                    )
-                  ) {
-                    liberarForzado.mutate()
-                  }
-                }}
-              >
-                {liberarForzado.isPending ? 'Liberando…' : 'Liberar como administrador'}
-              </button>
+              {/* Solo ADMINISTRADOR puede liberar el candado de OTRO dispositivo
+                  (el backend lo rechaza igual, ver fotos_fuentes.py:liberar_candado)
+                  -- ocultarlo para CONTROL_CALIDAD evita un intento que solo
+                  terminaría en un error sin ningún mensaje visible. */}
+              {user?.role === 'ADMINISTRADOR' && (
+                <button
+                  type="button" className="btn-secondary mt-2" disabled={liberarForzado.isPending}
+                  onClick={async () => {
+                    if (
+                      await confirm(
+                        `¿Liberar la captura de ${candado.data!.modelo}, que está tomando otro dispositivo?`,
+                        { tono: 'danger' },
+                      )
+                    ) {
+                      liberarForzado.mutate()
+                    }
+                  }}
+                >
+                  {liberarForzado.isPending ? 'Liberando…' : 'Liberar como administrador'}
+                </button>
+              )}
+              {liberarForzado.error && <ErrorBanner error={liberarForzado.error} />}
             </div>
           ) : candado.data.mio ? (
             <div className="flex flex-wrap items-center gap-2">

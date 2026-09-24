@@ -24,8 +24,10 @@ import type { CandadoEstado, EstadoCaptura, EstadoTrasAgregar } from '../../api/
 
 vi.mock('../../api/fotosFuentes')
 // `SelectorPacking` monta `PackingPrefijoNumero` -> `RutaConfigCard`, que
-// consulta la ruta del Excel de packings compartida con TOGroup.
+// consulta la ruta del Excel de packings compartida con TOGroup -- oculta
+// para CONTROL_CALIDAD (Tanda 5), el rol real de esta pantalla.
 vi.mock('../../api/togroupPipeline')
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'prueba', role: 'CONTROL_CALIDAD' } }) }))
 // La cámara real (`getUserMedia`, un <video>/<canvas> de verdad) no es algo
 // que jsdom pueda reproducir -- se reemplaza por dos botones que disparan
 // `onCaptura`/`onCorregida` directamente, para poder probar la espera de la

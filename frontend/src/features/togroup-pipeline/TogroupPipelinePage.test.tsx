@@ -20,6 +20,9 @@ import type { TogroupBatchEstado, TogroupBatchItem, TogroupFuentes } from '../..
 vi.mock('../../api/togroupPipeline')
 // Fase 2026-09-09: "Enviar a grilla" reusa productsApi.busquedaMasiva.
 vi.mock('../../api/products')
+// PackingPrefijoNumero -> RutaConfigCard es admin-only (Tanda 5) -- esta
+// pantalla entera ya es admin-only, mock consistente con eso.
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'prueba', role: 'ADMINISTRADOR' } }) }))
 
 function renderPage(ruta?: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })

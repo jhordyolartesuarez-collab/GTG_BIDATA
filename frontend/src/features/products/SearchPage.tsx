@@ -61,8 +61,10 @@ const MAX_RESULTADOS_VISIBLES = 25
  * nunca guarda ni edita, así que su enlace va a `/ficha` (solo lectura) en
  * vez de al editor. */
 function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
+  const navigate = useNavigate()
   const [tipo, setTipo] = useState<'modelo' | 'sku'>('modelo')
   const [valor, setValor] = useState('')
+  const [resaltado, setResaltado] = useState(0)
   // El término "reposado" viaja en la queryKey: TanStack aborta la petición
   // de la clave anterior y guarda cada término en su propia entrada de
   // caché, así que una respuesta lenta de un término ya descartado nunca
@@ -83,6 +85,37 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
 
   const items = query.data?.items ?? []
   const listaId = 'resultados-busqueda-individual'
+
+  // Enter abre el resaltado (el único resultado, si hay uno solo); flechas
+  // mueven el resaltado cuando hay varios. Se reinicia a 0 con cada término
+  // nuevo -- nunca deja un índice viejo apuntando a un resultado que ya no
+  // está en la lista. Ajustar el estado DURANTE el render (no en un efecto)
+  // evita el repintado extra de un efecto encadenado.
+  const [terminoResaltado, setTerminoResaltado] = useState(termino)
+  if (termino !== terminoResaltado) {
+    setTerminoResaltado(termino)
+    setResaltado(0)
+  }
+
+  function alBajarTecla(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (items.length === 0) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setResaltado((i) => Math.min(i + 1, items.length - 1))
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setResaltado((i) => Math.max(i - 1, 0))
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      // `items` puede ser el `placeholderData` de una búsqueda ANTERIOR --
+      // mientras el debounce no venció (`valor` ya cambió pero `termino`
+      // todavía no) o mientras la consulta del término actual sigue en
+      // curso, nunca navegar: sería a un resultado de otra búsqueda.
+      if (valor.trim() !== termino || query.isFetching) return
+      const elegido = items[resaltado]
+      if (elegido) navigate(soloLectura ? buildTechnicalSheetUrl(elegido.modelo) : buildProductEditUrl(elegido.modelo))
+    }
+  }
 
   // ALTA DESDE ZK (sección 2 del encargo): solo se consulta ZK cuando la
   // búsqueda exacta en BD_PRODUCTOS ya llegó y no encontró nada -- nunca en
@@ -120,8 +153,10 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
           aria-describedby="ayuda-busqueda-individual"
           value={valor}
           onChange={(e) => setValor(e.target.value)}
+          onKeyDown={alBajarTecla}
           placeholder={tipo === 'modelo' ? 'Ej. 241208' : 'Ej. 1000'}
           className="input-field flex-1 text-base"
+          autoFocus
         />
       </form>
       <p id="ayuda-busqueda-individual" className="mt-1 text-xs text-[var(--color-text-muted)]">
@@ -189,8 +224,13 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
           </>
         )}
 
-        {items.map((p) => (
-          <div key={p.modelo} className="mt-2 rounded-md border border-[var(--color-border)] p-3">
+        {items.map((p, indice) => (
+          <div
+            key={p.modelo}
+            className={`mt-2 rounded-md border p-3 ${
+              indice === resaltado ? 'border-[var(--color-info)] bg-[var(--color-info-bg)]' : 'border-[var(--color-border)]'
+            }`}
+          >
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-semibold">{p.modelo}</span>
               <span className="text-[var(--color-text-muted)]">SKU {p.sku}</span>

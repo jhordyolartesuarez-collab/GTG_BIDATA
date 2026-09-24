@@ -1,5 +1,6 @@
 import * as api from '../../api/togroupPipeline'
 import { RutaConfigCard } from './RutaConfigCard'
+import { useAuth } from '../auth/AuthContext'
 
 interface PackingPrefijoNumeroProps {
   prefijo: string
@@ -16,6 +17,7 @@ interface PackingPrefijoNumeroProps {
 export function PackingPrefijoNumero({
   prefijo, numero, onPrefijoChange, onNumeroChange, disabled,
 }: PackingPrefijoNumeroProps) {
+  const { user } = useAuth()
   return (
     <>
       <div className="flex flex-wrap gap-4">
@@ -40,16 +42,22 @@ export function PackingPrefijoNumero({
           />
         </label>
       </div>
-      <RutaConfigCard
-        titulo="Archivo de packings"
-        loadingLabel="Consultando la ruta configurada…"
-        tipo="archivo"
-        inputId="togroup-packing-ruta"
-        inputLabel="Ruta nueva (archivo .xlsx, local o UNC)"
-        queryKey={['togroup-packing-source']}
-        queryFn={api.packingSource}
-        mutationFn={api.guardarPackingSource}
-      />
+      {/* Opción de administración -- CONTROL_CALIDAD comparte esta pantalla
+          (fotos-fuentes) pero nunca configura de dónde sale el catálogo de
+          packings. El backend ya la protege con require_admin; esto además
+          evita que calidad la vea y dispare la consulta sin necesidad. */}
+      {user?.role === 'ADMINISTRADOR' && (
+        <RutaConfigCard
+          titulo="Archivo de packings"
+          loadingLabel="Consultando la ruta configurada…"
+          tipo="archivo"
+          inputId="togroup-packing-ruta"
+          inputLabel="Ruta nueva (archivo .xlsx, local o UNC)"
+          queryKey={['togroup-packing-source']}
+          queryFn={api.packingSource}
+          mutationFn={api.guardarPackingSource}
+        />
+      )}
     </>
   )
 }
