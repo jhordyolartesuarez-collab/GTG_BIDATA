@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.deps import require_admin
+from app.api.deps import require_admin, require_calidad_o_admin
 from app.api.routes import (
     actualizar_data, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
@@ -209,7 +209,12 @@ app.include_router(devices.router)
 app.include_router(health.public_router)
 app.include_router(health.router, dependencies=[Depends(require_admin)])
 app.include_router(metadata.router, dependencies=[Depends(require_admin)])
-app.include_router(products.router, dependencies=[Depends(require_admin)])
+# require_calidad_o_admin (el más permisivo de los dos) a nivel de router:
+# falla CERRADO -- una ruta nueva que se agregue a products.py sin su propio
+# Depends admin-only queda protegida igual, nunca pública por descuido. Cada
+# ruta admin-only (la mayoría) declara `require_admin` explícito para
+# ENDURECER esa base, nunca para abrirla -- ver app/api/routes/products.py.
+app.include_router(products.router, dependencies=[Depends(require_calidad_o_admin)])
 app.include_router(validation_routes.router, dependencies=[Depends(require_admin)])
 app.include_router(dashboard.router, dependencies=[Depends(require_admin)])
 app.include_router(audit.router, dependencies=[Depends(require_admin)])
@@ -239,7 +244,11 @@ app.include_router(status.router, dependencies=[Depends(require_admin)])
 # -- no es específico de administración de dispositivos.
 app.include_router(notifications.router, dependencies=[Depends(require_admin)])
 app.include_router(drafts.router, dependencies=[Depends(require_admin)])
-app.include_router(fotos_fuentes.router, dependencies=[Depends(require_admin)])
+# CONTROL_CALIDAD (equipo de calidad) alimenta este router entero -- es su
+# única función además de la ficha en lectura (ver app/api/deps.py). La
+# excepción de `forzar` (liberar el candado de otro dispositivo) queda
+# restringida a ADMINISTRADOR dentro de la propia ruta.
+app.include_router(fotos_fuentes.router, dependencies=[Depends(require_calidad_o_admin)])
 
 
 @app.get("/")

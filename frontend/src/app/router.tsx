@@ -53,9 +53,12 @@ const router = createBrowserRouter([
     ),
   },
   {
+    // CONTROL_CALIDAD también entra: es el único camino que tiene para
+    // llegar a la ficha de un producto en lectura (SearchPage se adapta a su
+    // rol -- ver ese archivo).
     path: '/buscar',
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
         <SearchPage />
       </ProtectedRoute>
     ),
@@ -105,9 +108,12 @@ const router = createBrowserRouter([
   {
     // Ficha técnica de un producto guardado, en pestaña propia. Protegida por
     // sesión igual que el resto -- nunca una ruta pública de la ficha.
+    // CONTROL_CALIDAD también entra: es de solo lectura (TechnicalSheetPage
+    // nunca pasa `edicion` a TechnicalSheetPreview), la única ficha que ese
+    // rol puede ver.
     path: '/ficha',
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
         <TechnicalSheetPage />
       </ProtectedRoute>
     ),
@@ -222,9 +228,13 @@ const router = createBrowserRouter([
     ),
   },
   {
+    // CONTROL_CALIDAD (equipo de calidad): su función principal -- alimentar
+    // la base de fuentes con fotos. El backend ya restringe cada endpoint
+    // (require_calidad_o_admin en app/main.py); esto solo evita una pantalla
+    // en blanco.
     path: '/fotos-fuentes',
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
         <FotosFuentesPage />
       </ProtectedRoute>
     ),

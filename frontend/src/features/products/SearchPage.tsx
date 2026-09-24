@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
-import { buildCreateFromZkUrl, buildProductEditUrl } from '../../utils/productRoutes'
+import { buildCreateFromZkUrl, buildProductEditUrl, buildTechnicalSheetUrl } from '../../utils/productRoutes'
 import { useDebouncedValue } from '../../utils/useDebouncedValue'
 import { ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente } from '../../components/common/StatusBadge'
@@ -56,7 +56,10 @@ const ZK_ESTADO_LABEL: Record<string, string> = {
 const MIN_CARACTERES_BUSQUEDA = 2
 const MAX_RESULTADOS_VISIBLES = 25
 
-function IndividualSearch() {
+/** CONTROL_CALIDAD (equipo de calidad) solo revisa fichas en modo lectura --
+ * nunca guarda ni edita, así que su enlace va a `/ficha` (solo lectura) en
+ * vez de al editor. */
+function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
   const [tipo, setTipo] = useState<'modelo' | 'sku'>('modelo')
   const [valor, setValor] = useState('')
   // El término "reposado" viaja en la queryKey: TanStack aborta la petición
@@ -82,13 +85,14 @@ function IndividualSearch() {
 
   // ALTA DESDE ZK (sección 2 del encargo): solo se consulta ZK cuando la
   // búsqueda exacta en BD_PRODUCTOS ya llegó y no encontró nada -- nunca en
-  // paralelo ni antes de saber que faltó en BD.
+  // paralelo ni antes de saber que faltó en BD. CONTROL_CALIDAD nunca da de
+  // alta nada, así que ni siquiera se consulta (el backend le daría 403).
   const sinResultadosEnBd = habilitada && !query.isFetching && query.data !== undefined && items.length === 0
   const zkQuery = useQuery({
     queryKey: ['zk-identidad', tipo, termino],
     queryFn: ({ signal }) =>
       productsApi.zkIdentidad(tipo === 'modelo' ? { modelo: termino } : { sku: termino }, signal),
-    enabled: sinResultadosEnBd,
+    enabled: sinResultadosEnBd && !soloLectura,
   })
 
   return (
@@ -195,10 +199,10 @@ function IndividualSearch() {
             </div>
             <p className="mt-1 text-sm text-[var(--color-text-muted)]">{p.descripcion}</p>
             <Link
-              to={buildProductEditUrl(p.modelo)}
+              to={soloLectura ? buildTechnicalSheetUrl(p.modelo) : buildProductEditUrl(p.modelo)}
               className="mt-2 inline-block text-sm font-medium text-[var(--color-info)] underline"
             >
-              Ver / editar detalle
+              {soloLectura ? 'Ver ficha' : 'Ver / editar detalle'}
             </Link>
           </div>
         ))}
@@ -603,10 +607,24 @@ function BulkSearch() {
 }
 
 export function SearchPage() {
+  const { user } = useAuth()
+  // CONTROL_CALIDAD (equipo de calidad) solo revisa fichas en modo lectura --
+  // búsqueda masiva, borradores acumulados y "editar en grilla" son todos
+  // caminos hacia edición/auditoría, fuera de su alcance (backend 403 si se
+  // intentaran).
+  if (user?.role === 'CONTROL_CALIDAD') {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-xl font-semibold">Buscar productos</h1>
+        <IndividualSearch soloLectura />
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-4">
       <h1 className="text-xl font-semibold">Buscar productos</h1>
-      <IndividualSearch />
+      <IndividualSearch soloLectura={false} />
       <BulkSearch />
       <AccumulatedChangesPanel />
     </div>

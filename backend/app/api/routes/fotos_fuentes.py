@@ -7,8 +7,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request, Response
 
-from app.api.deps import get_current_device_id, require_admin
+from app.api.deps import get_current_device_id, require_calidad_o_admin
 from app.core.config import Settings, get_settings
+from app.core.exceptions import AuthorizationError
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.services import foto_fuentes_service as fotos
@@ -32,12 +33,12 @@ def _modo(valor: str) -> str:
 
 
 @router.get("/packing/{prefijo}/{numero}", dependencies=[_rate])
-def modelos_packing(prefijo: str, numero: int, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
+def modelos_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     return success_response({"modelos": fotos.listar_modelos_packing(settings, prefijo, numero)})
 
 
 @router.get("/packing/{prefijo}/{numero}/catalogo", dependencies=[_rate])
-def catalogo_packing(prefijo: str, numero: int, todos: bool = False, _=Depends(require_admin),
+def catalogo_packing(prefijo: str, numero: int, todos: bool = False, _=Depends(require_calidad_o_admin),
                       settings: Settings = Depends(get_settings)):
     return success_response({"tarjetas": fotos.catalogo_packing(settings, prefijo, numero, solo_new=not todos)})
 
@@ -57,7 +58,7 @@ _FOTO_CATALOGO_HEADERS_INMUTABLE = {"Cache-Control": "private, max-age=31536000,
 
 
 @router.get("/catalogo/{modelo}/referencia", dependencies=[_rate_catalogo])
-def foto_referencia(modelo: str, grande: bool = False, v: str | None = None, _=Depends(require_admin),
+def foto_referencia(modelo: str, grande: bool = False, v: str | None = None, _=Depends(require_calidad_o_admin),
                      settings: Settings = Depends(get_settings)):
     contenido = fotos.obtener_foto_referencia(settings, modelo, grande=grande, v=v)
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
@@ -66,14 +67,14 @@ def foto_referencia(modelo: str, grande: bool = False, v: str | None = None, _=D
 
 @router.get("/packing/{prefijo}/{numero}/catalogo/{modelo}/llegada", dependencies=[_rate_catalogo])
 def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, v: str | None = None,
-                  _=Depends(require_admin), settings: Settings = Depends(get_settings)):
+                  _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     contenido = fotos.obtener_foto_llegada(settings, prefijo, numero, modelo, grande=grande, v=v)
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
     return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
 @router.post("/independiente/resolver", dependencies=[_rate])
-async def resolver_codigos_independiente(request: Request, _=Depends(require_admin),
+async def resolver_codigos_independiente(request: Request, _=Depends(require_calidad_o_admin),
                                           settings: Settings = Depends(get_settings)):
     body = await request.json()
     codigos = [str(c) for c in (body.get("codigos") or [])]
@@ -94,7 +95,11 @@ def tomar_candado(modelo: str, nueva: bool = False, device_id: str = Depends(get
 
 @router.post("/candado/{modelo}/liberar", dependencies=[_rate])
 def liberar_candado(modelo: str, forzar: bool = False, device_id: str = Depends(get_current_device_id),
-                     settings: Settings = Depends(get_settings)):
+                     user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    # `forzar` libera el candado de OTRO dispositivo -- CONTROL_CALIDAD puede
+    # liberar el suyo propio (forzar=False, cubierto arriba) pero no el ajeno.
+    if forzar and user["role"] != "ADMINISTRADOR":
+        raise AuthorizationError("Solo ADMINISTRADOR puede liberar el candado de otro dispositivo.")
     fotos.liberar_candado(settings, modelo, device_id, forzar=forzar)
     return success_response({"liberado": True})
 

@@ -11,7 +11,7 @@ import type { TechnicalStatus } from '../../types/api'
 vi.mock('../../api/auth')
 vi.mock('../../api/status')
 
-function renderProtected() {
+function renderProtected(roles?: string[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
@@ -19,10 +19,11 @@ function renderProtected() {
         <AuthProvider>
           <Routes>
             <Route path="/login" element={<div>Página de login</div>} />
+            <Route path="/fotos-fuentes" element={<div>Fotos de fuentes</div>} />
             <Route
               path="/"
               element={
-                <ProtectedRoute>
+                <ProtectedRoute roles={roles}>
                   <div>Contenido protegido</div>
                 </ProtectedRoute>
               }
@@ -53,6 +54,21 @@ describe('ProtectedRoute', () => {
     vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
     vi.mocked(authApi.me).mockResolvedValue({ username: 'admin', role: 'ADMINISTRADOR' })
     renderProtected()
+    expect(await screen.findByText('Contenido protegido')).toBeInTheDocument()
+  })
+
+  it('redirige a /fotos-fuentes a un CONTROL_CALIDAD fuera de su rol (nunca pantalla en blanco ni 403)', async () => {
+    vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
+    vi.mocked(authApi.me).mockResolvedValue({ username: 'calidad', role: 'CONTROL_CALIDAD' })
+    renderProtected() // sin `roles` explícito = solo ADMINISTRADOR
+    expect(await screen.findByText('Fotos de fuentes')).toBeInTheDocument()
+    expect(screen.queryByText('Contenido protegido')).not.toBeInTheDocument()
+  })
+
+  it('deja pasar a CONTROL_CALIDAD cuando la ruta lo incluye explícitamente en `roles`', async () => {
+    vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
+    vi.mocked(authApi.me).mockResolvedValue({ username: 'calidad', role: 'CONTROL_CALIDAD' })
+    renderProtected(['ADMINISTRADOR', 'CONTROL_CALIDAD'])
     expect(await screen.findByText('Contenido protegido')).toBeInTheDocument()
   })
 })

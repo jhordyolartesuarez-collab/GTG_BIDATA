@@ -60,9 +60,11 @@ function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => v
  * menú) sigue avisando en todas las pantallas si hay algo pendiente. */
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation()
-  const principales = NAV_ITEMS.filter((item) => !item.grupo && item.to !== '/ayuda')
-  const avanzados = NAV_ITEMS.filter((item) => item.grupo === 'avanzado')
-  const ayuda = NAV_ITEMS.find((item) => item.to === '/ayuda')
+  const { user } = useAuth()
+  const visibles = NAV_ITEMS.filter((item) => (item.roles ?? ['ADMINISTRADOR']).includes(user?.role ?? ''))
+  const principales = visibles.filter((item) => !item.grupo && item.to !== '/ayuda')
+  const avanzados = visibles.filter((item) => item.grupo === 'avanzado')
+  const ayuda = visibles.find((item) => item.to === '/ayuda')
   const enGrupoAvanzado = avanzados.some((item) => location.pathname.startsWith(item.to))
 
   return (
@@ -70,16 +72,18 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
       {principales.map((item) => (
         <NavItemLink key={item.to} item={item} onNavigate={onNavigate} />
       ))}
-      <details open={enGrupoAvanzado} className="mt-1">
-        <summary className="cursor-pointer rounded-md px-3 py-2.5 text-sm font-medium text-[var(--color-text-muted)]">
-          Avanzado
-        </summary>
-        <div className="flex flex-col gap-1">
-          {avanzados.map((item) => (
-            <NavItemLink key={item.to} item={item} onNavigate={onNavigate} />
-          ))}
-        </div>
-      </details>
+      {avanzados.length > 0 && (
+        <details open={enGrupoAvanzado} className="mt-1">
+          <summary className="cursor-pointer rounded-md px-3 py-2.5 text-sm font-medium text-[var(--color-text-muted)]">
+            Avanzado
+          </summary>
+          <div className="flex flex-col gap-1">
+            {avanzados.map((item) => (
+              <NavItemLink key={item.to} item={item} onNavigate={onNavigate} />
+            ))}
+          </div>
+        </details>
+      )}
       {ayuda && <NavItemLink item={ayuda} onNavigate={onNavigate} />}
     </nav>
   )

@@ -9,11 +9,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SearchPage } from './SearchPage'
 import * as productsApi from '../../api/products'
+import { useAuth } from '../auth/AuthContext'
 import { clearSearchWorkspace, saveLocalChanges } from '../search/searchWorkspace'
 import type { BulkSearchResponse, PagedProductList, Product, ProductListItem, ZKIdentidadResultado } from '../../types/api'
 
 vi.mock('../../api/products')
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'prueba', role: 'ADMINISTRADOR' } }) }))
+vi.mock('../auth/AuthContext', () => ({ useAuth: vi.fn() }))
 
 function item(modelo: string, sku: string): ProductListItem {
   return {
@@ -27,6 +28,15 @@ function item(modelo: string, sku: string): ProductListItem {
 function pagina(items: ProductListItem[]): PagedProductList {
   return { items, page: 1, page_size: 25, total_items: items.length, total_pages: 1 }
 }
+
+beforeEach(() => {
+  vi.mocked(useAuth).mockReturnValue({
+    user: { username: 'prueba', role: 'ADMINISTRADOR' },
+    loading: false,
+    login: vi.fn(),
+    logout: vi.fn(),
+  })
+})
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -523,5 +533,43 @@ describe('SearchPage — pendientes de auditar, sin búsqueda activa', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Pendientes de auditar (1)' })).toBeInTheDocument())
     expect(screen.queryByText('241208')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Auditar los 1 cambio(s) seleccionados' })).toBeInTheDocument()
+  })
+})
+
+describe('SearchPage — CONTROL_CALIDAD (Tanda A: solo lectura)', () => {
+  beforeEach(() => {
+    vi.mocked(useAuth).mockReturnValue({
+      user: { username: 'calidad', role: 'CONTROL_CALIDAD' },
+      loading: false,
+      login: vi.fn(),
+      logout: vi.fn(),
+    })
+    vi.mocked(productsApi.listarProductos).mockResolvedValue(pagina([item('241208', '10006')]))
+  })
+
+  afterEach(() => {
+    clearSearchWorkspace()
+    vi.clearAllMocks()
+  })
+
+  it('enlaza a la ficha de solo lectura ("Ver ficha"), nunca al editor, y no ofrece búsqueda masiva ni pendientes de auditar', async () => {
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Valor a buscar'), '241208')
+
+    const enlace = await screen.findByRole('link', { name: 'Ver ficha' })
+    expect(enlace).toHaveAttribute('href', expect.stringContaining('/ficha?modelo=241208'))
+    expect(screen.queryByRole('link', { name: 'Ver / editar detalle' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Búsqueda masiva por Modelo/SKU')).not.toBeInTheDocument()
+  })
+
+  it('nunca consulta ZK (alta desde ZK es una vía de escritura fuera de su alcance)', async () => {
+    vi.mocked(productsApi.listarProductos).mockResolvedValue(pagina([]))
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Valor a buscar'), 'NOEXISTE')
+
+    await screen.findByText('No se encontró en BD_PRODUCTOS')
+    expect(productsApi.zkIdentidad).not.toHaveBeenCalled()
   })
 })

@@ -77,8 +77,24 @@ def require_admin(user=Depends(require_authenticated_user)):
     return user
 
 
+_ROLES_CALIDAD_O_ADMIN = ("ADMINISTRADOR", "CONTROL_CALIDAD")
+
+
+def require_calidad_o_admin(user=Depends(require_authenticated_user)):
+    """CONTROL_CALIDAD (equipo de calidad): solo fotos-fuentes + ficha de
+    producto en lectura -- ver docs/CAPTURA_FUENTES_EQUIPO.md. Nunca
+    guardado, Copilot/TOGroup, exportar/importar, ACTUALIZAR DATA,
+    conciliación, dispositivos ni historial (esos siguen en `require_admin`).
+    """
+    if user["role"] not in _ROLES_CALIDAD_O_ADMIN:
+        raise AuthorizationError(
+            "Se requiere rol ADMINISTRADOR o CONTROL_CALIDAD para acceder a este recurso."
+        )
+    return user
+
+
 def get_current_device_id(
-    request: Request, _user=Depends(require_admin), settings: Settings = Depends(get_settings),
+    request: Request, _user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings),
 ) -> str:
     """Identidad del dispositivo que hace la petición -- dueño del candado
     independiente de captura de fuentes (docs/CAPTURA_FUENTES_EQUIPO.md).

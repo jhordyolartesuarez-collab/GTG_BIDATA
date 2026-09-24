@@ -10,11 +10,24 @@ function useSesionVerificada(): { listo: false } | { listo: true; autenticado: b
   return { listo: true, autenticado: user != null }
 }
 
-export function ProtectedRoute({ children }: { children: ReactNode }) {
-  const sesion = useSesionVerificada()
+/** Rol por defecto de una ruta sin `roles` explícito: solo ADMINISTRADOR --
+ * preserva el comportamiento de antes de CONTROL_CALIDAD (sección "rol
+ * CONTROL_CALIDAD" del encargo) sin tener que tocar cada <ProtectedRoute>
+ * existente en router.tsx, solo las pocas que se abren explícitamente. */
+const ROLES_POR_DEFECTO = ['ADMINISTRADOR']
+
+/** A dónde mandar a un usuario autenticado que cayó en una ruta que su rol no
+ * puede ver -- nunca una pantalla en blanco ni un 403 dentro de la app.
+ * CONTROL_CALIDAD no tiene Dashboard ('/'), así que su base es fotos-fuentes. */
+function rutaBasePorRol(role: string | undefined): string {
+  return role === 'CONTROL_CALIDAD' ? '/fotos-fuentes' : '/'
+}
+
+export function ProtectedRoute({ children, roles }: { children: ReactNode; roles?: string[] }) {
+  const { user, loading } = useAuth()
   const location = useLocation()
 
-  if (!sesion.listo) {
+  if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <LoadingBlock label="Verificando sesión…" />
@@ -22,8 +35,12 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
     )
   }
 
-  if (!sesion.autenticado) {
+  if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  }
+
+  if (!(roles ?? ROLES_POR_DEFECTO).includes(user.role)) {
+    return <Navigate to={rutaBasePorRol(user.role)} replace />
   }
 
   return <AppShell>{children}</AppShell>

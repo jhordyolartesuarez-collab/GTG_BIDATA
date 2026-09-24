@@ -144,3 +144,24 @@ describe('AppShell -- menú agrupado (T8: plan de conexión de pantallas)', () =
     expect(ayuda.closest('details')).toBeNull()
   })
 })
+
+describe('AppShell -- menú filtrado por rol (Tanda A: CONTROL_CALIDAD)', () => {
+  it('CONTROL_CALIDAD ve solo Buscar, Fotos de fuentes y Ayuda -- nada de Dashboard, Avanzado ni el resto', async () => {
+    vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
+    vi.mocked(authApi.me).mockResolvedValue({ username: 'calidad', role: 'CONTROL_CALIDAD' })
+    vi.mocked(statusApi.technicalStatus).mockResolvedValue({
+      commit_habilitado: false,
+    } as TechnicalStatus)
+    renderShell()
+
+    expect(await screen.findByRole('link', { name: 'Buscar productos' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Fotos de fuentes' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ayuda' })).toBeInTheDocument()
+
+    expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Lista de productos' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Dispositivos', hidden: true })).not.toBeInTheDocument()
+    // Sin nada de rol ADMINISTRADOR dentro de "Avanzado", el propio grupo no debe renderizarse.
+    expect(screen.queryByText('Avanzado')).not.toBeInTheDocument()
+  })
+})

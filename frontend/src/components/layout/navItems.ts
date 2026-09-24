@@ -6,11 +6,18 @@ export interface NavItem {
    * vive plegado dentro de "Avanzado" (T8 del plan de conexión de pantallas)
    * -- herramientas de administración, no el trabajo diario. */
   grupo?: 'avanzado'
+  /** Sin `roles`: solo ADMINISTRADOR (mismo valor por defecto que
+   * `ProtectedRoute`, ver features/auth/ProtectedRoute.tsx). CONTROL_CALIDAD
+   * (equipo de calidad) solo necesita fotos-fuentes y buscar (única vía a la
+   * ficha en lectura). */
+  roles?: string[]
 }
+
+const ROLES_TODOS = ['ADMINISTRADOR', 'CONTROL_CALIDAD']
 
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: '📊' },
-  { to: '/buscar', label: 'Buscar productos', icon: '🔍' },
+  { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_TODOS },
   { to: '/productos', label: 'Lista de productos', icon: '✏️' },
   { to: '/productos-grilla', label: 'Editar en grilla', icon: '🗂️' },
   { to: '/agregar', label: 'Agregar productos', icon: '➕' },
@@ -25,8 +32,8 @@ export const NAV_ITEMS: NavItem[] = [
     grupo: 'avanzado',
   },
   { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦' },
-  { to: '/fotos-fuentes', label: 'Fotos de fuentes', icon: '📷' },
+  { to: '/fotos-fuentes', label: 'Fotos de fuentes', icon: '📷', roles: ROLES_TODOS },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'avanzado' },
-  { to: '/ayuda', label: 'Ayuda', icon: '❓' },
+  { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'avanzado' },
 ]

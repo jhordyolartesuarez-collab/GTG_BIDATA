@@ -66,6 +66,7 @@ def listar(
         None, description="Acota `q` a un solo campo (selector Modelo/SKU). Sin él busca en Modelo+SKU+Descripción."
     ),
     orden: OrdenListado = "excel_row",
+    _=Depends(require_admin),
     settings: Settings = Depends(get_settings),
 ):
     desconocidos = pending_flags.validar_ids(pendiente or [])
@@ -84,7 +85,7 @@ def listar(
 
 
 @router.get("/facets")
-def facets(settings: Settings = Depends(get_settings)):
+def facets(_=Depends(require_admin), settings: Settings = Depends(get_settings)):
     return success_response(listing_service.opciones_filtro(settings))
 
 
@@ -96,18 +97,22 @@ def _obtener_producto_o_404(settings: Settings, modelo: str):
 
 
 @router.get("/by-model")
-def by_model_query(modelo: str = Query(..., min_length=1), settings: Settings = Depends(get_settings)):
+def by_model_query(
+    modelo: str = Query(..., min_length=1),
+    settings: Settings = Depends(get_settings),
+):
     """Búsqueda por Modelo vía query parameter -- a diferencia de la ruta con
     segmento de path de abajo, esta funciona también cuando Modelo contiene
     '/' u otros caracteres reservados: en una query string el valor completo
     llega decodificado de una sola vez, sin la ambigüedad de segmentos que
     tiene un path (ver docs/FRONTEND_ARCHITECTURE.md, sección de rutas de
-    producto). Es la que usa el frontend."""
+    producto). Es la que usa el frontend -- incluida la ficha de solo lectura
+    de CONTROL_CALIDAD (única búsqueda de producto que ese rol necesita)."""
     return success_response(search_service.buscar_por_modelo(settings, modelo))
 
 
 @router.get("/by-model/{modelo}")
-def by_model(modelo: str, settings: Settings = Depends(get_settings)):
+def by_model(modelo: str, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
     """Legado: se mantiene para compatibilidad (enlaces/scripts existentes),
     pero no funciona si Modelo contiene '/' -- Starlette decodifica '%2F' antes
     de resolver la ruta, así que ese caso nunca llega a este handler (produce
@@ -116,7 +121,7 @@ def by_model(modelo: str, settings: Settings = Depends(get_settings)):
 
 
 @router.get("/by-sku/{sku}")
-def by_sku(sku: str, settings: Settings = Depends(get_settings)):
+def by_sku(sku: str, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
     return success_response(search_service.buscar_por_sku(settings, sku))
 
 
@@ -124,6 +129,7 @@ def by_sku(sku: str, settings: Settings = Depends(get_settings)):
 def zk_identidad(
     modelo: Optional[str] = Query(None, min_length=1),
     sku: Optional[str] = Query(None, min_length=1),
+    _=Depends(require_admin),
     settings: Settings = Depends(get_settings),
 ):
     """ALTA DESDE ZK: reconstruye la identidad SIEMPRE en el servidor (nunca se
@@ -136,12 +142,12 @@ def zk_identidad(
 
 
 @router.post("/search-bulk", dependencies=[Depends(rate_limit("search-bulk", limit=30, window_seconds=60))])
-def search_bulk(request: BulkSearchRequest, settings: Settings = Depends(get_settings)):
+def search_bulk(request: BulkSearchRequest, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
     return success_response(search_service.buscar_masivo(settings, request))
 
 
 @router.get("/{modelo}/vigente")
-def vigente(modelo: str, settings: Settings = Depends(get_settings)):
+def vigente(modelo: str, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
     product, _row = _obtener_producto_o_404(settings, modelo)
     calculado = vigente_service.consultar_vigente(settings, product.modelo)
     coincide = vigente_service.comparar_con_ck(calculado, product.vigente_actual)
@@ -155,7 +161,7 @@ def vigente(modelo: str, settings: Settings = Depends(get_settings)):
 
 
 @router.get("/{modelo}/preview-calculations")
-def preview_calculations(modelo: str, settings: Settings = Depends(get_settings)):
+def preview_calculations(modelo: str, _=Depends(require_admin), settings: Settings = Depends(get_settings)):
     product, row = _obtener_producto_o_404(settings, modelo)
 
     avance = avance_service.calcular_avance_propuesto(product)
