@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { GridApi } from 'ag-grid-community'
+import { useConfirm } from '../feedback/ConfirmDialog'
 import { parseTsvBlock } from './clipboard'
 import type { GridEditState } from './useGridEditState'
 import type { GridColumnMeta } from '../../utils/gridColumnMapping'
@@ -21,6 +22,7 @@ export function useGridClipboard(
 ) {
   const [pasteSummary, setPasteSummary] = useState<PasteSummary | null>(null)
   const [blockedRequiredWarning, setBlockedRequiredWarning] = useState<string | null>(null)
+  const confirm = useConfirm()
 
   const rowsRef = useRef(rows)
   const columnsRef = useRef(orderedColumns)
@@ -55,7 +57,7 @@ export function useGridClipboard(
       e.preventDefault()
     }
 
-    function handlePaste(e: ClipboardEvent) {
+    async function handlePaste(e: ClipboardEvent) {
       const api = gridApiRef.current
       if (!api || isEditing()) return
       const focused = api.getFocusedCell()
@@ -105,7 +107,7 @@ export function useGridClipboard(
       })
 
       if (edits.length > LARGE_PASTE_THRESHOLD) {
-        const proceed = window.confirm(`Vas a pegar ${edits.length} celdas. ¿Continuar?`)
+        const proceed = await confirm(`Vas a pegar ${edits.length} celdas. ¿Continuar?`)
         if (!proceed) return
       }
 
@@ -146,7 +148,7 @@ export function useGridClipboard(
       el.removeEventListener('paste', handlePaste)
       el.removeEventListener('keydown', handleKeyDown)
     }
-  }, [containerRef, gridApiRef])
+  }, [containerRef, gridApiRef, confirm])
 
   return {
     pasteSummary,

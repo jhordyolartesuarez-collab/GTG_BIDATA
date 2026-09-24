@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as devicesApi from '../../api/devices'
 import type { Device } from '../../api/devices'
 import { ErrorBanner, LoadingBlock, EmptyState } from '../../components/feedback/StateViews'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { StatusBadge } from '../../components/common/StatusBadge'
 
 const ESTADO_TONO: Record<Device['estado'], 'success' | 'warning' | 'danger' | 'neutral'> = {
@@ -186,6 +187,7 @@ function DeviceCard({
 export function DevicesPage() {
   useDocumentTitle('Dispositivos')
   const queryClient = useQueryClient()
+  const confirm = useConfirm()
   const [aviso, setAviso] = useState<string | null>(null)
 
   const query = useQuery({
@@ -231,10 +233,14 @@ export function DevicesPage() {
   const pendientes = datos.dispositivos.filter((d) => d.estado === 'PENDIENTE')
   const resto = datos.dispositivos.filter((d) => d.estado !== 'PENDIENTE')
 
-  const manejar = (tipo: string) => (id: string, nombre?: string) => {
-    if (tipo === 'revocar' && !window.confirm(
-      '¿Revocar el acceso de este dispositivo? Perderá la sesión de inmediato y tendrá que volver a pedir autorización.',
-    )) {
+  const manejar = (tipo: string) => async (id: string, nombre?: string) => {
+    if (
+      tipo === 'revocar' &&
+      !(await confirm(
+        '¿Revocar el acceso de este dispositivo? Perderá la sesión de inmediato y tendrá que volver a pedir autorización.',
+        { tono: 'danger' },
+      ))
+    ) {
       return
     }
     setAviso(null)

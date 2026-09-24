@@ -2,10 +2,12 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { advertenciaWorkers } from './togroupPipelineShared'
 
 export function CopilotCard() {
   const queryClient = useQueryClient()
+  const confirm = useConfirm()
   const estadoQuery = useQuery({
     queryKey: ['copilot-status'],
     queryFn: ({ signal }) => api.copilotEstado(signal),
@@ -166,10 +168,10 @@ export function CopilotCard() {
               type="button"
               className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs disabled:opacity-50"
               disabled={iniciarCoordinador.isPending}
-              onClick={() => {
+              onClick={async () => {
                 const mensaje = `¿Iniciar el coordinador con ${nWorkers} worker(s)?` +
                   (advertencia ? `\n\n${advertencia}` : '')
-                if (window.confirm(mensaje)) iniciarCoordinador.mutate()
+                if (await confirm(mensaje, { tono: 'danger' })) iniciarCoordinador.mutate()
               }}
             >
               {iniciarCoordinador.isPending ? 'Iniciando…' : `Iniciar ${nWorkers} worker(s)`}

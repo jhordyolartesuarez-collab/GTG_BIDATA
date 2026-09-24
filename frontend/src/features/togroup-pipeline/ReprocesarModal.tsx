@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 /** Reprocesamiento manual de una respuesta ya guardada (fase 2B.1). Nunca
@@ -18,6 +19,7 @@ export function ReprocesarModal({
   const containerRef = useRef<HTMLDivElement>(null)
   useFocusTrap(containerRef, onClose)
   const queryClient = useQueryClient()
+  const confirm = useConfirm()
 
   const preview = useQuery({
     queryKey: ['togroup-reprocesar-preview', batchId, codigoIngresado],
@@ -92,8 +94,12 @@ export function ReprocesarModal({
                 className="btn-primary"
                 aria-busy={confirmar.isPending}
                 disabled={confirmar.isPending}
-                onClick={() => {
-                  if (window.confirm('¿Aplicar este resultado reprocesado? Esto SÍ modifica el item guardado.')) {
+                onClick={async () => {
+                  if (
+                    await confirm('¿Aplicar este resultado reprocesado? Esto SÍ modifica el item guardado.', {
+                      tono: 'danger',
+                    })
+                  ) {
                     confirmar.mutate()
                   }
                 }}

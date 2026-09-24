@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { TogroupPipelinePage } from './TogroupPipelinePage'
+import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as api from '../../api/togroupPipeline'
 import * as productsApi from '../../api/products'
 import { ApiClientError } from '../../api/client'
@@ -25,7 +26,9 @@ function renderPage(ruta?: string) {
   return render(
     <MemoryRouter initialEntries={ruta ? [ruta] : undefined}>
       <QueryClientProvider client={client}>
-        <TogroupPipelinePage />
+        <ConfirmProvider>
+          <TogroupPipelinePage />
+        </ConfirmProvider>
       </QueryClientProvider>
     </MemoryRouter>,
   )
@@ -293,15 +296,14 @@ describe('TogroupPipelinePage', () => {
     it('pide confirmación explícita antes del primer envío a Copilot', async () => {
       vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
       vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
 
       renderPage()
       const user = userEvent.setup()
       await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
       await user.click(await screen.findByRole('button', { name: 'Enviar a Copilot' }))
+      await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
 
-      expect(confirmSpy).toHaveBeenCalled()
       expect(api.copilotIniciarEnvio).not.toHaveBeenCalled() // el usuario canceló el confirm
     })
 
@@ -312,13 +314,13 @@ describe('TogroupPipelinePage', () => {
         ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
         items: [{ ...ITEM_BASE, estado: 'ENVIANDO_COPILOT', estado_copilot: 'Enviando' }],
       })
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
 
       renderPage()
       const user = userEvent.setup()
       await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
       await user.click(await screen.findByRole('button', { name: 'Enviar a Copilot' }))
+      await user.click(await screen.findByRole('button', { name: 'Confirmar' }))
 
       expect(api.copilotIniciarEnvio).toHaveBeenCalledWith('abc', 'TAC0501')
       expect(await screen.findByText(/Enviando/)).toBeInTheDocument()
@@ -357,8 +359,6 @@ describe('TogroupPipelinePage', () => {
           { codigo_ingresado: 'PMST02B', encolado: true, motivo: null },
         ],
       })
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
-
       renderPage()
       const user = userEvent.setup()
       await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
@@ -369,7 +369,10 @@ describe('TogroupPipelinePage', () => {
       const boton = screen.getByRole('button', { name: 'Encolar 2 seleccionado(s) a Copilot' })
       await user.click(boton)
 
-      expect(confirmSpy).toHaveBeenCalledTimes(1) // un solo confirm, no uno por item
+      // Un solo diálogo con los 2 juntos, no uno por item.
+      expect(await screen.findAllByText(/¿Encolar 2 item\(s\) para Copilot\?/)).toHaveLength(1)
+      await user.click(screen.getByRole('button', { name: 'Confirmar' }))
+
       expect(api.copilotEncolar).toHaveBeenCalledWith('abc', ['TAC0501', 'PMST02B'])
       expect(api.copilotIniciarEnvio).not.toHaveBeenCalled() // encolar nunca dispara el envío
       expect(await screen.findByText(/2 de 2 item\(s\) encolados/)).toBeInTheDocument()
@@ -413,8 +416,6 @@ describe('TogroupPipelinePage', () => {
         ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
         items: [{ ...itemAuditoria, estado: 'ESPERANDO_COPILOT', estado_copilot: 'Esperando', copilot_chat_url: null }],
       })
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
-
       renderPage()
       const user = userEvent.setup()
       await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
@@ -424,6 +425,7 @@ describe('TogroupPipelinePage', () => {
       // pregunta repetida -- antes de este fix quedaba oculto.
       expect(await screen.findByText(/No se pudo reabrir la conversación/)).toBeInTheDocument()
       await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente (chat nuevo)' }))
+      await user.click(await screen.findByRole('button', { name: 'Confirmar' }))
 
       expect(api.copilotReintentarManual).toHaveBeenCalledWith('abc', 'TAC0501')
     })
@@ -456,15 +458,14 @@ describe('TogroupPipelinePage', () => {
         copilot_error: 'Resultado incierto tras enviar/procesar: timeout', respuesta_cruda_copilot: null,
       }
       vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [itemError] })
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
 
       renderPage()
       const user = userEvent.setup()
       await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
       await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente (chat nuevo)' }))
+      await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
 
-      expect(confirmSpy).toHaveBeenCalled()
       expect(api.copilotReintentarManual).not.toHaveBeenCalled()
     })
 
@@ -479,13 +480,12 @@ describe('TogroupPipelinePage', () => {
         ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT',
         items: [{ ...itemError, estado: 'ESPERANDO_COPILOT', estado_copilot: 'Esperando' }],
       })
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
-
       renderPage()
       const user = userEvent.setup()
       await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
       await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
       await user.click(await screen.findByRole('button', { name: 'Reintentar manualmente (chat nuevo)' }))
+      await user.click(await screen.findByRole('button', { name: 'Confirmar' }))
 
       expect(api.copilotReintentarManual).toHaveBeenCalledWith('abc', 'TAC0501')
     })
@@ -904,7 +904,6 @@ describe('TogroupPipelinePage', () => {
         candado_interproceso_ocupado: false, candado_interproceso_proposito: null,
       })
       vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [] })
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
 
       renderPage()
       const user = userEvent.setup()
@@ -921,12 +920,14 @@ describe('TogroupPipelinePage', () => {
       expect(await screen.findByText(/No recomendado salvo/)).toBeInTheDocument()
 
       await user.click(screen.getByRole('button', { name: 'Iniciar 5 worker(s)' }))
-      expect(confirmSpy).toHaveBeenCalledWith(expect.stringContaining('No recomendado salvo'))
+      const dialogo = await screen.findByRole('dialog')
+      expect(within(dialogo).getByText(/No recomendado salvo/)).toBeInTheDocument()
+      await user.click(within(dialogo).getByRole('button', { name: 'Cancelar' }))
       // El usuario canceló el confirm -- nunca se llama al backend.
       expect(api.copilotCoordinadorIniciar).not.toHaveBeenCalled()
 
-      confirmSpy.mockReturnValue(true)
       await user.click(screen.getByRole('button', { name: 'Iniciar 5 worker(s)' }))
+      await user.click(await screen.findByRole('button', { name: 'Confirmar' }))
       expect(api.copilotCoordinadorIniciar).toHaveBeenCalledWith(5)
     })
   })
@@ -1247,7 +1248,6 @@ describe('TogroupPipelinePage', () => {
       })
       vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
       vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: [ITEM_BASE] })
-      vi.spyOn(window, 'confirm').mockReturnValue(true)
 
       renderPage()
       const user = userEvent.setup()
@@ -1260,6 +1260,7 @@ describe('TogroupPipelinePage', () => {
       expect(casilla).toBeChecked()
 
       await user.click(tarjeta.getByRole('button', { name: 'Enviar a Copilot' }))
+      await user.click(await screen.findByRole('button', { name: 'Confirmar' }))
       expect(api.copilotIniciarEnvio).toHaveBeenCalledWith('abc', 'TAC0501')
     })
   })

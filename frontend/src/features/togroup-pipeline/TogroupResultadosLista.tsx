@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef } from 'react'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { AuditoriaForm } from './AuditoriaForm'
 import { CorreccionForm } from './CorreccionForm'
 import { Celda, ESTADO_ITEM, TONOS } from './togroupPipelineShared'
@@ -118,6 +119,7 @@ export function TogroupResultadosLista(props: Props) {
   } = props
 
   const angosta = usePantallaAngosta(BREAKPOINT_TABLA_PX)
+  const confirm = useConfirm()
   const filas = items.map((it) =>
     calcularFila(it, versionAutorizada, enviarACopilot, prepararConVersion, enviarAGrilla, reintentarManual),
   )
@@ -170,11 +172,12 @@ export function TogroupResultadosLista(props: Props) {
           className={`rounded-md bg-[var(--color-info)] px-2 py-1 text-xs font-semibold text-white disabled:opacity-50 ${f.enviandoEsteItem ? 'button-loading' : ''}`}
           disabled={copilotOcupado || enviarACopilot.isPending}
           title={`Prompt versión ${f.it.prompt_version ?? '?'}`}
-          onClick={() => {
+          onClick={async () => {
             if (
-              window.confirm(
+              await confirm(
                 `¿Enviar el prompt preparado de "${f.it.codigo_ingresado}" (${f.it.modelo_resuelto}) a Copilot? ` +
                   'Esto abre un chat nuevo y envía el mensaje de verdad.',
+                { tono: 'danger' },
               )
             ) {
               onEnviarACopilot(f.it.codigo_ingresado)
@@ -247,13 +250,14 @@ export function TogroupResultadosLista(props: Props) {
           className={`mt-1 block rounded-md border border-[var(--color-danger)] px-2 py-1 text-xs text-[var(--color-danger)] disabled:opacity-50 ${f.reintentandoEsteItem ? 'button-loading' : ''}`}
           disabled={reintentarManual.isPending}
           title="Abandona la conversación actual de Copilot (por ejemplo si se cerró o se borró a mitad de una auditoría) y habilita un envío nuevo desde cero, en un chat nuevo, con el mismo prompt original."
-          onClick={() => {
+          onClick={async () => {
             if (
-              window.confirm(
+              await confirm(
                 `¿Reintentar "${f.it.codigo_ingresado}" manualmente? Esto ABANDONA la conversación actual de ` +
                   'Copilot (si había una auditoría pendiente, se pierde) y la reemplaza por una nueva con el ' +
                   'mismo prompt original. Si el mensaje anterior SÍ había llegado a Copilot, puede generar un ' +
                   'envío duplicado. Nunca se hace solo.',
+                { tono: 'danger' },
               )
             ) {
               onReintentarManual(f.it.codigo_ingresado)

@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { FotosFuentesPage } from './FotosFuentesPage'
+import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as api from '../../api/fotosFuentes'
 import * as togroupApi from '../../api/togroupPipeline'
 import type { CandadoEstado, EstadoCaptura, EstadoTrasAgregar } from '../../api/fotosFuentes'
@@ -72,7 +73,9 @@ function renderPage(ruta?: string) {
   return render(
     <MemoryRouter initialEntries={ruta ? [ruta] : undefined}>
       <QueryClientProvider client={client}>
-        <FotosFuentesPage />
+        <ConfirmProvider>
+          <FotosFuentesPage />
+        </ConfirmProvider>
       </QueryClientProvider>
     </MemoryRouter>,
   )

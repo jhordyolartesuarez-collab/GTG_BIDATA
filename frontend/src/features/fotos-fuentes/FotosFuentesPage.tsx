@@ -18,6 +18,7 @@ import type {
   CapturaParams, CategoriaEspec, ChipObservacion, ClasificacionEspec, EstadoCaptura, Modo, Observaciones, TipoFuente,
 } from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { CameraCapture } from '../../components/camera/CameraCapture'
 import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerSingleton'
 import { ImagePreview } from '../../components/images/ImagePreview'
@@ -151,6 +152,7 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
   const [texto, setTexto] = useState('')
   const [codigo, setCodigo] = useState('')
   const [codigosTexto, setCodigosTexto] = useState('')
+  const confirm = useConfirm()
 
   const candado = useQuery({
     queryKey: ['fotos-fuentes-candado', codigo],
@@ -254,8 +256,15 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
               </p>
               <button
                 type="button" className="btn-secondary mt-2" disabled={liberarForzado.isPending}
-                onClick={() => {
-                  if (window.confirm(`¿Liberar la captura de ${candado.data!.modelo}, que está tomando otro dispositivo?`)) liberarForzado.mutate()
+                onClick={async () => {
+                  if (
+                    await confirm(
+                      `¿Liberar la captura de ${candado.data!.modelo}, que está tomando otro dispositivo?`,
+                      { tono: 'danger' },
+                    )
+                  ) {
+                    liberarForzado.mutate()
+                  }
                 }}
               >
                 {liberarForzado.isPending ? 'Liberando…' : 'Liberar como administrador'}

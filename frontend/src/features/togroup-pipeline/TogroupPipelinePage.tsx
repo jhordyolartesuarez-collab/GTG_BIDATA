@@ -7,6 +7,7 @@ import { urlExportar } from '../../api/togroupPipeline'
 import * as productsApi from '../../api/products'
 import { ApiClientError } from '../../api/client'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { saveLocalChanges, setSearchResults } from '../search/searchWorkspace'
 import { buildCreateFromZkUrl } from '../../utils/productRoutes'
 import { mapearTogroupItemAGrilla } from './togroupToGrid'
@@ -29,6 +30,7 @@ import type {
 
 export function TogroupPipelinePage() {
   useDocumentTitle('Fichas técnicas TOGroup')
+  const confirm = useConfirm()
   const [modo, setModo] = useState<TogroupModoLote>('modelos')
   const [codigosTexto, setCodigosTexto] = useState('')
   const [packingPrefijo, setPackingPrefijo] = useState('')
@@ -403,12 +405,13 @@ export function TogroupPipelinePage() {
                 aria-busy={encolarLote.isPending}
                 disabled={seleccionados.size === 0 || encolarLote.isPending}
                 title="Habilita los items seleccionados para el coordinador de cola. No los envía acá mismo -- el coordinador (si está activado) los toma de a uno."
-                onClick={() => {
+                onClick={async () => {
                   const codigos = [...seleccionados]
                   if (
-                    window.confirm(
+                    await confirm(
                       `¿Encolar ${codigos.length} item(s) para Copilot? Quedan habilitados para que el ` +
                         'coordinador de cola los envíe de a uno; no se envían en este momento.',
+                      { tono: 'danger' },
                     )
                   ) {
                     encolarLote.mutate(codigos)

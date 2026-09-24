@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ProductExcelGrid, type ProductExcelGridHandle } from './ProductExcelGrid'
+import { ConfirmProvider } from '../feedback/ConfirmDialog'
 import type { GridRow } from './types'
 
 // AG Grid programa parte de su destrucción interna de forma asíncrona --
@@ -92,15 +93,17 @@ function renderGrid(overrides: Partial<React.ComponentProps<typeof ProductExcelG
   const ref = createRef<ProductExcelGridHandle>()
   const onChangeSummary = vi.fn()
   const utils = render(
-    <ProductExcelGrid
-      ref={ref}
-      mode="EDIT"
-      rows={rows}
-      columnHeaders={columnHeaders}
-      storageKey={`test-${Math.random()}`}
-      onChangeSummary={onChangeSummary}
-      {...overrides}
-    />,
+    <ConfirmProvider>
+      <ProductExcelGrid
+        ref={ref}
+        mode="EDIT"
+        rows={rows}
+        columnHeaders={columnHeaders}
+        storageKey={`test-${Math.random()}`}
+        onChangeSummary={onChangeSummary}
+        {...overrides}
+      />
+    </ConfirmProvider>,
   )
   return { ref, onChangeSummary, ...utils }
 }
@@ -347,4 +350,36 @@ describe('ProductExcelGrid — restaurar y aplicar valor', () => {
   // que los botones existan y se habiliten solo cuando hay algo que
   // restaurar-- se comprueba arriba. El recorrido de punta a punta lo hará
   // Playwright, en un navegador real.
+
+  it('pegado masivo (>500 celdas) pide confirmación -- cancelar no aplica ningún cambio (Tanda 4)', async () => {
+    // Columna "Marca": ni requerida (modelo/sku) ni calculada (avance), la
+    // única libre para editar por pegado en este fixture mínimo.
+    const filasGrandes: GridRow[] = Array.from({ length: 501 }, (_, i) => ({
+      rowId: `fila-${i}`,
+      excelRow: i + 1,
+      modelo: `M${i}`,
+      sku: `S${i}`,
+      original: { modelo: `M${i}`, sku: `S${i}`, marca: 'Original' },
+    }))
+    const { container } = renderGrid({ rows: filasGrandes, columnHeaders: ['Modelo', 'Sku', 'Marca'] })
+
+    await screen.findByText('M0')
+    await userEvent.click(getCellByColId(container, 'marca', 0))
+
+    const textoPegado = Array.from({ length: 501 }, (_, i) => `Nueva${i}`).join('\n')
+    const evento = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(evento, 'clipboardData', { value: { getData: () => textoPegado } })
+    container.querySelector('.bd-grid-container')!.dispatchEvent(evento)
+
+    expect(await screen.findByText(/Vas a pegar 501 celdas\. ¿Continuar\?/)).toBeInTheDocument()
+    // Nada se aplicó todavía -- el pegado se leyó y armó en memoria, pero
+    // recién se escribe en la grilla después de que el usuario confirme.
+    expect(getCellByColId(container, 'marca', 0)).toHaveTextContent('Original')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }))
+
+    // Cancelar = cero cambios, en NINGUNA celda del rango pegado.
+    expect(getCellByColId(container, 'marca', 0)).toHaveTextContent('Original')
+    expect(getCellByColId(container, 'marca', 1)).toHaveTextContent('Original')
+  })
 })

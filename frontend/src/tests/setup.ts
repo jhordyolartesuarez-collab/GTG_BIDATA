@@ -67,3 +67,26 @@ if (typeof navigator.serviceWorker === 'undefined') {
 if (typeof (globalThis as { PushManager?: unknown }).PushManager === 'undefined') {
   Object.defineProperty(globalThis, 'PushManager', { configurable: true, value: function PushManager() {} })
 }
+
+// jsdom refleja el atributo `open` de <dialog> pero no implementa
+// showModal()/close() (ConfirmDialog.tsx depende de los dos). Polyfill
+// minimo -- showModal solo marca open, close lo desmarca y dispara 'close'
+// (que ConfirmDialog usa para detectar Escape); un listener global de
+// Escape cierra el <dialog> abierto mas al frente, imitando el
+// comportamiento real de un dialog modal en el navegador.
+if (typeof HTMLDialogElement !== 'undefined' && typeof HTMLDialogElement.prototype.showModal !== 'function') {
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.open = true
+  }
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    if (!this.open) return
+    this.open = false
+    this.dispatchEvent(new Event('close'))
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return
+    const abiertos = document.querySelectorAll('dialog[open]')
+    const ultimo = abiertos[abiertos.length - 1] as HTMLDialogElement | undefined
+    ultimo?.close()
+  })
+}

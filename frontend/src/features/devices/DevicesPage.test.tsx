@@ -7,6 +7,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DevicesPage } from './DevicesPage'
+import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as devicesApi from '../../api/devices'
 import type { Device, DeviceList } from '../../api/devices'
 
@@ -44,7 +45,9 @@ function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <DevicesPage />
+      <ConfirmProvider>
+        <DevicesPage />
+      </ConfirmProvider>
     </QueryClientProvider>,
   )
 }
@@ -96,13 +99,13 @@ describe('DevicesPage', () => {
     vi.mocked(devicesApi.listarDispositivos).mockResolvedValue(
       lista([device({ estado: 'APROBADO', expira_at: '2026-08-20T10:00:00' })]),
     )
-    vi.stubGlobal('confirm', vi.fn().mockReturnValue(false))
     const user = userEvent.setup()
     renderPage()
 
     await user.click(await screen.findByRole('button', { name: /Revocar acceso/i }))
+    await screen.findByText(/¿Revocar el acceso de este dispositivo\?/)
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
 
-    expect(window.confirm).toHaveBeenCalled()
     expect(devicesApi.revocarDispositivo).not.toHaveBeenCalled()
   })
 
@@ -111,11 +114,12 @@ describe('DevicesPage', () => {
       lista([device({ estado: 'APROBADO', expira_at: '2026-08-20T10:00:00' })]),
     )
     vi.mocked(devicesApi.revocarDispositivo).mockResolvedValue(device({ estado: 'REVOCADO' }))
-    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true))
     const user = userEvent.setup()
     renderPage()
 
     await user.click(await screen.findByRole('button', { name: /Revocar acceso/i }))
+    await user.click(await screen.findByRole('button', { name: 'Confirmar' }))
+
     expect(devicesApi.revocarDispositivo).toHaveBeenCalledWith('dev-1')
   })
 

@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './queryClient'
 import { AuthProvider } from '../features/auth/AuthContext'
 import { ToastProvider } from '../components/feedback/ToastProvider'
+import { ConfirmProvider } from '../components/feedback/ConfirmDialog'
 import { UpdatePrompt } from '../components/pwa/UpdatePrompt'
 import { ThemeProvider } from '../hooks/useThemePreference'
 
@@ -11,8 +12,10 @@ export function AppProviders({ children }: { children: ReactNode }) {
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
-          <AuthProvider>{children}</AuthProvider>
-          <UpdatePrompt />
+          <ConfirmProvider>
+            <AuthProvider>{children}</AuthProvider>
+            <UpdatePrompt />
+          </ConfirmProvider>
         </ToastProvider>
       </QueryClientProvider>
     </ThemeProvider>
