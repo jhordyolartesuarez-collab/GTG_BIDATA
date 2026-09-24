@@ -48,6 +48,12 @@ export function revocarDispositivo(deviceId: string) {
   return apiRequest<Device>(`/api/devices/${encodeURIComponent(deviceId)}/revocar`, { method: 'POST' })
 }
 
+/** Agrega OTRO principal sin revocar los existentes (distinto del código de
+ * recuperación, que sustituye). Solo la puede usar quien ya es principal. */
+export function promoverPrincipal(deviceId: string) {
+  return apiRequest<Device>(`/api/devices/${encodeURIComponent(deviceId)}/promover-principal`, { method: 'POST' })
+}
+
 export function renombrarDispositivo(deviceId: string, nombre: string) {
   return apiRequest<Device>(`/api/devices/${encodeURIComponent(deviceId)}`, {
     method: 'PATCH',

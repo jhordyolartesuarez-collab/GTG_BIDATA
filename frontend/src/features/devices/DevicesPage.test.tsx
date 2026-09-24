@@ -119,15 +119,38 @@ describe('DevicesPage', () => {
     expect(devicesApi.revocarDispositivo).toHaveBeenCalledWith('dev-1')
   })
 
-  it('el dispositivo principal no ofrece revocar y se explica por qué', async () => {
+  it('el dispositivo principal puede revocarse (puede haber varios) y no ofrece "hacer principal"', async () => {
     vi.mocked(devicesApi.listarDispositivos).mockResolvedValue(
       lista([device({ estado: 'APROBADO', es_principal: true, es_este_dispositivo: true })]),
     )
     renderPage()
     await screen.findByText('Principal')
-    expect(screen.queryByRole('button', { name: /Revocar acceso/i })).not.toBeInTheDocument()
-    expect(screen.getByText(/procedimiento local de recuperación/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Revocar acceso/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Hacer principal/i })).not.toBeInTheDocument()
+    expect(screen.getByText(/puede administrar otros dispositivos/i)).toBeInTheDocument()
     expect(screen.getByText(/No vence \(principal\)/i)).toBeInTheDocument()
+  })
+
+  it('un dispositivo aprobado no principal ofrece "Hacer principal"', async () => {
+    vi.mocked(devicesApi.listarDispositivos).mockResolvedValue(
+      lista([device({ estado: 'APROBADO', es_principal: false })]),
+    )
+    renderPage()
+    expect(await screen.findByRole('button', { name: /Hacer principal/i })).toBeInTheDocument()
+  })
+
+  it('promover a principal llama a la API y refresca', async () => {
+    vi.mocked(devicesApi.listarDispositivos).mockResolvedValue(
+      lista([device({ estado: 'APROBADO', es_principal: false })]),
+    )
+    vi.mocked(devicesApi.promoverPrincipal).mockResolvedValue(
+      device({ estado: 'APROBADO', es_principal: true }),
+    )
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: /Hacer principal/i }))
+    expect(devicesApi.promoverPrincipal).toHaveBeenCalledWith('dev-1')
+    await waitFor(() => expect(devicesApi.listarDispositivos).toHaveBeenCalledTimes(2))
   })
 
   it('una solicitud ya resuelta en otro lado se refleja tras el error', async () => {

@@ -36,7 +36,12 @@ export function describeApiError(err: unknown): string {
       case 401:
         return 'Tu sesión expiró o no has iniciado sesión. Vuelve a iniciar sesión.'
       case 403:
-        return 'No tienes permiso para realizar esta acción.'
+        // DISPOSITIVO_NO_AUTORIZADO trae su propio mensaje explicando que hay
+        // que volver a iniciar sesión -- distinto de "no tienes permiso" (rol
+        // insuficiente), que sí es genérico a propósito.
+        return err.codigo === 'DISPOSITIVO_NO_AUTORIZADO'
+          ? err.message
+          : 'No tienes permiso para realizar esta acción.'
       case 404:
         return err.message || 'No se encontró el recurso solicitado.'
       case 409:

@@ -102,6 +102,15 @@ def revocar(device_id: str, request: Request, user=Depends(require_device_admin)
                    lambda c, d, u: device_service.revocar(c, d, actor=u))
 
 
+@router.post("/{device_id}/promover-principal", dependencies=[_rate])
+def promover_principal(device_id: str, request: Request, user=Depends(require_device_admin),
+                        settings: Settings = Depends(get_settings)):
+    """Agrega otro dispositivo principal sin revocar los existentes. Solo
+    puede invocarla quien ya es principal (`require_device_admin`)."""
+    return _accion(request, settings, user["username"], device_id,
+                   lambda c, d, u: device_service.promover_principal(c, d, actor=u))
+
+
 @router.patch("/{device_id}", dependencies=[_rate])
 def renombrar(device_id: str, body: RenameDeviceRequest, request: Request,
               user=Depends(require_device_admin), settings: Settings = Depends(get_settings)):

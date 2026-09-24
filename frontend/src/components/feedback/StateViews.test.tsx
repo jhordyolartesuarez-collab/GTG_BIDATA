@@ -10,6 +10,11 @@ describe('describeApiError', () => {
   it('traduce 403 a un mensaje de permiso', () => {
     expect(describeApiError(new ApiClientError(403, 'ACCESO_DENEGADO', 'x'))).toMatch(/permiso/i)
   })
+  it('403 DISPOSITIVO_NO_AUTORIZADO usa el mensaje real del backend, no el genérico', () => {
+    expect(
+      describeApiError(new ApiClientError(403, 'DISPOSITIVO_NO_AUTORIZADO', 'Vuelve a iniciar sesión.')),
+    ).toBe('Vuelve a iniciar sesión.')
+  })
   it('traduce 409 incluyendo el mensaje original', () => {
     expect(describeApiError(new ApiClientError(409, 'CONFLICTO', 'ya existe'))).toMatch(/Conflicto: ya existe/)
   })

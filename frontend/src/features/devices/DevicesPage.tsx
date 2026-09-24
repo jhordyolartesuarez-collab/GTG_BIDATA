@@ -28,6 +28,7 @@ function DeviceCard({
   onRechazar,
   onRevocar,
   onRenombrar,
+  onPromoverPrincipal,
   ocupado,
 }: {
   device: Device
@@ -35,6 +36,7 @@ function DeviceCard({
   onRechazar: (id: string) => void
   onRevocar: (id: string) => void
   onRenombrar: (id: string, nombre: string) => void
+  onPromoverPrincipal: (id: string) => void
   ocupado: boolean
 }) {
   const [editando, setEditando] = useState(false)
@@ -153,6 +155,16 @@ function DeviceCard({
           <button
             type="button"
             disabled={ocupado}
+            onClick={() => onPromoverPrincipal(device.device_id)}
+            className="min-h-11 rounded-md border border-[var(--color-border)] px-5 text-sm font-medium disabled:opacity-60"
+          >
+            Hacer principal
+          </button>
+        )}
+        {device.estado === 'APROBADO' && (
+          <button
+            type="button"
+            disabled={ocupado}
             onClick={() => onRevocar(device.device_id)}
             className="min-h-11 rounded-md border border-[var(--color-danger)] px-5 text-sm font-medium text-[var(--color-danger)] disabled:opacity-60"
           >
@@ -161,7 +173,8 @@ function DeviceCard({
         )}
         {device.es_principal && (
           <p className="text-sm text-[var(--color-text-muted)]">
-            El dispositivo principal solo puede sustituirse con el procedimiento local de recuperación.
+            Dispositivo principal: puede administrar otros dispositivos. Revocar el último principal
+            exige el procedimiento local de recuperación.
           </p>
         )}
       </div>
@@ -189,6 +202,7 @@ export function DevicesPage() {
       if (tipo === 'aprobar') return devicesApi.aprobarDispositivo(id)
       if (tipo === 'rechazar') return devicesApi.rechazarDispositivo(id)
       if (tipo === 'revocar') return devicesApi.revocarDispositivo(id)
+      if (tipo === 'promover-principal') return devicesApi.promoverPrincipal(id)
       return devicesApi.renombrarDispositivo(id, nombre ?? '')
     },
     onSuccess: (_d, vars) => {
@@ -199,7 +213,9 @@ export function DevicesPage() {
             ? 'Solicitud rechazada.'
             : vars.tipo === 'revocar'
               ? 'Acceso revocado. El dispositivo pierde el acceso de inmediato.'
-              : 'Nombre actualizado.',
+              : vars.tipo === 'promover-principal'
+                ? 'Dispositivo promovido a principal: ya puede administrar dispositivos.'
+                : 'Nombre actualizado.',
       )
       void refrescar()
     },
@@ -264,6 +280,7 @@ export function DevicesPage() {
                 onRechazar={manejar('rechazar')}
                 onRevocar={manejar('revocar')}
                 onRenombrar={(id, nombre) => manejar('renombrar')(id, nombre)}
+                onPromoverPrincipal={manejar('promover-principal')}
               />
             ))}
           </ul>
@@ -289,6 +306,7 @@ export function DevicesPage() {
                 onRechazar={manejar('rechazar')}
                 onRevocar={manejar('revocar')}
                 onRenombrar={(id, nombre) => manejar('renombrar')(id, nombre)}
+                onPromoverPrincipal={manejar('promover-principal')}
               />
             ))}
           </ul>

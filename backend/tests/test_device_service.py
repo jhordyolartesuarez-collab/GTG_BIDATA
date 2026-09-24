@@ -354,6 +354,39 @@ def test_el_principal_no_se_sustituye_sin_procedimiento_seguro(settings_aislado)
             device_service.revocar(conn, primero.device_id, actor=history_db.ADMIN_USERNAME)
 
 
+def test_promover_principal_agrega_sin_revocar_al_existente(settings_aislado):
+    with history_db.session(settings_aislado.META_DB_PATH) as conn:
+        primero = _solicitar(conn, settings_aislado)
+        codigo = device_service.crear_codigo_recuperacion(
+            conn, username=history_db.ADMIN_USERNAME, settings=settings_aislado)
+        device_service.consagrar_principal_con_codigo(
+            conn, codigo=codigo, device_id=primero.device_id, settings=settings_aislado)
+
+        segundo = _solicitar(conn, settings_aislado, ua=UA_PC)
+        device_service.aprobar(conn, segundo.device_id, actor=history_db.ADMIN_USERNAME, dias=7)
+        device_service.promover_principal(conn, segundo.device_id, actor=history_db.ADMIN_USERNAME)
+
+        # Ambos siguen siendo principales -- promover no sustituye a nadie.
+        assert device_service.get_by_id(conn, primero.device_id)["es_principal"] == 1
+        assert device_service.get_by_id(conn, segundo.device_id)["es_principal"] == 1
+
+        # Con dos principales, ahora SÍ se puede revocar uno (queda el otro).
+        device_service.revocar(conn, primero.device_id, actor=history_db.ADMIN_USERNAME)
+        assert device_service.get_by_id(conn, primero.device_id)["estado"] == device_service.ESTADO_REVOCADO
+        assert device_service.get_by_id(conn, primero.device_id)["es_principal"] == 0
+
+        # Pero el último principal sigue protegido.
+        with pytest.raises(device_service.DeviceError):
+            device_service.revocar(conn, segundo.device_id, actor=history_db.ADMIN_USERNAME)
+
+
+def test_promover_principal_exige_dispositivo_aprobado(settings_aislado):
+    with history_db.session(settings_aislado.META_DB_PATH) as conn:
+        pendiente = _solicitar(conn, settings_aislado)
+        with pytest.raises(device_service.DeviceError):
+            device_service.promover_principal(conn, pendiente.device_id, actor=history_db.ADMIN_USERNAME)
+
+
 def test_recuperacion_local_invalida_el_principal_anterior(settings_aislado):
     with history_db.session(settings_aislado.META_DB_PATH) as conn:
         viejo = _solicitar(conn, settings_aislado)

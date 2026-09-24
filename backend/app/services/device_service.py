@@ -283,12 +283,22 @@ def revocar(conn: sqlite3.Connection, device_id: str, *, actor: str) -> sqlite3.
     if fila is None:
         raise DeviceError("El dispositivo indicado no existe.")
     if fila["es_principal"]:
-        raise DeviceError(
-            "El dispositivo administrador principal no puede revocarse desde la interfaz. "
-            "Usa el procedimiento local de recuperación (scripts/recuperar_dispositivo_principal.py)."
-        )
+        # Puede haber varios principales (ver `promover_principal`). Revocar
+        # uno está bien MIENTRAS quede al menos otro -- el único caso
+        # bloqueado es dejar el sistema sin ningún principal, que solo se
+        # recupera con el procedimiento local.
+        otro_principal = conn.execute(
+            "SELECT 1 FROM devices WHERE es_principal = 1 AND estado = ? AND device_id != ? LIMIT 1",
+            (ESTADO_APROBADO, device_id),
+        ).fetchone()
+        if otro_principal is None:
+            raise DeviceError(
+                "No se puede revocar el único dispositivo principal desde la interfaz. "
+                "Usa el procedimiento local de recuperación (scripts/recuperar_dispositivo_principal.py)."
+            )
     conn.execute(
-        "UPDATE devices SET estado = ?, resuelto_at = ?, resuelto_por = ?, expira_at = NULL WHERE device_id = ?",
+        "UPDATE devices SET estado = ?, es_principal = 0, resuelto_at = ?, resuelto_por = ?, "
+        "expira_at = NULL WHERE device_id = ?",
         (ESTADO_REVOCADO, _ahora(), actor, device_id),
     )
     # Cortar también las sesiones vivas de ese dispositivo sería lo ideal,
@@ -320,6 +330,27 @@ def hay_principal(conn: sqlite3.Connection) -> bool:
     return conn.execute(
         "SELECT 1 FROM devices WHERE es_principal = 1 AND estado = ? LIMIT 1", (ESTADO_APROBADO,)
     ).fetchone() is not None
+
+
+def promover_principal(conn: sqlite3.Connection, device_id: str, *, actor: str) -> sqlite3.Row:
+    """Agrega OTRO dispositivo principal sin tocar los existentes -- a
+    diferencia de `consagrar_principal_con_codigo` (recuperación local, que
+    SUSTITUYE al principal porque no puede depender del dispositivo perdido),
+    esto es una acción normal desde la interfaz: solo la puede ejecutar quien
+    ya es principal (`require_device_admin`), sobre un dispositivo ya
+    aprobado."""
+    fila = get_by_id(conn, device_id)
+    if fila is None:
+        raise DeviceError("El dispositivo indicado no existe.")
+    if fila["estado"] != ESTADO_APROBADO:
+        raise DeviceError(
+            f"Solo puede promoverse a principal un dispositivo aprobado; este está en estado {fila['estado']}."
+        )
+    if fila["es_principal"]:
+        raise DeviceError("Este dispositivo ya es principal.")
+    conn.execute("UPDATE devices SET es_principal = 1 WHERE device_id = ?", (device_id,))
+    _registrar_evento(conn, device_id, "PRINCIPAL_ASIGNADO", actor, "promovido desde /dispositivos")
+    return get_by_id(conn, device_id)
 
 
 # --------------------------------------------------------------------------
