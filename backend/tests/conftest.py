@@ -13,16 +13,18 @@ from app.main import app as fastapi_app
 from app.models.product import CampoValorItem, CaracItem, Product
 
 
+# Snapshot tomado al importar este archivo, antes de que corra cualquier
+# test -- no una lista fija de nombres. Motivo (2026-09-24): la lista fija
+# incluia "ZK_ORDENAMIENTO_LOCAL_INVALIDO_20260819.xlsx", evidencia de un
+# incidente que nunca estuvo versionada (esta en .gitignore) y que no existe
+# en todos los checkouts. Mismo criterio que `total_productos` mas abajo: leer
+# el invariante real en vez de congelar un literal que asume el estado de una
+# maquina particular. Lo que la prueba debe garantizar sigue intacto: que
+# NINGUN .xlsm/.xlsx nuevo aparezca en la raiz durante la sesion de pruebas.
 EXCEL_ESPERADOS_EN_LA_RAIZ = {
-    # Los dos archivos de trabajo locales del proyecto...
-    "Información de datos técnicos.xlsm",
-    "ZK_ORDENAMIENTO.xlsx",
-    # ...y la evidencia conservada del incidente del 2026-08-19, renombrada a
-    # proposito para que nadie la confunda con la fuente buena. Esta aqui desde
-    # entonces; la comprobacion contaba "2" y llevaba desde el 2026-08-19 sin
-    # coincidir con la realidad. Se listan por NOMBRE, no por cantidad, para
-    # que cualquier .xlsm/.xlsx NUEVO en la raiz siga haciendo fallar la prueba.
-    "ZK_ORDENAMIENTO_LOCAL_INVALIDO_20260819.xlsx",
+    p.name
+    for p in list(get_settings().PROJECT_ROOT.glob("*.xlsm"))
+    + list(get_settings().PROJECT_ROOT.glob("*.xlsx"))
 }
 
 

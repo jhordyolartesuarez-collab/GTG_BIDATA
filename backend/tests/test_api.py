@@ -406,6 +406,15 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # ni el estado de conciliación/Copilot que haya originado la
         # notificación, solo la fila de aviso.
         "/api/notifications/{id}/descartar",
+        # Múltiples principales por dispositivo (2026-09-24): esta lista nunca
+        # se actualizó en esa fase. Solo persiste en la base auxiliar de
+        # dispositivos, nunca en el Excel.
+        "/api/devices/{device_id}/promover-principal",
+        # Borradores de ficha en el servidor (2026-09-19): esta lista nunca se
+        # actualizó en esa fase. Persisten solo en `product_drafts` (base
+        # auxiliar), por usuario -- nunca escriben el Excel.
+        "/api/drafts/{modelo}",
+        "/api/drafts/{modelo}/descartar",
         # Captura de fuentes por el equipo, fase 1 (2026-09-22, ver
         # docs/CAPTURA_FUENTES_EQUIPO.md). Nunca toca BD_PRODUCTOS/XLSM/ZK --
         # solo archivos bajo BIGDATA_DIR y, para el candado, la base auxiliar
