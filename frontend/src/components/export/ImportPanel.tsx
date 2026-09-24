@@ -334,7 +334,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
               type="button"
               onClick={() => navegar(-1)}
               disabled={celdasNavegables.length === 0}
-              className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm disabled:opacity-40"
+              className="btn-secondary"
             >
               ← Anterior
             </button>
@@ -342,7 +342,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
               type="button"
               onClick={() => navegar(1)}
               disabled={celdasNavegables.length === 0}
-              className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm disabled:opacity-40"
+              className="btn-secondary"
             >
               Siguiente →
             </button>
@@ -355,7 +355,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
               type="button"
               onClick={deshacer}
               disabled={historial.length === 0}
-              className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm disabled:opacity-40"
+              className="btn-secondary"
             >
               Deshacer ({historial.length})
             </button>
@@ -482,7 +482,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
                                 <button
                                   type="button"
                                   onClick={() => decidir(fila, celda, 'ACEPTAR_IMPORTADO', celda.importado)}
-                                  className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm"
+                                  className="btn-secondary"
                                 >
                                   Usar el del archivo
                                 </button>
@@ -492,7 +492,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
                                 onClick={() =>
                                   decidir(fila, celda, 'CONSERVAR_PRODUCTIVO', celda.productivo_actual)
                                 }
-                                className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm"
+                                className="btn-secondary"
                               >
                                 Conservar el del sistema
                               </button>
@@ -502,7 +502,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
                                   onClick={() =>
                                     decidir(fila, celda, 'RESTAURAR_ORIGINAL', celda.exportado_original)
                                   }
-                                  className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm"
+                                  className="btn-secondary"
                                 >
                                   Volver al exportado
                                 </button>
@@ -519,7 +519,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
                               <button
                                 type="button"
                                 onClick={() => setEditando(editando === k ? null : k)}
-                                className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm"
+                                className="btn-secondary"
                               >
                                 Escribir otro valor
                               </button>
@@ -529,7 +529,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
                                   onClick={() =>
                                     onIrACelda(fila.fila_propuesta.modelo ?? fila.modelo, celda.columna)
                                   }
-                                  className="hidden min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm md:block"
+                                  className="btn-secondary hidden md:block"
                                 >
                                   Ir al campo
                                 </button>
@@ -550,11 +550,11 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
                                   name="correccion"
                                   aria-label={`Corregir ${celda.encabezado}`}
                                   defaultValue={estado.valor ?? ''}
-                                  className="min-h-11 flex-1 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-sm"
+                                  className="input-field min-h-11 flex-1 text-sm"
                                 />
                                 <button
                                   type="submit"
-                                  className="min-h-11 rounded-md bg-[var(--color-info)] px-4 text-sm font-medium text-white"
+                                  className="btn-primary"
                                 >
                                   Guardar corrección
                                 </button>
@@ -575,7 +575,7 @@ export function ImportPanel({ onFilasResueltas, onIrACelda }: ImportPanelProps) 
               type="button"
               disabled={!puedeAplicar}
               onClick={aplicar}
-              className="min-h-11 rounded-md bg-[var(--color-info)] px-4 text-sm font-medium text-white disabled:opacity-40"
+              className="btn-primary"
             >
               Llevar a la auditoría previa
             </button>

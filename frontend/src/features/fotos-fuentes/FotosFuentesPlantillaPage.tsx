@@ -167,7 +167,7 @@ export function FotosFuentesPlantillaPage() {
                   aria-label="Saltar a un modelo"
                   value={modelo}
                   onChange={(e) => abrirModelo(e.target.value)}
-                  className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+                  className="input-field text-sm"
                 >
                   {resumen.modelos.map((m) => (
                     <option key={m} value={m}>{m}</option>

@@ -43,7 +43,8 @@ export function AuditoriaForm({ batchId, item }: { batchId: string; item: Togrou
           />
           <button
             type="button"
-            className={`rounded-md bg-[var(--color-info)] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50 ${responder.isPending ? 'button-loading' : ''}`}
+            className="btn-primary"
+            aria-busy={responder.isPending}
             disabled={responder.isPending || respuesta.trim() === ''}
             onClick={() => responder.mutate()}
           >

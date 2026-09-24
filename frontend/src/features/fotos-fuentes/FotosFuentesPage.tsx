@@ -39,7 +39,7 @@ const GRUPOS_ESCANEABLES: TipoFuente[] = ['MAN', 'ESPEC']
 // Fase 3: mismo tamaño táctil que el resto de la app (`min-h-11`, ver el
 // comentario de `.btn-secondary` en index.css) -- los `<select>` chicos y de
 // poco contraste son difíciles de usar con el dedo.
-const SELECT_CLASS = 'min-h-11 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base'
+const SELECT_CLASS = 'input-field min-h-11 text-base'
 
 const nuevoId = () => Math.random().toString(36).slice(2)
 
@@ -203,7 +203,7 @@ function SelectorIndependiente({ onAbrir }: { onAbrir: (modelo: string) => void 
           <input
             value={texto} onChange={(e) => setTexto(e.target.value)}
             placeholder="Modelo o SKU" autoCapitalize="characters"
-            className="min-h-11 flex-1 rounded-md border border-[var(--color-border)] bg-transparent px-3 text-base"
+            className="input-field min-h-11 flex-1 text-base"
           />
           <button type="submit" className="btn-secondary">Identificar</button>
         </form>

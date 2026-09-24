@@ -950,7 +950,7 @@ export const ProductExcelGrid = forwardRef<ProductExcelGridHandle, ProductExcelG
             <div className="mt-2 flex gap-2">
               <button
                 type="button"
-                className="rounded-md bg-[var(--color-danger)] px-3 py-1.5 font-medium text-white"
+                className="btn-danger"
                 onClick={() => {
                   editState.clearAll()
                   setConfirmClearOpen(false)

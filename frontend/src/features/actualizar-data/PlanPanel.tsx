@@ -291,7 +291,8 @@ export function PlanPanel({ analisisId, usuario }: { analisisId: string; usuario
         type="button"
         onClick={() => planMutation.mutate()}
         disabled={planMutation.isPending || !modosQuery.data}
-        className="rounded-md bg-[var(--color-info)] px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-50"
+        aria-busy={planMutation.isPending}
+        className="btn-primary"
       >
         {planMutation.isPending ? 'Creando plan…' : 'Crear plan inmutable'}
       </button>

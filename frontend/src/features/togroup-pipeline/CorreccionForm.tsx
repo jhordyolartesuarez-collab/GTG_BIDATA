@@ -40,7 +40,8 @@ export function CorreccionForm({ batchId, item }: { batchId: string; item: Togro
           />
           <button
             type="button"
-            className={`rounded-md bg-[var(--color-info)] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50 ${corregir.isPending ? 'button-loading' : ''}`}
+            className="btn-primary"
+            aria-busy={corregir.isPending}
             disabled={corregir.isPending || mensaje.trim() === ''}
             onClick={() => corregir.mutate()}
           >

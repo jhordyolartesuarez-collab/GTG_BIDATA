@@ -219,7 +219,7 @@ export function HybridPage() {
               id="filtro-clasificacion"
               value={filtro}
               onChange={(e) => setFiltro(e.target.value as ClasificacionHibrida | 'TODOS')}
-              className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+              className="input-field text-sm"
             >
               {CATEGORIAS.map((c) => (
                 <option key={c.value} value={c.value}>
@@ -273,7 +273,8 @@ export function HybridPage() {
                   type="button"
                   disabled={gridPreviewMutation.isPending}
                   onClick={() => gridPreviewMutation.mutate(undefined)}
-                  className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+                  aria-busy={gridPreviewMutation.isPending}
+                  className="btn-primary"
                 >
                   {gridPreviewMutation.isPending ? 'Generando auditoría…' : 'Generar auditoría previa desde la grilla'}
                 </button>

@@ -32,7 +32,8 @@ export function ServerUnavailableScreen({
         type="button"
         onClick={onRetry}
         disabled={retrying}
-        className="rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+        aria-busy={retrying}
+        className="btn-primary"
       >
         {retrying ? 'Reintentando…' : 'Reintentar'}
       </button>

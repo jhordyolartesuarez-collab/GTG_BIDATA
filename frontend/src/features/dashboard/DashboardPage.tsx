@@ -342,7 +342,7 @@ function CampoValorDetallePanel({ onClose }: { onClose: () => void }) {
               id="filtro-tipo-error"
               value={tipo}
               onChange={(e) => setTipo(e.target.value)}
-              className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+              className="input-field text-sm"
             >
               <option value="">Todos los tipos</option>
               {Object.entries(query.data.por_tipo).map(([codigo, n]) => (

@@ -118,7 +118,7 @@ export function LoginPage() {
               id="username"
               type="text"
               autoComplete="username"
-              className="mt-1 w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2.5 text-base"
+              className="input-field mt-1 w-full text-base"
               aria-invalid={!!errors.username}
               aria-describedby={errors.username ? 'username-error' : undefined}
               {...register('username')}
@@ -200,7 +200,7 @@ export function LoginPage() {
                       onChange={(e) => setCodigo(e.target.value)}
                       autoComplete="off"
                       placeholder="XXXXXX-XXXXXX-XXXXXX"
-                      className="mt-1 w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-base"
+                      className="input-field mt-1 w-full text-base"
                     />
                   </label>
                   <label className="block">
@@ -209,7 +209,7 @@ export function LoginPage() {
                       value={nombreDispositivo}
                       onChange={(e) => setNombreDispositivo(e.target.value)}
                       placeholder="Celular de JOLARTE"
-                      className="mt-1 w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-base"
+                      className="input-field mt-1 w-full text-base"
                     />
                   </label>
                   {recuperacionError && (
@@ -221,7 +221,7 @@ export function LoginPage() {
                     type="button"
                     disabled={!codigo.trim()}
                     onClick={() => void registrarPrincipal()}
-                    className="min-h-11 w-full rounded-md bg-[var(--color-info)] px-4 text-sm font-medium text-white disabled:opacity-60"
+                    className="btn-primary w-full"
                   >
                     Registrar como dispositivo principal
                   </button>
@@ -233,7 +233,8 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={isSubmitting}
-            className={`w-full rounded-md bg-[var(--color-info)] px-4 py-2.5 text-base font-medium text-white disabled:opacity-60 ${isSubmitting ? 'button-loading' : ''}`}
+            aria-busy={isSubmitting}
+            className="btn-primary w-full"
           >
             {isSubmitting ? 'Ingresando…' : 'Ingresar'}
           </button>

@@ -510,7 +510,8 @@ export function GlobalMigrationPage() {
           type="button"
           onClick={() => auditoria.mutate()}
           disabled={auditoria.isPending || candidata.isPending}
-          className="min-h-11 rounded bg-[var(--color-info)] px-4 font-medium text-white disabled:opacity-50"
+          aria-busy={auditoria.isPending}
+          className="btn-primary"
         >
           {auditoria.isPending ? 'Auditando… (puede tardar)' : '📋 Ejecutar auditoría'}
         </button>

@@ -89,7 +89,8 @@ export function ReprocesarModal({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                className={`rounded-md bg-[var(--color-info)] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50 ${confirmar.isPending ? 'button-loading' : ''}`}
+                className="btn-primary"
+                aria-busy={confirmar.isPending}
                 disabled={confirmar.isPending}
                 onClick={() => {
                   if (window.confirm('¿Aplicar este resultado reprocesado? Esto SÍ modifica el item guardado.')) {

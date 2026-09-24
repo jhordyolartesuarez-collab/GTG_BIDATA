@@ -216,7 +216,8 @@ export function ActualizarDataPage() {
           type="button"
           onClick={() => analisisMutation.mutate()}
           disabled={analisisMutation.isPending}
-          className="rounded-md bg-[var(--color-info)] px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-50"
+          aria-busy={analisisMutation.isPending}
+          className="btn-primary"
         >
           {analisisMutation.isPending ? 'Analizando…' : 'Analizar cambios'}
         </button>
@@ -481,7 +482,8 @@ export function ActualizarDataPage() {
                 type="button"
                 onClick={() => previewMutation.mutate()}
                 disabled={seleccion.size === 0 || previewMutation.isPending}
-                className="mt-3 rounded-md bg-[var(--color-info)] px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-50"
+                aria-busy={previewMutation.isPending}
+                className="btn-primary mt-3"
               >
                 {previewMutation.isPending
                   ? 'Generando auditoría…'

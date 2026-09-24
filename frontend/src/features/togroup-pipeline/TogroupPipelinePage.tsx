@@ -346,7 +346,8 @@ export function TogroupPipelinePage() {
         <div className="flex flex-wrap items-end gap-4">
           <button
             type="button"
-            className={`rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${crear.isPending ? 'button-loading' : ''}`}
+            className="btn-primary"
+            aria-busy={crear.isPending}
             disabled={crear.isPending || !puedeIniciar || loteActivo}
             onClick={() => crear.mutate()}
           >
@@ -396,7 +397,8 @@ export function TogroupPipelinePage() {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <button
                 type="button"
-                className={`rounded-md bg-[var(--color-info)] px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50 ${encolarLote.isPending ? 'button-loading' : ''}`}
+                className="btn-primary"
+                aria-busy={encolarLote.isPending}
                 disabled={seleccionados.size === 0 || encolarLote.isPending}
                 title="Habilita los items seleccionados para el coordinador de cola. No los envía acá mismo -- el coordinador (si está activado) los toma de a uno."
                 onClick={() => {

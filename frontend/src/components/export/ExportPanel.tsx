@@ -89,7 +89,7 @@ export function ExportPanel({
               ? `El filtro encuentra ${totalEncontrado}; el límite por archivo es ${LIMITE}`
               : undefined
           }
-          className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm font-medium disabled:opacity-40"
+          className="btn-secondary"
         >
           {enCurso === 'TODOS_LOS_ENCONTRADOS'
             ? 'Generando…'

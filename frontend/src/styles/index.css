@@ -397,6 +397,53 @@ textarea,
     hover:bg-[var(--color-neutral-bg)] disabled:opacity-40;
 }
 
+/* Botón primario y destructivo compartidos (Tanda 2, plan mega UX/UI
+   2026-09-24): sustituyen ~31 sitios con 8 variantes de
+   `bg-[var(--color-info)] ...` escritas a mano (padding/altura/opacidad
+   disabled distintas). `[aria-busy="true"]` reutiliza la MISMA animación de
+   `.button-loading` de abajo (mismo keyframe `button-spin`), para que un
+   botón de envío con mutation solo necesite `aria-busy={mutation.isPending}`
+   -- sin ternario de clases en cada sitio. */
+.btn-primary {
+  @apply min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white
+    hover:opacity-90 disabled:opacity-60;
+}
+.btn-danger {
+  @apply min-h-11 rounded-md bg-[var(--color-danger)] px-4 py-2 text-sm font-medium text-white
+    hover:opacity-90 disabled:opacity-60;
+}
+.btn-primary[aria-busy='true'],
+.btn-danger[aria-busy='true'] {
+  position: relative;
+  color: transparent !important;
+  pointer-events: none;
+}
+.btn-primary[aria-busy='true']::after,
+.btn-danger[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  color: var(--color-text-muted);
+  animation: button-spin 0.6s linear infinite;
+}
+
+/* Campo de formulario compartido (Tanda 2): sustituye 38 input/select/
+   textarea con `rounded-md border border-[var(--color-border)]` a mano. Sin
+   `.focus-ring` (esa clase es para elementos NO nativos, ver su comentario
+   más abajo) -- un control nativo ya recibe el outline global :focus-visible
+   de más abajo. Sin tamaño de texto propio a propósito -- algunos sitios
+   usan text-sm, otros text-base o font-mono; eso se queda como utilidad por
+   sitio. */
+.input-field {
+  @apply rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2;
+}
+
 /* Shell de tabla (hallazgo #3): mismo trío borde+radio+superficie que
    .card-surface de arriba, pero SIN padding ni sombra -- para contenedores
    de <table> que no quieren el acolchado de una tarjeta de contenido. */

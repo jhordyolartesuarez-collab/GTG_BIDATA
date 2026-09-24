@@ -173,7 +173,7 @@ export function ImageBackgroundComparator({ sku, lNegocio }: { sku: string; lNeg
                   type="button"
                   disabled={enCurso || estado.estado_revision === 'USAR_ORIGINAL'}
                   onClick={() => decidirMutation.mutate('USAR_ORIGINAL')}
-                  className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm font-medium disabled:opacity-50"
+                  className="btn-secondary"
                 >
                   Usar original
                 </button>

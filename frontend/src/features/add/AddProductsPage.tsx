@@ -137,7 +137,8 @@ export function AddProductsPage() {
                   type="button"
                   disabled={gridPreviewMutation.isPending}
                   onClick={() => gridPreviewMutation.mutate()}
-                  className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+                  aria-busy={gridPreviewMutation.isPending}
+                  className="btn-primary"
                 >
                   {gridPreviewMutation.isPending ? 'Generando auditoría…' : 'Generar auditoría previa desde la grilla'}
                 </button>

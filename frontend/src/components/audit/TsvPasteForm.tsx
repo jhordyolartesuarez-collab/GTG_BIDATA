@@ -37,7 +37,7 @@ export function TsvPasteForm({
         onChange={(e) => setTexto(e.target.value)}
         rows={8}
         placeholder={'Modelo\tSku\tDescripción Corta\t...\n...'}
-        className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 font-mono text-xs"
+        className="input-field w-full font-mono text-xs"
       />
 
       <div className="flex flex-wrap gap-2">
@@ -53,7 +53,8 @@ export function TsvPasteForm({
           type="button"
           disabled={!texto.trim() || generando}
           onClick={() => onGenerarAuditoria(texto)}
-          className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          aria-busy={generando}
+          className="btn-primary"
         >
           {generando ? 'Generando auditoría…' : 'Generar auditoría previa'}
         </button>

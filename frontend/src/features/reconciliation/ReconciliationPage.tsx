@@ -148,7 +148,7 @@ function TarjetaPendiente({ card }: { card: PendingOperationCard }) {
       {!card.ya_conciliada && (
         <Link
           to={`/administracion/conciliacion/${encodeURIComponent(card.operation_id)}`}
-          className="mt-3 inline-flex min-h-[44px] items-center rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white"
+          className="btn-primary mt-3 inline-flex items-center"
         >
           Revisar y resolver operación
         </Link>
@@ -497,7 +497,7 @@ function PasoConciliacion({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             aria-describedby={reauth.isError ? 'reauth-error' : undefined}
-            className="min-h-[44px] w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+            className="input-field min-h-[44px] w-full text-sm"
           />
           {reauth.isError && (
             <p id="reauth-error" role="alert" className="text-sm text-[var(--color-danger)]">
@@ -507,7 +507,8 @@ function PasoConciliacion({
           <button
             type="submit"
             disabled={!password || reauth.isPending}
-            className="min-h-[44px] w-full rounded-md bg-[var(--color-info)] px-4 py-2 font-medium text-white disabled:opacity-40"
+            aria-busy={reauth.isPending}
+            className="btn-primary w-full"
           >
             {reauth.isPending ? 'Verificando…' : 'Continuar'}
           </button>
@@ -528,7 +529,7 @@ function PasoConciliacion({
               rows={3}
               value={motivo}
               onChange={(e) => setMotivo(e.target.value)}
-              className="mt-1 min-h-[88px] w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+              className="input-field mt-1 min-h-[88px] w-full text-sm"
             />
           </div>
 
@@ -542,7 +543,7 @@ function PasoConciliacion({
               autoComplete="off"
               value={confirmacion}
               onChange={(e) => setConfirmacion(e.target.value)}
-              className="mt-1 min-h-[44px] w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm"
+              className="input-field mt-1 min-h-[44px] w-full text-sm"
             />
           </div>
 
@@ -552,7 +553,8 @@ function PasoConciliacion({
             type="button"
             onClick={() => resolver.mutate()}
             disabled={!listo || resolver.isPending}
-            className="min-h-[48px] w-full rounded-md bg-[var(--color-danger)] px-4 py-3 font-medium text-white disabled:opacity-40"
+            aria-busy={resolver.isPending}
+            className="btn-danger w-full"
           >
             {resolver.isPending ? 'Registrando…' : ACCION_ETIQUETA[d.recommended_action]}
           </button>
@@ -615,7 +617,7 @@ export function ReconciliationWizardPage() {
         <button
           type="button"
           onClick={() => navigate('/administracion/conciliacion')}
-          className="min-h-[48px] w-full rounded-md bg-[var(--color-info)] px-4 py-3 font-medium text-white sm:w-auto"
+          className="btn-primary w-full sm:w-auto"
         >
           Volver al Centro de conciliación
         </button>
@@ -680,7 +682,7 @@ export function ReconciliationWizardPage() {
           type="button"
           onClick={() => setPaso((p) => Math.max(0, p - 1))}
           disabled={paso === 0}
-          className="min-h-[48px] flex-1 rounded-md border border-[var(--color-border)] px-4 py-3 text-sm font-medium disabled:opacity-40"
+          className="btn-secondary flex-1"
         >
           Anterior
         </button>
@@ -688,7 +690,7 @@ export function ReconciliationWizardPage() {
           type="button"
           onClick={() => setPaso((p) => Math.min(PASOS.length - 1, p + 1))}
           disabled={paso === PASOS.length - 1}
-          className="min-h-[48px] flex-1 rounded-md bg-[var(--color-info)] px-4 py-3 text-sm font-medium text-white disabled:opacity-40"
+          className="btn-primary flex-1"
         >
           Siguiente
         </button>

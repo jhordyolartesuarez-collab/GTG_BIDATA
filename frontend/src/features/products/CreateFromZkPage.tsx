@@ -460,7 +460,7 @@ export function CreateFromZkPage() {
             <button
               type="button"
               onClick={() => abrirFichaTecnica(rows[0].rowId)}
-              className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm font-medium"
+              className="btn-secondary"
             >
               Vista previa / editar en ficha
             </button>
@@ -483,7 +483,8 @@ export function CreateFromZkPage() {
               type="button"
               disabled={previewMutation.isPending}
               onClick={() => previewMutation.mutate()}
-              className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+              aria-busy={previewMutation.isPending}
+              className="btn-primary"
             >
               {previewMutation.isPending ? 'Auditando…' : 'Generar auditoría previa'}
             </button>

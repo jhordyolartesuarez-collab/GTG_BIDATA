@@ -40,14 +40,14 @@ export function UpdatePrompt() {
         <button
           type="button"
           onClick={requestUpdate}
-          className="rounded-md bg-[var(--color-info)] px-3 py-1.5 text-sm font-medium text-white"
+          className="btn-primary"
         >
           Actualizar ahora
         </button>
         <button
           type="button"
           onClick={dismiss}
-          className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium"
+          className="btn-secondary"
         >
           Más tarde
         </button>
@@ -65,14 +65,14 @@ export function UpdatePrompt() {
               <button
                 type="button"
                 onClick={() => setConfirmOpen(false)}
-                className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-sm font-medium"
+                className="btn-secondary"
               >
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={() => void updateServiceWorker(true)}
-                className="rounded-md bg-[var(--color-danger)] px-3 py-1.5 text-sm font-medium text-white"
+                className="btn-danger"
               >
                 Actualizar y perder cambios
               </button>

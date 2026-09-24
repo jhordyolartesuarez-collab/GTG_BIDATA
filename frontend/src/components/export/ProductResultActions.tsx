@@ -45,7 +45,7 @@ export function ProductResultActions({
                 ? 'No hay productos para editar'
                 : undefined
           }
-          className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm font-medium disabled:opacity-40"
+          className="btn-secondary"
         >
           {editarEnGrillaEnCurso
             ? 'Preparando grilla…'
@@ -63,7 +63,7 @@ export function ProductResultActions({
           type="button"
           disabled={!totalParaGrilla || editarEnGrillaEnCurso}
           onClick={onRevisarUnoPorUno}
-          className="min-h-11 rounded-md border border-[var(--color-border)] px-3 text-sm font-medium disabled:opacity-40"
+          className="btn-secondary"
         >
           {excedeLimite
             ? `Revisar uno por uno (primeros ${LIMITE_GRILLA} de ${totalParaGrilla!.toLocaleString('es')})`

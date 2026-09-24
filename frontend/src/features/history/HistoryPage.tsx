@@ -70,12 +70,12 @@ export function HistoryPage() {
           value={modelo}
           onChange={(e) => setModelo(e.target.value)}
           placeholder="Filtrar por Modelo"
-          className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+          className="input-field text-sm"
         />
         <select
           value={params.get('estado') ?? ''}
           onChange={(e) => updateParam('estado', e.target.value)}
-          className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+          className="input-field text-sm"
           aria-label="Filtrar por estado"
         >
           <option value="">Todos los estados</option>
@@ -87,7 +87,7 @@ export function HistoryPage() {
         </select>
         <button
           type="submit"
-          className="rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white"
+          className="btn-primary"
         >
           Filtrar
         </button>

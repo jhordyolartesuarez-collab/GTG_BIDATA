@@ -65,17 +65,17 @@ function DeviceCard({
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
               aria-label={`Nombre de ${device.nombre ?? 'este dispositivo'}`}
-              className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-base"
+              className="input-field w-full text-base"
             />
           </label>
           <div className="flex gap-2">
-            <button type="submit" className="min-h-11 rounded-md bg-[var(--color-info)] px-4 text-sm font-medium text-white">
+            <button type="submit" className="btn-primary">
               Guardar
             </button>
             <button
               type="button"
               onClick={() => setEditando(false)}
-              className="min-h-11 rounded-md border border-[var(--color-border)] px-4 text-sm"
+              className="btn-secondary"
             >
               Cancelar
             </button>
@@ -156,7 +156,7 @@ function DeviceCard({
             type="button"
             disabled={ocupado}
             onClick={() => onPromoverPrincipal(device.device_id)}
-            className="min-h-11 rounded-md border border-[var(--color-border)] px-5 text-sm font-medium disabled:opacity-60"
+            className="btn-secondary"
           >
             Hacer principal
           </button>

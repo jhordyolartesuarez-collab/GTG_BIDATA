@@ -535,7 +535,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
                 id={`carac${item.numero}`}
                 value={effectiveForm[`carac${item.numero}`] ?? ''}
                 onChange={(e) => setField(`carac${item.numero}`, e.target.value)}
-                className="mt-1 w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+                className="input-field mt-1 w-full text-sm"
               />
               {item.valor_header && (
                 <input
@@ -543,7 +543,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
                   value={effectiveForm[`valorpunto${item.numero}`] ?? ''}
                   onChange={(e) => setField(`valorpunto${item.numero}`, e.target.value)}
                   placeholder={item.valor_header}
-                  className="mt-1 w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+                  className="input-field mt-1 w-full text-sm"
                 />
               )}
             </div>
@@ -593,7 +593,8 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
           type="button"
           disabled={previewMutation.isPending}
           onClick={() => previewMutation.mutate()}
-          className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          aria-busy={previewMutation.isPending}
+          className="btn-primary"
         >
           {previewMutation.isPending ? 'Generando auditoría…' : 'Generar auditoría previa'}
         </button>

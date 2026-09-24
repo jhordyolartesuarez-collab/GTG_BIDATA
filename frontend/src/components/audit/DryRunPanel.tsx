@@ -86,7 +86,8 @@ export function DryRunPanel({
         type="button"
         disabled={deshabilitado || !confirmado || mutation.isPending}
         onClick={() => mutation.mutate()}
-        className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+        aria-busy={mutation.isPending}
+        className="btn-primary"
       >
         {mutation.isPending ? 'Ejecutando dry-run…' : 'Ejecutar dry-run'}
       </button>

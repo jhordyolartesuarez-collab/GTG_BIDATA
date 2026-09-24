@@ -105,7 +105,7 @@ export function OperationDetailPage() {
       {requiereRevision && (
         <Link
           to={`/administracion/conciliacion/${encodeURIComponent(operacion.operation_id)}`}
-          className="inline-flex min-h-[48px] w-full items-center justify-center rounded-md bg-[var(--color-danger)] px-4 py-3 font-medium text-white sm:w-auto"
+          className="btn-danger inline-flex w-full items-center justify-center sm:w-auto"
         >
           Revisar y resolver operación
         </Link>

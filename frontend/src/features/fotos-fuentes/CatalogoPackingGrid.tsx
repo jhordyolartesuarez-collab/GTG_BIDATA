@@ -207,7 +207,7 @@ export function CatalogoPackingGrid({
           onChange={(e) => setBusqueda(e.target.value)}
           placeholder="Buscar por SKU, modelo o descripción…"
           aria-label="Buscar en el catálogo"
-          className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-base sm:max-w-xs"
+          className="input-field w-full text-base sm:max-w-xs"
         />
       )}
       {catalogo.error && (

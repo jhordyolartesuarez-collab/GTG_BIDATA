@@ -190,12 +190,12 @@ export function ProductsListPage() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Buscar por Modelo, SKU o descripción…"
-              className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+              className="input-field w-full text-sm"
             />
           </label>
           <button
             type="submit"
-            className="rounded-md bg-[var(--color-info)] px-3 py-2 text-sm font-medium text-white"
+            className="btn-primary"
           >
             Buscar
           </button>
@@ -205,7 +205,7 @@ export function ProductsListPage() {
           aria-label="Filtrar por marca"
           value={params.get('marca') ?? ''}
           onChange={(e) => updateParam('marca', e.target.value || undefined)}
-          className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+          className="input-field text-sm"
         >
           <option value="">Todas las marcas</option>
           {facetsQuery.data?.marcas.map((m) => (
@@ -219,7 +219,7 @@ export function ProductsListPage() {
           aria-label="Filtrar por línea de negocio"
           value={params.get('l_negocio') ?? ''}
           onChange={(e) => updateParam('l_negocio', e.target.value || undefined)}
-          className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+          className="input-field text-sm"
         >
           <option value="">Toda línea de negocio</option>
           {facetsQuery.data?.lineas_negocio.map((l) => (
@@ -233,7 +233,7 @@ export function ProductsListPage() {
           aria-label="Filtrar por VIGENTE"
           value={params.get('vigente_actual') ?? ''}
           onChange={(e) => updateParam('vigente_actual', e.target.value || undefined)}
-          className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+          className="input-field text-sm"
         >
           <option value="">VIGENTE (todos)</option>
           <option value="VIGENTE">VIGENTE</option>

@@ -107,7 +107,7 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
           aria-label="Buscar por"
           value={tipo}
           onChange={(e) => setTipo(e.target.value as 'modelo' | 'sku')}
-          className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+          className="input-field text-sm"
         >
           <option value="modelo">Modelo</option>
           <option value="sku">SKU</option>
@@ -120,7 +120,7 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
           value={valor}
           onChange={(e) => setValor(e.target.value)}
           placeholder={tipo === 'modelo' ? 'Ej. 241208' : 'Ej. 1000'}
-          className="flex-1 rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-base"
+          className="input-field flex-1 text-base"
         />
       </form>
       <p id="ayuda-busqueda-individual" className="mt-1 text-xs text-[var(--color-text-muted)]">
@@ -157,7 +157,7 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
                 <p className="text-[var(--color-text-muted)]">{zkQuery.data.datos?.descripcion}</p>
                 <Link
                   to={`/productos/nuevo-desde-zk?${tipo}=${encodeURIComponent(termino)}`}
-                  className="mt-2 inline-block rounded-md bg-[var(--color-info)] px-3 py-1.5 font-medium text-white"
+                  className="btn-primary mt-2 inline-block"
                 >
                   Crear desde ZK
                 </Link>
@@ -317,7 +317,8 @@ function AccumulatedChangesPanel() {
           type="button"
           disabled={auditMutation.isPending || seleccionados.length === 0}
           onClick={() => auditMutation.mutate()}
-          className="rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+          aria-busy={auditMutation.isPending}
+          className="btn-primary"
         >
           {auditMutation.isPending ? 'Auditando…' : `Auditar los ${seleccionados.length} cambio(s) seleccionados`}
         </button>
@@ -391,7 +392,7 @@ function BulkSearch() {
             onChange={(e) => setTexto(e.target.value)}
             rows={6}
             placeholder={'241208\n10006\n...'}
-            className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 font-mono text-sm"
+            className="input-field w-full font-mono text-sm"
           />
         </label>
         <div className="flex flex-col gap-2">
@@ -399,7 +400,7 @@ function BulkSearch() {
             aria-label="Tipo de búsqueda masiva"
             value={tipo}
             onChange={(e) => setTipo(e.target.value as TipoBusqueda)}
-            className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+            className="input-field text-sm"
           >
             <option value="auto">Automático</option>
             <option value="modelo">Modelo</option>
@@ -409,7 +410,8 @@ function BulkSearch() {
             type="button"
             disabled={!texto.trim() || mutation.isPending}
             onClick={() => mutation.mutate({ texto, tipo })}
-            className="rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+            aria-busy={mutation.isPending}
+            className="btn-primary"
           >
             {mutation.isPending ? 'Filtrando…' : 'Filtrar'}
           </button>
@@ -462,7 +464,7 @@ function BulkSearch() {
               <button
                 type="button"
                 onClick={() => agregarASeleccion(encontrados.map((r) => String(r.producto!.modelo)))}
-                className="min-h-11 rounded-md border border-[var(--color-border)] px-3"
+                className="btn-secondary"
               >
                 Marcar los {encontrados.length} encontrados
               </button>
@@ -470,7 +472,7 @@ function BulkSearch() {
                 type="button"
                 disabled={seleccionados.length === 0}
                 onClick={() => limpiarSeleccion()}
-                className="min-h-11 rounded-md border border-[var(--color-border)] px-3 disabled:opacity-40"
+                className="btn-secondary"
               >
                 Desmarcar todo
               </button>

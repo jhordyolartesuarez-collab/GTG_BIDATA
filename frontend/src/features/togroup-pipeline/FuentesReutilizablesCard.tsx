@@ -59,7 +59,8 @@ export function FuentesReutilizablesCard({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className={`rounded-md bg-[var(--color-info)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50 ${reutilizarLote.isPending ? 'button-loading' : ''}`}
+              className="btn-primary"
+              aria-busy={reutilizarLote.isPending}
               disabled={seleccionados.size === 0 || reutilizarLote.isPending}
               title="Junta las fuentes de todos los items seleccionados en UN SOLO lote nuevo, sin volver a scrapear."
               onClick={() => {

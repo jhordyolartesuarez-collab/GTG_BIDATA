@@ -100,7 +100,7 @@ describe('LoginPage', () => {
 
     const botonEnviando = screen.getByRole('button', { name: 'Ingresando…' })
     expect(botonEnviando).toBeDisabled()
-    expect(botonEnviando).toHaveClass('button-loading')
+    expect(botonEnviando).toHaveAttribute('aria-busy', 'true')
 
     // Un segundo click sobre el botón deshabilitado no dispara otra llamada
     // (el mock de authApi.login es compartido por todo el archivo, así que

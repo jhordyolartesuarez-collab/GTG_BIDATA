@@ -46,7 +46,7 @@ describe('TogroupPipelinePage', () => {
   it('el botón "Iniciar lote" es visible (sin button-loading) antes de enviar', async () => {
     renderPage()
     const boton = await screen.findByRole('button', { name: 'Iniciar lote' })
-    expect(boton).not.toHaveClass('button-loading')
+    expect(boton).not.toHaveAttribute('aria-busy', 'true')
   })
 
   it('agrega button-loading solo mientras se está creando el lote', async () => {
@@ -61,7 +61,7 @@ describe('TogroupPipelinePage', () => {
     await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
     const boton = screen.getByRole('button', { name: 'Iniciar lote' })
     await user.click(boton)
-    expect(boton).toHaveClass('button-loading')
+    expect(boton).toHaveAttribute('aria-busy', 'true')
     resolver({ batch_id: 'abc' })
   })
 

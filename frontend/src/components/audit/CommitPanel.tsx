@@ -242,7 +242,8 @@ export function CommitPanel({
           type="button"
           onClick={() => mutation.mutate()}
           disabled={deshabilitado}
-          className={`rounded-md bg-[var(--color-danger)] px-4 py-2 font-medium text-white hover:opacity-90 disabled:opacity-40 ${mutation.isPending ? 'button-loading' : ''}`}
+          aria-busy={mutation.isPending}
+          className="btn-danger"
         >
           {mutation.isPending ? 'Guardando…' : 'Guardar de verdad'}
         </button>

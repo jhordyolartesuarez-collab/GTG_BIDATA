@@ -198,7 +198,7 @@ export function EditGridPage() {
                   onChange={(e) => setTexto(e.target.value)}
                   rows={5}
                   placeholder={'241208\n10006\n...'}
-                  className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 font-mono text-sm"
+                  className="input-field w-full font-mono text-sm"
                 />
               </label>
               <div className="flex flex-col gap-2">
@@ -206,7 +206,7 @@ export function EditGridPage() {
                   aria-label="Tipo de búsqueda"
                   value={tipo}
                   onChange={(e) => setTipo(e.target.value as TipoBusqueda)}
-                  className="rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
+                  className="input-field text-sm"
                 >
                   <option value="auto">Automático</option>
                   <option value="modelo">Modelo</option>
@@ -216,7 +216,8 @@ export function EditGridPage() {
                   type="button"
                   disabled={!texto.trim() || bulkSearch.isPending}
                   onClick={() => bulkSearch.mutate({ texto, tipo })}
-                  className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+                  aria-busy={bulkSearch.isPending}
+                  className="btn-primary"
                 >
                   {bulkSearch.isPending ? 'Filtrando…' : 'Filtrar'}
                 </button>
@@ -269,7 +270,8 @@ export function EditGridPage() {
               type="button"
               disabled={changeSummary.totalChangedCells === 0 || previewMutation.isPending}
               onClick={() => previewMutation.mutate()}
-              className="min-h-11 rounded-md bg-[var(--color-info)] px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+              aria-busy={previewMutation.isPending}
+              className="btn-primary"
             >
               {previewMutation.isPending ? 'Generando auditoría…' : 'Generar auditoría previa'}
             </button>
