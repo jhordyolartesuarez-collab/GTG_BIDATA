@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import * as reconciliationApi from '../../api/reconciliation'
+import { useAuth } from '../../features/auth/AuthContext'
 
 /**
  * Aviso global de conciliación pendiente (sección 18 del encargo).
@@ -13,12 +14,16 @@ import * as reconciliationApi from '../../api/reconciliation'
  * operación desaparece solo (la página invalida esa clave) sin recargar.
  */
 export function ReconciliationBanner() {
+  const { user } = useAuth()
   const query = useQuery({
     queryKey: ['reconciliation', 'pending'],
     queryFn: ({ signal }) => reconciliationApi.pendientes(signal),
     // Un fallo aquí no debe llenar la pantalla de errores: sin dato, no hay
     // banner, y el backend sigue bloqueando igual el guardado.
     retry: false,
+    // Admin-only en el backend (Tanda 1, 2026-09-24): CONTROL_CALIDAD nunca
+    // guarda, así que ni consulta el endpoint (evita el 403 en bucle).
+    enabled: user?.role === 'ADMINISTRADOR',
   })
 
   // El mantenimiento tiene prioridad: es un bloqueo deliberado y en curso, no

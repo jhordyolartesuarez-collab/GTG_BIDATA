@@ -27,8 +27,11 @@ const PUSH_SOPORTADO =
  * intervalo discreto que `DevicesPage`) + activación opcional de push real
  * para cuando el navegador está cerrado. Un solo tap activa el permiso --
  * nunca se pide `Notification.requestPermission()` sin que el usuario lo
- * pida explícitamente. */
-export function NotificationBell() {
+ * pida explícitamente.
+ *
+ * `/api/notifications` es admin-only (Tanda 1, 2026-09-24): `enabled=false`
+ * para CONTROL_CALIDAD evita el 403 en bucle -- la campana no se renderiza. */
+export function NotificationBell({ enabled = true }: { enabled?: boolean }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [abierto, setAbierto] = useState(false)
@@ -38,6 +41,7 @@ export function NotificationBell() {
     queryKey: ['notifications'],
     queryFn: ({ signal }) => notificationsApi.listarNotificaciones(signal),
     refetchInterval: 15_000,
+    enabled,
   })
 
   useEffect(() => {
@@ -73,9 +77,9 @@ export function NotificationBell() {
     onSuccess: () => setPushActivo(true),
   })
 
-  if (query.isLoading || query.isError) return null
+  if (!enabled || query.isLoading || query.isError || !query.data) return null
 
-  const datos = query.data!
+  const datos = query.data
 
   return (
     <div className="relative">

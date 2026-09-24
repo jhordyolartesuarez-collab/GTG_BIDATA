@@ -7,6 +7,9 @@ import { AppShell } from './AppShell'
 import { AuthProvider } from '../../features/auth/AuthContext'
 import * as authApi from '../../api/auth'
 import * as statusApi from '../../api/status'
+import * as reconciliationApi from '../../api/reconciliation'
+import * as notificationsApi from '../../api/notifications'
+import * as draftsApi from '../../api/drafts'
 import type { TechnicalStatus } from '../../types/api'
 
 vi.mock('../../api/auth')
@@ -163,5 +166,31 @@ describe('AppShell -- menú filtrado por rol (Tanda A: CONTROL_CALIDAD)', () => 
     expect(screen.queryByRole('link', { name: 'Dispositivos', hidden: true })).not.toBeInTheDocument()
     // Sin nada de rol ADMINISTRADOR dentro de "Avanzado", el propio grupo no debe renderizarse.
     expect(screen.queryByText('Avanzado')).not.toBeInTheDocument()
+  })
+
+  it('CONTROL_CALIDAD no ve el banner de producción/prueba (pastilla "Solo lectura") y no dispara las llamadas admin-only (status, drafts, notifications, reconciliación) -- bug productivo Tanda 1 (2026-09-24)', async () => {
+    vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
+    vi.mocked(authApi.me).mockResolvedValue({ username: 'calidad', role: 'CONTROL_CALIDAD' })
+    // Limpia el conteo de llamadas de pruebas ANTERIORES en este mismo archivo
+    // (con rol ADMINISTRADOR sí llaman a status/drafts) -- sin esto la
+    // aserción "no llamada" fallaría por arrastre, no por un bug real.
+    vi.mocked(statusApi.technicalStatus).mockClear()
+    vi.mocked(draftsApi.listarBorradores).mockClear()
+    const reconciliacionSpy = vi.spyOn(reconciliationApi, 'pendientes')
+    const notificacionesSpy = vi.spyOn(notificationsApi, 'listarNotificaciones')
+
+    renderShell()
+    await screen.findByRole('link', { name: 'Buscar productos' })
+
+    expect(screen.queryByText('PRODUCCIÓN — ESCRITURA REAL HABILITADA')).not.toBeInTheDocument()
+    expect(screen.queryByText('MODO DE PRUEBA — EL EXCEL ORIGINAL NO SERÁ MODIFICADO')).not.toBeInTheDocument()
+    expect(screen.getAllByText('SOLO LECTURA').length).toBeGreaterThanOrEqual(1)
+    expect(statusApi.technicalStatus).not.toHaveBeenCalled()
+    expect(draftsApi.listarBorradores).not.toHaveBeenCalled()
+    expect(notificacionesSpy).not.toHaveBeenCalled()
+    expect(reconciliacionSpy).not.toHaveBeenCalled()
+
+    reconciliacionSpy.mockRestore()
+    notificacionesSpy.mockRestore()
   })
 })

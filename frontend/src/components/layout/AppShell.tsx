@@ -16,12 +16,20 @@ import * as statusApi from '../../api/status'
  * ALLOW_ORIGINAL_REPLACEMENT) -- nunca se asume "modo de prueba" por
  * defecto salvo mientras la consulta está en curso o falla, para no
  * afirmar erróneamente que la escritura real está deshabilitada.
+ *
+ * `/api/status/technical` es admin-only (Tanda 1, 2026-09-24): CONTROL_CALIDAD
+ * nunca escribe, así que ni consulta el endpoint (evita el 403 en bucle) y ve
+ * una pastilla neutra en vez del aviso de producción/prueba.
  */
-function useWriteModeBanner() {
+function useWriteModeBanner(esAdministrador: boolean) {
   const query = useQuery({
     queryKey: ['status', 'technical'],
     queryFn: ({ signal }) => statusApi.technicalStatus(signal),
+    enabled: esAdministrador,
   })
+  if (!esAdministrador) {
+    return { text: 'SOLO LECTURA', tone: 'neutral' as const }
+  }
   // Bug real encontrado en la prueba de navegador 2026-09-18: `query.data`
   // es `undefined` mientras carga o si falla, y `undefined?.commit_habilitado`
   // es falsy -- eso hacía caer siempre en "MODO DE PRUEBA" durante ese
@@ -133,12 +141,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const location = useLocation()
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const banner = useWriteModeBanner()
-  useDraftsSync()
+  const esAdministrador = user?.role === 'ADMINISTRADOR'
+  const banner = useWriteModeBanner(esAdministrador)
+  useDraftsSync(esAdministrador)
   const bannerToneClass =
     banner.tone === 'danger'
       ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'
-      : 'bg-[var(--color-warning-bg)] text-[var(--color-warning)]'
+      : banner.tone === 'warning'
+        ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning)]'
+        : 'bg-[var(--color-neutral-bg)] text-[var(--color-neutral)]'
 
   return (
     <div
@@ -165,7 +176,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <div className="flex items-center gap-1.5 sm:gap-3">
-          <NotificationBell />
+          <NotificationBell enabled={esAdministrador} />
           <InstallPwaButton />
           {user && (
             <span className="hidden text-sm text-[var(--color-text-muted)] sm:inline">{user.username}</span>

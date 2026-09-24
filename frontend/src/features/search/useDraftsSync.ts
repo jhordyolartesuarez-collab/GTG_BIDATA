@@ -10,8 +10,11 @@ const CADA_MS = 5000
 
 /** Mantiene los borradores del store iguales a los del servidor y refresca los
  * datos de producto cuando OTRO dispositivo guarda un cambio real (cambia
- * `version`, el fin del ultimo reemplazo productivo). */
-export function useDraftsSync(): void {
+ * `version`, el fin del ultimo reemplazo productivo).
+ *
+ * `/api/drafts` es admin-only (Tanda 1, 2026-09-24): CONTROL_CALIDAD nunca
+ * edita fichas, así que `enabled=false` evita el 403 en bucle. */
+export function useDraftsSync(enabled: boolean = true): void {
   const qc = useQueryClient()
   const versionPrevia = useRef<string | null>(null)
   const { data } = useQuery({
@@ -19,6 +22,7 @@ export function useDraftsSync(): void {
     queryFn: ({ signal }) => listarBorradores(signal),
     refetchInterval: CADA_MS,
     refetchIntervalInBackground: true,
+    enabled,
   })
   useEffect(() => {
     if (!data) return

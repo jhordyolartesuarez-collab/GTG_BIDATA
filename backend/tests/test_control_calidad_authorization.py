@@ -43,6 +43,9 @@ RUTAS_PERMITIDAS = [
     ("GET", f"/api/products/by-model?modelo={MODELO_REAL}"),
     ("GET", f"/api/products/{SKU_REAL}/image/status"),
     ("GET", f"/api/products/{SKU_REAL}/image/background"),
+    # Bug productivo Tanda 1 (2026-09-24): `listar` exigía require_admin
+    # aunque el router ya exige calidad-o-admin -- 403 real en /buscar.
+    ("GET", "/api/products?q=241208&q_campo=modelo"),
 ]
 
 

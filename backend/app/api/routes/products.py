@@ -66,7 +66,6 @@ def listar(
         None, description="Acota `q` a un solo campo (selector Modelo/SKU). Sin él busca en Modelo+SKU+Descripción."
     ),
     orden: OrdenListado = "excel_row",
-    _=Depends(require_admin),
     settings: Settings = Depends(get_settings),
 ):
     desconocidos = pending_flags.validar_ids(pendiente or [])
