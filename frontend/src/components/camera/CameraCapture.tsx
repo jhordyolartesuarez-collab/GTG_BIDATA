@@ -29,6 +29,7 @@
 // `postMessage` (con transfer del buffer) y recibe el resultado por mensaje.
 import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
 import { useVentanaApaisadaBaja } from '../technical-sheet/useVentanaApaisadaBaja'
 import { escalarPuntosDeteccion, type Punto } from './documentScanner'
 import {
@@ -132,8 +133,50 @@ export function CameraCapture<T extends string>({
   const [detectado, setDetectado] = useState(false)
   const apaisadaBaja = useVentanaApaisadaBaja()
   const escaneando = escaneable.includes(grupoActivo) && escanerActivado
+  // Tanda C (2026-09-24, reporte de Jhordy: "el modo horizontal sigue sin
+  // ser estricto"): toda foto de fuente tiene que salir más ancha que alta,
+  // sin importar cómo sostengan el celular. `fallback: true` -- sin
+  // `matchMedia` (jsdom en pruebas) nunca debe bloquear el disparador por
+  // defecto, igual que el resto de esta pantalla se comportaba antes.
+  const esLandscape = useMediaQuery('(orientation: landscape)', true)
 
   useFocusTrap(containerRef, onCerrar)
+
+  // (a) Intento de bloqueo real de orientación -- funciona en Android
+  // Chrome (requiere pantalla completa primero); en iOS Safari no existe
+  // `screen.orientation.lock`, así que falla en silencio y queda solo el
+  // aviso (b) + la garantía final sobre el dato (c, ver `disparar`).
+  useEffect(() => {
+    const contenedor = containerRef.current
+    let bloqueado = false
+    async function bloquearHorizontal() {
+      try {
+        if (contenedor && document.fullscreenElement !== contenedor) {
+          await contenedor.requestFullscreen?.()
+        }
+        const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }
+        await orientation.lock?.('landscape')
+        bloqueado = true
+      } catch {
+        // iOS, o el usuario negó pantalla completa -- sin bloqueo real, se
+        // depende del aviso (b) y de la garantía (c).
+      }
+    }
+    void bloquearHorizontal()
+    return () => {
+      if (bloqueado) {
+        try {
+          const orientation = screen.orientation as ScreenOrientation & { unlock?: () => void }
+          orientation.unlock?.()
+        } catch {
+          // nada que hacer si el navegador ya perdió el permiso/foco
+        }
+      }
+      if (document.fullscreenElement === contenedor) {
+        document.exitFullscreen?.().catch(() => undefined)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     let cancelado = false
@@ -296,7 +339,10 @@ export function CameraCapture<T extends string>({
 
   const disparar = () => {
     const video = videoRef.current
-    if (!video || video.videoWidth === 0) return
+    // (b) el botón ya queda disabled sin `esLandscape`, pero se repite acá
+    // por si algo más lo dispara (p. ej. una tecla) -- nunca depender solo
+    // del atributo `disabled` del DOM.
+    if (!video || video.videoWidth === 0 || !esLandscape) return
     const id = nuevoId()
     const canvas = document.createElement('canvas')
     // Tamaño REAL del video, nunca el tamaño en pantalla (`object-cover`
@@ -306,11 +352,28 @@ export function CameraCapture<T extends string>({
     const ctx = canvas.getContext('2d')
     ctx?.drawImage(video, 0, 0, canvas.width, canvas.height)
 
+    // (c) Garantía final sobre el dato: pase lo que pase con (a)/(b), ningún
+    // archivo se guarda más alto que ancho. `canvasSalida` es un canvas
+    // NUEVO y rotado solo para la foto PLANA que se entrega por
+    // `onCaptura` -- el `canvas`/`ctx` original sigue intacto para la
+    // corrección de perspectiva de abajo, porque el cuadrilátero detectado
+    // (`q.puntos`) está en las coordenadas del video SIN rotar.
+    const vertical = canvas.height > canvas.width
+    const canvasSalida = vertical ? document.createElement('canvas') : canvas
+    if (vertical) {
+      canvasSalida.width = canvas.height
+      canvasSalida.height = canvas.width
+      const ctxSalida = canvasSalida.getContext('2d')
+      ctxSalida?.translate(canvasSalida.width / 2, canvasSalida.height / 2)
+      ctxSalida?.rotate(Math.PI / 2)
+      ctxSalida?.drawImage(canvas, -canvas.width / 2, -canvas.height / 2)
+    }
+
     const q = quadRef.current
     const worker = workerRef.current
     const conCorreccion = Boolean(escaneando && worker && cvListo && q && Date.now() - q.ts <= QUAD_VIGENCIA_MS)
 
-    canvas.toBlob((blob) => {
+    canvasSalida.toBlob((blob) => {
       if (!blob) return
       const file = new File([blob], `foto-${Date.now()}.jpg`, { type: 'image/jpeg' })
       setTomas((prev) => [...prev, { id, url: URL.createObjectURL(file) }])
@@ -320,6 +383,8 @@ export function CameraCapture<T extends string>({
       // La corrección corre en el worker (fase 5) -- se le manda la imagen a
       // resolución completa + las esquinas, y se espera SU respuesta para
       // este `id` en particular (nunca bloquea el resto de la cámara).
+      // SIEMPRE sobre `ctx`/`canvas` ORIGINAL, nunca `canvasSalida` (ver
+      // comentario de arriba).
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
       new Promise<ImageData>((resolve, reject) => {
         correccionesPendientesRef.current.set(id, { resolve, reject })
@@ -403,6 +468,19 @@ export function CameraCapture<T extends string>({
       <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-cover" aria-hidden="true" />
       {destello && <div className="absolute inset-0 bg-white" aria-hidden="true" />}
+      {/* (b) Tanda C: sin el bloqueo real de orientación (a) -- p. ej. iOS,
+       * o el usuario lo rechazó -- este aviso es la única señal de que el
+       * disparador está apagado. */}
+      {!esLandscape && (
+        <div
+          role="status"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 p-4 text-center text-white"
+        >
+          <span className="text-3xl" aria-hidden="true">↻</span>
+          <p className="font-medium">Gira el celular a modo horizontal</p>
+          <p className="text-sm text-white/70">Si la pantalla no gira, desactiva el bloqueo de rotación del celular.</p>
+        </div>
+      )}
     </div>
   )
 
@@ -431,8 +509,8 @@ export function CameraCapture<T extends string>({
   const controles = (
     <div className="flex items-center justify-center gap-4 p-3">
       <button
-        type="button" onClick={disparar} aria-label="Tomar foto"
-        className="h-16 w-16 shrink-0 rounded-full border-4 border-white bg-white/20"
+        type="button" onClick={disparar} aria-label="Tomar foto" disabled={!esLandscape}
+        className="h-16 w-16 shrink-0 rounded-full border-4 border-white bg-white/20 disabled:opacity-40"
       />
       <button type="button" className="btn-secondary" onClick={cerrar}>Listo</button>
     </div>
