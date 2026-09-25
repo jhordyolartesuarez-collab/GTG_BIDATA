@@ -1,11 +1,6 @@
-// Tanda C (2026-09-24, reporte de Jhordy: "el modo horizontal sigue sin ser
-// estricto, aunque tenga el modo vertical activado llega a rotar sin
-// problemas"): en vertical, el disparador queda deshabilitado y aparece el
-// aviso "Gira el celular" -- ver CameraCapture.tsx, punto (b). El bloqueo
-// real de orientación (a, `screen.orientation.lock`) y la garantía final
-// sobre el dato (c, rotar si el frame salió vertical) no son observables sin
-// jsdom real de canvas/pantalla completa -- se cubren por lectura de código,
-// no acá.
+// La cámara de fotos-fuentes dispara en vertical y en horizontal (2026-09-25,
+// se quitó el "horizontal estricto" de la Tanda C: en vertical el disparador
+// queda habilitado y no hay aviso de girar el celular).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { CameraCapture } from './CameraCapture'
@@ -38,7 +33,7 @@ const props = {
   onNoSoportado: vi.fn(),
 }
 
-describe('CameraCapture -- Tanda C: horizontal estricto', () => {
+describe('CameraCapture -- orientación', () => {
   beforeEach(() => {
     mockGetUserMedia()
     HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined)
@@ -49,15 +44,16 @@ describe('CameraCapture -- Tanda C: horizontal estricto', () => {
     vi.restoreAllMocks()
   })
 
-  it('en vertical muestra el aviso "Gira el celular" y deshabilita el disparador', async () => {
+  it('en vertical no muestra aviso y el disparador queda habilitado', async () => {
     mockMatchMedia(false)
     render(<CameraCapture {...props} />)
 
-    expect(await screen.findByText('Gira el celular a modo horizontal')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeDisabled()
+    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    expect(screen.queryByText('Gira el celular a modo horizontal')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeEnabled()
   })
 
-  it('en horizontal no muestra el aviso y el disparador queda habilitado', async () => {
+  it('en horizontal no muestra aviso y el disparador queda habilitado', async () => {
     mockMatchMedia(true)
     render(<CameraCapture {...props} />)
 
@@ -66,8 +62,7 @@ describe('CameraCapture -- Tanda C: horizontal estricto', () => {
     expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeEnabled()
   })
 
-  it('sin matchMedia (jsdom por defecto) nunca bloquea el disparador -- comportamiento previo intacto', async () => {
-    // A propósito NO se llama a mockMatchMedia: prueba el fallback real.
+  it('sin matchMedia (jsdom por defecto) el disparador queda habilitado', async () => {
     render(<CameraCapture {...props} />)
 
     await screen.findByRole('button', { name: 'Cerrar cámara' })
