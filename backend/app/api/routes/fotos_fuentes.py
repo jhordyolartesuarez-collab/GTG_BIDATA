@@ -73,6 +73,19 @@ def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, v
     return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
+@router.get("/packing/{prefijo}/{numero}/pdf/{modelo}/{tipo}", dependencies=[_rate])
+def descargar_pdf_fuente(prefijo: str, numero: int, modelo: str, tipo: str, _=Depends(require_calidad_o_admin),
+                          settings: Settings = Depends(get_settings)):
+    """Descarga de solo lectura del PDF de un grupo (MAN/ESPEC/ALLI) de este
+    packing -- ver `foto_fuentes_service.obtener_pdf_fuente`."""
+    contenido, nombre = fotos.obtener_pdf_fuente(settings, prefijo, numero, modelo, tipo)
+    return Response(content=contenido, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{nombre}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
 @router.post("/independiente/resolver", dependencies=[_rate])
 async def resolver_codigos_independiente(request: Request, _=Depends(require_calidad_o_admin),
                                           settings: Settings = Depends(get_settings)):

@@ -16,11 +16,14 @@
 // el scroll siempre mide lo que se ve), con el mismo `useZoom`/`usePinchZoom`
 // de la ficha técnica. La hoja tiene un tamaño nominal fijo (HOJA_*_PX) como
 // una página de PDF -- de ahí salen "ajustar al ancho" y "ajustar a la página".
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CapturaPanel } from './FotosFuentesPage'
 import { CatalogoErrorBlock, TarjetaComparacion, useResumenCatalogo } from './CatalogoPackingGrid'
-import { AtajosDialog, Icono, MenuMas, PanelMiniaturas, PildoraVisor } from './VisorPackingControles'
+import { indicesQueCoinciden } from './busquedaCatalogo'
+import {
+  AtajosDialog, BuscadorVisor, Icono, MenuDescargar, MenuMas, PanelMiniaturas, PildoraVisor,
+} from './VisorPackingControles'
 import { useZoom } from '../../components/technical-sheet/useZoom'
 import { usePinchZoom } from '../../components/technical-sheet/usePinchZoom'
 import { useElementSize } from '../../components/technical-sheet/useElementSize'
@@ -29,7 +32,7 @@ import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVent
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
-import type { CapturaParams } from '../../api/fotosFuentes'
+import { descargarPdfFuente, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
@@ -121,11 +124,19 @@ export function FotosFuentesPlantillaPage() {
   const [miniaturasAbiertas, setMiniaturasAbiertas] = useState(!compacto)
   const [paginaActual, setPaginaActual] = useState(0)
   const [ajusteSiguiente, setAjusteSiguiente] = useState<'ancho' | 'pagina'>('ancho')
-  const [menuAbierto, setMenuAbierto] = useState(false)
+  // Un solo menú de la barra abierto a la vez.
+  const [menu, setMenu] = useState<'mas' | 'descargar' | null>(null)
+  const [buscando, setBuscando] = useState(false)
+  const [termino, setTermino] = useState('')
+  const [cursor, setCursor] = useState(0)
+  const [errorDescarga, setErrorDescarga] = useState<string | null>(null)
+  const [pantallaCompleta, setPantallaCompleta] = useState(false)
   const [atajosAbiertos, setAtajosAbiertos] = useState(false)
   const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
   const { visible: pildoraVisible, mostrar: mostrarPildora, retener } = usePildoraVisible()
 
+  const marcoRef = useRef<HTMLDivElement>(null)
+  const buscadorRef = useRef<HTMLInputElement>(null)
   const scrollGuardado = useRef(0)
   const ignorarObservadorHasta = useRef(0)
   const alinearTrasZoom = useRef<number | null>(null)
@@ -177,6 +188,52 @@ export function FotosFuentesPlantillaPage() {
   const elegirMiniatura = (i: number) => {
     if (compacto) setMiniaturasAbiertas(false)
     if (modelo) { const m = resumen.modelos[i]; if (m) abrirModelo(m) } else irAPagina(i)
+  }
+
+  // Buscar (Ctrl+F propio): resalta las hojas que coinciden y salta entre ellas.
+  const coincidencias = useMemo(
+    () => (buscando ? indicesQueCoinciden(tarjetas, termino) : []),
+    [buscando, tarjetas, termino],
+  )
+  const resaltadas = useMemo(() => new Set(coincidencias), [coincidencias])
+  // Si la lista cambia con la búsqueda abierta (p. ej. Solo nuevos -> Todos), el cursor no se pasa.
+  const cursorSeguro = Math.min(cursor, Math.max(0, coincidencias.length - 1))
+  const coincidenciaActual = coincidencias[cursorSeguro] as number | undefined
+  const cambiarTermino = (nuevo: string) => {
+    setTermino(nuevo)
+    setCursor(0)
+    const primera = indicesQueCoinciden(tarjetas, nuevo)[0] as number | undefined
+    if (primera !== undefined) irAPagina(primera)
+  }
+  const avanzarCoincidencia = (paso: 1 | -1) => {
+    if (coincidencias.length === 0) return
+    const siguienteCursor = (cursorSeguro + paso + coincidencias.length) % coincidencias.length
+    setCursor(siguienteCursor)
+    irAPagina(coincidencias[siguienteCursor])
+  }
+  const cerrarBuscador = () => {
+    setBuscando(false)
+    setTermino('')
+    setCursor(0)
+    areaRef.current?.focus({ preventScroll: true })
+  }
+
+  // Descargar: los PDF de fuentes del modelo abierto, o el de la página actual.
+  const modeloDescarga = modelo ?? (tarjetas[paginaActual] as { modelo: string } | undefined)?.modelo ?? null
+  const tarjetaDescarga = tarjetas.find((t) => t.modelo === modeloDescarga)
+  const descargar = async (tipo: TipoFuente) => {
+    if (!modeloDescarga) return
+    setErrorDescarga(null)
+    try {
+      await descargarPdfFuente(prefijo, Number(numero), modeloDescarga, tipo)
+    } catch (err) {
+      setErrorDescarga(err instanceof Error ? err.message : 'No se pudo descargar el PDF.')
+    }
+  }
+
+  const alternarPantallaCompleta = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else void marcoRef.current?.requestFullscreen?.()?.catch(() => undefined)
   }
 
   const anchoUtil = () => (areaRef.current?.clientWidth ?? 0) - 2 * MARGEN_PX
@@ -258,6 +315,33 @@ export function FotosFuentesPlantillaPage() {
     return () => el.removeEventListener('wheel', onWheel)
   }, [zoomIn, zoomOut, modelo, areaRef])
 
+  useEffect(() => {
+    const alCambiar = () => setPantallaCompleta(document.fullscreenElement !== null)
+    document.addEventListener('fullscreenchange', alCambiar)
+    return () => document.removeEventListener('fullscreenchange', alCambiar)
+  }, [])
+
+  // Al imprimir (botón o Ctrl+P) las hojas salen SIEMPRE con el tema claro:
+  // sin fondos (lo normal al imprimir), el texto claro de Luna quedaría
+  // invisible sobre el papel. Se restaura al terminar.
+  useEffect(() => {
+    const html = document.documentElement
+    let previo: string | null | undefined
+    const antes = () => { previo = html.getAttribute('data-theme'); html.setAttribute('data-theme', 'sol') }
+    const despues = () => {
+      if (previo === undefined) return
+      if (previo === null) html.removeAttribute('data-theme'); else html.setAttribute('data-theme', previo)
+      previo = undefined
+    }
+    window.addEventListener('beforeprint', antes)
+    window.addEventListener('afterprint', despues)
+    return () => {
+      window.removeEventListener('beforeprint', antes)
+      window.removeEventListener('afterprint', despues)
+      despues()
+    }
+  }, [])
+
   // Teclado (se re-suscribe en cada render a propósito: el manejador lee
   // página/modelo/menú actuales y suscribir es barato). Nunca si el foco está
   // escribiendo en un campo ni con un modal abierto encima (ver
@@ -267,18 +351,25 @@ export function FotosFuentesPlantillaPage() {
       // Ya lo resolvió un control (p. ej. Enter en el campo de página, que
       // suelta el foco al confirmar y ya no cuenta como "en un campo").
       if (e.defaultPrevented || hayUnModalAbierto()) return
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && !modelo && total > 0) {
+        e.preventDefault()
+        if (buscando) buscadorRef.current?.select(); else setBuscando(true)
+        return
+      }
       if (e.ctrlKey && !e.altKey && !modelo) {
         if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomIn(); return }
         if (e.key === '-') { e.preventDefault(); zoomOut(); return }
         if (e.key === '0') { e.preventDefault(); zoomTo100(); return }
       }
-      if (menuAbierto && e.key === 'Escape') { setMenuAbierto(false); return }
+      if (menu && e.key === 'Escape') { setMenu(null); return }
       if (elFocoEstaEnUnCampo() || e.ctrlKey || e.metaKey || e.altKey) return
       const destino = DESTINO_POR_TECLA[e.key] as Destino | undefined
       if (destino) {
         e.preventDefault()
         mostrarPildora()
         navegar(destino)
+      } else if (e.key === 'Escape' && buscando && !modelo) {
+        cerrarBuscador()
       } else if (e.key === 'Escape' && modelo) {
         volverAPaginas()
       } else if (e.key === 'Enter' && !modelo) {
@@ -303,8 +394,8 @@ export function FotosFuentesPlantillaPage() {
   const params: CapturaParams = { modo: 'packing', prefijo, numero: Number(numero) }
 
   return (
-    <div className="visor-marco fixed inset-0 flex flex-col">
-      <header className="visor-oscuro flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[var(--color-text)]">
+    <div ref={marcoRef} className="visor-marco fixed inset-0 flex flex-col">
+      <header className="visor-oscuro visor-no-imprimir flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[var(--color-text)]">
         <button type="button" className="btn-secondary" aria-label="Cerrar" onClick={() => window.close()}>
           <Icono nombre="atras" />
         </button>
@@ -352,11 +443,37 @@ export function FotosFuentesPlantillaPage() {
             <button type="button" className="btn-secondary" onClick={volverAPaginas}>Ver páginas</button>
           </div>
         )}
+        {!modelo && total > 0 && (
+          <button
+            type="button" className="btn-secondary" aria-label="Buscar" aria-pressed={buscando}
+            onClick={() => (buscando ? cerrarBuscador() : setBuscando(true))}
+          >
+            <Icono nombre="buscar" />
+          </button>
+        )}
+        {!modelo && total > 0 && (
+          <button type="button" className="btn-secondary hidden sm:inline-block" aria-label="Imprimir" onClick={() => window.print()}>
+            <Icono nombre="imprimir" />
+          </button>
+        )}
+        <MenuDescargar
+          abierto={menu === 'descargar'} onCambiar={(v) => setMenu(v ? 'descargar' : null)}
+          modelo={modeloDescarga} deshabilitado={!tarjetaDescarga || tarjetaDescarga.estado === 'rojo'}
+          onDescargar={descargar}
+        />
         <MenuMas
-          abierto={menuAbierto} onCambiar={setMenuAbierto}
+          abierto={menu === 'mas'} onCambiar={(v) => setMenu(v ? 'mas' : null)}
           todos={todos} onTodos={elegirTodos} onAtajos={() => setAtajosAbiertos(true)}
+          pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
+          onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
         />
       </header>
+      {errorDescarga && (
+        <div role="alert" className="visor-oscuro visor-no-imprimir flex items-center justify-between gap-2 bg-[var(--color-danger-bg)] px-3 py-1 text-sm text-[var(--color-danger)]">
+          <span>{errorDescarga}</span>
+          <button type="button" className="btn-secondary" aria-label="Cerrar aviso" onClick={() => setErrorDescarga(null)}>✕</button>
+        </div>
+      )}
 
       <div className="relative flex min-h-0 flex-1">
         {miniaturasAbiertas && total > 0 && (
@@ -364,19 +481,20 @@ export function FotosFuentesPlantillaPage() {
             {compacto && (
               <button
                 type="button" aria-label="Cerrar miniaturas" tabIndex={-1}
-                className="absolute inset-0 z-10 bg-black/40" onClick={() => setMiniaturasAbiertas(false)}
+                className="visor-no-imprimir absolute inset-0 z-10 bg-black/40" onClick={() => setMiniaturasAbiertas(false)}
               />
             )}
             <PanelMiniaturas
               tarjetas={tarjetas} prefijo={prefijo} numero={numero}
               actual={modelo ? indice : paginaActual} superpuesto={compacto} onElegir={elegirMiniatura}
+              resaltadas={buscando ? resaltadas : undefined}
             />
           </>
         )}
         <div className="relative min-w-0 flex-1" onMouseMove={mostrarPildora} onTouchStart={mostrarPildora}>
           <div
             ref={areaRef} tabIndex={-1} onScroll={mostrarPildora}
-            className="h-full overflow-auto overscroll-contain px-4"
+            className="visor-area h-full overflow-auto overscroll-contain px-4"
             // El foco es solo para que ↑/↓/Espacio scrolleen: sin anillo. Inline
             // porque el `:focus-visible` global (sin @layer) le gana a la
             // utilidad `outline-none`.
@@ -406,11 +524,18 @@ export function FotosFuentesPlantillaPage() {
                   </Aviso>
                 )}
                 {total > 0 && (
-                  <div className="mx-auto flex flex-col gap-4 py-4" style={{ width: hojaAncho, zoom }}>
-                    {tarjetas.map((t, i) => (
+                  <div className="visor-columna mx-auto flex flex-col gap-4 py-4" style={{ width: hojaAncho, zoom }}>
+                    {tarjetas.map((t, i) => {
+                      const esActual = i === coincidenciaActual
+                      const coincide = resaltadas.has(i)
+                      return (
                       <section
                         key={t.modelo} data-pagina={i} aria-label={`Página ${i + 1} de ${total}`}
-                        className={`bg-[var(--color-surface)] text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)] ${compacto ? 'p-4' : 'p-6'}`}
+                        // Colores fijos: el marco es siempre oscuro, sea cual sea el tema.
+                        data-coincidencia={esActual ? 'actual' : coincide ? 'si' : undefined}
+                        className={`visor-hoja bg-[var(--color-surface)] text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)] ${compacto ? 'p-4' : 'p-6'} ${
+                          esActual ? 'ring-4 ring-[#ff9f1c]' : coincide ? 'ring-2 ring-[#f9c74f]/70' : ''
+                        }`}
                         style={{ aspectRatio: `${hojaAncho} / ${hojaAlto}` }}
                       >
                         <TarjetaComparacion
@@ -419,12 +544,19 @@ export function FotosFuentesPlantillaPage() {
                           onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
                         />
                       </section>
-                    ))}
+                      )
+                    })}
                   </div>
                 )}
               </>
             )}
           </div>
+          {buscando && !modelo && (
+            <BuscadorVisor
+              termino={termino} onTermino={cambiarTermino} cantidad={coincidencias.length} cursor={cursorSeguro}
+              onAvanzar={avanzarCoincidencia} onCerrar={cerrarBuscador} inputRef={buscadorRef}
+            />
+          )}
           {!modelo && total > 0 && (
             <PildoraVisor
               pagina={paginaActual} total={total} onIrA={irAPagina}

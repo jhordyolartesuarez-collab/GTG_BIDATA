@@ -947,6 +947,43 @@ def obtener_foto_llegada(
     return _obtener_foto(foto_llegada(settings, prefijo, numero, modelo), grande=grande, v=v)
 
 
+def obtener_pdf_fuente(settings: Settings, prefijo: str, numero: int, modelo: str, tipo: str) -> tuple[bytes, str]:
+    """Descarga del PDF de UN grupo (MAN/ESPEC/ALLI) de la captura de ESTE
+    packing (`PACKING/<prefijo-numero>/<modelo>`, igual que `foto_llegada` --
+    nunca `ultima_captura`) para el botón "Descargar" del visor en ventana
+    propia. Devuelve `(contenido, nombre_de_descarga)`; el nombre sale de
+    modelo+tipo ya validados, nunca de una ruta del servidor.
+
+    No crea nada desde un GET: sin marcador `.captura.json` es 404 (a
+    diferencia de `_resolver_captura`, que sí crea la carpeta). Si el PDF
+    está "pendiente" (`_marcar_pdf_pendiente` lo borra en cada mutación) se
+    arma acá con `_asegurar_pdf`, el mismo camino perezoso del lector de
+    TOGroup: es un archivo derivado de las fotos ya guardadas, ninguna foto
+    ni clasificación cambia."""
+    modelo = _validar_modelo(modelo)
+    tipo = tipo.strip().upper()
+    if tipo not in TIPOS:
+        raise FotoFuenteError("Tipo desconocido.")
+    root = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo
+    if not _marcador_path(root).is_file():
+        raise FotoFuenteNoEncontradaError("Este modelo no tiene fotos capturadas en este packing.")
+    ruta = _asegurar_pdf(root, modelo, tipo)
+    if ruta is None:
+        raise FotoFuenteNoEncontradaError(f"Este modelo no tiene fotos de {tipo} para armar el PDF.")
+    # Defensa en profundidad además de `_validar_modelo`/`_packing_carpeta_id`
+    # (regex + sin ".."): un enlace simbólico/junction dentro de BIGDATA_DIR
+    # nunca puede sacar la lectura de esa carpeta.
+    if settings.BIGDATA_DIR.resolve() not in ruta.resolve().parents:
+        raise FotoFuenteNoEncontradaError("PDF no disponible.")
+    try:
+        contenido = ruta.read_bytes()
+    except OSError:
+        # Otra mutación lo borró entre `_asegurar_pdf` y la lectura -- el
+        # cliente reintenta y se rearma; nunca se filtra la ruta.
+        raise FotoFuenteNoEncontradaError("El PDF cambió mientras se descargaba -- reintentá.") from None
+    return contenido, re.sub(r"[^A-Za-z0-9._-]+", "_", f"{modelo}_{tipo}") + ".pdf"
+
+
 def _estado_color(conteos: dict) -> str:
     """Fase 5: color de la tarjeta de comparación de calidad, calculado
     SIEMPRE sobre la captura de ESTE packing (nunca `ultima_captura`, mismo

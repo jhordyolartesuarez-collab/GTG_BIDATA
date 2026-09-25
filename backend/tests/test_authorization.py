@@ -36,6 +36,8 @@ PROTECTED_GET_ENDPOINTS = [
     "/api/status/technical",
     "/api/auth/me",
     "/api/products/24928/image/status",
+    # Descarga del PDF de fuentes (visor de fotos-fuentes): GET protegido.
+    "/api/fotos-fuentes/packing/P2026/1/pdf/AB-1/MAN",
 ]
 
 

@@ -894,3 +894,71 @@ def test_mover_a_grupo_rechaza_mismo_tipo_y_destino_importado(cfg):
         ff.mover_a_grupo(s, "PACKING", "AB-23", "ALLI", 0, "ALLI", prefijo="2026", numero=1)
     with pytest.raises(ff.FotoFuenteError):
         ff.mover_a_grupo(s, "PACKING", "AB-23", "ALLI", 0, "MAN", prefijo="2026", numero=1)  # MAN ya es PDF importado
+
+
+# --- Descarga del PDF de fuentes (visor en ventana propia, Tanda B) ---------
+
+def test_descarga_pdf_arma_el_pendiente_y_el_nombre_sale_limpio(cfg):
+    s = cfg
+    for color in ("red", "blue"):
+        ff.agregar(s, "PACKING", "AB-40", "MAN", _jpg(color), prefijo="2026", numero=1)
+    ff.agregar(s, "PACKING", "AB 41", "ALLI", _jpg(), prefijo="2026", numero=1)
+
+    # El PDF está pendiente (nadie lo pidió) -- la descarga lo arma, y el
+    # tipo se acepta sin importar mayúsculas.
+    contenido, nombre = ff.obtener_pdf_fuente(s, "2026", 1, "AB-40", "man")
+    assert nombre == "AB-40_MAN.pdf"
+    assert len(PdfReader(io.BytesIO(contenido)).pages) == 2
+
+    # Modelo con espacio (lo permite `_MODELO_OK`): el nombre de descarga no.
+    _, nombre2 = ff.obtener_pdf_fuente(s, "2026", 1, "AB 41", "ALLI")
+    assert nombre2 == "AB_41_ALLI.pdf"
+
+
+def test_descarga_pdf_es_de_solo_lectura_y_rechaza_lo_invalido(cfg):
+    s = cfg
+    # Sin captura: 404 y NO se crea la carpeta (a diferencia de `_resolver_captura`).
+    with pytest.raises(ff.FotoFuenteNoEncontradaError) as sin_captura:
+        ff.obtener_pdf_fuente(s, "2026", 1, "AB-50", "MAN")
+    assert sin_captura.value.status_code == 404
+    assert not (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-50").exists()
+
+    ff.agregar(s, "PACKING", "AB-50", "MAN", _jpg(), prefijo="2026", numero=1)
+    # Captura existente pero sin fotos de ese grupo: 404, no un PDF vacío.
+    with pytest.raises(ff.FotoFuenteNoEncontradaError):
+        ff.obtener_pdf_fuente(s, "2026", 1, "AB-50", "ALLI")
+    # Conjunto cerrado de tipos y modelo sin traversal.
+    with pytest.raises(ff.FotoFuenteError):
+        ff.obtener_pdf_fuente(s, "2026", 1, "AB-50", "../MAN")
+    with pytest.raises(ff.FotoFuenteError):
+        ff.obtener_pdf_fuente(s, "2026", 1, "..", "MAN")
+    with pytest.raises(ff.FotoFuenteError):
+        ff.obtener_pdf_fuente(s, "2026", 1, "AB-50/../../x", "MAN")
+
+
+def test_descarga_pdf_por_api_headers_y_errores_sin_rutas_del_servidor(client, cfg):
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    ff.agregar(cfg, "PACKING", "AB-60", "MAN", _jpg(), prefijo="2026", numero=1)
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    try:
+        ok = client.get("/api/fotos-fuentes/packing/P2026/1/pdf/AB-60/MAN")
+        assert ok.status_code == 200
+        assert ok.headers["content-type"] == "application/pdf"
+        assert ok.headers["content-disposition"] == 'attachment; filename="AB-60_MAN.pdf"'
+        assert ok.headers["cache-control"] == "private, no-store"
+        assert ok.content.startswith(b"%PDF")
+
+        for ruta, esperado in (
+            ("/api/fotos-fuentes/packing/P2026/1/pdf/AB-60/ALLI", 404),   # sin fotos de ese grupo
+            ("/api/fotos-fuentes/packing/P2026/1/pdf/AB-99/MAN", 404),    # sin captura
+            ("/api/fotos-fuentes/packing/P2026/1/pdf/AB-60/XYZ", 400),    # tipo fuera del conjunto cerrado
+        ):
+            r = client.get(ruta)
+            assert r.status_code == esperado, ruta
+            # Ni la ruta de BIGDATA ni ninguna del servidor en el error.
+            assert str(cfg.BIGDATA_DIR) not in r.text
+            assert "BIGDATA" not in r.text
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)

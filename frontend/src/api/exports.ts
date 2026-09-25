@@ -97,7 +97,7 @@ export async function exportarProductos(
 
 /** Entrega el archivo al usuario. El object URL se revoca siempre: no hacerlo
  * mantiene el blob (hasta varios MB) vivo mientras dure la pestaña. */
-export function descargar(resultado: ExportResult): void {
+export function descargar(resultado: Pick<ExportResult, 'blob' | 'fileName'>): void {
   const url = URL.createObjectURL(resultado.blob)
   try {
     const enlace = document.createElement('a')

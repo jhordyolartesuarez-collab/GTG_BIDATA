@@ -40,6 +40,7 @@ RUTAS_PROHIBIDAS = [
 # (método, ruta) que deben responder (nunca 403) para CONTROL_CALIDAD.
 RUTAS_PERMITIDAS = [
     ("GET", f"/api/fotos-fuentes/candado/{MODELO_REAL}"),
+    ("GET", f"/api/fotos-fuentes/packing/P2026/1/pdf/{MODELO_REAL}/MAN"),  # descarga PDF (404 sin captura, nunca 403)
     ("GET", f"/api/products/by-model?modelo={MODELO_REAL}"),
     ("GET", f"/api/products/{SKU_REAL}/image/status"),
     ("GET", f"/api/products/{SKU_REAL}/image/background"),

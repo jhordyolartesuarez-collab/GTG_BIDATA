@@ -1,4 +1,6 @@
-import { apiRequest, BASE_URL } from './client'
+import { ApiClientError, apiRequest, BASE_URL, ForbiddenError, NotAuthenticatedError } from './client'
+import { emitUnauthenticated } from './authEvents'
+import { descargar } from './exports'
 
 export type TipoFuente = 'MAN' | 'ESPEC' | 'ALLI'
 export type Modo = 'packing' | 'independiente'
@@ -154,6 +156,43 @@ export const fotoLlegadaUrl = (prefijo: string, numero: number, modelo: string, 
   if (grande) url.searchParams.set('grande', 'true')
   if (v) url.searchParams.set('v', v)
   return url.toString()
+}
+
+/** Descarga el PDF de UN grupo (MAN/ESPEC/ALLI) de este packing. Respuesta
+ * binaria: no pasa por `apiRequest` (que hace `response.json()`), pero sí usa
+ * los mismos errores tipados y `descargar` de exports.ts. El nombre de archivo
+ * lo arma el servidor (modelo+tipo saneados) -- acá solo se toma de
+ * Content-Disposition si es seguro, si no se arma igual desde modelo+tipo. */
+export async function descargarPdfFuente(prefijo: string, numero: number, modelo: string, tipo: TipoFuente): Promise<void> {
+  const url = new URL(
+    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/pdf/${encodeURIComponent(modelo)}/${tipo}`,
+    BASE_URL,
+  )
+  let response: Response
+  try {
+    response = await fetch(url.toString(), { credentials: 'include' })
+  } catch {
+    throw new ApiClientError(0, 'SIN_CONEXION', 'No se pudo conectar con el backend. Verifica que esté en ejecución.')
+  }
+  if (!response.ok) {
+    // El error SÍ viene en JSON (envoltorio estándar); solo el éxito es binario.
+    let codigo = `HTTP_${response.status}`
+    let mensaje = `No se pudo descargar el PDF (HTTP ${response.status}).`
+    try {
+      const primero = (await response.json())?.errors?.[0]
+      if (primero) { codigo = primero.codigo ?? codigo; mensaje = primero.mensaje ?? mensaje }
+    } catch {
+      // Sin JSON: se conserva el mensaje genérico de arriba.
+    }
+    if (response.status === 401) { emitUnauthenticated(); throw new NotAuthenticatedError(401, codigo, mensaje) }
+    if (response.status === 403) throw new ForbiddenError(403, codigo, mensaje)
+    throw new ApiClientError(response.status, codigo, mensaje)
+  }
+  const deCabecera = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1]
+  const fileName = deCabecera && /^[A-Za-z0-9._-]+$/.test(deCabecera)
+    ? deCabecera
+    : `${modelo.replace(/[^A-Za-z0-9._-]+/g, '_')}_${tipo}.pdf`
+  descargar({ blob: await response.blob(), fileName })
 }
 
 export const verCandado = (modelo: string) =>

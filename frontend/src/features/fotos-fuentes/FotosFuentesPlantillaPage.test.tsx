@@ -84,16 +84,16 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     vi.clearAllMocks()
   })
 
-  function tresTarjetas() {
-    return ['MOD-A', 'MOD-B', 'MOD-C'].map((modelo) => ({
-      modelo, sku: null, descripcion: null, excel_row: 1,
-      tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo' as const,
+  function tresTarjetas(estado: 'rojo' | 'ambar' | 'verde' = 'rojo') {
+    return ['MOD-A', 'MOD-B', 'MOD-C'].map((modelo, i) => ({
+      modelo, sku: i === 1 ? 'X-77' : null, descripcion: i === 1 ? 'Bomba de agüita' : null, excel_row: 1,
+      tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado,
       observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
     }))
   }
 
-  async function abrirVisor() {
-    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tresTarjetas() })
+  async function abrirVisor(estado: 'rojo' | 'ambar' | 'verde' = 'rojo') {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tresTarjetas(estado) })
     vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
     const user = userEvent.setup()
     renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
@@ -292,5 +292,127 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
     screen.getByText('Fotos de fuentes -- MOD-A')
+  })
+
+  it('Ctrl+F abre el buscador, resalta las hojas que coinciden y salta entre ellas (Enter, Shift+Enter, ↑, Escape)', async () => {
+    const user = await abrirVisor()
+    await user.keyboard('{Control>}f{/Control}')
+    const campo = screen.getByLabelText('Buscar en el packing')
+    expect(campo).toHaveFocus()
+
+    await user.type(campo, 'mod-')
+    screen.getByText('1 de 3')
+    expect(paginaEscrita()).toBe('1')
+    expect(screen.getByLabelText('Página 1 de 3')).toHaveAttribute('data-coincidencia', 'actual')
+    expect(screen.getByLabelText('Página 2 de 3')).toHaveAttribute('data-coincidencia', 'si')
+
+    await user.keyboard('{Enter}')
+    screen.getByText('2 de 3')
+    expect(paginaEscrita()).toBe('2')
+    await user.keyboard('{Shift>}{Enter}{/Shift}')
+    screen.getByText('1 de 3')
+    await user.keyboard('{ArrowUp}') // da la vuelta al principio
+    screen.getByText('3 de 3')
+    expect(paginaEscrita()).toBe('3')
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByLabelText('Buscar en el packing')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Página 3 de 3')).not.toHaveAttribute('data-coincidencia')
+  })
+
+  it('la búsqueda ignora mayúsculas y tildes, mira SKU y descripción, y avisa cuando no hay resultados', async () => {
+    const user = await abrirVisor()
+    await user.click(screen.getByRole('button', { name: 'Buscar' }))
+    const campo = screen.getByLabelText('Buscar en el packing')
+
+    await user.type(campo, 'AGUITA')
+    screen.getByText('1 de 1')
+    expect(paginaEscrita()).toBe('2') // MOD-B es el de la descripción
+
+    await user.clear(campo)
+    await user.type(campo, 'x-77') // por SKU
+    screen.getByText('1 de 1')
+
+    await user.clear(campo)
+    await user.type(campo, 'zzz')
+    screen.getByText('Sin resultados')
+    expect(screen.getByRole('button', { name: 'Coincidencia siguiente' })).toBeDisabled()
+    expect(paginaEscrita()).toBe('2') // sin coincidencias no se mueve
+  })
+
+  it('Imprimir llama a window.print y solo existe en la vista de hojas', async () => {
+    const imprimir = vi.fn()
+    window.print = imprimir
+    const user = await abrirVisor()
+
+    await user.click(screen.getByRole('button', { name: 'Imprimir' }))
+    expect(imprimir).toHaveBeenCalledTimes(1)
+
+    await user.click(screen.getByRole('button', { name: /MOD-A/ }))
+    await screen.findByText('Fotos de fuentes -- MOD-A')
+    expect(screen.queryByRole('button', { name: 'Imprimir' })).not.toBeInTheDocument()
+  })
+
+  it('Descargar ofrece los tres PDF del modelo de la página actual y muestra el error si el servidor no los tiene', async () => {
+    const user = await abrirVisor('ambar')
+    await user.keyboard('{ArrowRight}') // página 2 = MOD-B
+
+    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
+    screen.getByText('PDF de MOD-B')
+    await user.click(screen.getByRole('menuitem', { name: 'Especificaciones (ESPEC)' }))
+    expect(api.descargarPdfFuente).toHaveBeenCalledWith('P2026', 1, 'MOD-B', 'ESPEC')
+
+    vi.mocked(api.descargarPdfFuente).mockRejectedValueOnce(new Error('Este modelo no tiene fotos de ALLI para armar el PDF.'))
+    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Producto (ALLI)' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este modelo no tiene fotos de ALLI para armar el PDF.')
+    await user.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('con un modelo abierto, Descargar apunta a ese modelo; sin nada capturado en este packing queda deshabilitado', async () => {
+    const user = await abrirVisor() // estado rojo = nada capturado
+    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
+    screen.getByText('Este modelo aún no tiene fotos en este packing.')
+    expect(screen.getByRole('menuitem', { name: 'Manual (MAN)' })).toBeDisabled()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: /MOD-A/ }))
+    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
+    expect(screen.getByRole('menuitem', { name: 'Producto (ALLI)' })).toBeDisabled()
+  })
+
+  it('Pantalla completa solo aparece si el navegador la soporta y pide pantalla completa del marco', async () => {
+    const user = await abrirVisor()
+    await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+    expect(screen.queryByRole('menuitem', { name: /Pantalla completa/ })).not.toBeInTheDocument() // jsdom: sin soporte
+    await user.keyboard('{Escape}')
+
+    const pedir = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, value: true })
+    HTMLElement.prototype.requestFullscreen = pedir
+    try {
+      await user.click(screen.getByRole('button', { name: 'Ajustar al ancho' })) // fuerza un render con el soporte ya declarado
+      await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+      await user.click(screen.getByRole('menuitem', { name: 'Pantalla completa' }))
+      expect(pedir).toHaveBeenCalledTimes(1)
+    } finally {
+      Reflect.deleteProperty(document, 'fullscreenEnabled')
+      Reflect.deleteProperty(HTMLElement.prototype, 'requestFullscreen')
+    }
+  })
+
+  it('al imprimir (botón o Ctrl+P) fuerza el tema claro y lo restaura al terminar', async () => {
+    document.documentElement.setAttribute('data-theme', 'luna')
+    try {
+      await abrirVisor()
+      act(() => { window.dispatchEvent(new Event('beforeprint')) })
+      expect(document.documentElement.getAttribute('data-theme')).toBe('sol')
+      act(() => { window.dispatchEvent(new Event('afterprint')) })
+      expect(document.documentElement.getAttribute('data-theme')).toBe('luna')
+    } finally {
+      document.documentElement.removeAttribute('data-theme')
+    }
   })
 })

@@ -696,6 +696,41 @@ h1 {
   color: #e9e5da;
 }
 
+/* Imprimir el visor = una hoja por página, sin barras ni miniaturas ni
+   píldora. El marco deja de ser `fixed` (un `fixed` se repetiría en cada
+   página impresa y solo imprimiría lo visible) y el zoom/ancho que la página
+   pone en línea se anulan con !important: se imprime a tamaño natural. */
+@media print {
+  .visor-marco {
+    position: static;
+    display: block;
+    background: #fff;
+  }
+  .visor-marco .visor-no-imprimir {
+    display: none !important;
+  }
+  .visor-marco .visor-area {
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .visor-marco .visor-columna {
+    display: block !important;
+    width: auto !important;
+    zoom: 1 !important;
+    padding: 0 !important;
+  }
+  .visor-marco .visor-hoja {
+    aspect-ratio: auto !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    break-after: page;
+  }
+  .visor-marco .visor-hoja:last-child {
+    break-after: auto;
+  }
+}
+
 /* Firefox no siempre deriva el fondo del popup de `color-scheme`, así que
    los colores se declaran también de forma explícita con los mismos tokens
    de la paleta -- nunca valores mágicos. */

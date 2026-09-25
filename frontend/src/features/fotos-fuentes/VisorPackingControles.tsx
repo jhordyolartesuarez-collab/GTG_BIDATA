@@ -4,9 +4,9 @@
 // el estado (página actual, zoom, modelo abierto) vive en la página.
 // Todo lo que va dentro del marco oscuro lleva `.visor-oscuro` (tokens de
 // Luna, ver index.css) para reusar `.btn-secondary`/`.input-field` tal cual.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import * as api from '../../api/fotosFuentes'
-import type { TarjetaCatalogo } from '../../api/fotosFuentes'
+import type { TarjetaCatalogo, TipoFuente } from '../../api/fotosFuentes'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 const ICONOS = {
@@ -17,6 +17,11 @@ const ICONOS = {
   documento:
     'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
   ajustarAncho: 'M4 5v14h2V5H4zm14 0v14h2V5h-2zM9 11V8l-4 4 4 4v-3h6v3l4-4-4-4v3H9z',
+  buscar:
+    'M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+  imprimir:
+    'M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z',
+  descargar: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
   ajustarPagina: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h14V5H5z',
 } as const
 
@@ -38,9 +43,11 @@ const BORDE_ESTADO: Record<TarjetaCatalogo['estado'], string> = {
  * página abajo (como Drive). Solo el número es texto visible: el nombre del
  * modelo va en `title`, así no compite con la tarjeta de la hoja. `superpuesto`
  * (celular/apaisado bajo): flota sobre el contenido en vez de quitarle ancho. */
-export function PanelMiniaturas({ tarjetas, prefijo, numero, actual, superpuesto, onElegir }: {
+export function PanelMiniaturas({ tarjetas, prefijo, numero, actual, superpuesto, resaltadas, onElegir }: {
   tarjetas: TarjetaCatalogo[]; prefijo: string; numero: string; actual: number
   superpuesto: boolean; onElegir: (indice: number) => void
+  /** Páginas que coinciden con la búsqueda abierta (se marcan en amarillo). */
+  resaltadas?: ReadonlySet<number>
 }) {
   const navRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -49,7 +56,7 @@ export function PanelMiniaturas({ tarjetas, prefijo, numero, actual, superpuesto
   return (
     <nav
       ref={navRef} aria-label="Miniaturas de las páginas"
-      className={`visor-oscuro flex w-36 shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--color-border)] bg-[var(--color-bg)] p-2 text-[var(--color-text)] ${
+      className={`visor-oscuro visor-no-imprimir flex w-36 shrink-0 flex-col gap-1 overflow-y-auto border-r border-[var(--color-border)] bg-[var(--color-bg)] p-2 text-[var(--color-text)] ${
         superpuesto ? 'absolute inset-y-0 left-0 z-20 shadow-xl' : ''
       }`}
     >
@@ -70,7 +77,9 @@ export function PanelMiniaturas({ tarjetas, prefijo, numero, actual, superpuesto
             <span className={`flex aspect-[4/5] w-full items-center justify-center overflow-hidden border-l-4 bg-[var(--color-surface)] ${BORDE_ESTADO[t.estado]}`}>
               {src && <img src={src} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />}
             </span>
-            <span className="text-xs tabular-nums">{i + 1}</span>
+            <span className={`text-xs tabular-nums ${resaltadas?.has(i) ? 'font-bold text-[var(--color-warning)]' : ''}`}>
+              {i + 1}{resaltadas?.has(i) ? ' •' : ''}
+            </span>
           </button>
         )
       })}
@@ -101,7 +110,7 @@ export function PildoraVisor({
     <div
       role="group" aria-label="Página y zoom"
       onMouseEnter={onRetener} onMouseLeave={onSoltar}
-      className={`visor-oscuro absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-sm text-[var(--color-text)] shadow-lg transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 ${
+      className={`visor-oscuro visor-no-imprimir absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-sm text-[var(--color-text)] shadow-lg transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 ${
         visible ? 'opacity-100' : 'pointer-events-none opacity-0'
       }`}
     >
@@ -132,13 +141,14 @@ export function PildoraVisor({
   )
 }
 
-const CLASE_ITEM_MENU = 'flex min-h-11 items-center gap-2 rounded px-3 py-2 text-left text-sm hover:bg-[var(--color-neutral-bg)]'
+const CLASE_ITEM_MENU = 'flex min-h-11 items-center gap-2 rounded px-3 py-2 text-left text-sm hover:bg-[var(--color-neutral-bg)] disabled:opacity-40'
 
-/** Menú ⋮ de la barra. Controlado (`abierto`) porque la página necesita saber
- * si está abierto para que Escape lo cierre a él antes que al modelo. */
-export function MenuMas({ abierto, onCambiar, todos, onTodos, onAtajos }: {
+/** Popover base de los menús de la barra (⋮ y descargar). Controlado
+ * (`abierto`) porque la página necesita saber cuál está abierto para que
+ * Escape lo cierre a él antes que al modelo. */
+function MenuFlotante({ abierto, onCambiar, etiqueta, icono, children }: {
   abierto: boolean; onCambiar: (abierto: boolean) => void
-  todos: boolean; onTodos: (todos: boolean) => void; onAtajos: () => void
+  etiqueta: string; icono: keyof typeof ICONOS; children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -149,32 +159,123 @@ export function MenuMas({ abierto, onCambiar, todos, onTodos, onAtajos }: {
     document.addEventListener('mousedown', fuera)
     return () => document.removeEventListener('mousedown', fuera)
   }, [abierto, onCambiar])
-  const elegir = (accion: () => void) => () => { onCambiar(false); accion() }
   return (
     <div ref={ref} className="relative">
       <button
-        type="button" className="btn-secondary" aria-label="Más opciones"
+        type="button" className="btn-secondary" aria-label={etiqueta}
         aria-haspopup="menu" aria-expanded={abierto} onClick={() => onCambiar(!abierto)}
       >
-        <Icono nombre="masVertical" />
+        <Icono nombre={icono} />
       </button>
       {abierto && (
         <div
-          role="menu" aria-label="Más opciones"
-          className="absolute right-0 top-full z-30 mt-1 flex w-56 flex-col rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-xl"
+          role="menu" aria-label={etiqueta}
+          className="absolute right-0 top-full z-30 mt-1 flex w-60 flex-col rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-xl"
         >
-          <button type="button" role="menuitemradio" aria-checked={!todos} className={CLASE_ITEM_MENU} onClick={elegir(() => onTodos(false))}>
-            <span className="w-4" aria-hidden="true">{!todos ? '✓' : ''}</span>Solo nuevos
-          </button>
-          <button type="button" role="menuitemradio" aria-checked={todos} className={CLASE_ITEM_MENU} onClick={elegir(() => onTodos(true))}>
-            <span className="w-4" aria-hidden="true">{todos ? '✓' : ''}</span>Todos
-          </button>
-          <div className="my-1 border-t border-[var(--color-border)]" role="separator" />
-          <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(onAtajos)}>
-            <span className="w-4" aria-hidden="true" />Atajos de teclado
-          </button>
+          {children}
         </div>
       )}
+    </div>
+  )
+}
+
+const MARCA = <span className="w-4" aria-hidden="true" />
+
+/** Menú ⋮: filtro Solo nuevos/Todos, pantalla completa (solo si el navegador
+ * la soporta), imprimir (solo en celular: en pantallas anchas el botón vive
+ * en la barra) y atajos. */
+export function MenuMas({ abierto, onCambiar, todos, onTodos, onAtajos, pantallaCompleta, onImprimir }: {
+  abierto: boolean; onCambiar: (abierto: boolean) => void
+  todos: boolean; onTodos: (todos: boolean) => void; onAtajos: () => void
+  pantallaCompleta?: { activa: boolean; onAlternar: () => void }
+  onImprimir?: () => void
+}) {
+  const elegir = (accion: () => void) => () => { onCambiar(false); accion() }
+  return (
+    <MenuFlotante abierto={abierto} onCambiar={onCambiar} etiqueta="Más opciones" icono="masVertical">
+      <button type="button" role="menuitemradio" aria-checked={!todos} className={CLASE_ITEM_MENU} onClick={elegir(() => onTodos(false))}>
+        <span className="w-4" aria-hidden="true">{!todos ? '✓' : ''}</span>Solo nuevos
+      </button>
+      <button type="button" role="menuitemradio" aria-checked={todos} className={CLASE_ITEM_MENU} onClick={elegir(() => onTodos(true))}>
+        <span className="w-4" aria-hidden="true">{todos ? '✓' : ''}</span>Todos
+      </button>
+      <div className="my-1 border-t border-[var(--color-border)]" role="separator" />
+      {pantallaCompleta && (
+        <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(pantallaCompleta.onAlternar)}>
+          {MARCA}{pantallaCompleta.activa ? 'Salir de pantalla completa' : 'Pantalla completa'}
+        </button>
+      )}
+      {onImprimir && (
+        <button type="button" role="menuitem" className={`${CLASE_ITEM_MENU} sm:hidden`} onClick={elegir(onImprimir)}>
+          {MARCA}Imprimir
+        </button>
+      )}
+      <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(onAtajos)}>
+        {MARCA}Atajos de teclado
+      </button>
+    </MenuFlotante>
+  )
+}
+
+const PDF_POR_TIPO: Array<[TipoFuente, string]> = [
+  ['MAN', 'Manual (MAN)'], ['ESPEC', 'Especificaciones (ESPEC)'], ['ALLI', 'Producto (ALLI)'],
+]
+
+/** Menú de descarga: los PDF de fuentes ya armados del modelo `modelo` (el
+ * abierto, o el de la página actual en la vista de hojas). */
+export function MenuDescargar({ abierto, onCambiar, modelo, deshabilitado, onDescargar }: {
+  abierto: boolean; onCambiar: (abierto: boolean) => void
+  modelo: string | null; deshabilitado: boolean; onDescargar: (tipo: TipoFuente) => void
+}) {
+  return (
+    <MenuFlotante abierto={abierto} onCambiar={onCambiar} etiqueta="Descargar PDF" icono="descargar">
+      <p className="px-3 py-1 text-xs text-[var(--color-text-muted)]" role="presentation">
+        {deshabilitado ? 'Este modelo aún no tiene fotos en este packing.' : `PDF de ${modelo ?? ''}`}
+      </p>
+      {PDF_POR_TIPO.map(([tipo, texto]) => (
+        <button
+          key={tipo} type="button" role="menuitem" disabled={deshabilitado} className={CLASE_ITEM_MENU}
+          onClick={() => { onCambiar(false); onDescargar(tipo) }}
+        >
+          {MARCA}{texto}
+        </button>
+      ))}
+    </MenuFlotante>
+  )
+}
+
+/** Buscar en el packing (Ctrl+F propio): resalta y salta entre las hojas que
+ * coinciden -- la coincidencia es la de la grilla normal (SKU, modelo o
+ * descripción, sin mayúsculas ni tildes). */
+export function BuscadorVisor({ termino, onTermino, cantidad, cursor, onAvanzar, onCerrar, inputRef }: {
+  termino: string; onTermino: (termino: string) => void
+  cantidad: number; cursor: number; onAvanzar: (paso: 1 | -1) => void; onCerrar: () => void
+  inputRef: RefObject<HTMLInputElement | null>
+}) {
+  useEffect(() => { inputRef.current?.focus() }, [inputRef])
+  return (
+    <div
+      role="search"
+      className="visor-oscuro visor-no-imprimir absolute right-2 top-2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1 text-sm text-[var(--color-text)] shadow-lg"
+    >
+      <input
+        ref={inputRef} type="text" inputMode="search" aria-label="Buscar en el packing"
+        placeholder="SKU, modelo o descripción" value={termino}
+        onChange={(e) => onTermino(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') { e.preventDefault(); onCerrar() }
+          else if (e.key === 'Enter') { e.preventDefault(); onAvanzar(e.shiftKey ? -1 : 1) }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); onAvanzar(1) }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); onAvanzar(-1) }
+        }}
+        className="input-field w-28 min-w-0 sm:w-64"
+      />
+      <span role="status" className="min-w-[4.25rem] text-center text-xs tabular-nums text-[var(--color-text-muted)]">
+        {termino.trim() ? (cantidad === 0 ? 'Sin resultados' : `${cursor + 1} de ${cantidad}`) : ''}
+      </span>
+      <button type="button" className="btn-secondary" aria-label="Coincidencia anterior" disabled={cantidad === 0} onClick={() => onAvanzar(-1)}>↑</button>
+      <button type="button" className="btn-secondary" aria-label="Coincidencia siguiente" disabled={cantidad === 0} onClick={() => onAvanzar(1)}>↓</button>
+      <button type="button" className="btn-secondary" aria-label="Cerrar búsqueda" onClick={onCerrar}>✕</button>
     </div>
   )
 }
@@ -188,6 +289,7 @@ const ATAJOS: Array<[string, string]> = [
   ['Ctrl + rueda', 'Acercar / alejar'],
   ['Ctrl + + / Ctrl + −', 'Acercar / alejar'],
   ['Ctrl + 0', 'Zoom 100 %'],
+  ['Ctrl + F', 'Buscar (Enter / ↓ siguiente, Shift + Enter / ↑ anterior)'],
 ]
 
 export function AtajosDialog({ onCerrar }: { onCerrar: () => void }) {

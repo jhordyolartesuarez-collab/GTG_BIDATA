@@ -11,6 +11,7 @@ import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
 import { ApiClientError } from '../../api/client'
+import { coincideBusqueda } from './busquedaCatalogo'
 
 // Fase 5: color de borde por `estado`, reusa los 3 modificadores de
 // `.card-surface` (mismos tokens que el resto de la app).
@@ -138,27 +139,6 @@ export function FiltroSoloNuevosTabs({ todos, onChange }: { todos: boolean; onCh
         Todos
       </button>
     </div>
-  )
-}
-
-// Tanda B (2026-09-24): buscar en el catálogo ya cargado por SKU, modelo o
-// descripción -- sin mayúsculas ni tildes. `normalize('NFD')` + quitar los
-// diacríticos (stdlib, sin dependencia nueva) es la forma estándar de
-// comparar sin tildes en JS.
-function normalizar(texto: string): string {
-  return texto
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-}
-
-function coincideBusqueda(t: TarjetaCatalogo, termino: string): boolean {
-  if (!termino) return true
-  const n = normalizar(termino)
-  return (
-    normalizar(t.modelo).includes(n) ||
-    normalizar(t.sku ?? '').includes(n) ||
-    normalizar(t.descripcion ?? '').includes(n)
   )
 }
 
