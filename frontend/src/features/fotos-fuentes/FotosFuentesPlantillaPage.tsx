@@ -1,33 +1,58 @@
 // Fase 7 (2026-09-23): la plantilla de fotos-fuentes en su PROPIA ventana
 // (`window.open` desde SelectorPacking) -- sin AppShell (ver
-// `ProtectedRouteSinShell` en el router), todo el ancho para la grilla.
-// Reusa CatalogoPackingGrid (misma grilla que FotosFuentesPage) y
-// CapturaPanel (misma captura) -- nada duplicado, solo el envoltorio de
-// página + una barra compacta pegajosa en vez del header/menú normal.
+// `ProtectedRouteSinShell` en el router). Reusa CapturaPanel (misma captura)
+// y TarjetaComparacion (misma tarjeta Referencia vs Llegó) -- nada duplicado.
 //
-// Tanda D (2026-09-24, pedido de Jhordy: "que se parezca bastante a los del
-// PDF, tener todas esas mecánicas"): zoom +/- + "ajustar al ancho" sobre la
-// grilla (reusa useZoom/usePinchZoom de components/technical-sheet/, MISMO
-// sistema que la ficha técnica -- no uno nuevo), indicador "N de M" + saltar
-// a un modelo, flechas ←/→ y Esc con un modelo abierto. `useInitialMobileFit`
-// no aplica acá: con `grid-template-columns: repeat(auto-fill, ...)` la
-// grilla siempre se reacomoda sola al ancho disponible en CUALQUIER zoom, a
-// diferencia de la hoja de tamaño fijo de la ficha técnica (esa sí necesita
-// forzar un fitToWidth inicial porque a 100% no entra en un celular).
-import { useEffect, useRef } from 'react'
+// Tanda D (2026-09-24) le agregó mecánicas de visor de PDF; 2026-09-25, pedido
+// de Jhordy: "hazla tal cual un PDF en Google Drive es, con todas las
+// herramientas": marco gris oscuro + barra oscura, cada modelo es una HOJA
+// blanca con sombra apilada en scroll vertical continuo, píldora flotante
+// "Página N / M" + zoom, panel de miniaturas y teclado. Abrir una hoja (clic
+// o Enter) entra al modelo con CapturaPanel completo; Esc vuelve a las hojas
+// en la misma posición de scroll.
+//
+// El zoom es `zoom` CSS sobre la columna de hojas (escala texto, imágenes,
+// separaciones -- y, a diferencia de `transform`, también el layout, así que
+// el scroll siempre mide lo que se ve), con el mismo `useZoom`/`usePinchZoom`
+// de la ficha técnica. La hoja tiene un tamaño nominal fijo (HOJA_*_PX) como
+// una página de PDF -- de ahí salen "ajustar al ancho" y "ajustar a la página".
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CapturaPanel } from './FotosFuentesPage'
-import { CatalogoPackingGrid, FiltroSoloNuevosTabs, useResumenCatalogo } from './CatalogoPackingGrid'
+import { CatalogoErrorBlock, TarjetaComparacion, useResumenCatalogo } from './CatalogoPackingGrid'
+import { AtajosDialog, Icono, MenuMas, PanelMiniaturas, PildoraVisor } from './VisorPackingControles'
 import { useZoom } from '../../components/technical-sheet/useZoom'
 import { usePinchZoom } from '../../components/technical-sheet/usePinchZoom'
+import { useElementSize } from '../../components/technical-sheet/useElementSize'
+import { useInitialMobileFit } from '../../components/technical-sheet/useInitialMobileFit'
+import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVentanaApaisadaBaja'
+import { ImagePreview } from '../../components/images/ImagePreview'
+import { LoadingBlock } from '../../components/feedback/StateViews'
+import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import type { CapturaParams } from '../../api/fotosFuentes'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
-// Ancho mínimo de una tarjeta a zoom 100% -- con `auto-fill`, el navegador
-// calcula solo cuántas entran (nunca se cuentan columnas a mano). Con el
-// rango 0.25x-2x de useZoom, eso da de ~65px (muchas, chicas) a ~520px
-// (pocas, grandes).
-const TARJETA_ANCHO_BASE_PX = 260
+// Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
+// scroll. Con `aspect-ratio` la hoja NUNCA es más baja que esto, pero crece si
+// el contenido no entra. En celular (o ventana apaisada baja) la hoja es más
+// angosta: ajustada al ancho de 390px, una de 640px quedaba al ~54% con el
+// texto ilegible sin acercar.
+const HOJA_ANCHO_PX = 640
+const HOJA_ANCHO_COMPACTA_PX = 420
+const RELACION_HOJA = 760 / 640
+const MARGEN_PX = 16
+// "Página actual" = la hoja que cruza una franja delgada al 10% desde arriba
+// del área -- una hoja recién saltada (arriba de todo) siempre la cruza.
+const FRANJA_PAGINA = '-10% 0px -89% 0px'
+// Tras un salto explícito (píldora/miniatura/teclado) se ignora al observador
+// este rato: cerca del final del scroll, o con hojas chicas, la franja puede
+// caer en OTRA hoja distinta a la pedida.
+const IGNORAR_OBSERVADOR_MS = 500
+
+type Destino = 'anterior' | 'siguiente' | 'inicio' | 'fin'
+const DESTINO_POR_TECLA: Record<string, Destino> = {
+  ArrowLeft: 'anterior', PageUp: 'anterior', ArrowRight: 'siguiente', PageDown: 'siguiente', Home: 'inicio', End: 'fin',
+}
 
 // Campos que si tienen el foco, las flechas/Escape son del CAMPO (escribir,
 // mover el cursor), nunca de la navegación entre modelos.
@@ -41,9 +66,28 @@ function elFocoEstaEnUnCampo(): boolean {
 // las flechas. Sin esta guardia, ←/→ físicas (teclado, control Bluetooth,
 // disparador de selfie-stick) cambiaban de modelo con la cámara abierta,
 // desmontando CapturaPanel y arriesgando tomas/subidas en curso. Cubre la
-// cámara y cualquier otro diálogo modal que se agregue después.
+// cámara, la vista previa, el diálogo de atajos y cualquier otro modal.
 function hayUnModalAbierto(): boolean {
   return document.querySelector('[aria-modal="true"]') !== null
+}
+
+/** La píldora aparece al mover el mouse/scroll/tocar y se oculta sola a los
+ * ~2 s (como Drive); `retener` la deja fija mientras el puntero está encima. */
+function usePildoraVisible(ms = 2000) {
+  const [visible, setVisible] = useState(true)
+  const timer = useRef<number | undefined>(undefined)
+  const programar = useCallback(() => {
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => setVisible(false), ms)
+  }, [ms])
+  const mostrar = useCallback(() => { setVisible(true); programar() }, [programar])
+  const retener = useCallback(() => { window.clearTimeout(timer.current); setVisible(true) }, [])
+  useEffect(() => { programar(); return () => window.clearTimeout(timer.current) }, [programar])
+  return { visible, mostrar, retener }
+}
+
+function Aviso({ children }: { children: ReactNode }) {
+  return <div className="mx-auto my-6 max-w-md rounded bg-[var(--color-surface)] p-4 text-[var(--color-text)]">{children}</div>
 }
 
 export function FotosFuentesPlantillaPage() {
@@ -56,44 +100,155 @@ export function FotosFuentesPlantillaPage() {
     modelo ? `Fotos de fuentes -- ${modelo}` : prefijo && numero ? `Fotos de fuentes -- ${prefijo}-${numero}` : 'Fotos de fuentes',
   )
 
-  const elegirTodos = (valor: boolean) => {
-    const params = new URLSearchParams(searchParams)
-    if (valor) params.set('todos', '1'); else params.delete('todos')
-    setSearchParams(params, { replace: true })
-  }
+  const resumen = useResumenCatalogo(prefijo, numero, todos)
+  const { tarjetas, catalogo } = resumen
+  const total = tarjetas.length
+  const indice = modelo ? resumen.modelos.indexOf(modelo) : -1
+  const anterior = indice > 0 ? resumen.modelos[indice - 1] : null
+  const siguiente = indice >= 0 && indice < total - 1 ? resumen.modelos[indice + 1] : null
+
+  const { zoom, zoomIn, zoomOut, zoomTo100, setZoomClamped, canZoomIn, canZoomOut } = useZoom(0)
+  const { ref: areaRef, size: areaSize } = useElementSize<HTMLDivElement>()
+  usePinchZoom(areaRef, zoom, setZoomClamped)
+
+  const angosta = usePantallaAngosta(640)
+  const apaisada = useVentanaApaisadaBaja()
+  // Celular (o ventana apaisada baja): miniaturas ocultas por defecto y, al
+  // abrirlas, flotan encima en vez de quitarle ancho a las hojas.
+  const compacto = angosta || apaisada
+  const hojaAncho = compacto ? HOJA_ANCHO_COMPACTA_PX : HOJA_ANCHO_PX
+  const hojaAlto = Math.round(hojaAncho * RELACION_HOJA)
+  const [miniaturasAbiertas, setMiniaturasAbiertas] = useState(!compacto)
+  const [paginaActual, setPaginaActual] = useState(0)
+  const [ajusteSiguiente, setAjusteSiguiente] = useState<'ancho' | 'pagina'>('ancho')
+  const [menuAbierto, setMenuAbierto] = useState(false)
+  const [atajosAbiertos, setAtajosAbiertos] = useState(false)
+  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
+  const { visible: pildoraVisible, mostrar: mostrarPildora, retener } = usePildoraVisible()
+
+  const scrollGuardado = useRef(0)
+  const ignorarObservadorHasta = useRef(0)
+  const alinearTrasZoom = useRef<number | null>(null)
+  const zoomPrevio = useRef(zoom)
+
   const abrirModelo = (nuevoModelo: string) => {
+    if (!modelo) scrollGuardado.current = areaRef.current?.scrollTop ?? 0
     const params = new URLSearchParams(searchParams)
     params.set('modelo', nuevoModelo)
     setSearchParams(params)
   }
-  const volverAGrilla = () => {
+  const volverAPaginas = () => {
     const params = new URLSearchParams(searchParams)
     params.delete('modelo')
     setSearchParams(params, { replace: true })
   }
+  const elegirTodos = (valor: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (valor) params.set('todos', '1'); else params.delete('todos')
+    setSearchParams(params, { replace: true })
+    // Otra lista de hojas: arrancar de arriba, no en el scroll de la anterior.
+    scrollGuardado.current = 0
+    if (areaRef.current) areaRef.current.scrollTop = 0
+    setPaginaActual(0)
+  }
 
-  const resumen = useResumenCatalogo(prefijo, numero, todos)
-  const indice = modelo ? resumen.modelos.indexOf(modelo) : -1
-  const anterior = indice > 0 ? resumen.modelos[indice - 1] : null
-  const siguiente = indice >= 0 && indice < resumen.modelos.length - 1 ? resumen.modelos[indice + 1] : null
+  const scrollAPagina = (n: number) => {
+    const el = areaRef.current
+    const hoja = el?.querySelector<HTMLElement>(`[data-pagina="${n}"]`)
+    if (el && hoja) el.scrollTop += hoja.getBoundingClientRect().top - el.getBoundingClientRect().top - 12
+  }
+  const irAPagina = (i: number) => {
+    if (total === 0) return
+    const n = Math.max(0, Math.min(total - 1, i))
+    setPaginaActual(n)
+    ignorarObservadorHasta.current = Date.now() + IGNORAR_OBSERVADOR_MS
+    scrollAPagina(n)
+  }
+  const navegar = (destino: Destino) => {
+    if (modelo) {
+      const m = destino === 'anterior' ? anterior
+        : destino === 'siguiente' ? siguiente
+          : destino === 'inicio' ? resumen.modelos[0] : resumen.modelos[total - 1]
+      if (m && m !== modelo) abrirModelo(m)
+      return
+    }
+    irAPagina(destino === 'anterior' ? paginaActual - 1 : destino === 'siguiente' ? paginaActual + 1 : destino === 'inicio' ? 0 : total - 1)
+  }
+  const elegirMiniatura = (i: number) => {
+    if (compacto) setMiniaturasAbiertas(false)
+    if (modelo) { const m = resumen.modelos[i]; if (m) abrirModelo(m) } else irAPagina(i)
+  }
 
-  // Mismo sistema de zoom que la ficha técnica (useZoom.ts) -- el ancho del
-  // contenedor no se usa acá (`fitToWidth`/`fitToPage`, pensados para la
-  // hoja de tamaño fijo, no aplican a una grilla de tarjetas), así que se
-  // llama con 0: solo interesan `zoom`/`zoomIn`/`zoomOut`/`zoomTo100`/
-  // `setZoomClamped`, que sí son genéricos.
-  const { zoom, zoomIn, zoomOut, zoomTo100, setZoomClamped, canZoomIn, canZoomOut } = useZoom(0)
-  const areaRef = useRef<HTMLDivElement>(null)
-  usePinchZoom(areaRef, zoom, setZoomClamped)
+  const anchoUtil = () => (areaRef.current?.clientWidth ?? 0) - 2 * MARGEN_PX
+  // `useZoom` redondea a 2 decimales: redondeando ACÁ hacia abajo, la hoja
+  // nunca queda unos px más ancha que el área (scroll horizontal fantasma).
+  const abajo2 = (z: number) => Math.floor(z * 100) / 100
+  const ajustar = () => {
+    const ancho = anchoUtil()
+    const alto = (areaRef.current?.clientHeight ?? 0) - 2 * MARGEN_PX
+    if (ancho <= 0) return
+    if (ajusteSiguiente === 'pagina') alinearTrasZoom.current = paginaActual
+    setZoomClamped(abajo2(ajusteSiguiente === 'ancho' ? ancho / hojaAncho : Math.min(ancho / hojaAncho, alto / hojaAlto)))
+    setAjusteSiguiente(ajusteSiguiente === 'ancho' ? 'pagina' : 'ancho')
+  }
+  // En celular arranca ajustada al ancho (nunca más grande que 100%): a 100%
+  // fijo una hoja de 640px no entra en 390px. Una sola vez por apertura.
+  useInitialMobileFit(compacto, areaSize.width, () => {
+    const ancho = anchoUtil()
+    if (ancho > 0) setZoomClamped(Math.min(1, abajo2(ancho / hojaAncho)))
+  })
+
+  // Al cambiar el zoom, el punto del centro de la pantalla se queda en el
+  // centro (Drive) -- sin esto, acercar te manda a otra hoja. Tras "Ajustar a
+  // la página", en cambio, se alinea la hoja actual arriba.
+  useLayoutEffect(() => {
+    const el = areaRef.current
+    const previo = zoomPrevio.current
+    zoomPrevio.current = zoom
+    if (!el || previo === zoom) return
+    if (alinearTrasZoom.current !== null) {
+      scrollAPagina(alinearTrasZoom.current)
+      alinearTrasZoom.current = null
+      return
+    }
+    const r = zoom / previo
+    el.scrollTop = (el.scrollTop + el.clientHeight / 2) * r - el.clientHeight / 2
+    el.scrollLeft = (el.scrollLeft + el.clientWidth / 2) * r - el.clientWidth / 2
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom])
+
+  // Al volver de un modelo: mismo scroll de antes + foco al área (sin foco,
+  // ↑/↓/Espacio scrollean el documento, no las hojas).
+  useLayoutEffect(() => {
+    const el = areaRef.current
+    if (modelo || !el) return
+    el.scrollTop = scrollGuardado.current
+    el.focus({ preventScroll: true })
+  }, [modelo, areaRef])
+
+  // Página actual = la hoja que cruza la franja (ver FRANJA_PAGINA). jsdom no
+  // tiene IntersectionObserver -- ahí simplemente no hay seguimiento.
+  useEffect(() => {
+    const raiz = areaRef.current
+    if (modelo || !raiz || total === 0 || typeof IntersectionObserver === 'undefined') return
+    const observador = new IntersectionObserver((entradas) => {
+      if (Date.now() < ignorarObservadorHasta.current) return
+      for (const e of entradas) {
+        if (e.isIntersecting) setPaginaActual(Number((e.target as HTMLElement).dataset.pagina))
+      }
+    }, { root: raiz, rootMargin: FRANJA_PAGINA })
+    raiz.querySelectorAll('[data-pagina]').forEach((hoja) => observador.observe(hoja))
+    return () => observador.disconnect()
+  }, [modelo, total, areaRef])
 
   // Ctrl+rueda: React marca `onWheel` como pasivo (rendimiento de scroll), así
   // que `preventDefault()` ahí no evita el zoom NATIVO de la página -- se
   // necesita un listener crudo con `passive: false`, mismo motivo que
   // `usePinchZoom` usa `addEventListener` en vez de props de React para
-  // `touchmove`.
+  // `touchmove`. Con un modelo abierto no hay hojas que escalar: zoom nativo.
   useEffect(() => {
     const el = areaRef.current
-    if (!el) return
+    if (!el || modelo) return
     function onWheel(e: WheelEvent) {
       if (!e.ctrlKey) return
       e.preventDefault()
@@ -101,23 +256,41 @@ export function FotosFuentesPlantillaPage() {
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
-  }, [zoomIn, zoomOut])
+  }, [zoomIn, zoomOut, modelo, areaRef])
 
-  // ←/→ para anterior/siguiente, Esc para volver a la grilla -- solo con un
-  // modelo abierto, nunca si el foco está escribiendo en un campo, y nunca
-  // con un modal abierto encima (la cámara, ver `hayUnModalAbierto`).
+  // Teclado (se re-suscribe en cada render a propósito: el manejador lee
+  // página/modelo/menú actuales y suscribir es barato). Nunca si el foco está
+  // escribiendo en un campo ni con un modal abierto encima (ver
+  // `hayUnModalAbierto`); Escape cierra primero el menú ⋮.
   useEffect(() => {
-    if (!modelo) return
     function onKeyDown(e: KeyboardEvent) {
-      if (elFocoEstaEnUnCampo() || hayUnModalAbierto()) return
-      if (e.key === 'Escape') { volverAGrilla(); return }
-      if (e.key === 'ArrowLeft' && anterior) { abrirModelo(anterior); return }
-      if (e.key === 'ArrowRight' && siguiente) abrirModelo(siguiente)
+      // Ya lo resolvió un control (p. ej. Enter en el campo de página, que
+      // suelta el foco al confirmar y ya no cuenta como "en un campo").
+      if (e.defaultPrevented || hayUnModalAbierto()) return
+      if (e.ctrlKey && !e.altKey && !modelo) {
+        if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomIn(); return }
+        if (e.key === '-') { e.preventDefault(); zoomOut(); return }
+        if (e.key === '0') { e.preventDefault(); zoomTo100(); return }
+      }
+      if (menuAbierto && e.key === 'Escape') { setMenuAbierto(false); return }
+      if (elFocoEstaEnUnCampo() || e.ctrlKey || e.metaKey || e.altKey) return
+      const destino = DESTINO_POR_TECLA[e.key] as Destino | undefined
+      if (destino) {
+        e.preventDefault()
+        mostrarPildora()
+        navegar(destino)
+      } else if (e.key === 'Escape' && modelo) {
+        volverAPaginas()
+      } else if (e.key === 'Enter' && !modelo) {
+        // Enter sobre un botón/enlace lo activa el propio navegador.
+        if (document.activeElement instanceof HTMLButtonElement || document.activeElement instanceof HTMLAnchorElement) return
+        const t = tarjetas[paginaActual]
+        if (t) abrirModelo(t.modelo)
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelo, anterior, siguiente])
+  })
 
   if (!prefijo || !numero) {
     return (
@@ -130,80 +303,142 @@ export function FotosFuentesPlantillaPage() {
   const params: CapturaParams = { modo: 'packing', prefijo, numero: Number(numero) }
 
   return (
-    <div className="min-h-screen">
-      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <p className="text-sm font-medium">Packing {prefijo}-{numero}</p>
-          {!modelo && <FiltroSoloNuevosTabs todos={todos} onChange={elegirTodos} />}
-          {!modelo && resumen.total > 0 && (
-            <p className="text-sm text-[var(--color-text-muted)]">
-              {resumen.listos} listos · {resumen.parciales} parciales · {resumen.sinFuentes} sin fuentes
-            </p>
-          )}
-          {!modelo && resumen.total > 0 && (
-            <div className="flex items-center gap-0.5" role="group" aria-label="Controles de zoom">
-              <button type="button" aria-label="Alejar" disabled={!canZoomOut} onClick={zoomOut} className="btn-secondary">
-                −
-              </button>
-              <span className="min-w-[3rem] text-center text-xs tabular-nums">{Math.round(zoom * 100)}%</span>
-              <button type="button" aria-label="Acercar" disabled={!canZoomIn} onClick={zoomIn} className="btn-secondary">
-                +
-              </button>
-              <button type="button" aria-label="Ajustar al ancho" onClick={zoomTo100} className="btn-secondary">
-                Ajustar al ancho
-              </button>
-            </div>
-          )}
-          {modelo && resumen.modelos.length > 0 && (
-            <div className="flex items-center gap-2 text-sm">
-              <span className="text-[var(--color-text-muted)] tabular-nums">
-                {indice >= 0 ? `${indice + 1} de ${resumen.modelos.length}` : `— de ${resumen.modelos.length}`}
-              </span>
-              <button type="button" aria-label="Modelo anterior" disabled={!anterior} onClick={() => anterior && abrirModelo(anterior)} className="btn-secondary">
-                ←
-              </button>
-              <button type="button" aria-label="Modelo siguiente" disabled={!siguiente} onClick={() => siguiente && abrirModelo(siguiente)} className="btn-secondary">
-                →
-              </button>
-              <label className="flex items-center gap-1">
-                <span className="sr-only">Saltar a un modelo</span>
-                <select
-                  aria-label="Saltar a un modelo"
-                  value={modelo}
-                  onChange={(e) => abrirModelo(e.target.value)}
-                  className="input-field text-sm"
-                >
-                  {resumen.modelos.map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
+    <div className="visor-marco fixed inset-0 flex flex-col">
+      <header className="visor-oscuro flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[var(--color-text)]">
+        <button type="button" className="btn-secondary" aria-label="Cerrar" onClick={() => window.close()}>
+          <Icono nombre="atras" />
+        </button>
+        <button
+          type="button" className="btn-secondary" aria-pressed={miniaturasAbiertas}
+          aria-label={miniaturasAbiertas ? 'Ocultar miniaturas' : 'Mostrar miniaturas'}
+          onClick={() => setMiniaturasAbiertas((v) => !v)}
+        >
+          <Icono nombre="menu" />
+        </button>
+        <span className="hidden text-[var(--color-info)] sm:block"><Icono nombre="documento" /></span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{modelo ?? `Packing ${prefijo}-${numero}`}</p>
+          {modelo
+            ? <p className="truncate text-xs text-[var(--color-text-muted)]">Packing {prefijo}-{numero}</p>
+            : total > 0 && (
+              <p className="truncate text-xs text-[var(--color-text-muted)]">
+                {resumen.listos} listos · {resumen.parciales} parciales · {resumen.sinFuentes} sin fuentes
+              </p>
+            )}
         </div>
-        <div className="flex items-center gap-2">
-          {modelo && (
-            <button type="button" className="btn-secondary" onClick={volverAGrilla}>Volver a la grilla</button>
-          )}
-          <button type="button" className="btn-secondary" onClick={() => window.close()}>Cerrar</button>
-        </div>
-      </div>
-      <div ref={areaRef} className="p-4">
-        {modelo ? (
-          <div className="mx-auto flex max-w-xl flex-col gap-3">
-            <h1 className="page-title">Fotos de fuentes -- {modelo}</h1>
-            <CapturaPanel params={params} modelo={modelo} onCerrar={volverAGrilla} />
+        {modelo && total > 0 && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-[var(--color-text-muted)] tabular-nums">
+              {indice >= 0 ? `${indice + 1} de ${total}` : `— de ${total}`}
+            </span>
+            <button type="button" aria-label="Modelo anterior" disabled={!anterior} onClick={() => anterior && abrirModelo(anterior)} className="btn-secondary">
+              ←
+            </button>
+            <button type="button" aria-label="Modelo siguiente" disabled={!siguiente} onClick={() => siguiente && abrirModelo(siguiente)} className="btn-secondary">
+              →
+            </button>
+            <label className="hidden items-center gap-1 sm:flex">
+              <span className="sr-only">Saltar a un modelo</span>
+              <select
+                aria-label="Saltar a un modelo" value={modelo}
+                onChange={(e) => abrirModelo(e.target.value)}
+                className="input-field max-w-40 text-sm"
+              >
+                {resumen.modelos.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="btn-secondary" onClick={volverAPaginas}>Ver páginas</button>
           </div>
-        ) : (
-          <CatalogoPackingGrid
-            prefijo={prefijo} numero={numero} todos={todos}
-            onAbrir={abrirModelo} onVerTodos={elegirTodos}
-            gridClassName="grid gap-3"
-            gridStyle={{ gridTemplateColumns: `repeat(auto-fill, minmax(${Math.round(TARJETA_ANCHO_BASE_PX * zoom)}px, 1fr))` }}
-            mostrarResumen={false}
-          />
         )}
+        <MenuMas
+          abierto={menuAbierto} onCambiar={setMenuAbierto}
+          todos={todos} onTodos={elegirTodos} onAtajos={() => setAtajosAbiertos(true)}
+        />
+      </header>
+
+      <div className="relative flex min-h-0 flex-1">
+        {miniaturasAbiertas && total > 0 && (
+          <>
+            {compacto && (
+              <button
+                type="button" aria-label="Cerrar miniaturas" tabIndex={-1}
+                className="absolute inset-0 z-10 bg-black/40" onClick={() => setMiniaturasAbiertas(false)}
+              />
+            )}
+            <PanelMiniaturas
+              tarjetas={tarjetas} prefijo={prefijo} numero={numero}
+              actual={modelo ? indice : paginaActual} superpuesto={compacto} onElegir={elegirMiniatura}
+            />
+          </>
+        )}
+        <div className="relative min-w-0 flex-1" onMouseMove={mostrarPildora} onTouchStart={mostrarPildora}>
+          <div
+            ref={areaRef} tabIndex={-1} onScroll={mostrarPildora}
+            className="h-full overflow-auto overscroll-contain px-4"
+            // El foco es solo para que ↑/↓/Espacio scrolleen: sin anillo. Inline
+            // porque el `:focus-visible` global (sin @layer) le gana a la
+            // utilidad `outline-none`.
+            style={{ outline: 'none' }}
+          >
+            {modelo ? (
+              <div className="mx-auto my-4 flex max-w-xl flex-col gap-3 rounded bg-[var(--color-surface)] p-4 text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
+                <h1 className="page-title">Fotos de fuentes -- {modelo}</h1>
+                <CapturaPanel params={params} modelo={modelo} onCerrar={volverAPaginas} />
+              </div>
+            ) : (
+              <>
+                {catalogo.isLoading && <Aviso><LoadingBlock label="Buscando modelos…" /></Aviso>}
+                {catalogo.error && (
+                  <Aviso>
+                    <CatalogoErrorBlock
+                      error={catalogo.error} sinNew={resumen.sinNew} todos={todos}
+                      onRetry={() => catalogo.refetch()} onVerTodos={elegirTodos}
+                    />
+                  </Aviso>
+                )}
+                {catalogo.data && total === 0 && (
+                  <Aviso>
+                    <p className="text-sm text-[var(--color-text-muted)]">
+                      {todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
+                    </p>
+                  </Aviso>
+                )}
+                {total > 0 && (
+                  <div className="mx-auto flex flex-col gap-4 py-4" style={{ width: hojaAncho, zoom }}>
+                    {tarjetas.map((t, i) => (
+                      <section
+                        key={t.modelo} data-pagina={i} aria-label={`Página ${i + 1} de ${total}`}
+                        className={`bg-[var(--color-surface)] text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)] ${compacto ? 'p-4' : 'p-6'}`}
+                        style={{ aspectRatio: `${hojaAncho} / ${hojaAlto}` }}
+                      >
+                        <TarjetaComparacion
+                          t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
+                          altoImagen={compacto ? 'h-48' : 'h-72'} onAbrir={abrirModelo}
+                          onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
+                        />
+                      </section>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          {!modelo && total > 0 && (
+            <PildoraVisor
+              pagina={paginaActual} total={total} onIrA={irAPagina}
+              zoom={zoom} canZoomIn={canZoomIn} canZoomOut={canZoomOut} onZoomIn={zoomIn} onZoomOut={zoomOut}
+              ajusteSiguiente={ajusteSiguiente} onAjustar={ajustar}
+              visible={pildoraVisible} onRetener={retener} onSoltar={mostrarPildora}
+            />
+          )}
+        </div>
       </div>
+      {vistaPrevia && (
+        <ImagePreview src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} onCerrar={() => setVistaPrevia(null)} />
+      )}
+      {atajosAbiertos && <AtajosDialog onCerrar={() => setAtajosAbiertos(false)} />}
     </div>
   )
 }

@@ -35,10 +35,14 @@ const FRANJA_POR_ESTADO: Record<TarjetaCatalogo['estado'], { texto: string; clas
  * alto, sin recortar. Tocar una imagen abre la vista grande; tocar el resto
  * de la tarjeta abre CapturaPanel -- dos botones de imagen + un botón de
  * datos, nunca un botón anidado dentro de otro. */
-function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande }: {
+export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande, altoImagen = 'h-32' }: {
   t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
   onAbrir: (modelo: string) => void
   onVerGrande: (srcGrande: string, srcChica: string) => void
+  /** Clase de alto de las dos fotos -- la hoja del visor en ventana propia
+   * (FotosFuentesPlantillaPage) las agranda; la grilla normal usa el valor
+   * por defecto. */
+  altoImagen?: string
 }) {
   const referenciaChica = api.fotoReferenciaUrl(t.modelo, false, t.referencia_v)
   const llegadaChica = api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_v)
@@ -56,10 +60,10 @@ function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVe
             <img
               src={referenciaChica} alt=""
               loading="lazy" decoding="async"
-              className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
+              className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
             />
           ) : (
-            <div className="flex h-32 w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
+            <div className={`flex ${altoImagen} w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]`}>
               sin foto
             </div>
           )}
@@ -73,10 +77,10 @@ function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVe
             <img
               src={llegadaChica} alt=""
               loading="lazy" decoding="async"
-              className="h-32 w-full rounded bg-[var(--color-neutral-bg)] object-contain"
+              className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
             />
           ) : (
-            <div className="flex h-32 w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]">
+            <div className={`flex ${altoImagen} w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]`}>
               sin foto
             </div>
           )}
@@ -160,6 +164,27 @@ function coincideBusqueda(t: TarjetaCatalogo, termino: string): boolean {
 
 const GRID_CLASE_POR_DEFECTO = 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3'
 
+/** Error de carga del catálogo + "Ver Todos" -- compartido por la grilla y
+ * el visor en ventana propia (misma decisión sobre PACKING_SIN_NEW). */
+export function CatalogoErrorBlock({ error, sinNew, todos, onRetry, onVerTodos }: {
+  error: unknown; sinNew: boolean; todos: boolean; onRetry: () => void; onVerTodos: (todos: boolean) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      {sinNew ? <PackingSinNewBanner /> : <ErrorBanner error={error} onRetry={onRetry} />}
+      {/* Cambiar a "Todos" nunca empeora estas 3 fallas (número
+       * inexistente/prefijo no coincide siguen fallando igual) y
+       * resuelve la 4ª (sin ningún item NEW hoy, o sin columna NEW) --
+       * más simple que distinguir el motivo exacto acá. */}
+      {!todos && (
+        <button type="button" className="btn-secondary self-start" onClick={() => onVerTodos(true)}>
+          Ver Todos
+        </button>
+      )}
+    </div>
+  )
+}
+
 /** Datos + grilla del catálogo de un packing (sin la barra de filtro, ver
  * `FiltroSoloNuevosTabs` -- así la plantilla la puede poner en su barra
  * pegajosa mientras esto scrollea debajo). `gridClassName`: la plantilla usa
@@ -211,18 +236,7 @@ export function CatalogoPackingGrid({
         />
       )}
       {catalogo.error && (
-        <div className="flex flex-col gap-2">
-          {sinNew ? <PackingSinNewBanner /> : <ErrorBanner error={catalogo.error} onRetry={() => catalogo.refetch()} />}
-          {/* Cambiar a "Todos" nunca empeora estas 3 fallas (número
-           * inexistente/prefijo no coincide siguen fallando igual) y
-           * resuelve la 4ª (sin ningún item NEW hoy, o sin columna NEW) --
-           * más simple que distinguir el motivo exacto acá. */}
-          {!todos && (
-            <button type="button" className="btn-secondary self-start" onClick={() => onVerTodos(true)}>
-              Ver Todos
-            </button>
-          )}
-        </div>
+        <CatalogoErrorBlock error={catalogo.error} sinNew={sinNew} todos={todos} onRetry={() => catalogo.refetch()} onVerTodos={onVerTodos} />
       )}
       {mostrarResumen && catalogo.data && tarjetas.length > 0 && (
         <p className="text-sm text-[var(--color-text-muted)]">
@@ -275,5 +289,10 @@ export function useResumenCatalogo(prefijo: string, numero: string, todos: boole
     sinFuentes: tarjetas.filter((t) => t.estado === 'rojo').length,
     total: tarjetas.length,
     modelos: tarjetas.map((t) => t.modelo),
+    /** Visor en ventana propia: pinta una hoja por tarjeta y maneja su
+     * propio estado de carga/error con `CatalogoErrorBlock`. */
+    tarjetas,
+    catalogo,
+    sinNew: catalogo.error instanceof ApiClientError && catalogo.error.codigo === CODIGO_PACKING_SIN_NEW,
   }
 }

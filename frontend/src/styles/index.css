@@ -104,7 +104,8 @@
    un tema seleccionable a mano (useThemePreference.tsx resuelve "auto" a este
    valor cuando el SO pide oscuro, pero también se puede elegir aunque el SO
    esté en claro). */
-:root[data-theme='luna'] {
+:root[data-theme='luna'],
+.visor-oscuro {
   /* "no agresivamente oscuro": gris azulado profundo, nunca negro puro. */
   --color-bg: #17191c;
   --color-surface: #1e2124;
@@ -189,7 +190,8 @@
   --card-shadow-hover: 0 6px 20px rgba(42, 40, 35, 0.1);
 }
 
-:root[data-theme='luna'] {
+:root[data-theme='luna'],
+.visor-oscuro {
   --card-shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.25);
   --card-shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.4);
 }
@@ -678,8 +680,20 @@ h1 {
 :root[data-theme='terra'] {
   color-scheme: light;
 }
-:root[data-theme='luna'] {
+:root[data-theme='luna'],
+.visor-oscuro {
   color-scheme: dark;
+}
+
+/* Visor de fotos-fuentes en ventana propia (FotosFuentesPlantillaPage): marco
+   gris oscuro tipo visor de PDF de Drive, SIEMPRE oscuro sin importar el tema
+   elegido. `.visor-oscuro` (arriba, comparte los tokens de Luna) va en la
+   barra, la píldora y las miniaturas para que .btn-secondary/.input-field se
+   vean bien ahí sin clases nuevas; las hojas del centro NO la llevan y
+   respetan el tema activo. */
+.visor-marco {
+  background-color: #2b2d30;
+  color: #e9e5da;
 }
 
 /* Firefox no siempre deriva el fondo del popup de `color-scheme`, así que
