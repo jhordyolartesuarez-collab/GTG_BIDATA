@@ -590,4 +590,48 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
       Reflect.deleteProperty(navigator, 'mediaDevices')
     }
   })
+
+  // QC-B: informe PDF del contenedor (reemplaza el Word que se armaba a mano).
+  it('"Informe del contenedor" pide el PDF del packing (con el alcance de la vista) y avisa mientras se arma', async () => {
+    const user = await abrir()
+    let terminar: () => void = () => {}
+    vi.mocked(api.descargarInformePacking).mockReturnValue(new Promise<void>((resolve) => { terminar = resolve }))
+
+    await user.click(screen.getByRole('button', { name: 'Informe del contenedor' }))
+
+    expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, false)
+    screen.getByText(/Armando el informe del contenedor/)
+    expect(screen.getByRole('button', { name: 'Informe del contenedor' })).toBeDisabled() // sin doble clic
+    await act(async () => { terminar() })
+    await waitFor(() => expect(screen.queryByText(/Armando el informe del contenedor/)).not.toBeInTheDocument())
+  })
+
+  it('el informe respeta "Todos" y muestra el error del servidor sin más', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tarjetas() })
+    vi.mocked(api.descargarInformePacking).mockRejectedValue(new Error('Este packing no tiene modelos para armar el informe.'))
+    const user = userEvent.setup()
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1&todos=1')
+    await screen.findByLabelText('Página 1 de 3')
+
+    await user.click(screen.getByRole('button', { name: 'Informe del contenedor' }))
+
+    expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Este packing no tiene modelos para armar el informe.')
+  })
+
+  it('al revisar la última hoja pendiente avisa que terminó y ofrece sacar el informe', async () => {
+    const user = await abrir({
+      'MOD-A': { chips: [], texto: '', veredicto: 'CONFORME' },
+      'MOD-B': { chips: [], texto: '', veredicto: 'CONFORME' },
+    })
+    vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME' }))
+    vi.mocked(api.descargarInformePacking).mockResolvedValue(undefined)
+
+    await user.click(within(hoja(3)).getByRole('button', { name: '✓ Conforme' }))
+
+    screen.getByText('3 de 3 revisados')
+    screen.getByText(/No quedan hojas pendientes/)
+    await user.click(screen.getByRole('button', { name: 'Sacar informe' }))
+    expect(api.descargarInformePacking).toHaveBeenCalledTimes(1)
+  })
 })

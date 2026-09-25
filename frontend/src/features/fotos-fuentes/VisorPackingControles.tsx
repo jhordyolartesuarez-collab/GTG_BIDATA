@@ -22,6 +22,8 @@ const ICONOS = {
   imprimir:
     'M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z',
   descargar: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+  informe:
+    'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z',
   ajustarPagina: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h14V5H5z',
 } as const
 
@@ -189,7 +191,7 @@ const MARCA = <span className="w-4" aria-hidden="true" />
  * la soporta), imprimir (solo en celular: en pantallas anchas el botón vive
  * en la barra) y atajos. */
 export function MenuMas({
-  abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir,
+  abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir, onInforme,
 }: {
   abierto: boolean; onCambiar: (abierto: boolean) => void
   todos: boolean; onTodos: (todos: boolean) => void
@@ -198,6 +200,8 @@ export function MenuMas({
   onAtajos: () => void
   pantallaCompleta?: { activa: boolean; onAlternar: () => void }
   onImprimir?: () => void
+  /** QC-B: informe PDF del contenedor (en pantallas anchas tiene su botón en la barra). */
+  onInforme?: () => void
 }) {
   const elegir = (accion: () => void) => () => { onCambiar(false); accion() }
   return (
@@ -219,6 +223,11 @@ export function MenuMas({
       {pantallaCompleta && (
         <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(pantallaCompleta.onAlternar)}>
           {MARCA}{pantallaCompleta.activa ? 'Salir de pantalla completa' : 'Pantalla completa'}
+        </button>
+      )}
+      {onInforme && (
+        <button type="button" role="menuitem" className={`${CLASE_ITEM_MENU} sm:hidden`} onClick={elegir(onInforme)}>
+          {MARCA}Informe del contenedor
         </button>
       )}
       {onImprimir && (

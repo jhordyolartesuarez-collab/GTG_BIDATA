@@ -1,0 +1,199 @@
+"""QC-B (2026-09-25, plan de control de calidad sin WhatsApp/Word): informe PDF
+del contenedor a partir de los veredictos del visor del packing, y el aviso a
+los administradores cuando ya no queda ninguna hoja pendiente.
+
+Mismos fixtures sintéticos que test_foto_fuentes.py (ZK, Excel de packings y
+SAFARI en tmp_path, BIGDATA_DIR y META_DB_PATH aislados): nada toca los
+archivos ni la base reales.
+"""
+from __future__ import annotations
+
+import io
+
+import pytest
+from pypdf import PdfReader
+
+from app.core.exceptions import DomainError
+from app.services import foto_fuentes_service as ff
+from app.services import history_db, notification_service
+from app.services import informe_calidad_service as informe
+from tests.test_foto_fuentes import _con_packing_source, _con_safari, _con_zk, _jpg, _png_rgb, cfg  # noqa: F401
+
+
+def _escenario(cfg, tmp_path):  # noqa: F811
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "24001"), ("MOD-B", "24002"), ("MOD-C", "24003")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "MOD-B", "MOD-C"])
+    return _con_safari(s, tmp_path, {"24001": _png_rgb("blue"), "24002": _png_rgb("blue")})
+
+
+def _revisar(s, modelo, veredicto, chips=(), texto="", usuario="MLUIS"):
+    return ff.guardar_veredicto(
+        s, "PACKING", modelo, veredicto=veredicto, chips=list(chips), texto=texto, usuario=usuario,
+        prefijo="P2026", numero=1,
+    )
+
+
+def _paginas_pdf(contenido: bytes) -> int:
+    return len(PdfReader(io.BytesIO(contenido)).pages)
+
+
+def _notificaciones(s) -> list:
+    with history_db.session(s.META_DB_PATH) as conn:
+        return [dict(f) for f in notification_service.listar(conn)]
+
+
+def test_informe_sin_revisar_sale_parcial_con_portada_conformes_y_pendientes(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+
+    inf = informe.construir_informe(s, "P2026", 1)
+
+    assert inf.resumen.total == 3 and inf.resumen.pendientes == 3 and inf.resumen.parcial is True
+    assert inf.nombre == "Informe_calidad_P2026-1_PARCIAL.pdf"
+    assert inf.pdf.startswith(b"%PDF")
+    assert _paginas_pdf(inf.pdf) == 3  # portada + conformes (vacía) + pendientes
+
+
+def test_informe_pone_cada_observacion_en_su_pagina_y_calcula_totales_y_revisores(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    for color in ("green", "red", "blue"):  # la 1ª es "Llegó"; las otras dos, evidencia
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(color), prefijo="P2026", numero=1)
+    _revisar(s, "MOD-A", "OBSERVACION", ["Accesorio faltante", "Otro"], "Falta el cable de alimentación", "MLUIS")
+    _revisar(s, "MOD-B", "CONFORME", usuario="QJOSEPH")
+
+    paginas, resumen, packing_id = informe.construir_paginas(s, "P2026", 1)
+
+    assert packing_id == "P2026-1"
+    assert (resumen.conformes, resumen.observaciones, resumen.pendientes) == (1, 1, 1)
+    assert resumen.revisores == ["MLUIS", "QJOSEPH"]
+    assert len(paginas) == 4  # portada + 1 observación + conformes + pendientes
+    modelos = {m.modelo: m for m in informe._recolectar(s, "P2026", 1, False)}
+    a = modelos["MOD-A"]
+    assert a.evidencias_total == 2 and len(a.evidencias) == 2
+    assert a.llegada is not None and a.llegada.name == "001.jpg"          # la 1ª de ALLI es "Llegó"
+    assert [p.name for p in a.evidencias] == ["002.jpg", "003.jpg"]      # el resto es evidencia
+    assert modelos["MOD-B"].evidencias == []                              # solo las observaciones llevan evidencia
+    assert _paginas_pdf(informe.construir_informe(s, "P2026", 1).pdf) == 4
+
+
+def test_informe_completo_no_lleva_marca_parcial(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    _revisar(s, "MOD-A", "CONFORME")
+    _revisar(s, "MOD-B", "OBSERVACION", ["Otro"])
+    _revisar(s, "MOD-C", "CONFORME")
+
+    inf = informe.construir_informe(s, "P2026", 1)
+
+    assert inf.resumen.parcial is False and inf.resumen.pendientes == 0
+    assert inf.nombre == "Informe_calidad_P2026-1.pdf"
+
+
+def test_informe_es_de_solo_lectura_no_arma_pdf_ni_toca_bigdata(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), prefijo="P2026", numero=1)
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("red"), prefijo="P2026", numero=1)
+    _revisar(s, "MOD-A", "OBSERVACION", ["Otro"])
+
+    def foto_del_disco():
+        return sorted(
+            (str(p.relative_to(s.BIGDATA_DIR)), p.stat().st_mtime_ns) for p in s.BIGDATA_DIR.rglob("*") if p.is_file()
+        )
+
+    antes = foto_del_disco()
+    informe.construir_informe(s, "P2026", 1)
+    assert foto_del_disco() == antes  # ni un archivo nuevo ni modificado
+    assert not (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A" / "ALLI" / "MOD-A_ALLI.pdf").exists()
+
+
+def test_una_foto_de_evidencia_ilegible_no_rompe_el_informe(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    for color in ("green", "red"):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(color), prefijo="P2026", numero=1)
+    (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A" / "ALLI" / "originales" / "002.jpg").write_bytes(b"no es una imagen")
+    _revisar(s, "MOD-A", "OBSERVACION", ["Otro"])
+
+    assert informe.construir_informe(s, "P2026", 1).pdf.startswith(b"%PDF")
+
+
+def test_los_errores_del_informe_nunca_nombran_rutas_del_servidor(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    (tmp_path / "contenedores.xlsx").unlink()  # el Excel de packings desaparece: su error nombra la ruta
+
+    with pytest.raises(DomainError) as exc_info:
+        informe.construir_informe(s, "P2026", 1)
+
+    assert str(tmp_path) not in exc_info.value.mensaje and str(tmp_path) not in str(exc_info.value)
+    assert "<ruta>" in exc_info.value.mensaje
+    # Las rutas de Windows suelen venir entre comillas (y pueden tener espacios).
+    assert informe._sin_rutas("falló en 'C:\\Users\\Intel\\x y\\a.xlsx' y /srv/data/b.xlsx") == "falló en '<ruta>' y <ruta>"
+    assert informe._sin_rutas("packing 2026-7/8 inexistente") == "packing 2026-7/8 inexistente"  # no toca texto normal
+
+
+def test_aviso_al_quedar_sin_pendientes_es_unico_y_cuenta_las_observaciones(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    _revisar(s, "MOD-A", "OBSERVACION", ["Otro"])
+    _revisar(s, "MOD-B", "OBSERVACION", ["Accesorio faltante"])
+    assert informe.avisar_si_revision_completa(s, "P2026", 1) is False  # MOD-C sigue pendiente
+    assert _notificaciones(s) == []
+
+    _revisar(s, "MOD-C", "CONFORME")
+    assert informe.avisar_si_revision_completa(s, "P2026", 1) is True
+    filas = _notificaciones(s)
+    assert len(filas) == 1
+    assert filas[0]["mensaje"] == "Packing P2026-1 revisado: 2 observaciones"
+    assert filas[0]["tipo"] == "REVISION_CALIDAD_COMPLETA"
+    assert filas[0]["enlace"] == "/fotos-fuentes/plantilla?prefijo=P2026&numero=1"
+
+    assert informe.avisar_si_revision_completa(s, "P2026", 1) is False  # una sola vez por packing
+    assert len(_notificaciones(s)) == 1
+
+
+def test_aviso_singular_y_un_fallo_del_aviso_nunca_rompe_el_guardado(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    _revisar(s, "MOD-A", "OBSERVACION", ["Otro"])
+    _revisar(s, "MOD-B", "CONFORME")
+    _revisar(s, "MOD-C", "CONFORME")
+    assert informe.avisar_si_revision_completa(s, "P2026", 1) is True
+    assert _notificaciones(s)[0]["mensaje"] == "Packing P2026-1 revisado: 1 observación"
+
+    # Packing que no existe: el aviso devuelve False (y loguea), no levanta.
+    assert informe.avisar_si_revision_completa(s, "P2026", 999) is False
+
+
+def test_api_informe_headers_401_y_el_ultimo_veredicto_dispara_el_aviso(client, cfg, tmp_path):  # noqa: F811
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    s = _escenario(cfg, tmp_path)
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        def votar(modelo):
+            r = client.post(
+                f"/api/fotos-fuentes/packing/{modelo}/veredicto?prefijo=P2026&numero=1",
+                json={"veredicto": "CONFORME"},
+            )
+            assert r.status_code == 200, r.text
+
+        votar("MOD-A")
+        votar("MOD-B")
+        parcial = client.get("/api/fotos-fuentes/packing/P2026/1/informe")
+        assert parcial.status_code == 200, parcial.text
+        assert parcial.headers["content-type"] == "application/pdf"
+        assert parcial.headers["content-disposition"] == 'attachment; filename="Informe_calidad_P2026-1_PARCIAL.pdf"'
+        assert parcial.headers["cache-control"] == "private, no-store"
+        assert parcial.content.startswith(b"%PDF")
+        assert _notificaciones(s) == []  # falta MOD-C
+
+        votar("MOD-C")  # el último: dispara el aviso (best effort, fuera del candado del guardado)
+        assert [f["mensaje"] for f in _notificaciones(s)] == ["Packing P2026-1 revisado: 0 observaciones"]
+        completo = client.get("/api/fotos-fuentes/packing/P2026/1/informe?todos=true")
+        assert completo.status_code == 200
+
+        # Packing inexistente: error normal del dominio, sin ninguna ruta del servidor.
+        malo = client.get("/api/fotos-fuentes/packing/P2026/999/informe")
+        assert malo.status_code >= 400
+        assert str(tmp_path) not in malo.text and "BIGDATA" not in malo.text
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)

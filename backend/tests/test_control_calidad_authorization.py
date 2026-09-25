@@ -41,6 +41,8 @@ RUTAS_PROHIBIDAS = [
 RUTAS_PERMITIDAS = [
     ("GET", f"/api/fotos-fuentes/candado/{MODELO_REAL}"),
     ("GET", f"/api/fotos-fuentes/packing/P2026/1/pdf/{MODELO_REAL}/MAN"),  # descarga PDF (404 sin captura, nunca 403)
+    # Informe de calidad (QC-B): packing inexistente -> error del dominio, nunca 403 (y falla rápido, sin dibujar nada).
+    ("GET", "/api/fotos-fuentes/packing/P2026/9999999/informe"),
     ("GET", f"/api/products/by-model?modelo={MODELO_REAL}"),
     ("GET", f"/api/products/{SKU_REAL}/image/status"),
     ("GET", f"/api/products/{SKU_REAL}/image/background"),

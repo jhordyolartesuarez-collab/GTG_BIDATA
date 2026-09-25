@@ -306,6 +306,47 @@ proceso de "vista rapida en PDF de Google -> fotos por WhatsApp con
 - *Pendiente de prueba real:* celular real con el equipo de calidad
   (MLUIS/QJOSEPH) en un contenedor.
 
+**Tanda QC-B -- informe del contenedor automatico (reemplaza el Word)**
+
+- *Servicio.* `informe_calidad_service.py` (solo lectura). `GET
+  /api/fotos-fuentes/packing/{prefijo}/{numero}/informe[?todos=true]`
+  (`require_calidad_o_admin`, cupo propio de 10/min: dibuja decenas de fotos)
+  devuelve un PDF armado con Pillow y guardado con la misma llamada que
+  `_rearmar_pdf` (A4 a 150 dpi, sin dependencias nuevas): **portada** (packing,
+  fecha, alcance NEW/todos, revisores, totales conformes / con observacion /
+  pendientes), **una pagina por modelo con observacion** (SKU, modelo,
+  descripcion, foto de referencia vs llego, motivos + nota, quien y cuando,
+  hasta 6 fotos de evidencia = las de ALLI posteriores a la primera; lo que no
+  entra se cuenta en "y N foto(s) mas"), **tabla de conformes** y **lista de
+  pendientes** (paginadas). Con pendientes sale **PARCIAL** en la portada, en el
+  pie de TODAS las paginas y en el nombre (`Informe_calidad_P2026-7_PARCIAL.pdf`).
+- *Reglas heredadas del GET de descarga.* Nunca escribe nada (ni arma los PDF
+  de fuentes pendientes: prueba que compara el arbol de BIGDATA antes/despues);
+  las fotos de evidencia se leen solo si quedan dentro de BIGDATA_DIR; las rutas
+  del servidor nunca salen ni en el PDF ni en los errores (`_sin_rutas` limpia
+  el mensaje del pipeline, que a veces nombra el Excel de packings); nombre de
+  descarga saneado; 401 sin sesion; sin 403 para CONTROL_CALIDAD; una foto
+  ilegible sale como "sin foto" en vez de romper el informe.
+- *Aviso.* Al guardar el ultimo veredicto pendiente de los modelos NEW del
+  packing, `POST .../veredicto` llama a `avisar_si_revision_completa`, ya fuera
+  del candado del guardado y a mejor esfuerzo (un fallo se loguea, nunca rompe
+  el guardado): `notification_service.enviar` con "Packing P2026-7 revisado: n
+  observaciones" (in-app siempre + push a las suscripciones; sin cola de
+  reintentos), una sola vez por packing (`referencia`
+  `REVISION_CALIDAD:<id>`). El enlace abre el visor del packing.
+- *Visor.* Boton "Informe del contenedor" en la barra (en celular va dentro del
+  menu ⋮), con aviso "Armando el informe..." y sin doble clic mientras tarda;
+  al terminar la ultima hoja, el aviso verde ofrece "Sacar informe". Un error
+  del servidor sale en la misma alerta cerrable de la descarga de fuentes.
+- *Medicion.* 24 hojas revisadas = 24 toques (Playwright); informe parcial y
+  completo descargados desde el visor; ver `tests/test_informe_calidad.py`.
+- *QC-C (no entra en esta ronda).* CLAUDE.md seccion 4: el bridge de Copilot no
+  esta validado de punta a punta. Queda anotado para despues -- siempre como
+  sugerencia que un humano confirma, nunca un veredicto automatico: (a) resumen
+  ejecutivo del informe redactado por Copilot a partir de las observaciones;
+  (b) sugerencias de observacion comparando la foto de referencia con la de
+  llegada.
+
 ## Pendiente de verificar
 
 Nada de esto se probo todavia contra Copilot real con 3 PDF adjuntos.

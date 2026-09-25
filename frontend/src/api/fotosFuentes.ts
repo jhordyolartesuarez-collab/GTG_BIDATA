@@ -167,16 +167,14 @@ export const fotoLlegadaUrl = (prefijo: string, numero: number, modelo: string, 
   return url.toString()
 }
 
-/** Descarga el PDF de UN grupo (MAN/ESPEC/ALLI) de este packing. Respuesta
- * binaria: no pasa por `apiRequest` (que hace `response.json()`), pero sí usa
- * los mismos errores tipados y `descargar` de exports.ts. El nombre de archivo
- * lo arma el servidor (modelo+tipo saneados) -- acá solo se toma de
- * Content-Disposition si es seguro, si no se arma igual desde modelo+tipo. */
-export async function descargarPdfFuente(prefijo: string, numero: number, modelo: string, tipo: TipoFuente): Promise<void> {
-  const url = new URL(
-    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/pdf/${encodeURIComponent(modelo)}/${tipo}`,
-    BASE_URL,
-  )
+/** Descarga binaria (PDF) de un GET de este router. No pasa por `apiRequest`
+ * (que hace `response.json()`), pero sí usa los mismos errores tipados y
+ * `descargar` de exports.ts. El nombre de archivo lo arma el servidor (ya
+ * saneado) -- acá solo se toma de Content-Disposition si es seguro, si no se
+ * usa `nombreAlterno`. */
+async function descargarBinario(ruta: string, query: Record<string, string> | undefined, nombreAlterno: string): Promise<void> {
+  const url = new URL(ruta, BASE_URL)
+  for (const [clave, valor] of Object.entries(query ?? {})) url.searchParams.set(clave, valor)
   let response: Response
   try {
     response = await fetch(url.toString(), { credentials: 'include' })
@@ -198,11 +196,26 @@ export async function descargarPdfFuente(prefijo: string, numero: number, modelo
     throw new ApiClientError(response.status, codigo, mensaje)
   }
   const deCabecera = response.headers.get('content-disposition')?.match(/filename="([^"]+)"/)?.[1]
-  const fileName = deCabecera && /^[A-Za-z0-9._-]+$/.test(deCabecera)
-    ? deCabecera
-    : `${modelo.replace(/[^A-Za-z0-9._-]+/g, '_')}_${tipo}.pdf`
+  const fileName = deCabecera && /^[A-Za-z0-9._-]+$/.test(deCabecera) ? deCabecera : nombreAlterno
   descargar({ blob: await response.blob(), fileName })
 }
+
+/** Descarga el PDF de UN grupo (MAN/ESPEC/ALLI) de este packing. */
+export const descargarPdfFuente = (prefijo: string, numero: number, modelo: string, tipo: TipoFuente) =>
+  descargarBinario(
+    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/pdf/${encodeURIComponent(modelo)}/${tipo}`,
+    undefined, `${modelo.replace(/[^A-Za-z0-9._-]+/g, '_')}_${tipo}.pdf`,
+  )
+
+/** QC-B: informe PDF de control de calidad del packing (portada, observaciones
+ * con evidencia, conformes y pendientes). Con hojas pendientes el servidor lo
+ * marca PARCIAL (portada, pie de cada página y nombre del archivo). `todos`:
+ * mismo alcance que la vista (solo NEW o todos los modelos). */
+export const descargarInformePacking = (prefijo: string, numero: number, todos: boolean) =>
+  descargarBinario(
+    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe`,
+    todos ? { todos: 'true' } : undefined, `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+  )
 
 export const verCandado = (modelo: string) =>
   apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}`)

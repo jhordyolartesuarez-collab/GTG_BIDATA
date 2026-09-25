@@ -1,0 +1,483 @@
+"""Informe de calidad del contenedor (QC-B, plan de control de calidad sin
+WhatsApp/Word -- ver PLAN_CONTROL_CALIDAD_20260925.md y
+docs/CAPTURA_FUENTES_EQUIPO.md).
+
+Arma el PDF que antes se pasaba a mano a un Word, a partir de los veredictos
+que el equipo de calidad da en el visor del packing (`observaciones.json`,
+ver `foto_fuentes_service.guardar_veredicto`):
+
+  1. Portada: packing, fecha, revisores, totales. Si queda algún modelo sin
+     revisar, "PARCIAL" (en la portada y en el pie de TODAS las páginas: una
+     hoja suelta de un informe parcial nunca debe pasar por completa).
+  2. Cada modelo CON OBSERVACIÓN, una página: SKU, modelo, descripción,
+     foto de referencia vs llegó, motivos + nota, quién y cuándo, y las fotos
+     de evidencia (las del grupo ALLI posteriores a la primera, que es la
+     "Llegó").
+  3. Tabla compacta de los conformes y lista de los pendientes.
+
+Solo lectura: nunca escribe nada (ni siquiera arma PDF pendientes de fuentes
+como hace `_asegurar_pdf`); lee catálogo, observaciones.json y fotos ya
+guardadas. Sin dependencias nuevas: las páginas se dibujan con Pillow y se
+guardan como PDF con la misma llamada que ya usa `_rearmar_pdf`. Ninguna
+ruta del servidor sale en el PDF ni en los errores: solo modelo, SKU y
+descripción. Las fotos de evidencia se leen solo si quedan dentro de
+BIGDATA_DIR (defensa en profundidad además de la validación de modelo).
+
+`avisar_si_revision_completa` es el aviso a los administradores cuando ya no
+queda ninguna hoja pendiente (`notification_service.enviar`: in-app siempre +
+push mejor esfuerzo, sin cola de reintentos), una sola vez por packing.
+"""
+from __future__ import annotations
+
+import io
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+from urllib.parse import urlencode
+
+from PIL import Image, ImageDraw, ImageFont
+
+from app.core.config import Settings
+from app.core.exceptions import DomainError
+from app.core.logging import get_logger
+from app.services import foto_fuentes_service as ff
+from app.services import history_db, notification_service
+
+logger = get_logger()
+
+# A4 a 150 dpi (misma `resolution` que `_rearmar_pdf`).
+ANCHO, ALTO = 1240, 1754
+_MARGEN = 80
+_ANCHO_UTIL = ANCHO - 2 * _MARGEN
+_MAX_EVIDENCIAS = 6
+
+_TEXTO = (33, 37, 41)
+_MUTED = (107, 114, 128)
+_LINEA = (209, 213, 219)
+_AZUL = (31, 41, 51)
+_VERDE = (22, 101, 52)
+_VERDE_FONDO = (220, 252, 231)
+_AMBAR = (146, 64, 14)
+_AMBAR_FONDO = (254, 243, 199)
+_ROJO = (153, 27, 27)
+_ROJO_FONDO = (254, 226, 226)
+_GRIS_FONDO = (243, 244, 246)
+
+
+@lru_cache(maxsize=None)
+def _fuente(tam: int, negrita: bool = False) -> ImageFont.FreeTypeFont:
+    """Arial/DejaVu si el sistema la tiene (el servidor es Windows); si no, la
+    vectorial que trae Pillow -- el informe siempre sale, con la mejor
+    tipografía disponible."""
+    for nombre in (("arialbd.ttf", "DejaVuSans-Bold.ttf") if negrita else ("arial.ttf", "DejaVuSans.ttf")):
+        try:
+            return ImageFont.truetype(nombre, tam)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=tam)
+
+
+def _envolver(d: ImageDraw.ImageDraw, texto: str, fuente: ImageFont.FreeTypeFont, ancho: int) -> list[str]:
+    lineas: list[str] = []
+    for parrafo in (texto or "").splitlines() or [""]:
+        actual = ""
+        for palabra in parrafo.split():
+            # Una palabra más larga que la línea (p. ej. una URL) se corta por caracteres.
+            while d.textlength(palabra, font=fuente) > ancho and len(palabra) > 1:
+                corte = len(palabra) - 1
+                while corte > 1 and d.textlength(palabra[:corte], font=fuente) > ancho:
+                    corte -= 1
+                if actual:
+                    lineas.append(actual)
+                    actual = ""
+                lineas.append(palabra[:corte])
+                palabra = palabra[corte:]
+            prueba = f"{actual} {palabra}".strip()
+            if d.textlength(prueba, font=fuente) <= ancho:
+                actual = prueba
+            else:
+                lineas.append(actual)
+                actual = palabra
+        lineas.append(actual)
+    return lineas
+
+
+def _recortar(d: ImageDraw.ImageDraw, texto: str, fuente: ImageFont.FreeTypeFont, ancho: int) -> str:
+    texto = texto or ""
+    if d.textlength(texto, font=fuente) <= ancho:
+        return texto
+    while texto and d.textlength(texto + "...", font=fuente) > ancho:
+        texto = texto[:-1]
+    return texto + "..."
+
+
+_RUTA_WINDOWS = re.compile(r"[A-Za-z]:[\\/][^'\"\n]*")
+_RUTA_POSIX = re.compile(r"(?:/[\w.\-]+){2,}")
+
+
+def _sin_rutas(texto: str) -> str:
+    """Los errores del catálogo/pipeline a veces nombran el Excel de packings
+    con su ruta completa; un error de ESTE informe nunca la muestra."""
+    return _RUTA_POSIX.sub("<ruta>", _RUTA_WINDOWS.sub("<ruta>", texto))
+
+
+def _fecha_local(iso: Optional[str]) -> str:
+    """`revisado_at` se guarda en UTC; el informe lo muestra en hora local."""
+    if not iso:
+        return ""
+    try:
+        return datetime.fromisoformat(iso).astimezone().strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return ""
+
+
+def _dentro_de_bigdata(settings: Settings, ruta: Path) -> bool:
+    try:
+        return settings.BIGDATA_DIR.resolve() in ruta.resolve().parents
+    except OSError:
+        return False
+
+
+def _cargar(ruta: Optional[Path], caja: tuple[int, int]) -> Optional[Image.Image]:
+    """Foto reducida a `caja`; una foto ilegible no rompe el informe (sale
+    como "sin foto")."""
+    if ruta is None:
+        return None
+    try:
+        img = ff._a_rgb(Image.open(ruta))
+    except Exception:  # noqa: BLE001 -- PIL levanta de todo con archivos rotos
+        return None
+    img.thumbnail(caja)
+    return img
+
+
+def _hoja() -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    img = Image.new("RGB", (ANCHO, ALTO), "white")
+    return img, ImageDraw.Draw(img)
+
+
+@dataclass
+class _Modelo:
+    modelo: str
+    sku: str
+    descripcion: str
+    veredicto: Optional[str]
+    chips: list[str]
+    texto: str
+    revisado_por: str
+    revisado_at: str
+    referencia: Optional[Path]
+    llegada: Optional[Path]
+    evidencias: list[Path] = field(default_factory=list)
+    evidencias_total: int = 0
+
+
+@dataclass
+class ResumenInforme:
+    total: int
+    conformes: int
+    observaciones: int
+    pendientes: int
+    revisores: list[str]
+
+    @property
+    def parcial(self) -> bool:
+        return self.pendientes > 0
+
+
+@dataclass
+class Informe:
+    pdf: bytes
+    nombre: str
+    resumen: ResumenInforme
+
+
+def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool) -> list[_Modelo]:
+    tarjetas = ff.catalogo_packing(settings, prefijo, numero, solo_new=not todos)
+    base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
+    modelos: list[_Modelo] = []
+    for t in tarjetas:
+        obs = t["observaciones"]
+        evidencias: list[Path] = []
+        total_evidencias = 0
+        if obs.get("veredicto") == "OBSERVACION":
+            root = base / t["modelo"]
+            # La 1ª foto de ALLI es la "Llegó"; las demás son la evidencia.
+            alli = ff._fotos(root, "ALLI")[1:]
+            total_evidencias = len(alli)
+            evidencias = [
+                r for r in (ff._ruta_mostrar(root, "ALLI", p) for p in alli[:_MAX_EVIDENCIAS])
+                if _dentro_de_bigdata(settings, r)
+            ]
+        modelos.append(_Modelo(
+            modelo=t["modelo"], sku=t["sku"] or "", descripcion=t["descripcion"] or "",
+            veredicto=obs.get("veredicto"), chips=list(obs.get("chips") or []), texto=obs.get("texto") or "",
+            revisado_por=obs.get("revisado_por") or "", revisado_at=obs.get("revisado_at") or "",
+            referencia=ff.foto_referencia(settings, t["modelo"]),
+            llegada=ff.foto_llegada(settings, prefijo, numero, t["modelo"]),
+            evidencias=evidencias, evidencias_total=total_evidencias,
+        ))
+    return modelos
+
+
+def _resumir(modelos: list[_Modelo]) -> ResumenInforme:
+    revisores = sorted({m.revisado_por for m in modelos if m.veredicto and m.revisado_por})
+    return ResumenInforme(
+        total=len(modelos),
+        conformes=sum(1 for m in modelos if m.veredicto == "CONFORME"),
+        observaciones=sum(1 for m in modelos if m.veredicto == "OBSERVACION"),
+        pendientes=sum(1 for m in modelos if not m.veredicto),
+        revisores=revisores,
+    )
+
+
+# --- Páginas ---------------------------------------------------------------
+
+def _portada(resumen: ResumenInforme, packing_id: str, alcance: str) -> Image.Image:
+    img, d = _hoja()
+    d.rectangle([0, 0, ANCHO, 260], fill=_AZUL)
+    d.text((_MARGEN, 70), "Informe de control de calidad", font=_fuente(56, True), fill="white")
+    d.text((_MARGEN, 150), f"Packing {packing_id}", font=_fuente(44), fill=(209, 213, 219))
+
+    y = 330
+    d.text((_MARGEN, y), f"Fecha del informe: {datetime.now().strftime('%d/%m/%Y %H:%M')}", font=_fuente(32), fill=_TEXTO)
+    d.text((_MARGEN, y + 50), f"Alcance: {alcance}", font=_fuente(32), fill=_TEXTO)
+    revisores = ", ".join(resumen.revisores) if resumen.revisores else "sin revisiones todavía"
+    linea = _envolver(d, f"Revisó: {revisores}", _fuente(32), _ANCHO_UTIL)
+    for i, texto in enumerate(linea):
+        d.text((_MARGEN, y + 100 + i * 44), texto, font=_fuente(32), fill=_TEXTO)
+
+    y = 560
+    if resumen.parcial:
+        d.rounded_rectangle([_MARGEN, y, ANCHO - _MARGEN, y + 130], radius=16, fill=_AMBAR_FONDO, outline=_AMBAR, width=4)
+        d.text((_MARGEN + 30, y + 22), "INFORME PARCIAL", font=_fuente(48, True), fill=_AMBAR)
+        d.text((_MARGEN + 30, y + 82), f"Faltan {resumen.pendientes} de {resumen.total} modelos por revisar.", font=_fuente(30), fill=_AMBAR)
+    else:
+        d.rounded_rectangle([_MARGEN, y, ANCHO - _MARGEN, y + 130], radius=16, fill=_VERDE_FONDO, outline=_VERDE, width=4)
+        d.text((_MARGEN + 30, y + 22), "REVISIÓN COMPLETA", font=_fuente(48, True), fill=_VERDE)
+        d.text((_MARGEN + 30, y + 82), f"Los {resumen.total} modelos del packing están revisados.", font=_fuente(30), fill=_VERDE)
+
+    # Totales: cuatro cajas iguales.
+    y = 780
+    cajas = [
+        ("Total", resumen.total, _GRIS_FONDO, _TEXTO),
+        ("Conformes", resumen.conformes, _VERDE_FONDO, _VERDE),
+        ("Con observación", resumen.observaciones, _AMBAR_FONDO, _AMBAR),
+        ("Pendientes", resumen.pendientes, _ROJO_FONDO if resumen.pendientes else _GRIS_FONDO, _ROJO if resumen.pendientes else _MUTED),
+    ]
+    ancho_caja = (_ANCHO_UTIL - 3 * 30) // 4
+    for i, (titulo, valor, fondo, color) in enumerate(cajas):
+        x = _MARGEN + i * (ancho_caja + 30)
+        d.rounded_rectangle([x, y, x + ancho_caja, y + 220], radius=16, fill=fondo)
+        d.text((x + 24, y + 24), str(valor), font=_fuente(84, True), fill=color)
+        d.text((x + 24, y + 150), titulo, font=_fuente(28), fill=color)
+    return img
+
+
+def _pegar_foto(img: Image.Image, d: ImageDraw.ImageDraw, ruta: Optional[Path], x: int, y: int, w: int, h: int) -> None:
+    d.rectangle([x, y, x + w, y + h], fill=_GRIS_FONDO, outline=_LINEA)
+    foto = _cargar(ruta, (w - 8, h - 8))
+    if foto is None:
+        etiqueta = "sin foto"
+        ancho = d.textlength(etiqueta, font=_fuente(26))
+        d.text((x + (w - ancho) / 2, y + h / 2 - 16), etiqueta, font=_fuente(26), fill=_MUTED)
+        return
+    img.paste(foto, (x + (w - foto.width) // 2, y + (h - foto.height) // 2))
+
+
+def _pagina_observacion(m: _Modelo) -> Image.Image:
+    img, d = _hoja()
+    y = _MARGEN
+    d.text((_MARGEN, y), m.modelo, font=_fuente(50, True), fill=_TEXTO)
+    d.text((ANCHO - _MARGEN - d.textlength("OBSERVACIÓN", font=_fuente(30, True)), y + 12), "OBSERVACIÓN", font=_fuente(30, True), fill=_AMBAR)
+    y += 72
+    if m.sku:
+        d.text((_MARGEN, y), f"SKU {m.sku}", font=_fuente(30), fill=_MUTED)
+        y += 42
+    for texto in _envolver(d, m.descripcion, _fuente(30), _ANCHO_UTIL)[:3]:
+        d.text((_MARGEN, y), texto, font=_fuente(30), fill=_TEXTO)
+        y += 40
+    y += 24
+
+    # Referencia vs llegó, lado a lado.
+    ancho_foto = (_ANCHO_UTIL - 40) // 2
+    alto_foto = 340
+    for i, (titulo, ruta) in enumerate((("Referencia", m.referencia), ("Llegó", m.llegada))):
+        x = _MARGEN + i * (ancho_foto + 40)
+        d.text((x, y), titulo, font=_fuente(28, True), fill=_MUTED)
+        _pegar_foto(img, d, ruta, x, y + 40, ancho_foto, alto_foto)
+    y += 40 + alto_foto + 40
+
+    d.text((_MARGEN, y), "Motivos", font=_fuente(28, True), fill=_MUTED)
+    y += 42
+    for chip in m.chips:
+        d.text((_MARGEN + 20, y), f"- {chip}", font=_fuente(32), fill=_TEXTO)
+        y += 44
+    if m.texto:
+        y += 12
+        d.text((_MARGEN, y), "Detalle", font=_fuente(28, True), fill=_MUTED)
+        y += 42
+        for texto in _envolver(d, m.texto, _fuente(30), _ANCHO_UTIL)[:8]:
+            d.text((_MARGEN + 20, y), texto, font=_fuente(30), fill=_TEXTO)
+            y += 40
+    y += 16
+    quien = f"Revisó {m.revisado_por or '-'}" + (f" · {_fecha_local(m.revisado_at)}" if _fecha_local(m.revisado_at) else "")
+    d.text((_MARGEN, y), quien, font=_fuente(26), fill=_MUTED)
+    y += 60
+
+    # Evidencia: hasta 6 fotos, 3 por fila.
+    d.text((_MARGEN, y), f"Fotos de evidencia ({m.evidencias_total})", font=_fuente(28, True), fill=_MUTED)
+    y += 46
+    if not m.evidencias:
+        d.text((_MARGEN + 20, y), "Sin fotos de evidencia.", font=_fuente(28), fill=_MUTED)
+        return img
+    # Lo que queda de página hasta el pie decide cuántas filas caben (2 con
+    # margen de sobra; con motivos y nota largos, 1 o ninguna) -- nunca se
+    # dibuja sobre el pie. Lo que no entra se cuenta en la nota de abajo.
+    libre = ALTO - 90 - 60 - y
+    filas = min(2, (len(m.evidencias) + 2) // 3)
+    while filas > 0 and (libre - (filas - 1) * 24) // filas < 120:
+        filas -= 1
+    mostradas = m.evidencias[: filas * 3]
+    if filas:
+        ancho_ev = (_ANCHO_UTIL - 2 * 24) // 3
+        alto_ev = min(250, (libre - (filas - 1) * 24) // filas)
+        for i, ruta in enumerate(mostradas):
+            fila, col = divmod(i, 3)
+            _pegar_foto(img, d, ruta, _MARGEN + col * (ancho_ev + 24), y + fila * (alto_ev + 24), ancho_ev, alto_ev)
+        y += filas * (alto_ev + 24)
+    resto = m.evidencias_total - len(mostradas)
+    if resto > 0:
+        d.text((_MARGEN, min(y, ALTO - 90 - 44)), f"y {resto} foto(s) más en la captura del modelo.", font=_fuente(26), fill=_MUTED)
+    return img
+
+
+def _paginas_tabla(titulo: str, filas: list[list[str]], columnas: list[tuple[str, int]], vacio: str) -> list[Image.Image]:
+    """Tabla compacta paginada: `columnas` = (encabezado, ancho en px); la suma
+    de anchos es el ancho útil de la página."""
+    alto_fila = 44
+    paginas: list[Image.Image] = []
+    por_pagina = (ALTO - 2 * _MARGEN - 200) // alto_fila
+    bloques = [filas[i:i + por_pagina] for i in range(0, len(filas), por_pagina)] or [[]]
+    for n, bloque in enumerate(bloques):
+        img, d = _hoja()
+        d.text((_MARGEN, _MARGEN), titulo + (f" (continuación {n + 1})" if n else ""), font=_fuente(44, True), fill=_TEXTO)
+        y = _MARGEN + 110
+        if not bloque:
+            d.text((_MARGEN, y), vacio, font=_fuente(32), fill=_MUTED)
+            paginas.append(img)
+            continue
+        d.rectangle([_MARGEN, y, ANCHO - _MARGEN, y + alto_fila], fill=_GRIS_FONDO)
+        x = _MARGEN
+        for encabezado, ancho in columnas:
+            d.text((x + 10, y + 8), encabezado, font=_fuente(24, True), fill=_MUTED)
+            x += ancho
+        y += alto_fila
+        for fila in bloque:
+            x = _MARGEN
+            for (encabezado, ancho), celda in zip(columnas, fila):
+                d.text((x + 10, y + 9), _recortar(d, celda, _fuente(24), ancho - 20), font=_fuente(24), fill=_TEXTO)
+                x += ancho
+            d.line([_MARGEN, y + alto_fila, ANCHO - _MARGEN, y + alto_fila], fill=_LINEA)
+            y += alto_fila
+        paginas.append(img)
+    return paginas
+
+
+def construir_paginas(settings: Settings, prefijo: str, numero: int, *, todos: bool = False) -> tuple[list[Image.Image], ResumenInforme, str]:
+    """Las páginas ya dibujadas (con pie) + el resumen + el id del packing.
+    Separado de `construir_informe` para poder mirar/probar las páginas sin
+    pasar por el PDF."""
+    try:
+        modelos = _recolectar(settings, prefijo, numero, todos)
+    except DomainError as exc:
+        exc.mensaje = _sin_rutas(exc.mensaje)
+        exc.args = (exc.mensaje,)
+        raise
+    if not modelos:
+        raise ff.FotoFuenteNoEncontradaError("Este packing no tiene modelos para armar el informe.")
+    packing_id = ff._packing_carpeta_id(prefijo, numero)
+    resumen = _resumir(modelos)
+    alcance = "todos los modelos del packing" if todos else "solo los modelos NEW del packing"
+
+    paginas = [_portada(resumen, packing_id, alcance)]
+    paginas += [_pagina_observacion(m) for m in modelos if m.veredicto == "OBSERVACION"]
+    columnas_ok = [("Modelo", 180), ("SKU", 160), ("Descripción", 470), ("Revisó", 270)]
+    filas_ok = [
+        [m.modelo, m.sku, m.descripcion, " · ".join(x for x in (m.revisado_por, _fecha_local(m.revisado_at)[:10]) if x)]
+        for m in modelos if m.veredicto == "CONFORME"
+    ]
+    paginas += _paginas_tabla(f"Conformes ({resumen.conformes})", filas_ok, columnas_ok, "Ningún modelo conforme todavía.")
+    filas_pend = [[m.modelo, m.sku, m.descripcion] for m in modelos if not m.veredicto]
+    paginas += _paginas_tabla(
+        f"Pendientes de revisión ({resumen.pendientes})", filas_pend,
+        [("Modelo", 200), ("SKU", 180), ("Descripción", 700)], "Ninguno: todos los modelos están revisados.",
+    )
+
+    # Pie de TODAS las páginas: packing, "PARCIAL" si corresponde y "n de N".
+    total = len(paginas)
+    for i, img in enumerate(paginas, start=1):
+        d = ImageDraw.Draw(img)
+        d.line([_MARGEN, ALTO - 90, ANCHO - _MARGEN, ALTO - 90], fill=_LINEA)
+        d.text((_MARGEN, ALTO - 70), f"Packing {packing_id} · Informe de control de calidad", font=_fuente(22), fill=_MUTED)
+        if resumen.parcial:
+            d.text((ANCHO / 2 - 40, ALTO - 72), "PARCIAL", font=_fuente(26, True), fill=_AMBAR)
+        texto = f"Página {i} de {total}"
+        d.text((ANCHO - _MARGEN - d.textlength(texto, font=_fuente(22)), ALTO - 70), texto, font=_fuente(22), fill=_MUTED)
+    return paginas, resumen, packing_id
+
+
+def construir_informe(settings: Settings, prefijo: str, numero: int, *, todos: bool = False) -> Informe:
+    paginas, resumen, packing_id = construir_paginas(settings, prefijo, numero, todos=todos)
+    buf = io.BytesIO()
+    paginas[0].save(buf, "PDF", save_all=True, append_images=paginas[1:], resolution=150)
+    nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_calidad_{packing_id}{'_PARCIAL' if resumen.parcial else ''}") + ".pdf"
+    return Informe(pdf=buf.getvalue(), nombre=nombre, resumen=resumen)
+
+
+# --- Aviso al terminar la revisión ------------------------------------------
+
+def resumen_revision(settings: Settings, prefijo: str, numero: int, *, solo_new: bool = True) -> dict[str, int]:
+    """Conteo barato (solo lee `observaciones.json`, sin fotos ni catálogo) de
+    cuántos modelos del packing están conformes / con observación / pendientes."""
+    modelos = [m for m, _ in ff.listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new)]
+    base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
+    cuenta = {"total": len(modelos), "conformes": 0, "observaciones": 0, "pendientes": 0}
+    for m in modelos:
+        veredicto = ff._leer_observaciones(base / m).get("veredicto")
+        if veredicto == "CONFORME":
+            cuenta["conformes"] += 1
+        elif veredicto == "OBSERVACION":
+            cuenta["observaciones"] += 1
+        else:
+            cuenta["pendientes"] += 1
+    return cuenta
+
+
+def avisar_si_revision_completa(settings: Settings, prefijo: str, numero: int) -> bool:
+    """Si ya no queda ninguna hoja pendiente entre los modelos NEW del
+    packing, avisa a los administradores ("Packing X revisado: n
+    observaciones") -- una sola vez por packing (`referencia`). Mejor
+    esfuerzo: cualquier fallo (pipeline no configurado, base auxiliar
+    ocupada, push caído) se loguea y NUNCA rompe el guardado del veredicto que
+    lo disparó. Devuelve si se envió."""
+    try:
+        cuenta = resumen_revision(settings, prefijo, numero)
+        if cuenta["total"] == 0 or cuenta["pendientes"] > 0:
+            return False
+        packing_id = ff._packing_carpeta_id(prefijo, numero)
+        referencia = f"REVISION_CALIDAD:{packing_id}"
+        n = cuenta["observaciones"]
+        mensaje = f"Packing {packing_id} revisado: {n} " + ("observación" if n == 1 else "observaciones")
+        enlace = "/fotos-fuentes/plantilla?" + urlencode({"prefijo": prefijo, "numero": numero})
+        with history_db.session(settings.META_DB_PATH) as conn:
+            if notification_service.existe_referencia(conn, referencia):
+                return False
+            notification_service.enviar(settings, conn, "REVISION_CALIDAD_COMPLETA", mensaje, enlace, referencia=referencia)
+        return True
+    except Exception as exc:  # noqa: BLE001 -- ver docstring: mejor esfuerzo
+        logger.warning("No se pudo avisar la revisión completa de %s-%s: %s", prefijo, numero, exc)
+        return False

@@ -13,6 +13,7 @@ from app.core.exceptions import AuthorizationError
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.services import foto_fuentes_service as fotos
+from app.services import informe_calidad_service as informe
 from app.services.foto_fuentes_service import MODOS, FotoFuenteError
 
 router = APIRouter(prefix="/api/fotos-fuentes", tags=["fotos-fuentes"])
@@ -23,6 +24,8 @@ _MAX_BYTES = 25 * 1024 * 1024
 # pide 60 fotos de golpe al abrir la grilla -- con el bucket compartido de
 # subidas eso se comería el cupo de otro dispositivo subiendo en paralelo.
 _rate_catalogo = Depends(rate_limit("fotos_fuentes_catalogo", limit=300, window_seconds=60))
+# El informe dibuja decenas de fotos (unos segundos de CPU): cupo propio y bajo.
+_rate_informe = Depends(rate_limit("fotos_fuentes_informe", limit=10, window_seconds=60))
 
 
 def _modo(valor: str) -> str:
@@ -86,6 +89,20 @@ def descargar_pdf_fuente(prefijo: str, numero: int, modelo: str, tipo: str, _=De
     })
 
 
+@router.get("/packing/{prefijo}/{numero}/informe", dependencies=[_rate_informe])
+def informe_calidad(prefijo: str, numero: int, todos: bool = False, _=Depends(require_calidad_o_admin),
+                     settings: Settings = Depends(get_settings)):
+    """Informe PDF de control de calidad del packing (QC-B), de solo lectura --
+    ver `informe_calidad_service`. Con modelos pendientes sale marcado
+    PARCIAL (portada, pie de cada página y nombre del archivo)."""
+    inf = informe.construir_informe(settings, prefijo, numero, todos=todos)
+    return Response(content=inf.pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{inf.nombre}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
 @router.post("/independiente/resolver", dependencies=[_rate])
 async def resolver_codigos_independiente(request: Request, _=Depends(require_calidad_o_admin),
                                           settings: Settings = Depends(get_settings)):
@@ -139,12 +156,18 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
     """Veredicto de calidad del modelo (CONFORME / OBSERVACION). Quién revisó
     sale de la sesión (`user`), nunca del cuerpo del pedido."""
     body = await request.json()
-    return success_response(fotos.guardar_veredicto(
+    estado = fotos.guardar_veredicto(
         settings, _modo(modo), modelo,
         veredicto=str(body.get("veredicto") or ""),
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
-    ))
+    )
+    # QC-B: si este era el último modelo pendiente del packing, avisa a los
+    # administradores. Ya fuera del candado del guardado y a mejor esfuerzo
+    # (nunca lo hace fallar); una sola vez por packing.
+    if _modo(modo) == "PACKING" and prefijo and numero is not None:
+        informe.avisar_si_revision_completa(settings, prefijo, numero)
+    return success_response(estado)
 
 
 @router.post("/{modo}/{modelo}/observaciones", dependencies=[_rate])

@@ -34,7 +34,7 @@ import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVent
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
-import { descargarPdfFuente, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
+import { descargarInformePacking, descargarPdfFuente, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
@@ -148,6 +148,7 @@ export function FotosFuentesPlantillaPage() {
   const [cursor, setCursor] = useState(0)
   const [errorDescarga, setErrorDescarga] = useState<string | null>(null)
   const [errorRevision, setErrorRevision] = useState<string | null>(null)
+  const [generandoInforme, setGenerandoInforme] = useState(false)
   const [avisoFin, setAvisoFin] = useState(false)
   const [pantallaCompleta, setPantallaCompleta] = useState(false)
   const [atajosAbiertos, setAtajosAbiertos] = useState(false)
@@ -281,6 +282,22 @@ export function FotosFuentesPlantillaPage() {
       await descargarPdfFuente(prefijo, Number(numero), modeloDescarga, tipo)
     } catch (err) {
       setErrorDescarga(err instanceof Error ? err.message : 'No se pudo descargar el PDF.')
+    }
+  }
+
+  // QC-B: informe PDF del contenedor (parcial si quedan hojas pendientes: lo
+  // marca el propio PDF). Armarlo dibuja las fotos de todas las observaciones,
+  // así que tarda unos segundos -- se avisa y se evita el doble clic.
+  const sacarInforme = async () => {
+    if (generandoInforme) return
+    setErrorDescarga(null)
+    setGenerandoInforme(true)
+    try {
+      await descargarInformePacking(prefijo, Number(numero), todos)
+    } catch (err) {
+      setErrorDescarga(err instanceof Error ? err.message : 'No se pudo armar el informe.')
+    } finally {
+      setGenerandoInforme(false)
     }
   }
 
@@ -508,6 +525,15 @@ export function FotosFuentesPlantillaPage() {
             <Icono nombre="imprimir" />
           </button>
         )}
+        {totalModelos > 0 && (
+          <button
+            type="button" className="btn-secondary hidden sm:inline-block" aria-label="Informe del contenedor"
+            title="Informe del contenedor (PDF)" aria-busy={generandoInforme} disabled={generandoInforme}
+            onClick={() => void sacarInforme()}
+          >
+            <Icono nombre="informe" />
+          </button>
+        )}
         <MenuDescargar
           abierto={menu === 'descargar'} onCambiar={(v) => setMenu(v ? 'descargar' : null)}
           modelo={modeloDescarga} deshabilitado={!tarjetaDescarga || tarjetaDescarga.estado === 'rojo'}
@@ -519,6 +545,7 @@ export function FotosFuentesPlantillaPage() {
           soloPendientes={soloPendientes} onSoloPendientes={elegirSoloPendientes}
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
+          onInforme={totalModelos > 0 ? () => void sacarInforme() : undefined}
         />
       </header>
       {errorRevision && (
@@ -530,7 +557,15 @@ export function FotosFuentesPlantillaPage() {
       {avisoFin && (
         <div role="status" className="visor-oscuro visor-no-imprimir flex items-center justify-between gap-2 bg-[var(--color-success-bg)] px-3 py-1 text-sm text-[var(--color-success)]">
           <span>✓ No quedan hojas pendientes: todo el packing está revisado.</span>
-          <button type="button" className="btn-secondary" aria-label="Cerrar aviso de revisión terminada" onClick={() => setAvisoFin(false)}>✕</button>
+          <span className="flex gap-2">
+            <button type="button" className="btn-secondary" disabled={generandoInforme} onClick={() => void sacarInforme()}>Sacar informe</button>
+            <button type="button" className="btn-secondary" aria-label="Cerrar aviso de revisión terminada" onClick={() => setAvisoFin(false)}>✕</button>
+          </span>
+        </div>
+      )}
+      {generandoInforme && (
+        <div role="status" className="visor-oscuro visor-no-imprimir bg-[var(--color-info-bg)] px-3 py-1 text-sm text-[var(--color-info)]">
+          Armando el informe del contenedor… puede tardar unos segundos.
         </div>
       )}
       {errorDescarga && (
