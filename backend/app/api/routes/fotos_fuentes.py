@@ -125,6 +125,40 @@ def ver(modo: str, modelo: str, prefijo: str | None = None, numero: int | None =
     ))
 
 
+# ATENCIÓN al orden: `/{modo}/{modelo}/{tipo}` (más abajo, `agregar`) también
+# calza con cualquier POST de 3 segmentos, y FastAPI toma la PRIMERA ruta que
+# calza. Las rutas de 3 segmentos con nombre propio (`observaciones`,
+# `veredicto`) tienen que declararse ANTES: al revés, el pedido cae en
+# `agregar` y responde 400 "Tipo desconocido" (así estuvo roto el guardado de
+# observaciones desde la Fase 5 hasta 2026-09-25, ver test_foto_fuentes.py).
+
+@router.post("/{modo}/{modelo}/veredicto", dependencies=[_rate])
+async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: str | None = None,
+                             numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                             user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    """Veredicto de calidad del modelo (CONFORME / OBSERVACION). Quién revisó
+    sale de la sesión (`user`), nunca del cuerpo del pedido."""
+    body = await request.json()
+    return success_response(fotos.guardar_veredicto(
+        settings, _modo(modo), modelo,
+        veredicto=str(body.get("veredicto") or ""),
+        chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
+        usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+@router.post("/{modo}/{modelo}/observaciones", dependencies=[_rate])
+async def guardar_observaciones(modo: str, modelo: str, request: Request, prefijo: str | None = None,
+                                 numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                                 settings: Settings = Depends(get_settings)):
+    body = await request.json()
+    return success_response(fotos.guardar_observaciones(
+        settings, _modo(modo), modelo,
+        chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
+        prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
 @router.post("/{modo}/{modelo}/{tipo}", dependencies=[_rate])
 async def agregar(modo: str, modelo: str, tipo: str, request: Request, categoria: str | None = None,
                    prefijo: str | None = None, numero: int | None = None,
@@ -231,17 +265,5 @@ async def guardar_nota_espec(modo: str, modelo: str, request: Request, prefijo: 
     body = await request.json()
     return success_response(fotos.guardar_nota_espec(
         settings, _modo(modo), modelo, sin_placa=bool(body.get("sin_placa")), nota=str(body.get("nota") or ""),
-        prefijo=prefijo, numero=numero, device_id=device_id,
-    ))
-
-
-@router.post("/{modo}/{modelo}/observaciones", dependencies=[_rate])
-async def guardar_observaciones(modo: str, modelo: str, request: Request, prefijo: str | None = None,
-                                 numero: int | None = None, device_id: str = Depends(get_current_device_id),
-                                 settings: Settings = Depends(get_settings)):
-    body = await request.json()
-    return success_response(fotos.guardar_observaciones(
-        settings, _modo(modo), modelo,
-        chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))

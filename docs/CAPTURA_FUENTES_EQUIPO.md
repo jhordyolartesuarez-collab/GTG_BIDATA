@@ -246,6 +246,66 @@ calidad, Fase 5).
      propia URL/`useSearchParams`, no la del resto de la app); "Volver"
      limpia el parametro `modelo` y regresa a la grilla.
 
+### Fase QC (2026-09-25): control de calidad del contenedor sin WhatsApp/Word
+
+Plan completo: `PLAN_CONTROL_CALIDAD_20260925.md` (raiz del repo). Reemplaza el
+proceso de "vista rapida en PDF de Google -> fotos por WhatsApp con
+'observacion si/no' + SKU -> informe a mano en Word" por el visor de packing
+(ventana propia, estilo visor de PDF de Drive) con veredicto por hoja.
+
+**Tanda QC-A -- veredicto de un toque en la hoja del visor**
+
+- *Datos.* `observaciones.json` de la captura de ESE packing
+  (`PACKING/<id>/<modelo>/`) gana tres campos, todos opcionales:
+  `veredicto` (`CONFORME` | `OBSERVACION`; ausente = pendiente),
+  `revisado_por` (usuario de la SESION, lo pone la ruta a partir de
+  `require_calidad_o_admin`, nunca el cuerpo del pedido) y `revisado_at`
+  (UTC, ISO 8601). Un archivo anterior (solo `chips` + `texto`) sigue siendo
+  valido y cuenta como pendiente. `POST /api/fotos-fuentes/{modo}/{modelo}/veredicto`
+  (`guardar_veredicto`): conjunto cerrado, `OBSERVACION` exige al menos un chip
+  de `OBSERVACIONES_CHIPS` (nota de hasta 500 caracteres) y `CONFORME` guarda
+  sin chips ni nota; se valida TODO antes de resolver la captura, asi un pedido
+  invalido nunca crea la carpeta del modelo. El formulario viejo de
+  `CapturaPanel` (`guardar_observaciones`) conserva el veredicto y quien/cuando
+  lo dio, y no deja una `OBSERVACION` sin motivos.
+- *Bug preexistente corregido.* `POST .../observaciones` respondia 400 "Tipo
+  desconocido 'observaciones'" desde la Fase 5: la ruta generica
+  `/{modo}/{modelo}/{tipo}` (`agregar`) estaba declarada ANTES y FastAPI toma
+  la primera que calza. Las rutas de 3 segmentos con nombre propio
+  (`observaciones`, `veredicto`) ahora van antes de `agregar` (comentario en
+  `routes/fotos_fuentes.py` + prueba de regresion por API).
+- *La hoja.* `HojaRevision.tsx` envuelve la misma `TarjetaComparacion`
+  (Referencia vs Llego): sello del veredicto (CONFORME / OBSERVACION /
+  PENDIENTE DE REVISION, con quien y cuando), "✓ Conforme", "⚠ Observacion" y
+  "📷". El sello NO cambia el color rojo/ambar/verde de la tarjeta, que sigue
+  saliendo solo de los conteos de fotos.
+- *Conteo de toques.* Conforme = **1** (✓ Conforme; pasa solo a la siguiente
+  hoja pendiente). Con observacion = **4** (⚠ Observacion, chip, 📷 foto de
+  evidencia, Guardar observacion); la nota es un textarea normal, el microfono
+  del teclado del celular ya dicta. De OBSERVACION a conforme pide confirmar
+  (borra motivos y nota).
+- *Foto directa.* "Llego" sale de la PRIMERA foto del grupo ALLI (Producto) de
+  la captura de este packing (`foto_llegada`), asi que el 📷 de la hoja abre
+  `CameraCapture` solo con el grupo Producto (sin escaner: son fotos del
+  objeto) y sube a ALLI con la cola de `useSubidaEvidencia` (de a una, en
+  orden, se pausa en el primer error con Reintentar/Descartar; al vaciarse se
+  refrescan catalogo y estado UNA vez). Sin `getUserMedia`, cae al input de
+  archivo con `capture="environment"`, igual que `CapturaPanel`. Las fotos
+  posteriores a la primera del mismo modelo son la evidencia. La camara se
+  monta en un portal fuera de la columna con `zoom` para que no salga
+  escalada.
+- *Barra y filtros.* "N de M revisados" junto al resumen de fotos, filtro
+  "Solo pendientes" en el menu ⋮ (parametro `pendientes=1` de la URL; afecta
+  hojas, miniaturas, pildora y busqueda, no la navegacion de un modelo
+  abierto ni el conteo), miniaturas marcadas ✓ / ⚠. Un veredicto se pinta al
+  instante en el catalogo en cache; si el servidor lo rechaza se restaura y se
+  avisa arriba con el nombre del modelo.
+- *Verificacion.* pytest fotos_fuentes/authorization/control_calidad/api,
+  vitest del feature y Playwright real (Vite dev + API simulada, sin tocar el
+  backend productivo) a 1280x800, 390x844 y 844x390.
+- *Pendiente de prueba real:* celular real con el equipo de calidad
+  (MLUIS/QJOSEPH) en un contenedor.
+
 ## Pendiente de verificar
 
 Nada de esto se probo todavia contra Copilot real con 3 PDF adjuntos.

@@ -25,7 +25,7 @@ import json
 import os
 import re
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -46,6 +46,11 @@ CATEGORIAS_ESPEC = (
 OBSERVACIONES_CHIPS = (
     "Accesorio faltante", "Diferencia de diseño", "Cambio de descripción", "Especificaciones no coinciden", "Otro",
 )
+#: QC-A (2026-09-25, plan de control de calidad sin WhatsApp/Word): veredicto
+#: de calidad por modelo dentro de `observaciones.json`. Conjunto cerrado;
+#: ausente = pendiente de revisar. Es independiente del color rojo/ámbar/verde
+#: de la tarjeta, que sigue saliendo solo de los conteos de fotos.
+VEREDICTOS = ("CONFORME", "OBSERVACION")
 _MAX_LADO = 2000
 _MAX_FOTOS = 40
 _MODELO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,60}$")
@@ -527,7 +532,49 @@ def guardar_observaciones(
     invalidos = [c for c in chips if c not in OBSERVACIONES_CHIPS]
     if invalidos:
         raise FotoFuenteError(f"Chip de observación desconocido: '{invalidos[0]}'.")
-    _guardar_observaciones_archivo(root, {"chips": list(chips), "texto": (texto or "").strip()[:500]})
+    previo = _leer_observaciones(root)
+    if previo.get("veredicto") == "OBSERVACION" and not chips:
+        raise FotoFuenteError(
+            "Este modelo está marcado con observación: dejá al menos un motivo, o marcalo como conforme."
+        )
+    nuevo = {"chips": list(chips), "texto": (texto or "").strip()[:500]}
+    # Este guardado (el formulario de CapturaPanel) edita chips y nota, nunca
+    # el veredicto: lo conserva junto con quién y cuándo lo dio.
+    for campo in ("veredicto", "revisado_por", "revisado_at"):
+        if campo in previo:
+            nuevo[campo] = previo[campo]
+    _guardar_observaciones_archivo(root, nuevo)
+    return _estado_capturas(root)
+
+
+@_con_candado
+def guardar_veredicto(
+    settings: Settings, modo: str, modelo: str, *, veredicto: str, chips: list[str], texto: str, usuario: str,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Veredicto de calidad de UN modelo (QC-A): CONFORME (un toque, sin
+    chips ni nota) u OBSERVACION (al menos un chip de `OBSERVACIONES_CHIPS`,
+    nota opcional de 500 caracteres). `usuario` es SIEMPRE el de la sesión
+    (lo pone la ruta, nunca el cliente) y `revisado_at` es UTC. Se valida
+    todo ANTES de resolver la captura, así un pedido inválido nunca crea la
+    carpeta del modelo. Un archivo viejo sin estos campos sigue siendo
+    válido: veredicto ausente = pendiente."""
+    if veredicto not in VEREDICTOS:
+        raise FotoFuenteError(f"Veredicto desconocido: '{veredicto}'.")
+    if veredicto == "CONFORME":
+        chips, texto = [], ""
+    else:
+        invalidos = [c for c in chips if c not in OBSERVACIONES_CHIPS]
+        if invalidos:
+            raise FotoFuenteError(f"Chip de observación desconocido: '{invalidos[0]}'.")
+        if not chips:
+            raise FotoFuenteError("Una observación necesita al menos un motivo.")
+        texto = (texto or "").strip()[:500]
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    _guardar_observaciones_archivo(root, {
+        "chips": list(chips), "texto": texto, "veredicto": veredicto,
+        "revisado_por": usuario, "revisado_at": datetime.now(timezone.utc).isoformat(),
+    })
     return _estado_capturas(root)
 
 

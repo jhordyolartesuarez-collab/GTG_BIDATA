@@ -962,3 +962,103 @@ def test_descarga_pdf_por_api_headers_y_errores_sin_rutas_del_servidor(client, c
             assert "BIGDATA" not in r.text
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
+
+
+# --- Veredicto de calidad por modelo (QC-A) ---------------------------------
+
+def _obs(s, modelo):
+    return json.loads((s.BIGDATA_DIR / "PACKING" / "P2026-1" / modelo / "observaciones.json").read_text(encoding="utf-8"))
+
+
+def test_veredicto_conforme_y_observacion_guardan_revisor_y_fecha_utc(cfg):
+    from datetime import datetime, timedelta
+
+    s = cfg
+    estado = ff.guardar_veredicto(
+        s, "PACKING", "AB-70", veredicto="OBSERVACION", chips=["Accesorio faltante", "Otro"],
+        texto="  Falta el cable  ", usuario="MLUIS", prefijo="2026", numero=1,
+    )
+    obs = estado["observaciones"]
+    assert obs["veredicto"] == "OBSERVACION" and obs["revisado_por"] == "MLUIS"
+    assert obs["chips"] == ["Accesorio faltante", "Otro"] and obs["texto"] == "Falta el cable"
+    revisado = datetime.fromisoformat(obs["revisado_at"])
+    assert revisado.utcoffset() == timedelta(0)  # UTC explícito, no hora local
+
+    # CONFORME pisa la observación anterior: sin chips ni nota, con SU revisor.
+    obs2 = ff.guardar_veredicto(
+        s, "PACKING", "AB-70", veredicto="CONFORME", chips=["Otro"], texto="ignorado", usuario="QJOSEPH",
+        prefijo="2026", numero=1,
+    )["observaciones"]
+    assert obs2["veredicto"] == "CONFORME" and obs2["chips"] == [] and obs2["texto"] == ""
+    assert obs2["revisado_por"] == "QJOSEPH"
+    assert _obs(s, "AB-70") == obs2
+
+
+def test_veredicto_invalido_se_rechaza_sin_crear_la_carpeta_del_modelo(cfg):
+    s = cfg
+    casos = [
+        dict(veredicto="", chips=[]),
+        dict(veredicto="APROBADO", chips=[]),
+        dict(veredicto="OBSERVACION", chips=[]),                      # exige al menos un chip
+        dict(veredicto="OBSERVACION", chips=["Chip inventado"]),
+        dict(veredicto="conforme", chips=[]),                         # conjunto cerrado, sin normalizar
+    ]
+    for caso in casos:
+        with pytest.raises(ff.FotoFuenteError):
+            ff.guardar_veredicto(s, "PACKING", "AB-71", texto="", usuario="MLUIS", prefijo="2026", numero=1, **caso)
+    assert not (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-71").exists()
+
+
+def test_archivos_viejos_sin_veredicto_son_pendientes_y_el_formulario_viejo_conserva_el_veredicto(cfg):
+    s = cfg
+    # Archivo de antes de QC-A: solo chips + texto.
+    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Otro"], texto="viejo", prefijo="2026", numero=1)
+    viejo = _obs(s, "AB-72")
+    assert viejo == {"chips": ["Otro"], "texto": "viejo"}  # sin campos nuevos: sigue idéntico
+    assert "veredicto" not in ff.estado(s, "AB-72", modo="PACKING", prefijo="2026", numero=1)["observaciones"]
+
+    ff.guardar_veredicto(s, "PACKING", "AB-72", veredicto="OBSERVACION", chips=["Otro"], texto="", usuario="MLUIS",
+                         prefijo="2026", numero=1)
+    # Editar chips/nota desde CapturaPanel no borra quién ni cuándo revisó...
+    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Otro", "Accesorio faltante"], texto="nota", prefijo="2026", numero=1)
+    obs = _obs(s, "AB-72")
+    assert obs["veredicto"] == "OBSERVACION" and obs["revisado_por"] == "MLUIS" and obs["texto"] == "nota"
+    # ...pero tampoco puede dejar una OBSERVACION sin ningún motivo.
+    with pytest.raises(ff.FotoFuenteError):
+        ff.guardar_observaciones(s, "PACKING", "AB-72", chips=[], texto="", prefijo="2026", numero=1)
+    assert _obs(s, "AB-72")["chips"] == ["Otro", "Accesorio faltante"]
+
+
+def test_veredicto_por_api_toma_el_revisor_de_la_sesion_no_del_cuerpo(client, cfg):
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        r = client.post(
+            "/api/fotos-fuentes/packing/AB-73/veredicto?prefijo=P2026&numero=1",
+            json={"veredicto": "OBSERVACION", "chips": ["Otro"], "texto": "x", "revisado_por": "otro-usuario"},
+        )
+        assert r.status_code == 200, r.text
+        obs = r.json()["data"]["observaciones"]
+        assert obs["veredicto"] == "OBSERVACION" and obs["revisado_por"] == "test-suite"  # usuario de la fixture
+
+        # Regresión (2026-09-25): `POST .../observaciones` (formulario de CapturaPanel)
+        # respondía 400 "Tipo desconocido 'observaciones'" desde la Fase 5 porque la
+        # ruta genérica `/{modo}/{modelo}/{tipo}` (`agregar`) estaba declarada antes
+        # y se la comía. Las rutas de 3 segmentos con nombre propio van primero.
+        viejo = client.post("/api/fotos-fuentes/packing/AB-73/observaciones?prefijo=P2026&numero=1",
+                            json={"chips": ["Otro", "Accesorio faltante"], "texto": "nota"})
+        assert viejo.status_code == 200, viejo.text
+        assert viejo.json()["data"]["observaciones"]["veredicto"] == "OBSERVACION"  # lo conserva
+
+        malo = client.post("/api/fotos-fuentes/packing/AB-74/veredicto?prefijo=P2026&numero=1",
+                           json={"veredicto": "OBSERVACION", "chips": []})
+        assert malo.status_code == 400
+        assert str(cfg.BIGDATA_DIR) not in malo.text
+        assert not (cfg.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-74").exists()
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)

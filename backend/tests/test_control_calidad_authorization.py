@@ -85,6 +85,18 @@ def test_control_calidad_no_recibe_403_en_fotos_fuentes_y_ficha(calidad_client, 
     assert r.status_code != 403, f"{method} {path} no debería dar 403 para CONTROL_CALIDAD (dio 403: {r.text})"
 
 
+def test_control_calidad_puede_dar_veredicto_de_calidad(calidad_client):
+    """QC-A: el equipo de calidad es quien da el veredicto -- POST permitido.
+    Se manda un cuerpo INVÁLIDO a propósito: la validación corre antes de
+    resolver la captura, así que da 400 (no 403) sin crear ninguna carpeta en
+    el BIGDATA real (esta fixture solo aísla META_DB_PATH)."""
+    r = calidad_client.post(
+        f"/api/fotos-fuentes/packing/{MODELO_REAL}/veredicto?prefijo=P2026&numero=1", json={"veredicto": ""},
+    )
+    assert r.status_code == 400, r.text
+    assert r.json()["errors"][0]["codigo"] == "FOTO_FUENTE_INVALIDA"
+
+
 def test_control_calidad_no_puede_forzar_liberar_candado_ajeno(calidad_client):
     """La excepción explícita del encargo: `forzar` (liberar el candado de
     OTRO dispositivo) queda solo para ADMINISTRADOR, aunque el resto de

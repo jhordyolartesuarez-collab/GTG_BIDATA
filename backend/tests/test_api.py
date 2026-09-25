@@ -450,6 +450,10 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # revisión del packing) -- chips fijos + nota corta, nunca sube ni
         # borra fotos.
         "/api/fotos-fuentes/{modo}/{modelo}/observaciones",
+        # QC-A (2026-09-25): veredicto de calidad del modelo (CONFORME /
+        # OBSERVACION) dentro de observaciones.json, con el revisor tomado de
+        # la sesión -- solo escribe bajo BIGDATA_DIR, nunca BD_PRODUCTOS/XLSM/ZK.
+        "/api/fotos-fuentes/{modo}/{modelo}/veredicto",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (

@@ -19,7 +19,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CapturaPanel } from './FotosFuentesPage'
-import { CatalogoErrorBlock, TarjetaComparacion, useResumenCatalogo } from './CatalogoPackingGrid'
+import { CatalogoErrorBlock, useResumenCatalogo } from './CatalogoPackingGrid'
+import { HojaRevision } from './HojaRevision'
+import { useSubidaEvidencia } from './useSubidaEvidencia'
 import { indicesQueCoinciden } from './busquedaCatalogo'
 import {
   AtajosDialog, BuscadorVisor, Icono, MenuDescargar, MenuMas, PanelMiniaturas, PildoraVisor,
@@ -71,7 +73,8 @@ function elFocoEstaEnUnCampo(): boolean {
 // desmontando CapturaPanel y arriesgando tomas/subidas en curso. Cubre la
 // cámara, la vista previa, el diálogo de atajos y cualquier otro modal.
 function hayUnModalAbierto(): boolean {
-  return document.querySelector('[aria-modal="true"]') !== null
+  // `dialog[open]`: las confirmaciones (ConfirmDialog) son <dialog> nativos.
+  return document.querySelector('[aria-modal="true"], dialog[open]') !== null
 }
 
 /** La píldora aparece al mover el mouse/scroll/tocar y se oculta sola a los
@@ -103,12 +106,26 @@ export function FotosFuentesPlantillaPage() {
     modelo ? `Fotos de fuentes -- ${modelo}` : prefijo && numero ? `Fotos de fuentes -- ${prefijo}-${numero}` : 'Fotos de fuentes',
   )
 
+  // QC-A: filtro "Solo pendientes" (sin veredicto). Afecta a las HOJAS (lista,
+  // miniaturas, píldora, búsqueda); la navegación de un modelo abierto sigue
+  // recorriendo el packing completo.
+  const soloPendientes = searchParams.get('pendientes') === '1'
+
   const resumen = useResumenCatalogo(prefijo, numero, todos)
-  const { tarjetas, catalogo } = resumen
+  const { catalogo } = resumen
+  const todasLasTarjetas = resumen.tarjetas
+  const tarjetas = useMemo(
+    () => (soloPendientes ? todasLasTarjetas.filter((t) => !t.observaciones.veredicto) : todasLasTarjetas),
+    [soloPendientes, todasLasTarjetas],
+  )
   const total = tarjetas.length
+  const totalModelos = resumen.modelos.length
+  const revisados = todasLasTarjetas.filter((t) => t.observaciones.veredicto).length
   const indice = modelo ? resumen.modelos.indexOf(modelo) : -1
   const anterior = indice > 0 ? resumen.modelos[indice - 1] : null
-  const siguiente = indice >= 0 && indice < total - 1 ? resumen.modelos[indice + 1] : null
+  const siguiente = indice >= 0 && indice < totalModelos - 1 ? resumen.modelos[indice + 1] : null
+  const params: CapturaParams = { modo: 'packing', prefijo, numero: Number(numero) }
+  const subida = useSubidaEvidencia(params)
 
   const { zoom, zoomIn, zoomOut, zoomTo100, setZoomClamped, canZoomIn, canZoomOut } = useZoom(0)
   const { ref: areaRef, size: areaSize } = useElementSize<HTMLDivElement>()
@@ -130,6 +147,8 @@ export function FotosFuentesPlantillaPage() {
   const [termino, setTermino] = useState('')
   const [cursor, setCursor] = useState(0)
   const [errorDescarga, setErrorDescarga] = useState<string | null>(null)
+  const [errorRevision, setErrorRevision] = useState<string | null>(null)
+  const [avisoFin, setAvisoFin] = useState(false)
   const [pantallaCompleta, setPantallaCompleta] = useState(false)
   const [atajosAbiertos, setAtajosAbiertos] = useState(false)
   const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
@@ -163,6 +182,15 @@ export function FotosFuentesPlantillaPage() {
     setPaginaActual(0)
   }
 
+  const elegirSoloPendientes = (valor: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (valor) params.set('pendientes', '1'); else params.delete('pendientes')
+    setSearchParams(params, { replace: true })
+    scrollGuardado.current = 0
+    if (areaRef.current) areaRef.current.scrollTop = 0
+    setPaginaActual(0)
+  }
+
   const scrollAPagina = (n: number) => {
     const el = areaRef.current
     const hoja = el?.querySelector<HTMLElement>(`[data-pagina="${n}"]`)
@@ -179,7 +207,7 @@ export function FotosFuentesPlantillaPage() {
     if (modelo) {
       const m = destino === 'anterior' ? anterior
         : destino === 'siguiente' ? siguiente
-          : destino === 'inicio' ? resumen.modelos[0] : resumen.modelos[total - 1]
+          : destino === 'inicio' ? resumen.modelos[0] : resumen.modelos[totalModelos - 1]
       if (m && m !== modelo) abrirModelo(m)
       return
     }
@@ -187,7 +215,32 @@ export function FotosFuentesPlantillaPage() {
   }
   const elegirMiniatura = (i: number) => {
     if (compacto) setMiniaturasAbiertas(false)
-    if (modelo) { const m = resumen.modelos[i]; if (m) abrirModelo(m) } else irAPagina(i)
+    if (modelo) { const m = tarjetas[i]?.modelo; if (m) abrirModelo(m) } else irAPagina(i)
+  }
+
+  // Tras un veredicto: salta a la siguiente hoja PENDIENTE (después de esta en
+  // el orden de pantalla; si no hay, la primera pendiente de antes). Sin
+  // ninguna, avisa que terminó. Va en un frame aparte: primero React tiene que
+  // pintar el veredicto ya guardado en caché (y, con el filtro puesto, sacar la
+  // hoja revisada de la lista).
+  const irAModelo = (nombre: string) => {
+    const el = areaRef.current
+    const hoja = el?.querySelector<HTMLElement>(`[data-modelo="${nombre}"]`)
+    if (!el || !hoja) return
+    setPaginaActual(Number(hoja.dataset.pagina))
+    ignorarObservadorHasta.current = Date.now() + IGNORAR_OBSERVADOR_MS
+    el.scrollTop += hoja.getBoundingClientRect().top - el.getBoundingClientRect().top - 12
+  }
+  const avanzarTrasRevisar = (revisado: string) => {
+    const pos = tarjetas.findIndex((t) => t.modelo === revisado)
+    const pendiente = (t: (typeof tarjetas)[number]) => !t.observaciones.veredicto && t.modelo !== revisado
+    const destino = tarjetas.slice(pos + 1).find(pendiente) ?? tarjetas.slice(0, Math.max(pos, 0)).find(pendiente)
+    if (!destino) { setAvisoFin(true); return }
+    requestAnimationFrame(() => irAModelo(destino.modelo))
+  }
+  const fallaRevision = (nombre: string, error: unknown) => {
+    setAvisoFin(false)
+    setErrorRevision(`No se pudo guardar el veredicto de ${nombre}: ${error instanceof Error ? error.message : 'error desconocido'}`)
   }
 
   // Buscar (Ctrl+F propio): resalta las hojas que coinciden y salta entre ellas.
@@ -391,8 +444,6 @@ export function FotosFuentesPlantillaPage() {
     )
   }
 
-  const params: CapturaParams = { modo: 'packing', prefijo, numero: Number(numero) }
-
   return (
     <div ref={marcoRef} className="visor-marco fixed inset-0 flex flex-col">
       <header className="visor-oscuro visor-no-imprimir flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[var(--color-text)]">
@@ -411,16 +462,17 @@ export function FotosFuentesPlantillaPage() {
           <p className="truncate text-sm font-medium">{modelo ?? `Packing ${prefijo}-${numero}`}</p>
           {modelo
             ? <p className="truncate text-xs text-[var(--color-text-muted)]">Packing {prefijo}-{numero}</p>
-            : total > 0 && (
+            : totalModelos > 0 && (
               <p className="truncate text-xs text-[var(--color-text-muted)]">
-                {resumen.listos} listos · {resumen.parciales} parciales · {resumen.sinFuentes} sin fuentes
+                <span className="font-medium text-[var(--color-text)]">{revisados} de {totalModelos} revisados</span>
+                {' · '}{resumen.listos} listos · {resumen.parciales} parciales · {resumen.sinFuentes} sin fuentes
               </p>
             )}
         </div>
-        {modelo && total > 0 && (
+        {modelo && totalModelos > 0 && (
           <div className="flex items-center gap-2 text-sm">
             <span className="text-[var(--color-text-muted)] tabular-nums">
-              {indice >= 0 ? `${indice + 1} de ${total}` : `— de ${total}`}
+              {indice >= 0 ? `${indice + 1} de ${totalModelos}` : `— de ${totalModelos}`}
             </span>
             <button type="button" aria-label="Modelo anterior" disabled={!anterior} onClick={() => anterior && abrirModelo(anterior)} className="btn-secondary">
               ←
@@ -464,10 +516,23 @@ export function FotosFuentesPlantillaPage() {
         <MenuMas
           abierto={menu === 'mas'} onCambiar={(v) => setMenu(v ? 'mas' : null)}
           todos={todos} onTodos={elegirTodos} onAtajos={() => setAtajosAbiertos(true)}
+          soloPendientes={soloPendientes} onSoloPendientes={elegirSoloPendientes}
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
         />
       </header>
+      {errorRevision && (
+        <div role="alert" className="visor-oscuro visor-no-imprimir flex items-center justify-between gap-2 bg-[var(--color-danger-bg)] px-3 py-1 text-sm text-[var(--color-danger)]">
+          <span>{errorRevision}</span>
+          <button type="button" className="btn-secondary" aria-label="Cerrar aviso de revisión" onClick={() => setErrorRevision(null)}>✕</button>
+        </div>
+      )}
+      {avisoFin && (
+        <div role="status" className="visor-oscuro visor-no-imprimir flex items-center justify-between gap-2 bg-[var(--color-success-bg)] px-3 py-1 text-sm text-[var(--color-success)]">
+          <span>✓ No quedan hojas pendientes: todo el packing está revisado.</span>
+          <button type="button" className="btn-secondary" aria-label="Cerrar aviso de revisión terminada" onClick={() => setAvisoFin(false)}>✕</button>
+        </div>
+      )}
       {errorDescarga && (
         <div role="alert" className="visor-oscuro visor-no-imprimir flex items-center justify-between gap-2 bg-[var(--color-danger-bg)] px-3 py-1 text-sm text-[var(--color-danger)]">
           <span>{errorDescarga}</span>
@@ -486,7 +551,9 @@ export function FotosFuentesPlantillaPage() {
             )}
             <PanelMiniaturas
               tarjetas={tarjetas} prefijo={prefijo} numero={numero}
-              actual={modelo ? indice : paginaActual} superpuesto={compacto} onElegir={elegirMiniatura}
+              actual={modelo ? tarjetas.findIndex((t) => t.modelo === modelo) : paginaActual}
+              superpuesto={compacto} onElegir={elegirMiniatura}
+              veredictos={tarjetas.map((t) => t.observaciones.veredicto)}
               resaltadas={buscando ? resaltadas : undefined}
             />
           </>
@@ -519,7 +586,9 @@ export function FotosFuentesPlantillaPage() {
                 {catalogo.data && total === 0 && (
                   <Aviso>
                     <p className="text-sm text-[var(--color-text-muted)]">
-                      {todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
+                      {soloPendientes
+                        ? 'No quedan hojas pendientes: todas están revisadas.'
+                        : todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
                     </p>
                   </Aviso>
                 )}
@@ -530,7 +599,7 @@ export function FotosFuentesPlantillaPage() {
                       const coincide = resaltadas.has(i)
                       return (
                       <section
-                        key={t.modelo} data-pagina={i} aria-label={`Página ${i + 1} de ${total}`}
+                        key={t.modelo} data-pagina={i} data-modelo={t.modelo} aria-label={`Página ${i + 1} de ${total}`}
                         // Colores fijos: el marco es siempre oscuro, sea cual sea el tema.
                         data-coincidencia={esActual ? 'actual' : coincide ? 'si' : undefined}
                         className={`visor-hoja bg-[var(--color-surface)] text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)] ${compacto ? 'p-4' : 'p-6'} ${
@@ -538,10 +607,11 @@ export function FotosFuentesPlantillaPage() {
                         }`}
                         style={{ aspectRatio: `${hojaAncho} / ${hojaAlto}` }}
                       >
-                        <TarjetaComparacion
-                          t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
-                          altoImagen={compacto ? 'h-48' : 'h-72'} onAbrir={abrirModelo}
+                        <HojaRevision
+                          t={t} prefijo={prefijo} numero={numero} params={params} mostrarBadgeNew={todos}
+                          altoImagen={compacto ? 'h-48' : 'h-72'} subida={subida} onAbrir={abrirModelo}
                           onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
+                          onRevisado={avanzarTrasRevisar} onError={fallaRevision}
                         />
                       </section>
                       )

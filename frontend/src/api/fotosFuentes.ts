@@ -27,9 +27,18 @@ export const OBSERVACIONES_CHIPS: ChipObservacion[] = [
   'Accesorio faltante', 'Diferencia de diseño', 'Cambio de descripción', 'Especificaciones no coinciden', 'Otro',
 ]
 
+/** QC-A: veredicto de calidad del modelo. Conjunto cerrado; ausente =
+ * pendiente de revisar (los archivos anteriores a QC-A tampoco lo traen). */
+export type Veredicto = 'CONFORME' | 'OBSERVACION'
+
 export interface Observaciones {
   chips: ChipObservacion[]
   texto: string
+  veredicto?: Veredicto
+  /** Usuario de la SESIÓN que dio el veredicto (lo pone el servidor). */
+  revisado_por?: string
+  /** UTC, ISO 8601. */
+  revisado_at?: string
 }
 
 /** Fase 6: `versiones[i]` es la versión (`mtime_ns` como texto) de la foto
@@ -264,6 +273,16 @@ export const guardarNotaEspec = (p: CapturaParams, modelo: string, sinPlaca: boo
 export const guardarObservaciones = (p: CapturaParams, modelo: string, chips: ChipObservacion[], texto: string) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/observaciones`, {
     method: 'POST', query: query(p), body: { chips, texto },
+  })
+
+/** QC-A: veredicto de calidad de UN modelo. CONFORME = sin chips ni nota;
+ * OBSERVACION exige al menos un chip (el servidor lo valida). Quién revisó y
+ * cuándo lo decide el servidor, nunca se manda desde acá. */
+export const guardarVeredicto = (
+  p: CapturaParams, modelo: string, veredicto: Veredicto, chips: ChipObservacion[], texto: string,
+) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/veredicto`, {
+    method: 'POST', query: query(p), body: { veredicto, chips, texto },
   })
 
 /** Para un <img src> directo -- nunca pasa por `apiRequest` (el navegador ya

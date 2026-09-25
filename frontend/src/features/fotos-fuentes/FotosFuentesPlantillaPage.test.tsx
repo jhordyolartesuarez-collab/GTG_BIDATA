@@ -3,15 +3,21 @@
 // dos: la barra (packing/resumen/Cerrar) y que tocar una tarjeta abre la
 // captura DENTRO de la misma vista (URL propia, sin navegar afuera).
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { FotosFuentesPlantillaPage } from './FotosFuentesPlantillaPage'
+import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as api from '../../api/fotosFuentes'
 import type { EstadoCaptura } from '../../api/fotosFuentes'
 
-vi.mock('../../api/fotosFuentes')
+// Igual que un automock (las funciones pasan a vi.fn()), pero conserva las
+// constantes: OBSERVACIONES_CHIPS es un array y el automock lo vaciaría.
+vi.mock('../../api/fotosFuentes', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../api/fotosFuentes')>()
+  return Object.fromEntries(Object.entries(real).map(([k, v]) => [k, typeof v === 'function' ? vi.fn() : v]))
+})
 
 function estadoVacio(): EstadoCaptura {
   return {
@@ -31,7 +37,9 @@ function renderPlantilla(ruta: string) {
   return render(
     <MemoryRouter initialEntries={[ruta]}>
       <QueryClientProvider client={client}>
-        <FotosFuentesPlantillaPage />
+        <ConfirmProvider>
+          <FotosFuentesPlantillaPage />
+        </ConfirmProvider>
       </QueryClientProvider>
     </MemoryRouter>,
   )
@@ -62,7 +70,7 @@ describe('FotosFuentesPlantillaPage', () => {
 
     screen.getByText('Packing P2026-1')
     await screen.findByText('MOD-A')
-    screen.getByText('1 listos · 0 parciales · 0 sin fuentes')
+    screen.getByText(/1 listos · 0 parciales · 0 sin fuentes/)
 
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
 
@@ -413,6 +421,173 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
       expect(document.documentElement.getAttribute('data-theme')).toBe('luna')
     } finally {
       document.documentElement.removeAttribute('data-theme')
+    }
+  })
+})
+
+// QC-A (2026-09-25, plan de control de calidad sin WhatsApp/Word): el veredicto
+// de un toque vive en la propia hoja. Cuenta de toques que se prueba acá:
+// conforme = 1 (✓ Conforme); con observación = 4 (⚠ Observación, chip,
+// 📷 evidencia, Guardar observación).
+describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  type Obs = import('../../api/fotosFuentes').Observaciones
+  function tarjetas(observaciones: Record<string, Obs> = {}) {
+    return ['MOD-A', 'MOD-B', 'MOD-C'].map((modelo) => ({
+      modelo, sku: null, descripcion: null, excel_row: 1,
+      tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo' as const,
+      observaciones: observaciones[modelo] ?? { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
+    }))
+  }
+  async function abrir(observaciones: Record<string, Obs> = {}) {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tarjetas(observaciones) })
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    const user = userEvent.setup()
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+    await screen.findByLabelText('Página 1 de 3')
+    return user
+  }
+  const hoja = (n: number) => screen.getByLabelText(`Página ${n} de 3`)
+  const sello = (n: number) => within(hoja(n)).getByRole('status', { name: 'Veredicto de calidad' })
+  const paginaEscrita = () => (screen.getByLabelText('Ir a la página', { selector: 'input' }) as HTMLInputElement).value
+  function respuesta(obs: Obs): EstadoCaptura {
+    return { ...estadoVacio(), observaciones: obs }
+  }
+
+  it('las hojas arrancan pendientes y la barra cuenta "N de M revisados"', async () => {
+    await abrir({ 'MOD-B': { chips: [], texto: '', veredicto: 'CONFORME', revisado_por: 'MLUIS' } })
+    expect(sello(1)).toHaveAttribute('data-veredicto', 'PENDIENTE')
+    expect(sello(2)).toHaveAttribute('data-veredicto', 'CONFORME')
+    expect(sello(2)).toHaveTextContent('Revisó MLUIS')
+    screen.getByText('1 de 3 revisados')
+  })
+
+  it('✓ Conforme: UN toque guarda el veredicto (sin chips ni nota), pinta el sello y pasa a la siguiente pendiente', async () => {
+    const user = await abrir({ 'MOD-B': { chips: [], texto: '', veredicto: 'CONFORME' } }) // la 2 ya está revisada
+    vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME', revisado_por: 'MLUIS', revisado_at: '2026-09-25T18:00:00+00:00' }))
+
+    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' })) // el único toque
+
+    expect(api.guardarVeredicto).toHaveBeenCalledWith(
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'CONFORME', [], '',
+    )
+    expect(sello(1)).toHaveAttribute('data-veredicto', 'CONFORME')
+    screen.getByText('2 de 3 revisados')
+    // De la 1 salta a la 3: la 2 ya estaba revisada.
+    await waitFor(() => expect(paginaEscrita()).toBe('3'))
+    await waitFor(() => expect(sello(1)).toHaveTextContent('Revisó MLUIS')) // dato del servidor
+  })
+
+  it('⚠ Observación: chips + nota + Guardar (4 toques con la foto) -- Guardar exige al menos un motivo', async () => {
+    const user = await abrir()
+    vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: ['Accesorio faltante'], texto: 'Falta el cable', veredicto: 'OBSERVACION' }))
+
+    await user.click(within(hoja(1)).getByRole('button', { name: '⚠ Observación' })) // toque 1
+    const guardar = within(hoja(1)).getByRole('button', { name: 'Guardar observación' })
+    expect(guardar).toBeDisabled()
+    within(hoja(1)).getByText('Elegí al menos un motivo.')
+
+    await user.click(within(hoja(1)).getByRole('button', { name: 'Accesorio faltante' })) // toque 2
+    expect(guardar).toBeEnabled()
+    await user.type(within(hoja(1)).getByLabelText('Detalle de la observación'), 'Falta el cable')
+    await user.click(guardar) // toque 4 (el 3 es la foto de evidencia)
+
+    expect(api.guardarVeredicto).toHaveBeenCalledWith(
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBSERVACION', ['Accesorio faltante'], 'Falta el cable',
+    )
+    expect(sello(1)).toHaveAttribute('data-veredicto', 'OBSERVACION')
+    expect(sello(1)).toHaveTextContent('Falta el cable')
+    expect(within(hoja(1)).queryByRole('group', { name: 'Observación' })).not.toBeInTheDocument() // se plegó
+  })
+
+  it('pasar de OBSERVACIÓN a conforme pide confirmar (borra motivos y nota); cancelar no guarda nada', async () => {
+    const user = await abrir({ 'MOD-A': { chips: ['Otro'], texto: 'x', veredicto: 'OBSERVACION' } })
+    vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME' }))
+
+    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' }))
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
+    expect(api.guardarVeredicto).not.toHaveBeenCalled()
+    expect(sello(1)).toHaveAttribute('data-veredicto', 'OBSERVACION')
+
+    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' }))
+    await user.click(await screen.findByRole('button', { name: 'Marcar conforme' }))
+    expect(api.guardarVeredicto).toHaveBeenCalledWith(expect.anything(), 'MOD-A', 'CONFORME', [], '')
+  })
+
+  it('si el servidor rechaza el veredicto, se restaura la hoja y se avisa arriba con el nombre del modelo', async () => {
+    const user = await abrir()
+    vi.mocked(api.guardarVeredicto).mockRejectedValue(new Error('Una observación necesita al menos un motivo.'))
+
+    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar el veredicto de MOD-A: Una observación necesita al menos un motivo.')
+    await waitFor(() => expect(sello(1)).toHaveAttribute('data-veredicto', 'PENDIENTE'))
+    screen.getByText('0 de 3 revisados')
+  })
+
+  it('"Solo pendientes" oculta las hojas revisadas (y la píldora/miniaturas cuentan solo las visibles)', async () => {
+    const user = await abrir({ 'MOD-A': { chips: [], texto: '', veredicto: 'CONFORME' } })
+    await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+    await user.click(screen.getByRole('menuitemradio', { name: /Solo pendientes/ }))
+
+    expect(screen.queryByLabelText('Página 3 de 3')).not.toBeInTheDocument()
+    screen.getByLabelText('Página 2 de 2')
+    screen.getByText('/ 2')
+    expect(screen.getAllByRole('button', { name: /^Ir a la página \d+$/ })).toHaveLength(2)
+    screen.getByText('1 de 3 revisados') // el conteo sigue siendo del packing completo
+
+    await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+    await user.click(screen.getByRole('menuitemradio', { name: /Todas las hojas/ }))
+    screen.getByLabelText('Página 3 de 3')
+  })
+
+  it('las miniaturas se marcan ✓ (conforme) y ⚠ (observación); el estado rojo/ámbar/verde no cambia', async () => {
+    await abrir({
+      'MOD-A': { chips: [], texto: '', veredicto: 'CONFORME' },
+      'MOD-C': { chips: ['Otro'], texto: '', veredicto: 'OBSERVACION' },
+    })
+    const miniaturas = screen.getByRole('navigation', { name: 'Miniaturas de las páginas' })
+    expect(within(within(miniaturas).getByRole('button', { name: 'Ir a la página 1' })).getByLabelText('conforme')).toBeInTheDocument()
+    expect(within(within(miniaturas).getByRole('button', { name: 'Ir a la página 3' })).getByLabelText('con observación')).toBeInTheDocument()
+    expect(within(within(miniaturas).getByRole('button', { name: 'Ir a la página 2' })).queryByLabelText('conforme')).not.toBeInTheDocument()
+    // Sigue mostrando el estado de fotos ("SIN FUENTES") aparte del veredicto.
+    expect(within(hoja(1)).getByText('SIN FUENTES')).toBeInTheDocument()
+  })
+
+  it('📷 de la hoja sube al grupo de llegada (ALLI) del modelo, sin entrar a CapturaPanel, y refresca el catálogo al terminar', async () => {
+    const user = await abrir()
+    vi.mocked(api.agregarFoto).mockResolvedValue({ ...estadoVacio(), indice_agregado: 0 })
+    const llamadasCatalogo = vi.mocked(api.catalogoPacking).mock.calls.length
+
+    // jsdom no tiene getUserMedia: cae a la cámara del sistema (input de archivo), mismo camino que CapturaPanel.
+    await user.click(within(hoja(2)).getByRole('button', { name: 'Tomar foto del producto' }))
+    const foto = new File(['x'], 'foto.jpg', { type: 'image/jpeg' })
+    await user.upload(hoja(2).querySelector('input[type="file"]') as HTMLInputElement, foto)
+
+    await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'ALLI', foto,
+    ))
+    await waitFor(() => expect(vi.mocked(api.catalogoPacking).mock.calls.length).toBeGreaterThan(llamadasCatalogo))
+    expect(screen.queryByText(/Fotos de fuentes --/)).not.toBeInTheDocument() // nunca se abrió el modelo
+  })
+
+  it('la cámara de la hoja solo ofrece el grupo Producto (ALLI), que es el que alimenta "Llegó"', async () => {
+    const user = await abrir()
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) },
+    })
+    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined)
+    try {
+      await user.click(within(hoja(1)).getByRole('button', { name: 'Tomar foto del producto' }))
+      const camara = await screen.findByRole('dialog', { name: 'Cámara' })
+      within(camara).getByRole('button', { name: 'Producto' })
+      expect(within(camara).queryByRole('button', { name: 'Manual' })).not.toBeInTheDocument()
+      expect(within(camara).queryByRole('button', { name: /Escáner/ })).not.toBeInTheDocument()
+    } finally {
+      Reflect.deleteProperty(navigator, 'mediaDevices')
     }
   })
 })

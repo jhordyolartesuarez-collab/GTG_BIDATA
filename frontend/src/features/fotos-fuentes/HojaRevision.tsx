@@ -1,0 +1,236 @@
+// Contenido de cada hoja del visor (QC-A, plan de control de calidad sin
+// WhatsApp/Word): la MISMA tarjeta Referencia vs Llegó de siempre + el
+// veredicto de calidad en la propia hoja -- "✓ Conforme" en UN toque, o
+// "⚠ Observación" que despliega acá mismo los chips, la nota y la foto de
+// evidencia, sin abrir CapturaPanel. El estado de fotos (rojo/ámbar/verde) de
+// la tarjeta sigue igual y aparte: el veredicto NO lo cambia.
+//
+// El veredicto se pinta de inmediato en el catálogo en caché (así el sello y
+// "N de M revisados" cambian al tocar, sin esperar a Funnel) y, si el servidor
+// lo rechaza, se restaura lo anterior y se avisa arriba (`onError`).
+import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import * as api from '../../api/fotosFuentes'
+import type {
+  CapturaParams, ChipObservacion, EstadoCaptura, Observaciones, TarjetaCatalogo, TipoFuente, Veredicto,
+} from '../../api/fotosFuentes'
+import { CameraCapture } from '../../components/camera/CameraCapture'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
+import { TarjetaComparacion } from './CatalogoPackingGrid'
+import { ObservacionChips } from './ObservacionChips'
+import type { SubidaEvidencia } from './useSubidaEvidencia'
+
+// Misma clave (por prefijo) que usan `useResumenCatalogo`/`CatalogoPackingGrid`.
+const CLAVE_CATALOGO = ['fotos-fuentes-catalogo-packing']
+type CatalogoCache = { tarjetas: TarjetaCatalogo[] } | undefined
+
+function conObservaciones(cache: CatalogoCache, modelo: string, obs: Observaciones): CatalogoCache {
+  return cache && { ...cache, tarjetas: cache.tarjetas.map((t) => (t.modelo === modelo ? { ...t, observaciones: obs } : t)) }
+}
+
+// Solo ALLI (Producto): ahí vive la foto "Llegó" (ver useSubidaEvidencia.ts).
+const GRUPO_LLEGADA: { valor: TipoFuente; etiqueta: string }[] = [{ valor: 'ALLI', etiqueta: 'Producto' }]
+
+interface Envio { veredicto: Veredicto; chips: ChipObservacion[]; texto: string; previas: Observaciones }
+
+const ESTILO_SELLO: Record<Veredicto | 'PENDIENTE', { texto: string; clase: string }> = {
+  CONFORME: { texto: '✓ CONFORME', clase: 'border-[var(--color-success)] bg-[var(--color-success-bg)] text-[var(--color-success)]' },
+  OBSERVACION: { texto: '⚠ OBSERVACIÓN', clase: 'border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]' },
+  PENDIENTE: { texto: 'PENDIENTE DE REVISIÓN', clase: 'border-dashed border-[var(--color-border)] text-[var(--color-text-muted)]' },
+}
+
+function fechaCorta(iso: string | undefined): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime())
+    ? ''
+    : d.toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+export function HojaRevision({
+  t, prefijo, numero, params, altoImagen, mostrarBadgeNew, subida, onAbrir, onVerGrande, onRevisado, onError,
+}: {
+  t: TarjetaCatalogo; prefijo: string; numero: string; params: CapturaParams
+  altoImagen: string; mostrarBadgeNew: boolean; subida: SubidaEvidencia
+  onAbrir: (modelo: string) => void
+  onVerGrande: (srcGrande: string, srcChica: string) => void
+  /** Ya se guardó (o se está guardando) un veredicto de ESTE modelo: la página avanza a la siguiente pendiente. */
+  onRevisado: (modelo: string) => void
+  onError: (modelo: string, error: unknown) => void
+}) {
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+  const obs = t.observaciones
+  const veredicto = obs.veredicto
+  const [abierta, setAbierta] = useState(false)
+  const [chips, setChips] = useState<ChipObservacion[]>(obs.chips)
+  const [texto, setTexto] = useState(obs.texto)
+  const [camara, setCamara] = useState(false)
+  const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
+  const archivoRef = useRef<HTMLInputElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  const guardar = useMutation({
+    mutationFn: (v: Envio) => api.guardarVeredicto(params, t.modelo, v.veredicto, v.chips, v.texto),
+    onSuccess: (estado: EstadoCaptura) => {
+      // Lo que devuelve el servidor manda: trae el revisor de la SESIÓN y la hora UTC.
+      qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => conObservaciones(c, t.modelo, estado.observaciones))
+      qc.setQueryData(['fotos-fuentes-estado', params.modo, t.modelo, params.prefijo, params.numero], estado)
+    },
+    onError: (error, v) => {
+      qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => conObservaciones(c, t.modelo, v.previas))
+      onError(t.modelo, error)
+    },
+  })
+
+  const revisar = (nuevo: Veredicto, chipsNuevos: ChipObservacion[], textoNuevo: string) => {
+    qc.setQueriesData<CatalogoCache>(
+      { queryKey: CLAVE_CATALOGO },
+      (c) => conObservaciones(c, t.modelo, { chips: chipsNuevos, texto: textoNuevo, veredicto: nuevo }),
+    )
+    setAbierta(false)
+    guardar.mutate({ veredicto: nuevo, chips: chipsNuevos, texto: textoNuevo, previas: obs })
+    onRevisado(t.modelo)
+  }
+
+  const conforme = async () => {
+    // Único caso con confirmación: pasar de OBSERVACIÓN a conforme borra motivos y nota.
+    if (veredicto === 'OBSERVACION') {
+      const ok = await confirm('Esta hoja tiene una observación. Marcarla como conforme borra los motivos y la nota.', {
+        textoConfirmar: 'Marcar conforme',
+      })
+      if (!ok) return
+    }
+    revisar('CONFORME', [], '')
+  }
+
+  const abrirObservacion = () => {
+    if (abierta) { setAbierta(false); return }
+    setChips(obs.chips)
+    setTexto(obs.texto)
+    setAbierta(true)
+    // El panel queda debajo de los botones, a veces fuera de pantalla: se trae a la vista.
+    requestAnimationFrame(() => panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
+  }
+
+  const abrirCamara = () => {
+    // Chequeo SÍNCRONO dentro del gesto del click (mismo motivo que en CapturaPanel).
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCamaraNoSoportada(true)
+      archivoRef.current?.click()
+      return
+    }
+    setCamara(true)
+  }
+
+  const alternar = (chip: ChipObservacion) =>
+    setChips((prev) => (prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip]))
+
+  const sello = ESTILO_SELLO[veredicto ?? 'PENDIENTE']
+  const enCola = subida.cola.filter((f) => f.modelo === t.modelo)
+  const conError = enCola.find((f) => f.estado === 'error')
+  const cuando = fechaCorta(obs.revisado_at)
+
+  return (
+    <div className="flex flex-col gap-3">
+      <TarjetaComparacion
+        t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={mostrarBadgeNew}
+        altoImagen={altoImagen} onAbrir={onAbrir} onVerGrande={onVerGrande}
+      />
+
+      <div role="status" aria-label="Veredicto de calidad" data-veredicto={veredicto ?? 'PENDIENTE'} className={`rounded-md border-2 px-3 py-2 ${sello.clase}`}>
+        <p className="text-base font-bold tracking-wide">{sello.texto}</p>
+        {veredicto && (obs.revisado_por || cuando) && (
+          <p className="text-xs">Revisó {obs.revisado_por ?? '…'}{cuando ? ` · ${cuando}` : ''}</p>
+        )}
+        {veredicto === 'OBSERVACION' && obs.texto && <p className="mt-1 text-sm text-[var(--color-text)]">{obs.texto}</p>}
+      </div>
+
+      {/* Alto mínimo en línea: `.btn-*` fija `min-h-11` sin @layer y una utilidad no lo pisa; con el zoom de la hoja hace falta más para que el dedo acierte. */}
+      <div className="visor-no-imprimir flex gap-2">
+        <button
+          type="button" className="btn-primary flex-1" style={{ minHeight: '3.5rem' }}
+          aria-pressed={veredicto === 'CONFORME'} onClick={() => void conforme()}
+        >
+          ✓ Conforme
+        </button>
+        <button
+          type="button" className={`btn-secondary flex-1 ${abierta || veredicto === 'OBSERVACION' ? 'bg-[var(--color-warning-bg)]' : ''}`}
+          style={{ minHeight: '3.5rem' }} aria-expanded={abierta} onClick={abrirObservacion}
+        >
+          ⚠ Observación
+        </button>
+        <button
+          type="button" className="btn-secondary" style={{ minHeight: '3.5rem', minWidth: '3.5rem', fontSize: '1.5rem' }}
+          aria-label="Tomar foto del producto" onClick={abrirCamara}
+        >
+          📷
+        </button>
+      </div>
+
+      {abierta && (
+        <div ref={panelRef} role="group" aria-label="Observación" className="visor-no-imprimir flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-3">
+          <ObservacionChips chips={chips} onAlternar={alternar} />
+          {/* Textarea normal: el micrófono del teclado del celular ya dicta. */}
+          <textarea
+            aria-label="Detalle de la observación" value={texto} onChange={(e) => setTexto(e.target.value)}
+            maxLength={500} rows={3} placeholder="Detalle (opcional)"
+            className="input-field w-full text-base"
+          />
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={abrirCamara}>📷 Foto de evidencia</button>
+            <button
+              type="button" className="btn-primary" disabled={chips.length === 0}
+              onClick={() => revisar('OBSERVACION', chips, texto)}
+            >
+              Guardar observación
+            </button>
+          </div>
+          {chips.length === 0 && <p className="text-xs text-[var(--color-text-muted)]">Elegí al menos un motivo.</p>}
+        </div>
+      )}
+
+      {enCola.length > 0 && (
+        <div className="visor-no-imprimir flex flex-wrap items-center gap-2 text-sm" role="status" aria-label="Fotos en camino">
+          {conError ? (
+            <>
+              <span className="text-[var(--color-danger)]">
+                No se pudo subir una foto{conError.error instanceof Error ? `: ${conError.error.message}` : '.'}
+              </span>
+              <button type="button" className="btn-secondary" onClick={() => subida.reintentar(conError.id)}>Reintentar</button>
+              <button type="button" className="btn-secondary" onClick={() => subida.descartar(conError.id)}>Descartar</button>
+            </>
+          ) : (
+            <span className="text-[var(--color-text-muted)]">Subiendo {enCola.length} foto{enCola.length === 1 ? '' : 's'}…</span>
+          )}
+        </div>
+      )}
+      {camaraNoSoportada && (
+        <p className="visor-no-imprimir text-sm text-[var(--color-text-muted)]">
+          No se pudo abrir la cámara integrada -- se usa la cámara del sistema.
+        </p>
+      )}
+
+      <input
+        ref={archivoRef} type="file" accept="image/*" capture="environment" multiple hidden
+        onChange={(e) => {
+          Array.from(e.target.files ?? []).forEach((file) => subida.encolar(t.modelo, Math.random().toString(36).slice(2), file))
+          e.target.value = ''
+        }}
+      />
+      {camara && createPortal(
+        // Fuera de la columna con `zoom`: si no, la cámara saldría escalada con la hoja.
+        <CameraCapture<TipoFuente>
+          grupos={GRUPO_LLEGADA} grupoInicial="ALLI" escaneable={[]}
+          onCerrar={() => setCamara(false)}
+          onNoSoportado={() => { setCamara(false); setCamaraNoSoportada(true); archivoRef.current?.click() }}
+          onCaptura={({ id, file }) => subida.encolar(t.modelo, id, file)}
+          onCorregida={() => {}}
+          estadoPorId={subida.estadoPorId(t.modelo)}
+        />,
+        document.querySelector('.visor-marco') ?? document.body,
+      )}
+    </div>
+  )
+}

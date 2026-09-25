@@ -6,7 +6,7 @@
 // Luna, ver index.css) para reusar `.btn-secondary`/`.input-field` tal cual.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import * as api from '../../api/fotosFuentes'
-import type { TarjetaCatalogo, TipoFuente } from '../../api/fotosFuentes'
+import type { TarjetaCatalogo, TipoFuente, Veredicto } from '../../api/fotosFuentes'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 const ICONOS = {
@@ -43,11 +43,13 @@ const BORDE_ESTADO: Record<TarjetaCatalogo['estado'], string> = {
  * página abajo (como Drive). Solo el número es texto visible: el nombre del
  * modelo va en `title`, así no compite con la tarjeta de la hoja. `superpuesto`
  * (celular/apaisado bajo): flota sobre el contenido en vez de quitarle ancho. */
-export function PanelMiniaturas({ tarjetas, prefijo, numero, actual, superpuesto, resaltadas, onElegir }: {
+export function PanelMiniaturas({ tarjetas, prefijo, numero, actual, superpuesto, resaltadas, veredictos, onElegir }: {
   tarjetas: TarjetaCatalogo[]; prefijo: string; numero: string; actual: number
   superpuesto: boolean; onElegir: (indice: number) => void
   /** Páginas que coinciden con la búsqueda abierta (se marcan en amarillo). */
   resaltadas?: ReadonlySet<number>
+  /** QC-A: veredicto de cada página (alineado con `tarjetas`) -- se marca ✓ / ⚠. */
+  veredictos?: (Veredicto | undefined)[]
 }) {
   const navRef = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -79,6 +81,8 @@ export function PanelMiniaturas({ tarjetas, prefijo, numero, actual, superpuesto
             </span>
             <span className={`text-xs tabular-nums ${resaltadas?.has(i) ? 'font-bold text-[var(--color-warning)]' : ''}`}>
               {i + 1}{resaltadas?.has(i) ? ' •' : ''}
+              {veredictos?.[i] === 'CONFORME' && <span className="ml-1 text-[var(--color-success)]" aria-label="conforme">✓</span>}
+              {veredictos?.[i] === 'OBSERVACION' && <span className="ml-1 text-[var(--color-warning)]" aria-label="con observación">⚠</span>}
             </span>
           </button>
         )
@@ -184,9 +188,14 @@ const MARCA = <span className="w-4" aria-hidden="true" />
 /** Menú ⋮: filtro Solo nuevos/Todos, pantalla completa (solo si el navegador
  * la soporta), imprimir (solo en celular: en pantallas anchas el botón vive
  * en la barra) y atajos. */
-export function MenuMas({ abierto, onCambiar, todos, onTodos, onAtajos, pantallaCompleta, onImprimir }: {
+export function MenuMas({
+  abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir,
+}: {
   abierto: boolean; onCambiar: (abierto: boolean) => void
-  todos: boolean; onTodos: (todos: boolean) => void; onAtajos: () => void
+  todos: boolean; onTodos: (todos: boolean) => void
+  /** QC-A: mostrar solo las hojas sin veredicto. */
+  soloPendientes: boolean; onSoloPendientes: (soloPendientes: boolean) => void
+  onAtajos: () => void
   pantallaCompleta?: { activa: boolean; onAlternar: () => void }
   onImprimir?: () => void
 }) {
@@ -198,6 +207,13 @@ export function MenuMas({ abierto, onCambiar, todos, onTodos, onAtajos, pantalla
       </button>
       <button type="button" role="menuitemradio" aria-checked={todos} className={CLASE_ITEM_MENU} onClick={elegir(() => onTodos(true))}>
         <span className="w-4" aria-hidden="true">{todos ? '✓' : ''}</span>Todos
+      </button>
+      <div className="my-1 border-t border-[var(--color-border)]" role="separator" />
+      <button type="button" role="menuitemradio" aria-checked={!soloPendientes} className={CLASE_ITEM_MENU} onClick={elegir(() => onSoloPendientes(false))}>
+        <span className="w-4" aria-hidden="true">{!soloPendientes ? '✓' : ''}</span>Todas las hojas
+      </button>
+      <button type="button" role="menuitemradio" aria-checked={soloPendientes} className={CLASE_ITEM_MENU} onClick={elegir(() => onSoloPendientes(true))}>
+        <span className="w-4" aria-hidden="true">{soloPendientes ? '✓' : ''}</span>Solo pendientes
       </button>
       <div className="my-1 border-t border-[var(--color-border)]" role="separator" />
       {pantallaCompleta && (

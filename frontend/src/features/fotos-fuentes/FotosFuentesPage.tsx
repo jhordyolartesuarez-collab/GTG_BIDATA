@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
-import { CATEGORIAS_ESPEC, OBSERVACIONES_CHIPS } from '../../api/fotosFuentes'
+import { CATEGORIAS_ESPEC } from '../../api/fotosFuentes'
 import type {
   CapturaParams, CategoriaEspec, ChipObservacion, ClasificacionEspec, EstadoCaptura, Modo, Observaciones, TipoFuente,
 } from '../../api/fotosFuentes'
@@ -27,6 +27,7 @@ import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
 import { useVolver } from '../../utils/useVolver'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { ObservacionChips } from './ObservacionChips'
 
 const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
   { tipo: 'MAN', titulo: 'Manual', ayuda: 'Una foto por página, en orden. También se puede importar un PDF ya armado.' },
@@ -358,23 +359,7 @@ function ObservacionesForm({ params, modelo, observaciones, onGuardado }: {
   }
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Observaciones de calidad">
-        {OBSERVACIONES_CHIPS.map((chip) => {
-          const activo = chips.includes(chip)
-          return (
-            <button
-              key={chip} type="button" aria-pressed={activo} onClick={() => alternar(chip)}
-              className={`rounded-full border px-3 py-1 text-sm ${
-                activo
-                  ? 'border-[var(--color-warning)] bg-[var(--color-warning-bg)] font-medium text-[var(--color-warning)]'
-                  : 'border-[var(--color-border)] hover:bg-[var(--color-neutral-bg)]'
-              }`}
-            >
-              {chip}
-            </button>
-          )
-        })}
-      </div>
+      <ObservacionChips chips={chips} onAlternar={alternar} />
       <textarea
         ref={textoRef} defaultValue={observaciones.texto} maxLength={500}
         placeholder="Detalle corto de lo observado al comparar con la referencia (opcional)"
