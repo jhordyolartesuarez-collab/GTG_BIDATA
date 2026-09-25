@@ -368,7 +368,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
               Producto {posActual + 1} de {productosEncontrados.length}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={!anterior}

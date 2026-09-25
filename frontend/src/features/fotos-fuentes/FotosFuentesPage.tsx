@@ -118,7 +118,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
       <div className="card-surface flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             {/* Fase 7: la plantilla es la MISMA grilla, en su propia ventana
              * (más espacio) -- se abre con el packing y el filtro actual. */}
             <button

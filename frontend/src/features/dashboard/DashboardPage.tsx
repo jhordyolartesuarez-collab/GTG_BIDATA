@@ -255,8 +255,8 @@ function GroupTable({ title, data }: { title: string; data: GroupBreakdown[] | u
       <p className="mt-1 text-xs text-[var(--color-text-muted)]">
         Completo = sin ningún Error Campo/Valor. Pendiente = con al menos uno.
       </p>
-      <div className="mt-3 max-h-72 overflow-y-auto">
-        <table className="w-full text-sm">
+      <div className="mt-3 max-h-72 overflow-auto">
+        <table className="w-full min-w-[420px] text-sm">
           <thead>
             <tr className="text-left text-[var(--color-text-muted)]">
               <th scope="col" className="pb-2">
@@ -354,8 +354,8 @@ function CampoValorDetallePanel({ onClose }: { onClose: () => void }) {
             </select>
           </div>
 
-          <div className="mt-3 max-h-96 overflow-y-auto">
-            <table className="w-full text-sm">
+          <div className="mt-3 max-h-96 overflow-auto">
+            <table className="w-full min-w-[420px] text-sm">
               <thead>
                 <tr className="text-left text-[var(--color-text-muted)]">
                   <th scope="col" className="pb-2">Modelo</th>

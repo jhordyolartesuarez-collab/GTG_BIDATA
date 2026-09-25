@@ -446,7 +446,7 @@ export function ProductsListPage() {
             ))}
           </ul>
 
-          <div className="flex items-center justify-between text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-[var(--color-text-muted)]">
               Página {listQuery.data.page} de {listQuery.data.total_pages} ·{' '}
               {listQuery.data.total_items.toLocaleString('es')} productos
