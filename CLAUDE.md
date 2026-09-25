@@ -105,19 +105,21 @@ Detalle completo de cada pieza en docs/*.md referenciados en la seccion 5.
 
 ## 3. Estado productivo actual
 
-Verificado por hash real de archivo (no solo por documento) el 2026-09-19:
+Verificado por hash real de archivo (no solo por documento) el 2026-09-25:
 
-- XLSM productivo: `5DFCAD7F7F3BF181689B6CC465B492A1358A4F488799F3976B2BD98D6DDAA5AC`.
+- XLSM productivo: `D887BF1FE1EE018720997E0D5045A4CAC2EDF33DB0628D73A32B2F8471D4A7F1`.
   Coincide con `operations.source_hash_after` de la ultima operacion con
-  `replacement_performed=1` (`4b0ca5cb`, JOLARTE, ADD, 2026-09-19T10:00:29,
-  estado COMPLETED). Ultimos eslabones sin huecos: `B9316001...E1941` ->
-  (`e22c25c5`, EDIT, 2026-09-18) `2C47D0F5...A8A34` -> (`ee8af66c`, ADD,
-  2026-09-18) `8AF6B5A0...7884D` -> (`4b0ca5cb`, ADD) `5DFCAD7F...AA5AC`.
-  El tramo desde `FB1BF48F...79571` (`8bdb4096`, 2026-09-05) hasta
-  `B9316001...` no se reconstruyo en esta verificacion.
-- ZK productivo: `3EF47CC39BD5EC5CBE0F8DF989C1155FDA62E644D721E832447B59C36B056E00`
-  (igual a `operations.zk_hash` de las ultimas tres operaciones). El valor
-  documentado antes (`7AA957BE...3B98`, 2026-09-01) ya no es el vigente.
+  `replacement_performed=1` (`dc759d41`, EDIT, 2026-09-24T08:39:41 UTC).
+  Cadena sin huecos desde el `5DFCAD7F...AA5AC` documentado el 2026-09-19
+  (`4b0ca5cb`): `5DFCAD7F...AA5AC` -> (`d85d3f52`, ADD, 2026-09-22)
+  `5AD7E657D620...` -> (`4ac8707b`, EDIT, 2026-09-23T08:20) `3C4B798D360...`
+  -> (`f6515a83`, EDIT, 2026-09-23T10:16) `FB61D2A522FE...` ->
+  (`cf1efcc2`, EDIT, 2026-09-23T14:27) `BCE65A06658...` ->
+  (`dc759d41`, EDIT, 2026-09-24T08:39) `D887BF1F...4A7F1`.
+- ZK productivo: `824F2B458034FD407A442666403177046E0DB6ECCD6001F244F9D6F582D64B04`
+  (igual a `operations.zk_hash` de las ultimas tres operaciones con
+  `replacement_performed=1`: `f6515a83`, `cf1efcc2`, `dc759d41`). El valor
+  documentado antes (`3EF47CC3...6E00`, 2026-09-19) ya no es el vigente.
 - Libro: una sola hoja (BD_PRODUCTOS), tabla A1:CL7623, 90 columnas, sin
   calcChain, sin externalLinks, 0 formulas en la hoja, VBA presente.
 - Verificar siempre contra `operations.source_hash_after`
@@ -153,6 +155,26 @@ de servidor al usuario (regla de la seccion 1); esta lista es solo para
 quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
+
+**Plan mega UX/UI (2026-09-24/25): COMMITEADO.** Diseno de interfaz +
+facilidad de uso, planificado en la sesion orquestadora bd-mejorada-f4,
+ejecutado tanda por tanda con aprobacion explicita de cada una antes de
+commitear (detalle completo en `PLAN_MEGA_UX_20260924.md`, raiz del repo).
+Commits sobre `master`: `b08add6` (Tanda 0, linea base verde), `872a8ae`
+(Tanda 1, bug productivo real: CONTROL_CALIDAD no podia buscar por un
+`require_admin` redundante en `products.py:listar`, mas el banner de
+escritura/drafts/notificaciones/reconciliacion en bucle de 403 para ese
+rol), `fe6eb88` (Tanda 2, `.btn-primary`/`.btn-danger`/`.input-field`
+compartidos), `bbb9295` (Tanda 3, `.page-shell`/`.page-title`/
+`useDocumentTitle`), `2fb3dd8` (Tanda 4, `ConfirmDialog`/`useConfirm` sobre
+`<dialog>` nativo, reemplaza 8 `window.confirm`), `ae1efd7` (Tanda 5,
+autofoco + Enter/flechas en busqueda, mas boton "Liberar como
+administrador" que fallaba en silencio para cualquier rol), `1e1a865`
+(Tanda 6, barrida de movil/apaisado por codigo -- sin navegador, el
+`dist/` en vivo durante la sesion seguia siendo el build de la Tanda 1).
+Tanda 7 (verificacion final: suite completa, `revisor` sin hallazgos
+contra la seccion 1, `auditor-hash` confirma el estado productivo de la
+seccion 3) cierra con el build y despliegue de todo lo anterior.
 
 **Auditoria visual (2026-09-16): RESUELTA Y DESPLEGADA.** 8 hallazgos
 raiz encontrados comparando todas las pantallas entre si (ninguno
@@ -276,8 +298,6 @@ expirar.
   Historial -> detalle de plan ya se resolvieron en `9e9169f`.)
 - Alta desde ZK: exportar filas "Solo en ZK" con el exportador existente
   (la alta multiple en un solo lote ya se resolvio, ver T1-T8 mas arriba).
-- Motion system: `button-loading` solo conectado a los botones de mayor
-  riesgo (login, CommitPanel), no a todos los botones de envio.
 - Bridge de Copilot: recuperacion manual de items varados -- RESUELTA en dos
   tandas (la primera no habia quedado documentada acá). `84defc8`
   (2026-09-16): `reintentar_manualmente_tras_revision`/boton "Reintentar
@@ -298,6 +318,19 @@ expirar.
   barra de acciones) ya usa el ancho completo desde `84defc8`
   (2026-09-16) -- el `max-w-6xl` de `TogroupPipelinePage.tsx` sigue aplicado
   solo al header/formulario/configuracion, a proposito.
+- `AppShell.test.tsx::"muestra el aviso de modo de prueba..."`: flake
+  intermitente ya presente en `master` sin ningun cambio de este plan
+  (confirmado con `git stash` contra el commit limpio antes de la Tanda 2:
+  2-4 fallos de 11 en corridas aisladas repetidas). No es una regresion;
+  arreglo pendiente de investigar la causa real de fondo.
+- `test_dashboard_service.py::test_la_cache_no_lleva_la_ruta_del_excel_en_el_nombre`:
+  falso positivo aleatorio (~5,7% de las corridas) porque el fixture
+  `swr_settings` (linea 457) nombra el Excel de prueba `bd.xlsm` -- su stem
+  ("bd") son dos digitos hexadecimales validos, asi que a veces coincide
+  por azar con una subcadena del hash de 16 caracteres que nombra el
+  archivo de cache (`dashboard_cache_<hash>.json`). Preexistente desde
+  `d34ca88`, no lo toco este plan. Arreglo de una linea: renombrar el
+  fixture a un stem no-hexadecimal.
 
 ## 5. Referencias
 
