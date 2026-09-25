@@ -35,7 +35,12 @@ _CSP = (
     # WebAssembly, nunca `eval()`/`new Function()` de JS arbitrario.
     "script-src 'self' 'wasm-unsafe-eval'; "
     "style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; "
+    # blob: -- la tira de tomas de la cámara (CameraCapture) y la cola de
+    # subida de CapturaPanel muestran las fotos recién tomadas con
+    # `URL.createObjectURL(file)`. Sin esto el navegador bloqueaba TODA
+    # <img src="blob:..."> (incidente real, 2026-09-25: íconos de imagen rota
+    # en el celular). Solo `img-src`: script-src/default-src siguen sin blob:.
+    "img-src 'self' data: blob:; "
     "font-src 'self'; "
     "connect-src 'self'; "
     "frame-ancestors 'none'; "

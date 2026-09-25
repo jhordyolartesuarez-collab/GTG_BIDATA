@@ -446,7 +446,7 @@ export function CameraCapture<T extends string>({
   return (
     <div
       ref={containerRef} role="dialog" aria-modal="true" aria-label="Cámara"
-      className={`fixed inset-0 z-50 flex bg-black ${apaisadaBaja ? 'flex-row' : 'flex-col'}`}
+      className={`visor-oscuro fixed inset-0 z-50 flex bg-black text-[var(--color-text)] ${apaisadaBaja ? 'flex-row' : 'flex-col'}`}
     >
       {apaisadaBaja ? (
         <>

@@ -690,7 +690,11 @@ h1 {
    elegido. `.visor-oscuro` (arriba, comparte los tokens de Luna) va en la
    barra, la píldora y las miniaturas para que .btn-secondary/.input-field se
    vean bien ahí sin clases nuevas; las hojas del centro NO la llevan y
-   respetan el tema activo. */
+   respetan el tema activo. También va en la cámara (CameraCapture, fondo
+   negro): un `.visor-oscuro` solo cambia los TOKENS -- el `color` de texto se
+   hereda ya resuelto del ancestro, así que quien la use debe fijar
+   `text-[var(--color-text)]` (sin eso, dentro de `.visor-marco` el texto claro
+   heredado se veía blanco sobre el fondo claro del chip activo). */
 .visor-marco {
   background-color: #2b2d30;
   color: #e9e5da;

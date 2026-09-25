@@ -30,6 +30,21 @@ def test_csp_presente_en_endpoint_de_api(real_client):
     assert "frame-ancestors 'none'" in csp
 
 
+def _directiva(csp: str, nombre: str) -> str:
+    return next(d.strip() for d in csp.split(";") if d.strip().startswith(nombre + " "))
+
+
+def test_csp_permite_imagenes_blob_solo_en_img_src(real_client):
+    """Incidente 2026-09-25: la cámara de fotos-fuentes y la cola de subida
+    muestran las tomas con `URL.createObjectURL` (<img src="blob:...">), y con
+    `img-src 'self' data:` el navegador las bloqueaba (ícono de imagen rota).
+    `blob:` va SOLO en img-src -- ni scripts ni el resto de fuentes."""
+    csp = real_client.get("/api/auth/status").headers["content-security-policy"]
+    assert "blob:" in _directiva(csp, "img-src").split()
+    for otra in ("default-src", "script-src", "style-src", "connect-src", "font-src"):
+        assert "blob:" not in _directiva(csp, otra), otra
+
+
 def test_csp_ausente_en_docs_por_excepcion_documentada(real_client):
     r = real_client.get("/docs")
     assert "content-security-policy" not in r.headers

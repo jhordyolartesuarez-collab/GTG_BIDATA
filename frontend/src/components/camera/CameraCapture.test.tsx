@@ -69,4 +69,15 @@ describe('CameraCapture -- orientación', () => {
     expect(screen.queryByText('Gira el celular a modo horizontal')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeEnabled()
   })
+
+  it('la cámara es SIEMPRE oscura (tokens de Luna + texto propio): sin esto el chip de grupo activo salía claro sobre claro', async () => {
+    // Incidente 2026-09-25: dentro del visor (`.visor-marco`, texto claro heredado) o con
+    // un tema claro, el chip "Producto" activo quedaba con contraste ~1:1 (medido en
+    // Chromium: 1.03 en Sol, 11.6 con este arreglo). El color real no se puede medir en jsdom.
+    render(<CameraCapture {...props} />)
+
+    const camara = await screen.findByRole('dialog', { name: 'Cámara' })
+    expect(camara).toHaveClass('visor-oscuro')
+    expect(camara.className).toContain('text-[var(--color-text)]')
+  })
 })
