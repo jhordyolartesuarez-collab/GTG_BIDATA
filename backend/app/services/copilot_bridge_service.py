@@ -66,6 +66,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -130,6 +131,7 @@ class CopilotDriverPort(Protocol):
     def adjuntar_archivo(self, ruta: Any) -> None: ...
     def esperar_adjuntos_listos(self, nombres_esperados: list[str]) -> None: ...
     def hay_error_carga(self) -> bool: ...
+    def nombres_adjuntos_presentes(self) -> list[str]: ...
     def textos_error_carga(self) -> list[str]: ...
     # --- fase 2026-09-15 (borrado de chats terminados) ---
     def eliminar_chat(self, chat_url: str) -> None: ...
@@ -190,7 +192,20 @@ class _WorkerState:
     #: retomarla cuando el usuario responda -- mejor eso que un item varado
     #: para siempre esperando un worker que ya no existe.
     reservado_para: Optional[tuple[str, str]] = None
+    #: Pedido 2026-09-26: fallos seguidos al abrir el navegador ANTES de tomar
+    #: un modelo, y desde cuándo se puede volver a intentar (monotonic) --
+    #: ver `_navegador_listo_para_tomar_item`.
+    fallos_apertura: int = 0
+    no_abrir_antes_de: float = 0.0
 
+
+#: Pedido 2026-09-26: los N workers abrían Chrome todos a la vez. Un worker
+#: abre su navegador y espera a que Copilot cargue ANTES de que el siguiente
+#: empiece a abrir el suyo -- nunca protege el envío en sí, solo la apertura.
+_apertura_lock = threading.Lock()
+#: Tras un navegador que no abrió bien, el worker no reintenta abrirlo hasta
+#: pasado este tiempo -- nunca en bucle cada tick (misma regla que TG10911576).
+ESPERA_TRAS_FALLO_APERTURA_S = 300.0
 
 _workers: dict[int, _WorkerState] = {}
 _workers_lock = threading.Lock()
@@ -328,6 +343,46 @@ def _asegurar_driver_listo(settings: Settings, worker_id: int = 0) -> None:
             "No hay una sesión de Copilot iniciada en el perfil dedicado. Abrí el perfil "
             "(POST /api/admin/copilot/profile/open) e iniciá sesión manualmente antes de enviar."
         )
+
+
+def _navegador_listo_para_tomar_item(settings: Settings, worker_id: int) -> bool:
+    """Pedido 2026-09-26: el coordinador marcaba el modelo ENVIANDO_COPILOT y
+    RECIÉN DESPUÉS abría Chrome -- con un navegador que no cargaba (ventana
+    en blanco, `DevToolsActivePort`), los modelos quedaban tomados y dando
+    vueltas cada tick. Ahora el navegador se abre y se confirma Copilot
+    cargado (caja de mensaje) ANTES de tocar ningún modelo; si falla, no se
+    toma nada, se avisa una vez y no se reintenta hasta
+    `ESPERA_TRAS_FALLO_APERTURA_S`. La apertura va bajo `_apertura_lock`:
+    un navegador a la vez entre todos los workers."""
+    st = _estado(worker_id)
+    if time.monotonic() < st.no_abrir_antes_de:
+        return False
+    try:
+        if st.driver is None:
+            with _apertura_lock:
+                _asegurar_driver_listo(settings, worker_id)
+        else:
+            _asegurar_driver_listo(settings, worker_id)
+    except Exception as exc:  # noqa: BLE001 -- cualquier fallo de apertura se trata igual
+        logger.warning("Copilot worker %s: el navegador no abrió bien: %s", worker_id, exc)
+        _descartar_driver_roto(worker_id)
+        st.fallos_apertura += 1
+        st.no_abrir_antes_de = time.monotonic() + ESPERA_TRAS_FALLO_APERTURA_S
+        st.ultimo_error = (
+            f"El navegador de Copilot no abrió bien ({st.fallos_apertura} vez/veces seguidas). "
+            f"No se tomó ningún modelo; se reintenta en {ESPERA_TRAS_FALLO_APERTURA_S / 60:.0f} min."
+        )
+        if st.fallos_apertura == 1:
+            with history_db.session(settings.META_DB_PATH) as conn:
+                notification_service.enviar(
+                    settings, conn, "COPILOT_NAVEGADOR_NO_ABRE",
+                    f"Copilot (worker {worker_id + 1}): el navegador no abrió bien. "
+                    "Ningún modelo se tomó; se reintenta solo cada 5 min.",
+                    "/administracion/fichas-togroup",
+                )
+        return False
+    st.fallos_apertura = 0
+    return True
 
 
 # --------------------------------------------------------------------------
@@ -775,6 +830,14 @@ def _adjuntar_todo_o_nada(driver: CopilotDriverPort, adjuntos: list) -> None:
     y este momento) y sube todos antes de escribir el prompt -- nunca antes
     de que el ANTERIOR termine, nunca dos envíos, nunca en mensajes
     separados (el prompt+texto se escribe recién después de esta función)."""
+    # Pedido 2026-09-26 (cruce de información entre modelos): el composer
+    # tiene que arrancar SIN adjuntos, y terminar con EXACTAMENTE los de este
+    # modelo -- nunca uno que quedó de un intento anterior de otro modelo.
+    ajenos = driver.nombres_adjuntos_presentes()
+    if ajenos:
+        raise TogroupCopilotAdjuntoRechazadoError(
+            f"El chat nuevo ya tenía adjuntos de otro intento ({ajenos}) -- no se envía."
+        )
     if not adjuntos:
         return
     for adjunto in adjuntos:
@@ -786,6 +849,11 @@ def _adjuntar_todo_o_nada(driver: CopilotDriverPort, adjuntos: list) -> None:
     driver.esperar_adjuntos_listos([a.nombre for a in adjuntos])
     if driver.hay_error_carga():
         raise TogroupCopilotAdjuntoRechazadoError("Copilot reportó un error al cargar un adjunto.")
+    presentes = driver.nombres_adjuntos_presentes()
+    if sorted(presentes) != sorted(a.nombre for a in adjuntos):
+        raise TogroupCopilotAdjuntoRechazadoError(
+            f"Los adjuntos del chat ({presentes}) no son exactamente los de este modelo -- no se envía."
+        )
 
 
 def _procesar_envio_inicial(
@@ -854,6 +922,10 @@ def _procesar_envio_inicial(
             # ERROR_REQUIERE_REVISION lo saca de la cola del coordinador
             # (nunca vuelve a ESPERANDO_COPILOT solo) en vez de repetir el
             # mismo intento sin fin.
+            # Pedido 2026-09-26: y el navegador se descarta -- el chip
+            # rechazado/ajeno puede quedar en el composer y colarse en el
+            # modelo siguiente de la cola.
+            _descartar_driver_roto(worker_id)
             _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
         except Exception as exc:
@@ -1439,6 +1511,13 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0) -> bool:
         st.driver_lock.release()
         return False
     st.candado_interproceso = candado
+
+    # Pedido 2026-09-26: navegador abierto y Copilot cargado ANTES de tomar
+    # un modelo -- solo si hay algo en la cola (sin trabajo no se abre Chrome).
+    if not any(cola_pendiente(settings).values()) or not _navegador_listo_para_tomar_item(settings, worker_id):
+        _liberar_candado_interproceso(worker_id)
+        st.driver_lock.release()
+        return False
 
     trabajo: Optional[tuple] = None
     with _claim_lock:

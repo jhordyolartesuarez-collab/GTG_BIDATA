@@ -41,7 +41,7 @@ class FakeCopilotDriver:
     def __init__(
         self, *, sesion: bool = True, respuestas: Optional[list[str]] = None, fallar_en: Optional[set] = None,
         url_especifica_disponible: bool = True, mensaje_usuario_presente: bool = True,
-        error_carga_adjunto: bool = False,
+        error_carga_adjunto: bool = False, adjuntos_ajenos: Optional[list[str]] = None,
     ):
         self.sesion = sesion
         self.respuestas = list(respuestas or [])
@@ -68,6 +68,10 @@ class FakeCopilotDriver:
         self.secuencia: list[str] = []
         #: Fase 2026-09-15: chats "borrados" (mejor esfuerzo) -- ver `eliminar_chat`.
         self.chats_eliminados: list[str] = []
+        #: Pedido 2026-09-26: chips que YA estaban en el composer al abrir el
+        #: chat nuevo (residuo de otro intento) -- ver `nombres_adjuntos_presentes`.
+        self.adjuntos_ajenos = list(adjuntos_ajenos or [])
+        self._adjuntos_chat: list[str] = []
 
     def _quizas_fallar(self, metodo: str) -> None:
         if metodo in self.fallar_en:
@@ -85,6 +89,7 @@ class FakeCopilotDriver:
         self.secuencia.append("nuevo_chat")
         self._quizas_fallar("nuevo_chat")
         self._contador_chats += 1
+        self._adjuntos_chat = []
         self.current_url = "https://m365.cloud.microsoft/chat"
         self._via_nuevo_chat = True
 
@@ -104,6 +109,7 @@ class FakeCopilotDriver:
         self.secuencia.append(f"adjuntar_archivo:{Path(ruta).name}")
         self._quizas_fallar("adjuntar_archivo")
         self.adjuntados.append(Path(ruta))
+        self._adjuntos_chat.append(Path(ruta).name)
 
     def esperar_adjuntos_listos(self, nombres_esperados: list[str]) -> None:
         self.secuencia.append("esperar_adjuntos_listos")
@@ -132,6 +138,9 @@ class FakeCopilotDriver:
 
     def textos_error_carga(self) -> list[str]:
         return []
+
+    def nombres_adjuntos_presentes(self) -> list[str]:
+        return [*self.adjuntos_ajenos, *self._adjuntos_chat]
 
     def enviar_prompt(self, texto: str) -> None:
         self.secuencia.append("enviar_prompt")
@@ -1469,3 +1478,51 @@ def test_todo_vuelve_a_operar_tras_liberar_el_candado(tmp_path, monkeypatch):
 
     item = _item(settings, "b1", "TAC0501")
     assert item["estado"] == "LISTO"
+
+
+# --------------------------------------------------------------------------
+# Pedido 2026-09-26: navegador listo ANTES de tomar un modelo + adjuntos ajenos.
+# --------------------------------------------------------------------------
+
+def _habilitar_en_cola(settings: Settings, batch_id: str, codigo: str) -> None:
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, batch_id, codigo, copilot_queue_enabled=1)
+
+
+def test_navegador_que_no_abre_no_toma_ningun_modelo_y_no_reintenta_en_bucle(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _habilitar_en_cola(settings, "b1", "TAC0501")
+    creados: list[FakeCopilotDriver] = []
+
+    def crear(s):
+        creados.append(FakeCopilotDriver(fallar_en={"abrir_sesion"}))
+        return creados[-1]
+    monkeypatch.setattr(bridge, "_crear_driver", crear)
+
+    assert bridge.procesar_siguiente_de_cola(settings) is False
+    assert bridge.procesar_siguiente_de_cola(settings) is False  # dentro de la espera: ni lo intenta
+
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "ESPERANDO_COPILOT"  # nunca se marcó ENVIANDO_COPILOT
+    assert item["copilot_intentos"] == 0
+    assert len(creados) == 1
+    with history_db.session(settings.META_DB_PATH) as conn:
+        avisos = conn.execute("SELECT COUNT(*) FROM notifications WHERE tipo = 'COPILOT_NAVEGADOR_NO_ABRE'").fetchone()[0]
+    assert avisos == 1
+
+
+def test_adjunto_ajeno_en_el_chat_nuevo_bloquea_sin_enviar(tmp_path, monkeypatch):
+    settings = _preparar_item_con_adjuntos(_settings(tmp_path), "b1", "TAC0501", "TAC0501", tmp_path)
+    _habilitar_en_cola(settings, "b1", "TAC0501")
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA], adjuntos_ajenos=["OTRO_MODELO_A.jpg"])
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    bridge.procesar_siguiente_de_cola(settings)
+
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "ERROR_REQUIERE_REVISION"
+    assert "OTRO_MODELO_A.jpg" in item["copilot_error"]
+    assert fake.enviados == []
+    assert fake.adjuntados == []  # ni siquiera se subió lo propio
+    assert fake.cerrado  # navegador descartado: el chip ajeno no pasa al siguiente modelo

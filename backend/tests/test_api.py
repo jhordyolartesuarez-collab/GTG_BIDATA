@@ -358,6 +358,7 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # cualquier item con rastro de un envío previo -- por eso no puede
         # reescribir lo que se le mandó a un item ya enviado (TAC0501).
         "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/preparar",
+        "/api/admin/togroup-pipeline/batches/{batch_id}/preparar",
         # Catálogo cross-lote de ítems ya scrapeados (fase 2B.3): reutiliza sus
         # fuentes ya guardadas sin repetir el scraping de TOGroup. POST porque
         # crea un lote nuevo (persiste), no una consulta idempotente barata.

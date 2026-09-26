@@ -17,6 +17,7 @@ from typing import Optional
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException, WebDriverException
 from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.remote.remote_connection import RemoteConnection
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
@@ -36,7 +37,9 @@ from app.services import copilot_composer_verification as verification
 from app.services.copilot_selectors import (
     BOTON_ENVIAR,
     BOTON_MAS_CHAT,
+    BOTONES_QUITAR_ADJUNTO,
     CAJA_MENSAJE,
+    PREFIJO_QUITAR_ADJUNTO,
     INDICADOR_ERROR_ADJUNTO,
     INDICADOR_PROGRESO_ADJUNTO,
     INPUT_ARCHIVO_ADJUNTO,
@@ -112,7 +115,16 @@ class SeleniumCopilotDriver:
         if self._settings.COPILOT_HEADLESS:
             opciones.add_argument("--headless=new")
         opciones.add_argument("--start-maximized")
-        self._webdriver = webdriver.Chrome(options=opciones)
+        # Pedido 2026-09-26: un arranque fallido (`DevToolsActivePort`, ventana
+        # en blanco) no dejaba ningún rastro del motivo. Un log por perfil, solo
+        # WARNING+ para que no crezca con cada consulta al DOM.
+        log_dir = Path(self._settings.LOG_DIR)
+        log_dir.mkdir(parents=True, exist_ok=True)
+        servicio = Service(
+            log_output=str(log_dir / f"chromedriver_{Path(self._settings.COPILOT_CHROME_PROFILE_DIR).name}.log"),
+            service_args=["--log-level=WARNING"],
+        )
+        self._webdriver = webdriver.Chrome(options=opciones, service=servicio)
         # `set_timeout` es deprecado pero global y de una sola línea -- recién
         # DESPUÉS de crear el driver, porque `RemoteConnection._client_config`
         # no existe hasta que se construye la primera conexión (si se llama
@@ -321,6 +333,17 @@ class SeleniumCopilotDriver:
             f"Los adjuntos {nombres_esperados} no terminaron de cargar dentro de {timeout:.0f}s "
             "-- no se hace clic en Enviar."
         )
+
+    def nombres_adjuntos_presentes(self) -> list[str]:
+        """Nombres de TODOS los adjuntos en el composer (pedido 2026-09-26),
+        leídos del `aria-label` de su botón de quitar -- no solo los que se
+        esperan, para detectar uno ajeno de un intento anterior."""
+        assert self._webdriver is not None
+        return [
+            etiqueta[len(PREFIJO_QUITAR_ADJUNTO):]
+            for boton in _localizar_todos(self._webdriver, BOTONES_QUITAR_ADJUNTO)
+            if (etiqueta := boton.get_attribute("aria-label") or "").startswith(PREFIJO_QUITAR_ADJUNTO)
+        ]
 
     def quitar_adjunto(self, nombre_archivo: str) -> None:
         """Retira un adjunto ya cargado. No lo usa el envío real (que nunca

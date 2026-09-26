@@ -262,6 +262,19 @@ def chip_adjunto_por_nombre(nombre_archivo: str) -> Selector:
     )
 
 
+#: Pedido 2026-09-26 (cruce de información entre modelos): TODOS los botones
+#: "Eliminar archivo adjunto <nombre>" presentes -- uno por chip, mismo
+#: `aria-label` confirmado el 2026-09-03 que `boton_quitar_adjunto`. Sirve para
+#: listar qué adjuntos hay realmente en el composer, no solo los esperados.
+PREFIJO_QUITAR_ADJUNTO = "Eliminar archivo adjunto "
+BOTONES_QUITAR_ADJUNTO = Selector(
+    nombre="botones_quitar_adjunto",
+    proposito="Todos los botones de quitar adjunto presentes en el composer.",
+    candidatos=(Candidato("css", f'button[aria-label^="{PREFIJO_QUITAR_ADJUNTO}"]'),),
+    error="No se encontraron botones de quitar adjunto.",
+)
+
+
 def boton_quitar_adjunto(nombre_archivo: str) -> Selector:
     """Botón "Eliminar archivo adjunto <nombre>" del chip -- `aria-label`
     propio por archivo, confirmado el 2026-09-03. Se usó realmente para
