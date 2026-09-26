@@ -710,10 +710,7 @@ describe('TogroupPipelinePage', () => {
         { ...ITEM_BASE, codigo_ingresado: 'PMST02B', modelo_resuelto: 'PMST02B', prompt_version: 'v1' },
       ]
       vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, estado: 'ESPERANDO_COPILOT', items: itemsV1 })
-      vi.mocked(api.prepararItemConVersion).mockResolvedValue({
-        prompt: 'INICIO DE FUENTES DEL MODELO…', prompt_version: 'v2',
-        preparado_en: '2026-09-03T00:00:00', fuentes: FUENTES_BASE,
-      })
+      vi.mocked(api.prepararLoteConVersion).mockResolvedValue({ total: 2, fallidos: 0, codigos_fallidos: [] })
 
       const user = await abrirLote()
       const boton = await screen.findByRole(
@@ -721,8 +718,7 @@ describe('TogroupPipelinePage', () => {
       )
       await user.click(boton)
 
-      expect(api.prepararItemConVersion).toHaveBeenCalledWith('abc', 'TAC0501', 'v2')
-      expect(api.prepararItemConVersion).toHaveBeenCalledWith('abc', 'PMST02B', 'v2')
+      expect(api.prepararLoteConVersion).toHaveBeenCalledWith('abc', ['TAC0501', 'PMST02B'], 'v2')
       expect(api.copilotIniciarEnvio).not.toHaveBeenCalled()
       expect(await screen.findByText('2 de 2 item(s) preparados ✓')).toBeInTheDocument()
     })

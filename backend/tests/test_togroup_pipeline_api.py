@@ -795,3 +795,35 @@ def test_stream_empuja_evento_nuevo_sin_pasar_por_http(tmp_path, monkeypatch):
     primero, segundo = asyncio.run(correr())
     assert json.loads(primero.removeprefix("data: ").strip())["data"]["items"][0]["estado"] == "ESPERANDO_COPILOT"
     assert json.loads(segundo.removeprefix("data: ").strip())["data"]["items"][0]["estado"] == "LISTO"
+
+
+def test_preparar_lote_supera_el_rate_limit_por_item_en_un_solo_request(togroup_client, monkeypatch):
+    # Regresion 2026-09-26: 27 requests por item vs limite 20/min -> 7 sin preparar.
+    from app.services import togroup_pipeline_service as pipeline
+    tc, settings = togroup_client
+    from datetime import datetime
+    codigos = [f"M{i}" for i in range(25)]
+    _crear_batch_directo(settings, "b1", [{
+        "codigo_ingresado": c, "modelo_resuelto": c, "estado": "ESPERANDO_COPILOT",
+        "observacion_resolucion": None, "actualizado_at": datetime.now().isoformat(),
+    } for c in [*codigos, "YA_ENVIADO"]])
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, "b1", "YA_ENVIADO", copilot_intentos=1)
+    monkeypatch.setattr(
+        pipeline, "construir_fuentes",
+        lambda s, *, modelo, codigo_ingresado: {
+            "modelo": modelo, "sku_ingresado": codigo_ingresado, "descripcion": "d",
+            "especificaciones": ["Spec A"], "medida": "10x10", "peso": "1kg",
+            "imagen": {"encontrada": False}, "manual": {"encontrada": False},
+            "observaciones": [],
+        },
+    )
+
+    r = tc.post("/api/admin/togroup-pipeline/batches/b1/preparar",
+                json={"version": "v2", "codigos": [*codigos, "YA_ENVIADO"]})
+
+    assert r.status_code == 200
+    assert r.json()["data"]["fallidos"] == 1
+    assert r.json()["data"]["codigos_fallidos"] == ["YA_ENVIADO"]
+    items = tc.get("/api/admin/togroup-pipeline/batches/b1").json()["data"]["items"]
+    assert sum(1 for it in items if it["prompt_version"] == "v2") == 25

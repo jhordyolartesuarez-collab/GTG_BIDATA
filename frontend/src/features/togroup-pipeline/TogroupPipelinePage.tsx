@@ -165,12 +165,12 @@ export function TogroupPipelinePage() {
   // `puedePreparar` (ver TogroupResultadosLista), nunca envía nada a
   // Copilot, así que no hay problema de concurrencia en hacerlo en lote.
   const prepararLoteConVersion = useMutation({
-    mutationFn: async (items: TogroupBatchItem[]) => {
-      const resultados = await Promise.allSettled(
-        items.map((it) => api.prepararItemConVersion(batchId as string, it.codigo_ingresado, versionAutorizada as string)),
-      )
-      return { total: items.length, fallidos: resultados.filter((r) => r.status === 'rejected').length }
-    },
+    // Un solo request: uno por item chocaba con el rate limit (20/min) y
+    // los sobrantes quedaban sin preparar (lote de 27 -> 7 fallidos, 2026-09-26).
+    mutationFn: (items: TogroupBatchItem[]) =>
+      api.prepararLoteConVersion(
+        batchId as string, items.map((it) => it.codigo_ingresado), versionAutorizada as string,
+      ),
     onSuccess: () => {
       if (batchId) queryClient.invalidateQueries({ queryKey: ['togroup-pipeline-batch', batchId] })
     },

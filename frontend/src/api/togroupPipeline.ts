@@ -110,6 +110,13 @@ export function prepararItemConVersion(batchId: string, codigoIngresado: string,
   )
 }
 
+export function prepararLoteConVersion(batchId: string, codigos: string[], version: string) {
+  return apiRequest<{ total: number; fallidos: number; codigos_fallidos: string[] }>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/preparar`,
+    { method: 'POST', body: { version, codigos } },
+  )
+}
+
 // --- Fase 2026-09-03: plantilla de prompt editable desde la interfaz
 // (version="custom"). Nunca sobrescribe TEMPLATE_V1/V2/V3. ---
 

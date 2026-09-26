@@ -28,6 +28,7 @@ from app.models.togroup_pipeline import (
     TogroupPackingRutaRequest,
     TogroupPipelineDirRutaRequest,
     TogroupPlantillaPersonalizadaRequest,
+    TogroupRepararPromptLoteRequest,
     TogroupRepararPromptRequest,
     TogroupReprocesarConfirmarRequest,
     TogroupReutilizarFuentesLoteRequest,
@@ -230,6 +231,25 @@ def preparar_con_version(
     return success_response(
         pipeline.repreparar_con_version(settings, batch_id, codigo_ingresado, version=body.version)
     )
+
+
+@router.post(
+    "/batches/{batch_id}/preparar",
+    dependencies=[Depends(rate_limit("togroup-preparar-lote", limit=10, window_seconds=60))],
+)
+def preparar_lote_con_version(
+    batch_id: str, body: TogroupRepararPromptLoteRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """"Preparar todos": mismo `repreparar_con_version` item por item, en un
+    solo request. Un fallo de un item no corta a los demás."""
+    fallidos = []
+    for codigo in body.codigos:
+        try:
+            pipeline.repreparar_con_version(settings, batch_id, codigo, version=body.version)
+        except Exception:
+            fallidos.append(codigo)
+    return success_response({"total": len(body.codigos), "fallidos": len(fallidos), "codigos_fallidos": fallidos})
 
 
 # --------------------------------------------------------------------------

@@ -297,6 +297,12 @@ class TogroupRepararPromptRequest(BaseModel):
     version: str = Field(min_length=1, max_length=10)
 
 
+class TogroupRepararPromptLoteRequest(TogroupRepararPromptRequest):
+    #: Un solo request para "preparar todos": N requests por item chocaban
+    #: con el rate limit de 20/min y los sobrantes quedaban sin preparar.
+    codigos: list[str] = Field(min_length=1, max_length=1000)
+
+
 # --------------------------------------------------------------------------
 # Fase 2026-09-03: plantilla de prompt editable desde la interfaz
 # (version="custom"). Nunca sobrescribe TEMPLATE_V1/V2/V3.
