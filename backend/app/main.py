@@ -100,6 +100,9 @@ async def lifespan(app: FastAPI):
             "Copilot: coordinador de cola no bloqueante INICIADO (COPILOT_COORDINATOR_ENABLED=true, "
             "workers=%d).", settings.COPILOT_COORDINATOR_WORKERS,
         )
+    else:
+        # Respuestas ya dadas por el usuario que el reinicio dejó sin enviar.
+        copilot_bridge_service.reanudar_respondidas_sin_coordinador(settings)
     yield
     if togroup_copilot_coordinator.esta_corriendo():
         togroup_copilot_coordinator.detener()

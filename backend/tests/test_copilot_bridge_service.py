@@ -1271,6 +1271,27 @@ def test_reanudacion_de_auditoria_con_candado_ocupado_no_modifica_el_item(tmp_pa
     assert not bridge._estado(0).driver_lock.locked()
 
 
+def test_solo_reanudar_nunca_toma_un_item_nuevo_pero_si_reanuda_la_respuesta(tmp_path, monkeypatch):
+    """Sin coordinador, responder una auditoría dispara solo esto: reanuda lo
+    respondido y jamás envía un ESPERANDO_COPILOT habilitado de paso."""
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, "b1", "TAC0501", copilot_queue_enabled=1)
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: (_ for _ in ()).throw(
+        AssertionError("no debía abrir Chrome: no hay nada que reanudar")
+    ))
+    assert bridge.procesar_siguiente_de_cola(settings, solo_reanudar=True) is False
+    assert _item(settings, "b1", "TAC0501")["estado"] == "ESPERANDO_COPILOT"
+
+    fake = _llevar_a_esperando_auditoria(settings, "b2", "TAC0502", "TAC0502", monkeypatch)
+    bridge.enviar_respuesta_auditoria(settings, "b2", "TAC0502", "TAC0502", "220V")
+    fake.respuestas.append(FICHA_VALIDA)
+    assert bridge.procesar_siguiente_de_cola(settings, solo_reanudar=True) is True
+    assert _item(settings, "b2", "TAC0502")["estado"] == "LISTO"
+    assert _item(settings, "b1", "TAC0501")["estado"] == "ESPERANDO_COPILOT"  # el nuevo, intacto
+
+
 def test_procesar_siguiente_de_cola_continua_normal_tras_liberar_el_candado(tmp_path, monkeypatch):
     """Ítem 17: una vez liberado el candado interproceso, el coordinador
     procesa con total normalidad -- el intento previo ocupado no deja

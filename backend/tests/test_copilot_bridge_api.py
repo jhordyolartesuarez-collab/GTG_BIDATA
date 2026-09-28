@@ -230,6 +230,8 @@ def test_audit_answer_feliz(copilot_client, monkeypatch):
     tc.post("/api/admin/togroup-pipeline/batches/b1/items/TAC0501/copilot/start")
     _esperar()
 
+    # Escenario "coordinador encendido": el hilo sin coordinador no interviene.
+    monkeypatch.setattr(bridge, "reanudar_respondidas_sin_coordinador", lambda s: None)
     fake.respuestas.append(FICHA_VALIDA)
     r = tc.post(
         "/api/admin/togroup-pipeline/batches/b1/audit-answer",

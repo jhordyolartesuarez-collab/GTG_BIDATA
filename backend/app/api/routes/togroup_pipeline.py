@@ -419,6 +419,7 @@ def copilot_corregir(
     a diferencia de reintentar-manual (que arranca una conversación nueva).
     Ver el docstring de `bridge.enviar_correccion_manual`."""
     bridge.enviar_correccion_manual(settings, batch_id, codigo_ingresado, body.mensaje, user["username"])
+    bridge.reanudar_respondidas_sin_coordinador(settings)
     return success_response(pipeline.get_estado(settings, batch_id))
 
 
@@ -432,6 +433,7 @@ def copilot_audit_answer(
 ):
     codigo_ingresado = _codigo_por_modelo(settings, batch_id, body.modelo)
     bridge.enviar_respuesta_auditoria(settings, batch_id, codigo_ingresado, body.modelo, body.respuesta)
+    bridge.reanudar_respondidas_sin_coordinador(settings)
     return success_response(pipeline.get_estado(settings, batch_id))
 
 

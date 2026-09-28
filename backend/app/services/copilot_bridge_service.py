@@ -1474,7 +1474,7 @@ def _conducir_reanudacion_auditoria(
 # completo antes de volver (nunca spawnea un hilo nuevo acá).
 # --------------------------------------------------------------------------
 
-def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0) -> bool:
+def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0, solo_reanudar: bool = False) -> bool:
     """Devuelve True si tomó y procesó un item (LISTA_PARA_REANUDAR primero,
     luego ESPERANDO_COPILOT), False si no había nada elegible, si el
     `driver_lock` de ESTE worker ya estaba ocupado por un envío/respuesta
@@ -1514,7 +1514,9 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0) -> bool:
 
     # Pedido 2026-09-26: navegador abierto y Copilot cargado ANTES de tomar
     # un modelo -- solo si hay algo en la cola (sin trabajo no se abre Chrome).
-    if not any(cola_pendiente(settings).values()) or not _navegador_listo_para_tomar_item(settings, worker_id):
+    cola = cola_pendiente(settings)
+    hay_trabajo = cola["lista_para_reanudar"] if solo_reanudar else any(cola.values())
+    if not hay_trabajo or not _navegador_listo_para_tomar_item(settings, worker_id):
         _liberar_candado_interproceso(worker_id)
         st.driver_lock.release()
         return False
@@ -1544,7 +1546,7 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0) -> bool:
             else:
                 item_reanudar = history_db.get_togroup_item_lista_para_reanudar(conn)
                 item_nuevo = None
-                if item_reanudar is None:
+                if item_reanudar is None and not solo_reanudar:
                     item_nuevo = history_db.get_togroup_item_esperando_copilot_mas_antiguo(
                         conn, prompt_version_autorizada=togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
                     )
@@ -1602,6 +1604,39 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0) -> bool:
         _, batch_id, codigo_ingresado, intentos_previos = trabajo
         _procesar_envio_inicial(settings, batch_id, codigo_ingresado, intentos_previos, worker_id)
     return True
+
+
+_DRENAJE_MAX_S = 30 * 60
+
+
+def _drenar_reanudaciones(settings: Settings) -> None:
+    fin = time.monotonic() + _DRENAJE_MAX_S
+    try:
+        while time.monotonic() < fin:
+            with history_db.session(settings.META_DB_PATH) as conn:
+                if history_db.get_togroup_item_lista_para_reanudar(conn) is None:
+                    return
+            with _workers_lock:
+                ids = sorted({0, *_workers})
+            # Sin corto-circuito: cada worker mira solo lo suyo (su reserva, o el más antiguo).
+            if not any([procesar_siguiente_de_cola(settings, w, solo_reanudar=True) for w in ids]):
+                time.sleep(5)  # navegador sin abrir (espera de 5 min) o worker ocupado: reintenta
+    except Exception:  # noqa: BLE001 -- hilo de fondo, nunca debe morir en silencio
+        logger.exception("Copilot: falló la reanudación de auditorías respondidas.")
+
+
+def reanudar_respondidas_sin_coordinador(settings: Settings) -> None:
+    """Responder una auditoría (o mandar una corrección) ya es la
+    autorización explícita de ESE item: con el coordinador apagado, nadie
+    más lo reanudaría y la respuesta quedaba varada en LISTA_PARA_REANUDAR.
+    Hilo de fondo que solo reanuda (`solo_reanudar=True`, nunca toma un item
+    ESPERANDO_COPILOT) y termina al vaciarse o tras `_DRENAJE_MAX_S`.
+    Con el coordinador encendido no hace nada: él ya las toma."""
+    if settings.COPILOT_COORDINATOR_ENABLED:
+        return
+    threading.Thread(
+        target=_drenar_reanudaciones, args=(settings,), daemon=True, name="copilot-reanudar-respondidas",
+    ).start()
 
 
 def cola_pendiente(settings: Settings) -> dict[str, int]:
