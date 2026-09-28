@@ -57,9 +57,10 @@ class _DriverFalso:
     Si es `None`, se deriva de lo que realmente se escribió (un párrafo por
     cada `send_keys`), simulando el composer real escribiendo bien."""
 
-    def __init__(self, *, texto_inicial_composer: str = "", parrafos_respuesta=None):
+    def __init__(self, *, texto_inicial_composer: str = "", parrafos_respuesta=None, pegado_funciona: bool = False):
         self._caja = _CajaFalsa(texto_inicial_composer)
         self._parrafos_respuesta = parrafos_respuesta
+        self._pegado_funciona = pegado_funciona
 
     def execute_script(self, script, *args):
         eventos.append(("execute_script", script))
@@ -72,7 +73,10 @@ class _DriverFalso:
                 {"etiqueta": "P", "texto_crudo": s, "outer_html": "", "nodos_lexical_text": 1}
                 for s in self._caja.segmentos
             ]
-        return None  # focus() -- sin valor de retorno relevante
+        if script == mod._JS_PEGAR and self._pegado_funciona:
+            self._caja.text = args[1]
+            self._caja.segmentos = args[1].split(chr(10))
+        return None  # focus() / paste sin efecto -- sin valor de retorno relevante
 
     def find_element(self, by, valor):
         if valor in (c.valor for c in sel.CAJA_MENSAJE.candidatos):
@@ -122,9 +126,10 @@ def _enviar(monkeypatch, texto: str, **kwargs) -> SeleniumCopilotDriver:
 def test_enviar_prompt_limpia_con_ctrl_a_y_un_solo_backspace(monkeypatch):
     _enviar(monkeypatch, "A\nB")
     # eventos[0]/[1] son los execute_script de tres_lecturas_vacias (precheck),
-    # eventos[2] es el execute_script del focus().
-    ctrl_a = eventos[3]
-    backspace = eventos[4]
+    # [2] el focus(), [3] el paste (sin efecto en el fake) y [4] su lectura
+    # estructural; el respaldo por teclado empieza en [5].
+    ctrl_a = eventos[5]
+    backspace = eventos[6]
     assert ctrl_a == ("action_chain", (("down", mod.Keys.CONTROL), ("keys", "a"), ("up", mod.Keys.CONTROL)))
     assert backspace == ("action_chain", (("keys", mod.Keys.BACKSPACE),))
 
@@ -149,6 +154,8 @@ def test_enviar_prompt_escribe_lineas_por_segmento_en_orden(monkeypatch):
         "execute_script",  # JS_TEXT_CONTENT (precheck vacío)
         "execute_script",  # JS_INNER_TEXT (precheck vacío)
         "execute_script",  # focus
+        "execute_script",  # paste (el fake no lo aplica)
+        "execute_script",  # JS_LEER_PARRAFOS -> no coincide, cae al teclado
         "action_chain",  # ctrl+a
         "action_chain",  # backspace
         "caja.send_keys",  # Linea1
@@ -229,6 +236,22 @@ def test_parrafos_exact_match_si_hace_clic(monkeypatch):
     el clic sigue ocurriendo exactamente una vez (comportamiento ya cubierto
     arriba, reafirmado acá junto a los casos negativos)."""
     _enviar(monkeypatch, "A\nB")
+    assert eventos.count(("boton.click",)) == 1
+
+
+# --------------------------------------------------------------------------
+# Camino rápido: paste sintético, con la barrera como árbitro
+# --------------------------------------------------------------------------
+
+def test_paste_que_funciona_no_toca_el_teclado_y_hace_clic(monkeypatch):
+    _enviar(monkeypatch, "A" + chr(10) * 2 + "C", pegado_funciona=True)
+    assert [e for e in eventos if e[0] in ("caja.send_keys", "action_chain")] == []
+    assert eventos.count(("boton.click",)) == 1
+
+
+def test_paste_que_no_deja_los_parrafos_bien_cae_al_teclado(monkeypatch):
+    _enviar(monkeypatch, "A" + chr(10) + "B")  # pegado_funciona=False: el paste no hace nada
+    assert [e[1] for e in eventos if e[0] == "caja.send_keys"] == ["A", "B"]
     assert eventos.count(("boton.click",)) == 1
 
 

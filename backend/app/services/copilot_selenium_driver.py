@@ -66,6 +66,14 @@ _BY = {"css": By.CSS_SELECTOR, "xpath": By.XPATH}
 #: contra Copilot real, item TG10911576: disclaimer informativo de OneDrive
 #: al subir un adjunto desde el dispositivo con una cuenta de trabajo/
 #: escuela, sin mención de archivo ni motivo de rechazo.
+#: Pega `texto` (arguments[1]) en el composer (arguments[0]) con un `paste`
+#: sintético de text/plain -- ver `enviar_prompt`.
+_JS_PEGAR = (
+    "const dt = new DataTransfer(); dt.setData('text/plain', arguments[1]);"
+    "arguments[0].dispatchEvent(new ClipboardEvent('paste',"
+    " {clipboardData: dt, bubbles: true, cancelable: true}));"
+)
+
 _AVISOS_BENIGNOS_CARGA = frozenset({
     "La carga desde el dispositivo enviará una copia a OneDrive "
     "(trabajo o escuela). Administrar cargas",
@@ -389,6 +397,11 @@ class SeleniumCopilotDriver:
 
     # --- mensaje -----------------------------------------------------------
 
+    def _comparar_parrafos_composer(self, caja: WebElement, lineas: list[str]):
+        parrafos = verification.leer_parrafos_composer(self._webdriver, caja)
+        crudos = [p.texto_crudo for p in parrafos] if parrafos is not None else None
+        return verification.comparar_parrafos_composer(lineas, crudos)
+
     def enviar_prompt(self, texto: str) -> None:
         assert self._webdriver is not None
         timeout = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS
@@ -403,29 +416,38 @@ class SeleniumCopilotDriver:
             raise TogroupCopilotComposerNoVacioError(
                 "El composer de Copilot ya tenía contenido antes de escribir -- no se toca."
             )
-        # send_keys por línea + Shift+Enter entre líneas, nunca
-        # execCommand('insertText') ni Keys.ENTER/RETURN sueltos: el
-        # execCommand aplanaba los saltos de línea del composer Lexical
-        # real (confirmado, backend/scripts/diagnostico_composer_copilot.py,
-        # Fase 5C). Limpieza con Ctrl+A + Backspace (una sola vez), mismo
-        # mecanismo ya validado allí -- nunca selectAll/delete de execCommand.
         self._webdriver.execute_script("arguments[0].focus();", caja)
-        ActionChains(self._webdriver).key_down(Keys.CONTROL).send_keys("a").key_up(Keys.CONTROL).perform()
-        ActionChains(self._webdriver).send_keys(Keys.BACKSPACE).perform()
         lineas = texto.split("\n")
-        for indice, linea in enumerate(lineas):
-            caja.send_keys(linea)
-            if indice < len(lineas) - 1:
-                ActionChains(self._webdriver).key_down(Keys.SHIFT).send_keys(Keys.ENTER).key_up(Keys.SHIFT).perform()
+        # Camino rápido: un solo evento `paste` con el texto completo (Lexical
+        # convierte cada \n en un párrafo). NO validado todavía contra Copilot
+        # real -- por eso la barrera estructural de abajo decide: si los
+        # párrafos no coinciden (o el script falla) se limpia y se escribe con
+        # el teclado nativo como siempre. Nada sale sin pasar esa barrera.
+        try:
+            self._webdriver.execute_script(_JS_PEGAR, caja, texto)
+            comparacion = self._comparar_parrafos_composer(caja, lineas)
+        except WebDriverException:
+            comparacion = None
+        if comparacion is None or not comparacion.coincide:
+            # Respaldo: send_keys por línea + Shift+Enter entre líneas, nunca
+            # execCommand('insertText') ni Keys.ENTER/RETURN sueltos: el
+            # execCommand aplanaba los saltos de línea del composer Lexical
+            # real (confirmado, backend/scripts/diagnostico_composer_copilot.py,
+            # Fase 5C). Limpieza con Ctrl+A + Backspace: solo borra lo que ESTA
+            # operación escribió (el composer estaba vacío al empezar).
+            ActionChains(self._webdriver).key_down(Keys.CONTROL).send_keys("a").key_up(Keys.CONTROL).perform()
+            ActionChains(self._webdriver).send_keys(Keys.BACKSPACE).perform()
+            for indice, linea in enumerate(lineas):
+                caja.send_keys(linea)
+                if indice < len(lineas) - 1:
+                    ActionChains(self._webdriver).key_down(Keys.SHIFT).send_keys(Keys.ENTER).key_up(Keys.SHIFT).perform()
+            comparacion = self._comparar_parrafos_composer(caja, lineas)
         # Barrera estructural, ANTES de buscar el botón: los párrafos REALES
         # del composer tienen que coincidir exacto con las líneas del prompt
         # -- nunca solo "caja.text no vacío" aplanado (eso deja pasar
         # contenido parcial, de más, o con un marcador Lexical no
         # documentado). Mismo criterio ya validado en
         # backend/scripts/diagnostico_composer_copilot.py, Fase 5C.
-        parrafos = verification.leer_parrafos_composer(self._webdriver, caja)
-        crudos = [p.texto_crudo for p in parrafos] if parrafos is not None else None
-        comparacion = verification.comparar_parrafos_composer(lineas, crudos)
         if not comparacion.coincide:
             raise TogroupCopilotComposerEstructuraInvalidaError(
                 f"Los párrafos escritos no coinciden con el prompt ({comparacion.motivo}) "
