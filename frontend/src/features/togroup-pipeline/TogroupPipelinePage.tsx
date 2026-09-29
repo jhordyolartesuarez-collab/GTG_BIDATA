@@ -9,7 +9,7 @@ import { ApiClientError } from '../../api/client'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { saveLocalChanges, setSearchResults } from '../search/searchWorkspace'
-import { buildCreateFromZkUrl } from '../../utils/productRoutes'
+import { buildCreateFromZkUrl, buildPackingRevisionCompletaUrl } from '../../utils/productRoutes'
 import { mapearTogroupItemAGrilla } from './togroupToGrid'
 import {
   ESTADOS_ACTIVOS, ESTADOS_ITEM_COPILOT_ACTIVOS,
@@ -489,20 +489,25 @@ export function TogroupPipelinePage() {
                 .
               </p>
               <div className="flex flex-wrap gap-2">
-                <Link
-                  to={buildCreateFromZkUrl(enviarAGrilla.data.sinCargar)}
-                  className="inline-flex min-h-11 items-center rounded-md border border-[var(--color-info)] px-3 py-1.5 text-xs font-medium text-[var(--color-info)]"
-                >
-                  Dar de alta los {enviarAGrilla.data.sinCargar.length} faltantes (con lo de Copilot)
-                </Link>
-                {enviarAGrilla.data.sinCargar.length < enviarAGrilla.data.total && (
-                  <button
-                    type="button"
-                    className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs"
-                    onClick={() => navigate('/productos-grilla?origen=workspace')}
+                {enviarAGrilla.data.sinCargar.length < enviarAGrilla.data.total ? (
+                  // Mezcla real: algunos ya existen (piden edición) y otros son
+                  // nuevos (piden alta) -- dos guardados reales distintos sobre
+                  // el mismo Excel, pero UNA sola pantalla para revisar los N
+                  // juntos (pedido explícito de Jhordy 2026-09-28: "tiene que
+                  // ser los 27"). Ver PackingRevisionCompletaPage.
+                  <Link
+                    to={buildPackingRevisionCompletaUrl(enviarAGrilla.data.sinCargar)}
+                    className="inline-flex min-h-11 items-center rounded-md border border-[var(--color-info)] px-3 py-1.5 text-xs font-medium text-[var(--color-info)]"
                   >
-                    Ir a la grilla con los que sí se precargaron
-                  </button>
+                    Revisar los {enviarAGrilla.data.total} juntos (altas + edición)
+                  </Link>
+                ) : (
+                  <Link
+                    to={buildCreateFromZkUrl(enviarAGrilla.data.sinCargar)}
+                    className="inline-flex min-h-11 items-center rounded-md border border-[var(--color-info)] px-3 py-1.5 text-xs font-medium text-[var(--color-info)]"
+                  >
+                    Dar de alta los {enviarAGrilla.data.sinCargar.length} faltantes (con lo de Copilot)
+                  </Link>
                 )}
               </div>
             </div>

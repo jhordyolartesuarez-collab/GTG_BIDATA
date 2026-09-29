@@ -37,6 +37,9 @@ const HybridPage = lazy(() => import('../features/hybrid/HybridPage').then((m) =
 const CreateFromZkPageLazy = lazy(() =>
   import('../features/products/CreateFromZkPage').then((m) => ({ default: m.CreateFromZkPage })),
 )
+const PackingRevisionCompletaPage = lazy(() =>
+  import('../features/products/PackingRevisionCompletaPage').then((m) => ({ default: m.PackingRevisionCompletaPage })),
+)
 
 function LazyPage({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<LoadingBlock label="Cargando…" />}>{children}</Suspense>
@@ -88,6 +91,19 @@ const router = createBrowserRouter([
       <ProtectedRoute>
         <LazyPage>
           <CreateFromZkPageLazy />
+        </LazyPage>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    // Packing con modelos mezclados (altas + ediciones) -- ver docstring de
+    // PackingRevisionCompletaPage. Misma carga diferida que las dos páginas
+    // que junta.
+    path: '/productos/packing-revision-completa',
+    element: (
+      <ProtectedRoute>
+        <LazyPage>
+          <PackingRevisionCompletaPage />
         </LazyPage>
       </ProtectedRoute>
     ),

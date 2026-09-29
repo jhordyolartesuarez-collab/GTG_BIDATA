@@ -22,6 +22,17 @@ export function buildCreateFromZkUrl(modelos: string[]): string {
   return `${CREATE_FROM_ZK_PATH}?${params.toString()}`
 }
 
+/** Packing con modelos mezclados (algunos ya existen, piden edición; otros
+ * son nuevos, piden alta) -- ver `PackingRevisionCompletaPage`. Combina los
+ * `modelo` repetidos de `buildCreateFromZkUrl` con `origen=workspace`
+ * (`EditGridPage`, que ya tiene `workspace.resultados` puesto por "Enviar a
+ * grilla"): ningún parámetro choca con el otro. */
+export function buildPackingRevisionCompletaUrl(modelosParaAlta: string[]): string {
+  const params = new URLSearchParams({ origen: 'workspace' })
+  for (const modelo of modelosParaAlta) params.append('modelo', modelo)
+  return `/productos/packing-revision-completa?${params.toString()}`
+}
+
 /** Ficha técnica a pantalla completa en su propia pestaña. Misma regla que
  * arriba (Modelo como query parameter) y misma protección de sesión: la ruta
  * está detrás de ProtectedRoute, no es pública y no lleva datos del producto
