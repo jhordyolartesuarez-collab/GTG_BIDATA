@@ -4,6 +4,8 @@ Mapa de esta carpeta, una linea por documento. Empezar por `CLAUDE.md` (raiz);
 aqui solo se busca el detalle de un area. Consultar el fragmento necesario, no
 el archivo completo.
 
+- [[BITACORA_CAMBIOS]] -- una linea por cambio: commit, desplegado, pendiente
+
 ## Guardado, respaldo y estado productivo
 - [[SAFE_SAVE_PIPELINE]] -- guardado seguro (Etapa 5)
 - [[SMART_ERROR_HANDLING]] -- manejo de errores de guardado
