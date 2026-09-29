@@ -86,6 +86,9 @@ interface CameraCaptureProps<T extends string> {
    * fallback (hoy: el `<input capture>` de siempre), este componente no
    * intenta manejarlo solo. */
   onNoSoportado: () => void
+  /** Fotos sugeridas, mostradas (plegables) sobre la imagen en vivo. Omitido
+   * o vacío: la cámara queda como siempre. */
+  sugerencias?: string[]
 }
 
 const nuevoId = () => Math.random().toString(36).slice(2)
@@ -97,7 +100,7 @@ const INTERVALO_DETECCION_MS = 125
 const QUAD_VIGENCIA_MS = 400
 
 export function CameraCapture<T extends string>({
-  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, estadoPorId, onCerrar, onNoSoportado,
+  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, estadoPorId, onCerrar, onNoSoportado, sugerencias = [],
 }: CameraCaptureProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -402,6 +405,19 @@ export function CameraCapture<T extends string>({
        * pantalla completa o directamente no arranca la vista previa. */}
       <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-cover" aria-hidden="true" />
+      {sugerencias.length > 0 && (
+        // Dentro de la zona de video: nunca tapa el disparador (que está en
+        // los controles) y en apaisado sigue a la derecha de la columna.
+        <details
+          open={!apaisadaBaja}
+          className="absolute left-2 top-2 max-h-[45%] w-[min(22rem,calc(100%-1rem))] overflow-y-auto rounded bg-black/60 p-2 text-sm text-white"
+        >
+          <summary className="cursor-pointer select-none font-medium">Fotos sugeridas</summary>
+          <ul className="mt-1 list-disc pl-5">
+            {sugerencias.map((s) => <li key={s}>{s}</li>)}
+          </ul>
+        </details>
+      )}
       {destello && <div className="absolute inset-0 bg-white" aria-hidden="true" />}
     </div>
   )

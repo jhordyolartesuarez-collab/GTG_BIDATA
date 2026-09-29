@@ -806,11 +806,11 @@ def test_catalogo_packing_expone_observaciones_de_calidad(cfg, tmp_path):
     assert tarjetas["MOD-A"]["observaciones"] == {"chips": [], "texto": ""}
 
     ff.guardar_observaciones(
-        s, "PACKING", "MOD-A", chips=["Accesorio faltante", "Otro"], texto="Faltó el cargador",
+        s, "PACKING", "MOD-A", chips=["Accesorio faltante (CCA)", "Caja Rota (CCA)"], texto="Faltó el cargador",
         prefijo="2026", numero=1,
     )
     tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
-    assert tarjetas["MOD-A"]["observaciones"] == {"chips": ["Accesorio faltante", "Otro"], "texto": "Faltó el cargador"}
+    assert tarjetas["MOD-A"]["observaciones"] == {"chips": ["Accesorio faltante (CCA)", "Caja Rota (CCA)"], "texto": "Faltó el cargador"}
     # Las observaciones no cambian el color -- sigue rojo, sin ninguna fuente.
     assert tarjetas["MOD-A"]["estado"] == "rojo"
 
@@ -995,18 +995,18 @@ def test_veredicto_conforme_y_observacion_guardan_revisor_y_fecha_utc(cfg):
 
     s = cfg
     estado = ff.guardar_veredicto(
-        s, "PACKING", "AB-70", veredicto="OBSERVACION", chips=["Accesorio faltante", "Otro"],
+        s, "PACKING", "AB-70", veredicto="OBSERVACION", chips=["Accesorio faltante (CCA)", "Caja Rota (CCA)"],
         texto="  Falta el cable  ", usuario="MLUIS", prefijo="2026", numero=1,
     )
     obs = estado["observaciones"]
     assert obs["veredicto"] == "OBSERVACION" and obs["revisado_por"] == "MLUIS"
-    assert obs["chips"] == ["Accesorio faltante", "Otro"] and obs["texto"] == "Falta el cable"
+    assert obs["chips"] == ["Accesorio faltante (CCA)", "Caja Rota (CCA)"] and obs["texto"] == "Falta el cable"
     revisado = datetime.fromisoformat(obs["revisado_at"])
     assert revisado.utcoffset() == timedelta(0)  # UTC explícito, no hora local
 
     # CONFORME pisa la observación anterior: sin chips ni nota, con SU revisor.
     obs2 = ff.guardar_veredicto(
-        s, "PACKING", "AB-70", veredicto="CONFORME", chips=["Otro"], texto="ignorado", usuario="QJOSEPH",
+        s, "PACKING", "AB-70", veredicto="CONFORME", chips=["Caja Rota (CCA)"], texto="ignorado", usuario="QJOSEPH",
         prefijo="2026", numero=1,
     )["observaciones"]
     assert obs2["veredicto"] == "CONFORME" and obs2["chips"] == [] and obs2["texto"] == ""
@@ -1032,21 +1032,21 @@ def test_veredicto_invalido_se_rechaza_sin_crear_la_carpeta_del_modelo(cfg):
 def test_archivos_viejos_sin_veredicto_son_pendientes_y_el_formulario_viejo_conserva_el_veredicto(cfg):
     s = cfg
     # Archivo de antes de QC-A: solo chips + texto.
-    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Otro"], texto="viejo", prefijo="2026", numero=1)
+    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Caja Rota (CCA)"], texto="viejo", prefijo="2026", numero=1)
     viejo = _obs(s, "AB-72")
-    assert viejo == {"chips": ["Otro"], "texto": "viejo"}  # sin campos nuevos: sigue idéntico
+    assert viejo == {"chips": ["Caja Rota (CCA)"], "texto": "viejo"}  # sin campos nuevos: sigue idéntico
     assert "veredicto" not in ff.estado(s, "AB-72", modo="PACKING", prefijo="2026", numero=1)["observaciones"]
 
-    ff.guardar_veredicto(s, "PACKING", "AB-72", veredicto="OBSERVACION", chips=["Otro"], texto="", usuario="MLUIS",
+    ff.guardar_veredicto(s, "PACKING", "AB-72", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="", usuario="MLUIS",
                          prefijo="2026", numero=1)
     # Editar chips/nota desde CapturaPanel no borra quién ni cuándo revisó...
-    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Otro", "Accesorio faltante"], texto="nota", prefijo="2026", numero=1)
+    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Caja Rota (CCA)", "Accesorio faltante (CCA)"], texto="nota", prefijo="2026", numero=1)
     obs = _obs(s, "AB-72")
     assert obs["veredicto"] == "OBSERVACION" and obs["revisado_por"] == "MLUIS" and obs["texto"] == "nota"
     # ...pero tampoco puede dejar una OBSERVACION sin ningún motivo.
     with pytest.raises(ff.FotoFuenteError):
         ff.guardar_observaciones(s, "PACKING", "AB-72", chips=[], texto="", prefijo="2026", numero=1)
-    assert _obs(s, "AB-72")["chips"] == ["Otro", "Accesorio faltante"]
+    assert _obs(s, "AB-72")["chips"] == ["Caja Rota (CCA)", "Accesorio faltante (CCA)"]
 
 
 def test_veredicto_por_api_toma_el_revisor_de_la_sesion_no_del_cuerpo(client, cfg):
@@ -1059,7 +1059,7 @@ def test_veredicto_por_api_toma_el_revisor_de_la_sesion_no_del_cuerpo(client, cf
     try:
         r = client.post(
             "/api/fotos-fuentes/packing/AB-73/veredicto?prefijo=P2026&numero=1",
-            json={"veredicto": "OBSERVACION", "chips": ["Otro"], "texto": "x", "revisado_por": "otro-usuario"},
+            json={"veredicto": "OBSERVACION", "chips": ["Caja Rota (CCA)"], "texto": "x", "revisado_por": "otro-usuario"},
         )
         assert r.status_code == 200, r.text
         obs = r.json()["data"]["observaciones"]
@@ -1070,7 +1070,7 @@ def test_veredicto_por_api_toma_el_revisor_de_la_sesion_no_del_cuerpo(client, cf
         # ruta genérica `/{modo}/{modelo}/{tipo}` (`agregar`) estaba declarada antes
         # y se la comía. Las rutas de 3 segmentos con nombre propio van primero.
         viejo = client.post("/api/fotos-fuentes/packing/AB-73/observaciones?prefijo=P2026&numero=1",
-                            json={"chips": ["Otro", "Accesorio faltante"], "texto": "nota"})
+                            json={"chips": ["Caja Rota (CCA)", "Accesorio faltante (CCA)"], "texto": "nota"})
         assert viejo.status_code == 200, viejo.text
         assert viejo.json()["data"]["observaciones"]["veredicto"] == "OBSERVACION"  # lo conserva
 
@@ -1082,3 +1082,21 @@ def test_veredicto_por_api_toma_el_revisor_de_la_sesion_no_del_cuerpo(client, cf
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
+def test_observaciones_con_nombres_viejos_se_leen_traducidas_sin_reescribir_el_archivo(cfg):
+    s = cfg
+    ff.guardar_observaciones(s, "PACKING", "AB-80", chips=[], texto="", prefijo="2026", numero=1)
+    ruta = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-80" / "observaciones.json"
+    viejo = {"chips": ["Diferencia de diseño", "Otro"], "texto": "x", "veredicto": "OBSERVACION"}
+    ruta.write_text(json.dumps(viejo, ensure_ascii=False), encoding="utf-8")
+
+    leido = ff.estado(s, "AB-80", modo="PACKING", prefijo="2026", numero=1)["observaciones"]
+    assert leido["chips"] == ["Diferencia de Diseño (ID)", "Otro"]  # "Otro" no tiene equivalente: se lee tal cual
+    assert json.loads(ruta.read_text(encoding="utf-8")) == viejo  # leer nunca reescribe
+
+    # El cliente reenvía lo que leyó: lo obsoleto se descarta, lo viejo se traduce, lo desconocido se rechaza.
+    ff.guardar_observaciones(s, "PACKING", "AB-80", chips=["Cambio de descripción", "Otro"], texto="x", prefijo="2026", numero=1)
+    assert _obs(s, "AB-80")["chips"] == ["Cambio de descripción (BIDATA)"]
+    with pytest.raises(ff.FotoFuenteError):
+        ff.guardar_observaciones(s, "PACKING", "AB-80", chips=["Inventado"], texto="", prefijo="2026", numero=1)

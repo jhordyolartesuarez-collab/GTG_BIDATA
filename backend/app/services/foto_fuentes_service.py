@@ -44,8 +44,19 @@ CATEGORIAS_ESPEC = (
 #: packing -- nunca texto libre en los chips (ver `guardar_observaciones`),
 #: solo la nota de texto corto acompaña con detalle.
 OBSERVACIONES_CHIPS = (
-    "Accesorio faltante", "Diferencia de diseño", "Cambio de descripción", "Especificaciones no coinciden", "Otro",
+    "Accesorio faltante (CCA)", "Caja Rota (CCA)", "Cambio de descripción (BIDATA)", "Diferencia de Diseño (ID)",
 )
+#: 2026-09-29: los `observaciones.json` ya guardados en BIGDATA traen los
+#: nombres anteriores. Se traducen al LEER (nunca se reescribe el archivo);
+#: "Especificaciones no coinciden" y "Otro" no tienen equivalente: se leen tal
+#: cual (historial visible en informe/prompt) y al GUARDAR se descartan en vez
+#: de rechazar el pedido, porque el cliente reenvía los chips que leyó.
+_CHIPS_RENOMBRADOS = {
+    "Accesorio faltante": "Accesorio faltante (CCA)",
+    "Cambio de descripción": "Cambio de descripción (BIDATA)",
+    "Diferencia de diseño": "Diferencia de Diseño (ID)",
+}
+_CHIPS_OBSOLETOS = ("Especificaciones no coinciden", "Otro")
 #: QC-A (2026-09-25, plan de control de calidad sin WhatsApp/Word): veredicto
 #: de calidad por modelo dentro de `observaciones.json`. Conjunto cerrado;
 #: ausente = pendiente de revisar. Es independiente del color rojo/ámbar/verde
@@ -505,7 +516,19 @@ def _leer_observaciones(root: Path) -> dict:
     ruta = _observaciones_path(root)
     if not ruta.is_file():
         return {"chips": [], "texto": ""}
-    return json.loads(ruta.read_text(encoding="utf-8"))
+    datos = json.loads(ruta.read_text(encoding="utf-8"))
+    if "chips" in datos:
+        datos["chips"] = [_CHIPS_RENOMBRADOS.get(c, c) for c in datos["chips"]]
+    return datos
+
+
+def _chips_a_guardar(chips: list[str]) -> list[str]:
+    """Traduce los nombres viejos, descarta los obsoletos y rechaza el resto."""
+    chips = [_CHIPS_RENOMBRADOS.get(c, c) for c in chips if c not in _CHIPS_OBSOLETOS]
+    invalidos = [c for c in chips if c not in OBSERVACIONES_CHIPS]
+    if invalidos:
+        raise FotoFuenteError(f"Chip de observación desconocido: '{invalidos[0]}'.")
+    return chips
 
 
 def _guardar_observaciones_archivo(root: Path, datos: dict) -> None:
@@ -529,9 +552,7 @@ def guardar_observaciones(
     / `resolver_fuentes_bigdata`) -- nunca cambian el color de la tarjeta,
     que sale solo de las fuentes (ver `_estado_color` en `catalogo_packing`)."""
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
-    invalidos = [c for c in chips if c not in OBSERVACIONES_CHIPS]
-    if invalidos:
-        raise FotoFuenteError(f"Chip de observación desconocido: '{invalidos[0]}'.")
+    chips = _chips_a_guardar(chips)
     previo = _leer_observaciones(root)
     if previo.get("veredicto") == "OBSERVACION" and not chips:
         raise FotoFuenteError(
@@ -564,9 +585,7 @@ def guardar_veredicto(
     if veredicto == "CONFORME":
         chips, texto = [], ""
     else:
-        invalidos = [c for c in chips if c not in OBSERVACIONES_CHIPS]
-        if invalidos:
-            raise FotoFuenteError(f"Chip de observación desconocido: '{invalidos[0]}'.")
+        chips = _chips_a_guardar(chips)
         if not chips:
             raise FotoFuenteError("Una observación necesita al menos un motivo.")
         texto = (texto or "").strip()[:500]

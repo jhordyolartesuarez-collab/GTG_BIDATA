@@ -249,7 +249,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
         {
           modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 5,
           tiene_referencia: true, tiene_llegada: true, referencia_v: '111', llegada_v: '222', estado: 'verde',
-          observaciones: { chips: ['Accesorio faltante'], texto: '' }, es_new: true, man: 1, espec: 0, alli: 2,
+          observaciones: { chips: ['Accesorio faltante (CCA)'], texto: '' }, es_new: true, man: 1, espec: 0, alli: 2,
         },
         {
           modelo: 'MOD-B', sku: null, descripcion: null, excel_row: null,
@@ -272,7 +272,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     screen.getByText('MOD-B')
     screen.getByText('MAN 1 · ESPEC 0 · ALLI 2')
     // Chip de observación visible en la tarjeta.
-    screen.getByText('Accesorio faltante')
+    screen.getByText('Accesorio faltante (CCA)')
 
     // Tocar la imagen NO abre la captura (abre la vista grande); tocar el
     // resto de la tarjeta (modelo/descripción/SKU/contadores) sí.

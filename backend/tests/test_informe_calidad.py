@@ -57,7 +57,7 @@ def test_informe_pone_cada_observacion_en_su_pagina_y_calcula_totales_y_revisore
     s = _escenario(cfg, tmp_path)
     for color in ("green", "red", "blue"):  # la 1ª es "Llegó"; las otras dos, evidencia
         ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(color), prefijo="P2026", numero=1)
-    _revisar(s, "MOD-A", "OBSERVACION", ["Accesorio faltante", "Otro"], "Falta el cable de alimentación", "MLUIS")
+    _revisar(s, "MOD-A", "OBSERVACION", ["Accesorio faltante (CCA)", "Caja Rota (CCA)"], "Falta el cable de alimentación", "MLUIS")
     _revisar(s, "MOD-B", "CONFORME", usuario="QJOSEPH")
 
     paginas, resumen, packing_id = informe.construir_paginas(s, "P2026", 1)
@@ -78,7 +78,7 @@ def test_informe_pone_cada_observacion_en_su_pagina_y_calcula_totales_y_revisore
 def test_informe_completo_no_lleva_marca_parcial(cfg, tmp_path):  # noqa: F811
     s = _escenario(cfg, tmp_path)
     _revisar(s, "MOD-A", "CONFORME")
-    _revisar(s, "MOD-B", "OBSERVACION", ["Otro"])
+    _revisar(s, "MOD-B", "OBSERVACION", ["Caja Rota (CCA)"])
     _revisar(s, "MOD-C", "CONFORME")
 
     inf = informe.construir_informe(s, "P2026", 1)
@@ -91,7 +91,7 @@ def test_informe_es_de_solo_lectura_no_arma_pdf_ni_toca_bigdata(cfg, tmp_path): 
     s = _escenario(cfg, tmp_path)
     ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), prefijo="P2026", numero=1)
     ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("red"), prefijo="P2026", numero=1)
-    _revisar(s, "MOD-A", "OBSERVACION", ["Otro"])
+    _revisar(s, "MOD-A", "OBSERVACION", ["Caja Rota (CCA)"])
 
     def foto_del_disco():
         return sorted(
@@ -109,7 +109,7 @@ def test_una_foto_de_evidencia_ilegible_no_rompe_el_informe(cfg, tmp_path):  # n
     for color in ("green", "red"):
         ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(color), prefijo="P2026", numero=1)
     (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A" / "ALLI" / "originales" / "002.jpg").write_bytes(b"no es una imagen")
-    _revisar(s, "MOD-A", "OBSERVACION", ["Otro"])
+    _revisar(s, "MOD-A", "OBSERVACION", ["Caja Rota (CCA)"])
 
     assert informe.construir_informe(s, "P2026", 1).pdf.startswith(b"%PDF")
 
@@ -130,8 +130,8 @@ def test_los_errores_del_informe_nunca_nombran_rutas_del_servidor(cfg, tmp_path)
 
 def test_aviso_al_quedar_sin_pendientes_es_unico_y_cuenta_las_observaciones(cfg, tmp_path):  # noqa: F811
     s = _escenario(cfg, tmp_path)
-    _revisar(s, "MOD-A", "OBSERVACION", ["Otro"])
-    _revisar(s, "MOD-B", "OBSERVACION", ["Accesorio faltante"])
+    _revisar(s, "MOD-A", "OBSERVACION", ["Caja Rota (CCA)"])
+    _revisar(s, "MOD-B", "OBSERVACION", ["Accesorio faltante (CCA)"])
     assert informe.avisar_si_revision_completa(s, "P2026", 1) is False  # MOD-C sigue pendiente
     assert _notificaciones(s) == []
 
@@ -149,7 +149,7 @@ def test_aviso_al_quedar_sin_pendientes_es_unico_y_cuenta_las_observaciones(cfg,
 
 def test_aviso_singular_y_un_fallo_del_aviso_nunca_rompe_el_guardado(cfg, tmp_path):  # noqa: F811
     s = _escenario(cfg, tmp_path)
-    _revisar(s, "MOD-A", "OBSERVACION", ["Otro"])
+    _revisar(s, "MOD-A", "OBSERVACION", ["Caja Rota (CCA)"])
     _revisar(s, "MOD-B", "CONFORME")
     _revisar(s, "MOD-C", "CONFORME")
     assert informe.avisar_si_revision_completa(s, "P2026", 1) is True

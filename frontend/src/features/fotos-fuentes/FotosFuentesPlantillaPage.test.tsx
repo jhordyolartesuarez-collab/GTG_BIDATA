@@ -483,20 +483,20 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
 
   it('⚠ Observación: chips + nota + Guardar (4 toques con la foto) -- Guardar exige al menos un motivo', async () => {
     const user = await abrir()
-    vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: ['Accesorio faltante'], texto: 'Falta el cable', veredicto: 'OBSERVACION' }))
+    vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: ['Accesorio faltante (CCA)'], texto: 'Falta el cable', veredicto: 'OBSERVACION' }))
 
     await user.click(within(hoja(1)).getByRole('button', { name: '⚠ Observación' })) // toque 1
     const guardar = within(hoja(1)).getByRole('button', { name: 'Guardar observación' })
     expect(guardar).toBeDisabled()
     within(hoja(1)).getByText('Elegí al menos un motivo.')
 
-    await user.click(within(hoja(1)).getByRole('button', { name: 'Accesorio faltante' })) // toque 2
+    await user.click(within(hoja(1)).getByRole('button', { name: 'Accesorio faltante (CCA)' })) // toque 2
     expect(guardar).toBeEnabled()
     await user.type(within(hoja(1)).getByLabelText('Detalle de la observación'), 'Falta el cable')
     await user.click(guardar) // toque 4 (el 3 es la foto de evidencia)
 
     expect(api.guardarVeredicto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBSERVACION', ['Accesorio faltante'], 'Falta el cable',
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBSERVACION', ['Accesorio faltante (CCA)'], 'Falta el cable',
     )
     expect(sello(1)).toHaveAttribute('data-veredicto', 'OBSERVACION')
     expect(sello(1)).toHaveTextContent('Falta el cable')
@@ -504,7 +504,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
   })
 
   it('pasar de OBSERVACIÓN a conforme pide confirmar (borra motivos y nota); cancelar no guarda nada', async () => {
-    const user = await abrir({ 'MOD-A': { chips: ['Otro'], texto: 'x', veredicto: 'OBSERVACION' } })
+    const user = await abrir({ 'MOD-A': { chips: ['Caja Rota (CCA)'], texto: 'x', veredicto: 'OBSERVACION' } })
     vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME' }))
 
     await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' }))
@@ -547,7 +547,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
   it('las miniaturas se marcan ✓ (conforme) y ⚠ (observación); el estado rojo/ámbar/verde no cambia', async () => {
     await abrir({
       'MOD-A': { chips: [], texto: '', veredicto: 'CONFORME' },
-      'MOD-C': { chips: ['Otro'], texto: '', veredicto: 'OBSERVACION' },
+      'MOD-C': { chips: ['Caja Rota (CCA)'], texto: '', veredicto: 'OBSERVACION' },
     })
     const miniaturas = screen.getByRole('navigation', { name: 'Miniaturas de las páginas' })
     expect(within(within(miniaturas).getByRole('button', { name: 'Ir a la página 1' })).getByLabelText('conforme')).toBeInTheDocument()

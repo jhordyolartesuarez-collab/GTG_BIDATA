@@ -16,6 +16,7 @@ import type {
   CapturaParams, ChipObservacion, EstadoCaptura, Observaciones, TarjetaCatalogo, TipoFuente, Veredicto,
 } from '../../api/fotosFuentes'
 import { CameraCapture } from '../../components/camera/CameraCapture'
+import { sugerenciasParaChips } from './sugerenciasFotos'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
 import { ObservacionChips } from './ObservacionChips'
@@ -228,6 +229,7 @@ export function HojaRevision({
           onCaptura={({ id, file }) => subida.encolar(t.modelo, id, file)}
           onCorregida={() => {}}
           estadoPorId={subida.estadoPorId(t.modelo)}
+          sugerencias={sugerenciasParaChips(chips)}
         />,
         document.querySelector('.visor-marco') ?? document.body,
       )}

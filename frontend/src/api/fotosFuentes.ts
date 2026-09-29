@@ -21,10 +21,10 @@ export interface ClasificacionEspec {
  * nunca texto libre en los chips (ver `OBSERVACIONES_CHIPS`), solo la nota
  * de texto corto acompaña con detalle. */
 export type ChipObservacion =
-  | 'Accesorio faltante' | 'Diferencia de diseño' | 'Cambio de descripción' | 'Especificaciones no coinciden' | 'Otro'
+  | 'Accesorio faltante (CCA)' | 'Caja Rota (CCA)' | 'Cambio de descripción (BIDATA)' | 'Diferencia de Diseño (ID)'
 
 export const OBSERVACIONES_CHIPS: ChipObservacion[] = [
-  'Accesorio faltante', 'Diferencia de diseño', 'Cambio de descripción', 'Especificaciones no coinciden', 'Otro',
+  'Accesorio faltante (CCA)', 'Caja Rota (CCA)', 'Cambio de descripción (BIDATA)', 'Diferencia de Diseño (ID)',
 ]
 
 /** QC-A: veredicto de calidad del modelo. Conjunto cerrado; ausente =

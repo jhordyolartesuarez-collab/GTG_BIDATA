@@ -39,7 +39,7 @@ cambio -> Copilot devuelve `DESCRIPCION:` -> item LISTO con
   Nada de robot de WhatsApp.
 - Nunca escribe en ZK ni en el XLSM.
 
-## Tarea C -- chips de observacion + sugerencias en la camara (a construir)
+## Tarea C -- chips de observacion + sugerencias en la camara (codigo listo, sin commit)
 
 Chips de la mesa de revision (`OBSERVACIONES_CHIPS` backend +
 `fotosFuentes.ts` frontend) pasan a exactamente:
@@ -51,3 +51,9 @@ guardados con los nombres viejos no deben romper la lectura.
 Camara abierta desde la hoja de revision: sugerencia de fotos encima de la
 misma imagen en vivo segun los chips marcados (sin chips: una lista generica),
 plegable, sin tapar el disparador, en vertical y apaisado.
+
+Hecho: `_CHIPS_RENOMBRADOS`/`_CHIPS_OBSOLETOS` en `foto_fuentes_service.py`
+(lectura traduce los 3 nombres viejos, "Especificaciones no coinciden"/"Otro"
+se leen tal cual y al guardar se descartan; nunca se reescribe BIGDATA);
+`sugerenciasFotos.ts` + prop opcional `sugerencias` de `CameraCapture`
+(`<details>` dentro de la zona de video, cerrado por defecto en apaisado bajo).
