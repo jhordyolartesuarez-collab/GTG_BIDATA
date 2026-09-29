@@ -310,7 +310,12 @@ export function TogroupResultadosLista(props: Props) {
                   {info.icono} {f.it.estado_copilot}
                 </span>
               </div>
-              <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
+              {(f.tieneError || f.puedeReintentar) && <div>{errorCelda(f)}</div>}
+              <details open={f.it.codigo_ingresado === itemDestacado}>
+                <summary className="cursor-pointer text-xs font-semibold">
+                  Ver detalle{f.it.modelo_resuelto ? ` · ${f.it.modelo_resuelto}` : ''}
+                </summary>
+                <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs">
                 <dt className="text-[var(--color-text-muted)]">SKU</dt>
                 <dd className="font-mono"><Celda texto={f.it.sku_ingresado} /></dd>
                 <dt className="text-[var(--color-text-muted)]">Modelo</dt>
@@ -345,9 +350,8 @@ export function TogroupResultadosLista(props: Props) {
                     <em className="text-[var(--color-text-muted)]">No</em>
                   )}
                 </dd>
-                <dt className="text-[var(--color-text-muted)]">Error</dt>
-                <dd>{errorCelda(f)}</dd>
-              </dl>
+                </dl>
+              </details>
               <div className="flex flex-wrap gap-2">{accionesBotones(f)}</div>
               {f.it.estado === 'ESPERANDO_AUDITORIA' && <AuditoriaForm batchId={batchId} item={f.it} />}
               {f.puedeCorregir && <CorreccionForm batchId={batchId} item={f.it} />}
