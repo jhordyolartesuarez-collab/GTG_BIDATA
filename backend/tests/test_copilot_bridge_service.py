@@ -679,6 +679,30 @@ def test_audit_answer_reabre_el_mismo_chat_y_marca_listo(tmp_path, monkeypatch):
     assert fake.chats_eliminados == [chat_url_original]
 
 
+def test_descripcion_corregida_se_aplica_solo_si_copilot_la_manda(tmp_path, monkeypatch):
+    """Séptima etiqueta (fase 2026-09-28): se guarda cuando Copilot la manda
+    tras resolver la auditoría, y un LISTO posterior SIN esa etiqueta no
+    borra la corrección ya guardada -- ausencia = "sigue valiendo", nunca
+    "deshacer un turno anterior"."""
+    settings = _settings(tmp_path)
+    fake = _llevar_a_esperando_auditoria(settings, "b1", "TAC0501", "TAC0501", monkeypatch)
+    fake.respuestas.append(FICHA_VALIDA + "DESCRIPCION: Taladro 220V (corregida).\n")
+
+    bridge.enviar_respuesta_auditoria(settings, "b1", "TAC0501", "TAC0501", "220V")
+    bridge.procesar_siguiente_de_cola(settings)
+    _esperar_hilo()
+
+    item = _item(settings, "b1", "TAC0501")
+    assert item["estado"] == "LISTO"
+    assert item["descripcion_corregida"] == "Taladro 220V (corregida)."
+
+    # Un reprocesamiento posterior sin la etiqueta no debe borrar la corrección.
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, "b1", "TAC0501", estado="ESPERANDO_COPILOT")
+    bridge._aplicar_respuesta(settings, "b1", "TAC0501", "TAC0501", FICHA_VALIDA, worker_id=0)
+    assert _item(settings, "b1", "TAC0501")["descripcion_corregida"] == "Taladro 220V (corregida)."
+
+
 def test_auditorias_consecutivas_crean_una_fila_por_ronda(tmp_path, monkeypatch):
     settings = _settings(tmp_path)
     fake = _llevar_a_esperando_auditoria(

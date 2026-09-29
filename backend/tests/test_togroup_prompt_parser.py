@@ -45,6 +45,29 @@ def test_seis_etiquetas_en_el_orden_esperado():
     assert r.observacion == "Texto de observacion."
     assert r.accesorios == "No incluye accesorios adicionales"
     assert r.empaque == "Caja de carton"
+    assert r.descripcion is None  # séptima etiqueta, opcional -- ausente acá
+
+
+def test_descripcion_es_opcional_y_septima():
+    r = parsear_respuesta_copilot(FICHA_COMPLETA + "\n\nDESCRIPCION:\nTaladro percutor 220V (corregida).")
+    assert isinstance(r, ResultadoFicha)
+    assert r.descripcion == "Taladro percutor 220V (corregida)."
+    # el resto de la ficha no se ve afectado por agregar la séptima
+    assert r.especificaciones == "Tipo;Taladro;Voltaje;220V"
+
+
+def test_descripcion_duplicada_es_invalida():
+    r = parsear_respuesta_copilot(
+        FICHA_COMPLETA + "\n\nDESCRIPCION:\nUna.\n\nDESCRIPCION:\nOtra."
+    )
+    assert isinstance(r, ResultadoInvalido)
+    assert "DESCRIPCION" in r.motivo
+
+
+def test_descripcion_vacia_es_invalida():
+    r = parsear_respuesta_copilot(FICHA_COMPLETA + "\n\nDESCRIPCION:")
+    assert isinstance(r, ResultadoInvalido)
+    assert "DESCRIPCION" in r.motivo
 
 
 def test_etiquetas_fuera_de_orden_igual_es_valida():

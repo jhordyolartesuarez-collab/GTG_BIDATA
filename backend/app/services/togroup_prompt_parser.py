@@ -2,7 +2,8 @@
 
 Sin NLP, sin heurísticas de similitud de texto: reconoce únicamente marcas
 estructurales exactas (`AUDITORIA:` al inicio, o las seis etiquetas exactas
-del contrato en `togroup_prompt_templates.py`). No interpreta el CONTENIDO
+del contrato en `togroup_prompt_templates.py`, más `DESCRIPCION:`, séptima y
+OPCIONAL -- ver `ETIQUETA_DESCRIPCION`). No interpreta el CONTENIDO
 de ninguna sección -- eso es responsabilidad de la plantilla (instruir a
 Copilot) y, más adelante, de una revisión humana; este módulo solo decide
 si la ESTRUCTURA de la respuesta es válida y, si lo es, en qué categoría.
@@ -20,7 +21,14 @@ ETIQUETAS: tuple[str, ...] = (
     "ESPECIFICACIONES", "APLICACION", "RECOMENDACION", "OBSERVACION", "ACCESORIOS", "EMPAQUE",
 )
 
-_RE_LINEA_ETIQUETA = re.compile(r"^(" + "|".join(ETIQUETAS) + r"):(.*)$")
+#: Corrección de Descripción tras una auditoría (fase 2026-09-28): a
+#: diferencia de las seis de arriba, NUNCA obligatoria -- Copilot solo la
+#: incluye cuando la Descripción original quedó invalidada por la decisión
+#: del usuario (ver la plantilla). Reconocida por el mismo regex de línea
+#: que las demás, pero excluida de las validaciones de "falta(n) etiqueta(s)".
+ETIQUETA_DESCRIPCION = "DESCRIPCION"
+
+_RE_LINEA_ETIQUETA = re.compile(r"^(" + "|".join((*ETIQUETAS, ETIQUETA_DESCRIPCION)) + r"):(.*)$")
 _MARCADOR_AUDITORIA = "AUDITORIA:"
 
 #: Fase 2B.1, corrección 6: dos formas de Markdown ESTRUCTURAL inequívocas
@@ -49,6 +57,8 @@ class ResultadoFicha:
     observacion: str = ""
     accesorios: str = ""
     empaque: str = ""
+    #: `None` = Copilot no la incluyó (Descripción original sigue valiendo).
+    descripcion: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -136,4 +146,5 @@ def _parsear_ficha(texto: str) -> ResultadoParseo:
         observacion=contenidos["OBSERVACION"],
         accesorios=contenidos["ACCESORIOS"],
         empaque=contenidos["EMPAQUE"],
+        descripcion=contenidos.get(ETIQUETA_DESCRIPCION),
     )

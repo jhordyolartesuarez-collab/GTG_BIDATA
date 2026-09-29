@@ -787,6 +787,13 @@ _TOGROUP_BATCH_ITEMS_NUEVAS_COLUMNAS: tuple[tuple[str, str], ...] = (
     # bloqueante absoluto, y NUNCA se borra -- ni al terminar bien, ni al
     # fallar, ni al reprocesar (ver `copilot_bridge_service`).
     ("copilot_execution_token", "TEXT"),
+    # Corrección de Descripción propuesta por Copilot tras resolver una
+    # auditoría (fase 2026-09-28) -- NUNCA toca DESCARGA CONTENEDORES.xlsx ni
+    # ninguna fuente real, solo este item (mismo espíritu que un borrador).
+    # Se aplica directo (sin paso de confirmación aparte, decisión explícita
+    # del usuario): `get_estado` la antepone a la descripción original en
+    # cuanto está presente. NULL = nunca hubo corrección.
+    ("descripcion_corregida", "TEXT"),
 )
 
 

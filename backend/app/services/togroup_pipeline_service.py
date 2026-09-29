@@ -853,15 +853,24 @@ def reutilizar_fuentes(settings: Settings, *, usuario: str, batch_id_origen: str
 def _sku_y_descripcion_de_fuentes(it: Any) -> tuple[Optional[str], Optional[str]]:
     """Corrección 3: expone `sku_ingresado`/`descripcion` a nivel de item
     parseando `fuentes_json` ya guardado -- nunca se duplica en una columna
-    nueva, se reusa lo que `construir_fuentes` ya calculó."""
+    nueva, se reusa lo que `construir_fuentes` ya calculó.
+
+    `descripcion_corregida` (fase 2026-09-28) tiene prioridad sobre la
+    original si Copilot propuso una tras resolver una auditoría -- nunca
+    toca `fuentes_json` ni ninguna fuente real, la antepone acá nomás."""
     fuentes_json = it["fuentes_json"]
-    if not fuentes_json:
-        return None, None
+    sku_ingresado, descripcion = None, None
+    if fuentes_json:
+        try:
+            datos = json.loads(fuentes_json)
+            sku_ingresado, descripcion = datos.get("sku_ingresado"), datos.get("descripcion")
+        except (TypeError, ValueError):
+            pass
     try:
-        datos = json.loads(fuentes_json)
-    except (TypeError, ValueError):
-        return None, None
-    return datos.get("sku_ingresado"), datos.get("descripcion")
+        descripcion = it["descripcion_corregida"] or descripcion
+    except (IndexError, KeyError):
+        pass  # fila de un SELECT parcial sin esta columna -- no rompe
+    return sku_ingresado, descripcion
 
 
 def obtener_ultimo_lote(settings: Settings) -> Optional[dict[str, Any]]:
@@ -900,6 +909,7 @@ def get_estado(settings: Settings, batch_id: str) -> dict[str, Any]:
                 "estado": it["estado"],
                 **dict(zip(("estado_scraping", "estado_copilot"), estado_presentacion.derivar_estados_presentacion(dict(it)))),
                 **dict(zip(("sku_ingresado", "descripcion"), _sku_y_descripcion_de_fuentes(it))),
+                "descripcion_corregida": bool(it["descripcion_corregida"]),
                 "especificaciones": it["especificaciones"],
                 "aplicacion": it["aplicacion"],
                 "recomendacion": it["recomendacion"],

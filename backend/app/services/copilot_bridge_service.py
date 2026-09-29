@@ -1170,8 +1170,8 @@ def _aplicar_respuesta(
                 referencia=f"{batch_id}:{codigo_ingresado}",
             )
         elif isinstance(resultado, ResultadoFicha):
-            history_db.update_togroup_batch_item(
-                conn, batch_id, codigo_ingresado, estado="LISTO",
+            campos_ficha: dict[str, Any] = dict(
+                estado="LISTO",
                 especificaciones=resultado.especificaciones, aplicacion=resultado.aplicacion,
                 recomendacion=resultado.recomendacion, observacion=resultado.observacion,
                 accesorios=resultado.accesorios, empaque=resultado.empaque,
@@ -1180,6 +1180,14 @@ def _aplicar_respuesta(
                 normalizacion_reasoning_aplicada=int(razonamiento_aplicado),
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
+            # Corrección de Descripción (fase 2026-09-28): solo si Copilot la
+            # incluyó -- nunca borra una corrección previa por reenviar sin
+            # DESCRIPCION (ausencia = "la original sigue valiendo", no "borrar
+            # la corrección de un turno anterior"). Nunca toca ninguna fuente
+            # real, solo este item -- mismo espíritu que un borrador.
+            if resultado.descripcion is not None:
+                campos_ficha["descripcion_corregida"] = resultado.descripcion
+            history_db.update_togroup_batch_item(conn, batch_id, codigo_ingresado, **campos_ficha)
             _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
             pipeline.avisar_si_lote_listo(settings, conn, batch_id)
             # LISTO es un estado terminal de verdad -- este chat nunca se
