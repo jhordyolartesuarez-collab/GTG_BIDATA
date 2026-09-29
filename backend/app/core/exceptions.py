@@ -189,6 +189,11 @@ class TogroupBatchNotFoundError(DomainError):
     status_code = 404
 
 
+class DescripcionSolicitudNoEditableError(DomainError):
+    codigo = "DESCRIPCION_SOLICITUD_NO_EDITABLE"
+    status_code = 409
+
+
 class TogroupBatchEnCursoError(DomainError):
     """Ya hay un lote en la etapa de scraping TOGroup -- un solo Chrome de
     TOGroup posible a la vez en esta PC (ver plan de la fase 2026-09-02)."""

@@ -920,8 +920,17 @@ def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
     (TOTAL_ZK) que ya usa `catalogo_packing` -- primera fila si hay varias,
     nunca una coincidencia ambigua. Sin fila, sin SKU o sin imagen en
     SAFARI/AUTOPARTES: `None` (nunca vuelve a BASURA_UI, nunca bloquea el
-    catálogo entero -- el llamador muestra "sin foto" para esa tarjeta)."""
+    catálogo entero -- el llamador muestra "sin foto" para esa tarjeta).
+
+    2026-09-29: un modelo NUEVO no tiene foto en SAFARI/AUTOPARTES todavía
+    -- si no hay, cae a la `<MODELO>_ALLI/<MODELO>_A.*` que dejó el scrapeo
+    (TOTAL/JADEVER) en `BASURA_UI`, misma búsqueda exacta que usa Copilot
+    (`togroup_pipeline_service._encontrar_imagen`). Pedido del usuario."""
     modelo = _validar_modelo(modelo)
+    return _foto_referencia_safari(settings, modelo) or _foto_referencia_scrapeo(settings, modelo)
+
+
+def _foto_referencia_safari(settings: Settings, modelo: str) -> Optional[Path]:
     from app.services import image_service, zk_consulta_service
     from app.utils.normalization import normalize_modelo
 
@@ -940,6 +949,18 @@ def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
     except Exception:
         return None
     return resultado.path
+
+
+def _foto_referencia_scrapeo(settings: Settings, modelo: str) -> Optional[Path]:
+    from app.services import togroup_pipeline_service as pipeline
+
+    pipeline_dir = pipeline._pipeline_dir_override(settings) or settings.TOGROUP_PIPELINE_DIR
+    if not pipeline_dir:
+        return None
+    try:
+        return pipeline._encontrar_imagen(Path(pipeline_dir) / "BASURA_UI", modelo)[0]
+    except OSError:
+        return None  # share caído: "sin foto", nunca rompe el catálogo
 
 
 def foto_llegada(settings: Settings, prefijo: str, numero: int, modelo: str) -> Optional[Path]:

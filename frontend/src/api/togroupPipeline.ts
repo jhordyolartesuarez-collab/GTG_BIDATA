@@ -269,3 +269,35 @@ export function copilotCoordinadorIniciar(nWorkers: number) {
 export function copilotCoordinadorDetener() {
   return apiRequest<CopilotStatus>(`${COPILOT_BASE}/coordinator/stop`, { method: 'POST' })
 }
+
+/** Solicitud de cambio de descripción para el grupo de WhatsApp (2026-09-29). */
+export interface DescripcionSolicitud {
+  id: number
+  batch_id: string
+  codigo_ingresado: string
+  modelo: string | null
+  sku: string | null
+  descripcion_anterior: string | null
+  descripcion_nueva: string
+  estado: 'PENDIENTE' | 'ENVIADA'
+  enviada_por: string | null
+  enviada_at: string | null
+}
+
+export function descripciones(signal?: AbortSignal) {
+  return apiRequest<DescripcionSolicitud[]>(`${BASE}/descripciones`, { signal })
+}
+
+export function editarDescripcion(id: number, descripcionNueva: string) {
+  return apiRequest<{ ok: boolean }>(`${BASE}/descripciones/${id}`, {
+    method: 'PATCH',
+    body: { descripcion_nueva: descripcionNueva },
+  })
+}
+
+export function marcarDescripcionesEnviadas(ids: number[]) {
+  return apiRequest<{ marcadas: number }>(`${BASE}/descripciones/marcar-enviadas`, {
+    method: 'POST',
+    body: { ids },
+  })
+}

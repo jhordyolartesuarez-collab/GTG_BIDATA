@@ -13,6 +13,7 @@ import time
 
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
 from app.api.deps import require_admin
 from app.core.config import Settings, get_settings
@@ -36,6 +37,8 @@ from app.models.togroup_pipeline import (
     TogroupSpecsLineasRutaRequest,
 )
 from app.services import copilot_bridge_service as bridge
+from app.services import descripcion_solicitud_service as descripciones
+from app.services import history_db
 from app.services import togroup_copilot_coordinator as coordinator
 from app.services import togroup_pipeline_service as pipeline
 
@@ -168,6 +171,40 @@ def reutilizar_fuentes_lote(
         origenes=[(o.batch_id, o.codigo_ingresado) for o in body.origenes],
     )
     return success_response(resultado)
+
+
+# --- Solicitudes de cambio de descripción para WhatsApp (2026-09-29) --------
+
+class _DescripcionEditarBody(BaseModel):
+    descripcion_nueva: str = Field(min_length=1, max_length=500)
+
+
+class _DescripcionEnviadasBody(BaseModel):
+    ids: list[int] = Field(max_length=500)
+
+
+_rate_descripciones = Depends(rate_limit("togroup-descripciones", limit=120, window_seconds=60))
+
+
+@router.get("/descripciones", dependencies=[_rate_descripciones])
+def listar_descripciones(settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        return success_response(descripciones.listar(settings, conn))
+
+
+@router.patch("/descripciones/{solicitud_id}", dependencies=[_rate_descripciones])
+def editar_descripcion(solicitud_id: int, body: _DescripcionEditarBody, settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        descripciones.editar(conn, solicitud_id, body.descripcion_nueva)
+    return success_response({"ok": True})
+
+
+@router.post("/descripciones/marcar-enviadas", dependencies=[_rate_descripciones])
+def marcar_descripciones_enviadas(
+    body: _DescripcionEnviadasBody, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        return success_response({"marcadas": descripciones.marcar_enviadas(conn, body.ids, user["username"])})
 
 
 @router.post(

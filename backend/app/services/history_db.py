@@ -535,6 +535,27 @@ CREATE TABLE IF NOT EXISTS product_drafts (
     PRIMARY KEY (usuario, modelo)
 );
 
+-- Solicitudes de cambio de descripcion para el grupo de WhatsApp de
+-- importaciones (2026-09-29). Nace cuando Copilot deja un item LISTO con
+-- `descripcion_corregida`; sobrevive aunque se borre el lote. Nunca toca ZK
+-- ni el XLSM: el texto se copia a mano. PENDIENTE -> ENVIADA (boton) ->
+-- APLICADA (sola, cuando ZK ya trae la descripcion nueva).
+CREATE TABLE IF NOT EXISTS descripcion_solicitudes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id TEXT NOT NULL,
+    codigo_ingresado TEXT NOT NULL,
+    modelo TEXT,
+    sku TEXT,
+    descripcion_anterior TEXT,
+    descripcion_nueva TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'PENDIENTE',
+    creado_at TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    enviada_por TEXT,
+    enviada_at TEXT,
+    UNIQUE (batch_id, codigo_ingresado)
+);
+
 -- Notificaciones (fase 2026-09-04): in-app + push real. `enlace` es la ruta
 -- del frontend a la que navega la campana al hacer click; `referencia` es
 -- texto libre (operation_id, o "batch_id:codigo_ingresado") solo para

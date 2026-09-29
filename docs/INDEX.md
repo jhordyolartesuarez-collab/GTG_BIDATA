@@ -64,6 +64,7 @@ el archivo completo.
 
 ## Copilot, TOGroup y notificaciones
 - [[CAPTURA_FUENTES_EQUIPO]] -- fotos del equipo (MAN/ESPEC/ALLI) por packing o independiente, spec 2026-09-22
+- [[PLAN_PACKING88_DESCRIPCIONES_OBSERVACIONES_20260929]] -- imagen de nuevos por scrapeo, descripciones a WhatsApp, chips de observacion + sugerencias de camara
 - [[COPILOT_BRIDGE_2B2]] -- bridge de Copilot
 - [[COPILOT_PROCESS_LOCK_2C]] -- candado interproceso
 - [[NOTIFICATIONS]] -- notificaciones in-app + push
