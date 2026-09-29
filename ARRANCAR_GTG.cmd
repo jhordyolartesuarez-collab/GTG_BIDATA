@@ -2,7 +2,8 @@
 rem ============================================================================
 rem GTG.BIDATA - ARRANCAR (un solo doble clic)
 rem ============================================================================
-rem Levanta el servicio en modo LOCAL y REMOTO a la vez y abre la interfaz.
+rem Levanta el servicio en modo LOCAL y REMOTO a la vez (no abre el navegador,
+rem pedido 2026-09-29).
 rem A partir de ahi todo se decide dentro de la aplicacion, no en la terminal.
 rem
 rem   Local  : http://127.0.0.1:8000       (siempre)
@@ -27,7 +28,7 @@ echo   GTG.BIDATA - arrancando
 echo ================================================================
 echo.
 
-rem --- Si ya esta arriba, no se relanza: solo se abre la interfaz. ---
+rem --- Si ya esta arriba, no se relanza. ---
 netstat -ano | findstr /R /C:"TCP.*:%PORT% .*LISTENING" >nul 2>&1
 if not errorlevel 1 (
   echo El servicio YA estaba en ejecucion en el puerto %PORT%.
@@ -83,10 +84,6 @@ echo.
 echo   Para cerrar: DETENER_GTG.cmd ^(o el acceso directo del escritorio^)
 echo ================================================================
 echo.
-
-rem `start ""` NO espera al navegador; el titulo vacio es obligatorio, si no cmd
-rem interpreta la URL como titulo de ventana.
-start "" "%URL_LOCAL%"
 
 echo El servicio sigue corriendo en segundo plano aunque cierres esta ventana.
 echo.
