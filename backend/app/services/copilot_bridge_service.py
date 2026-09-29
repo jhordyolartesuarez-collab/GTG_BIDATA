@@ -1151,7 +1151,7 @@ def _aplicar_respuesta(
     eliminar_chat_al_terminar = False
     with history_db.session(settings.META_DB_PATH) as conn:
         if isinstance(resultado, ResultadoAuditoria):
-            history_db.insert_togroup_item_audit(
+            audit_id = history_db.insert_togroup_item_audit(
                 conn, batch_id=batch_id, codigo_ingresado=codigo_ingresado, modelo=modelo or "",
                 pregunta=resultado.pregunta, preguntado_en=ahora,
             )
@@ -1163,12 +1163,19 @@ def _aplicar_respuesta(
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
             _estado(worker_id).reservado_para = (batch_id, codigo_ingresado)
-            notification_service.enviar(
-                settings, conn, "COPILOT_ESPERANDO_AUDITORIA",
-                f"Copilot necesita auditoría: {codigo_ingresado}",
-                f"/administracion/fichas-togroup?batch={batch_id}&item={codigo_ingresado}",
-                referencia=f"{batch_id}:{codigo_ingresado}",
-            )
+            if _debe_responder_auditoria_por_fotos(settings, conn, batch_id, codigo_ingresado):
+                # Sin notificación: nadie tiene que intervenir. La reserva se
+                # mantiene -- el coordinador reanuda ESTE item en el próximo tick.
+                _marcar_auditoria_para_reanudar(
+                    conn, batch_id, codigo_ingresado, audit_id, AUTO_FOTOS_RESPUESTA, ahora,
+                )
+            else:
+                notification_service.enviar(
+                    settings, conn, "COPILOT_ESPERANDO_AUDITORIA",
+                    f"Copilot necesita auditoría: {codigo_ingresado}",
+                    f"/administracion/fichas-togroup?batch={batch_id}&item={codigo_ingresado}",
+                    referencia=f"{batch_id}:{codigo_ingresado}",
+                )
         elif isinstance(resultado, ResultadoFicha):
             campos_ficha: dict[str, Any] = dict(
                 estado="LISTO",
@@ -1291,20 +1298,63 @@ def enviar_respuesta_auditoria(
             # datos, no una acción sobre el navegador -- pero sigue siendo
             # una escritura que debe quedar serializada contra el reclamo de
             # item del coordinador.
-            ahora = _now()
-            history_db.responder_togroup_item_audit(conn, audit_id, respuesta=respuesta, respondido_en=ahora)
-            # `copilot_queue_enabled`/`copilot_queued_at`: la habilitación es
-            # EXPLÍCITA y por item -- responder ESTA auditoría autoriza reanudar
-            # ESTA conversación, nada más (ver clarificación de seguridad de la
-            # cola). `pregunta_auditoria` NO se toca acá a propósito: si
-            # reabrir la conversación falla (`_conducir_reanudacion_auditoria`),
-            # el item vuelve a ESPERANDO_AUDITORIA y debe seguir mostrando la
-            # pregunta original -- se limpia recién en el punto de no retorno,
-            # justo antes de enviar.
-            history_db.update_togroup_batch_item(
-                conn, batch_id, codigo_ingresado, estado="LISTA_PARA_REANUDAR",
-                copilot_error=None, copilot_queue_enabled=1, copilot_queued_at=ahora, actualizado_at=ahora,
-            )
+            _marcar_auditoria_para_reanudar(conn, batch_id, codigo_ingresado, audit_id, respuesta, _now())
+
+
+#: Respuesta fija de la auto-auditoría por fotos (`TOGROUP_AUTO_AUDITORIA_FOTOS`).
+#: El prefijo es el marcador que reconoce la UI (`AuditoriaForm.tsx`) -- se
+#: guarda y se envía tal cual, sin quitarlo.
+AUTO_FOTOS_MARCADOR = "[AUTO-FOTOS]"
+AUTO_FOTOS_RESPUESTA = (
+    f"{AUTO_FOTOS_MARCADOR} Decide según las fotos del producto físico adjuntas (ESPEC = placa/etiqueta, "
+    "ALLI = producto): prevalecen sobre las especificaciones en texto, el manual y la descripción. Si el "
+    "dato en conflicto no se ve en las fotos, responde de nuevo únicamente con la línea AUDITORIA."
+)
+
+
+def _marcar_auditoria_para_reanudar(
+    conn, batch_id: str, codigo_ingresado: str, audit_id: int, respuesta: str, ahora: str,
+) -> None:
+    """Guarda la respuesta de la auditoría y deja el item LISTA_PARA_REANUDAR.
+    Compartido por la respuesta humana (`enviar_respuesta_auditoria`) y la
+    automática por fotos (`_aplicar_respuesta`)."""
+    history_db.responder_togroup_item_audit(conn, audit_id, respuesta=respuesta, respondido_en=ahora)
+    # `copilot_queue_enabled`/`copilot_queued_at`: la habilitación es
+    # EXPLÍCITA y por item -- responder ESTA auditoría autoriza reanudar
+    # ESTA conversación, nada más (ver clarificación de seguridad de la
+    # cola). `pregunta_auditoria` NO se toca acá a propósito: si
+    # reabrir la conversación falla (`_conducir_reanudacion_auditoria`),
+    # el item vuelve a ESPERANDO_AUDITORIA y debe seguir mostrando la
+    # pregunta original -- se limpia recién en el punto de no retorno,
+    # justo antes de enviar.
+    history_db.update_togroup_batch_item(
+        conn, batch_id, codigo_ingresado, estado="LISTA_PARA_REANUDAR",
+        copilot_error=None, copilot_queue_enabled=1, copilot_queued_at=ahora, actualizado_at=ahora,
+    )
+
+
+def _debe_responder_auditoria_por_fotos(
+    settings: Settings, conn, batch_id: str, codigo_ingresado: str,
+) -> bool:
+    """Setting encendido + captura BIGDATA con ESPEC o ALLI ya guardada en
+    `fuentes_json` (no se recalcula) + PRIMERA auditoría del item (la recién
+    insertada). Una segunda siempre va al humano: nunca hay bucle automático
+    (incidente TG10911576)."""
+    if not settings.TOGROUP_AUTO_AUDITORIA_FOTOS:
+        return False
+    if len(history_db.list_togroup_item_audits(conn, batch_id, codigo_ingresado)) != 1:
+        return False
+    item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+    if item is None or not item["fuentes_json"] or not item["copilot_chat_url"]:
+        return False  # sin conversación no hay nada que reanudar
+    try:
+        fuentes = json.loads(item["fuentes_json"])
+    except ValueError:
+        return False
+    return any(
+        (fuentes.get(k) or {}).get("origen") == attachments.ORIGEN_BIGDATA and (fuentes.get(k) or {}).get("encontrada")
+        for k in ("espec", "imagen")
+    )
 
 
 def enviar_correccion_manual(

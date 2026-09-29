@@ -3,6 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner } from '../../components/feedback/StateViews'
 import type { TogroupBatchItem } from '../../types/api'
+import { TONOS } from './togroupPipelineShared'
+
+// Mismo marcador que `AUTO_FOTOS_MARCADOR` en copilot_bridge_service.py.
+const AUTO_FOTOS = '[AUTO-FOTOS]'
 
 /** Formulario de respuesta a UNA auditoría pendiente -- fila propia, ancho
  * completo (una pregunta/respuesta no entra bien en una celda angosta). */
@@ -25,7 +29,13 @@ export function AuditoriaForm({ batchId, item }: { batchId: string; item: Togrou
           <ol className="mb-2 space-y-1 text-xs text-[var(--color-text-muted)]">
             {historial.map((a) => (
               <li key={a.id}>
-                <strong>P:</strong> {a.pregunta} <strong>R:</strong> {a.respuesta}
+                <strong>P:</strong> {a.pregunta} <strong>R:</strong>{' '}
+                {a.respuesta?.startsWith(AUTO_FOTOS) && (
+                  <span className={`mr-1 rounded-full border px-2 py-0.5 ${TONOS.info}`}>
+                    Respondida automáticamente (fotos)
+                  </span>
+                )}
+                {a.respuesta}
               </li>
             ))}
           </ol>

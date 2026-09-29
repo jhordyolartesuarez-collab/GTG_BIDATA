@@ -317,6 +317,11 @@ class Settings(BaseSettings):
     # exige habilitación explícita item por item incluso con el coordinador
     # encendido).
     COPILOT_COORDINATOR_ENABLED: bool = False
+    # Responde SOLA la PRIMERA auditoría de Copilot de un item con fotos
+    # físicas del equipo (captura BIGDATA con ESPEC o ALLI): las fotos pesan
+    # más que el texto. Apagado por defecto -- lo enciende el usuario. Una
+    # segunda auditoría del mismo item siempre va a un humano (sin bucles).
+    TOGROUP_AUTO_AUDITORIA_FOTOS: bool = False
     # Cuántos workers arrancan solos al levantar el backend con el
     # coordinador encendido -- 1 por defecto (mismo criterio conservador de
     # COPILOT_COORDINATOR_ENABLED). Subir esto es decisión del usuario: más
