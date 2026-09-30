@@ -880,3 +880,58 @@ def test_repuestos_total_peso_nan_es_error_de_fila_no_500(togroup_client):
     data = r.json()["data"]
     assert data["resumen"]["generadas"] == 1 and data["resumen"]["rechazadas"] == 1
     assert "Peso no numérico" in data["errores"][0]["motivo"]
+
+
+def test_repuestos_total_descripcion_vacia_se_completa_desde_zk(togroup_client):
+    from tests.test_zk_consulta_service import build_zk
+    client, settings = togroup_client
+    build_zk(settings.ZK_PATH, total_zk_rows=[
+        ["TWLC1256-SP-55", "10001", "STATOR P/RANIRADORA TWLC1256", "TOTAL", "F", "S", "REPUESTOS", "01", "VIGENTE"],
+        ["AMBI-SP-1", "10002", "A P/X X1", "TOTAL", "F", "S", "REPUESTOS", "01", "VIGENTE"],
+        ["AMBI-SP-1", "10003", "B P/Y Y1", "TOTAL", "F", "S", "REPUESTOS", "01", "VIGENTE"],
+    ], sistemas_rows=[])
+    sin_desc = _FILA_REPUESTO.replace("STATOR P/RANIRADORA TWLC1256", "", 1)
+    ambigua = sin_desc.replace("TWLC1256-SP-55", "AMBI-SP-1", 1).replace("TWLC1256-SP-55|", "AMBI-SP-1|")
+    ausente = sin_desc.replace("TWLC1256-SP-55", "NOESTA-SP-1", 1).replace("TWLC1256-SP-55|", "NOESTA-SP-1|")
+    r = client.post("/api/admin/togroup-pipeline/repuestos-total/generar",
+                    json={"texto": "\n".join([sin_desc, ambigua, ausente])})
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["resumen"]["generadas"] == 1
+    assert data["fichas"][0]["descripcion"] == "STATOR P/RANIRADORA TWLC1256"
+    motivos = " | ".join(e["motivo"] for e in data["errores"])
+    assert "ambiguo en TOTAL_ZK (2 filas)" in motivos and "no está en TOTAL_ZK" in motivos
+    assert str(settings.ZK_PATH) not in r.text
+
+
+def test_repuestos_total_zk_ilegible_no_tumba_el_lote(togroup_client):
+    client, settings = togroup_client
+    settings.ZK_PATH.write_bytes(b"no es un xlsx")
+    sin_desc = _FILA_REPUESTO.replace("STATOR P/RANIRADORA TWLC1256", "", 1)
+    r = client.post("/api/admin/togroup-pipeline/repuestos-total/generar",
+                    json={"texto": _FILA_REPUESTO.replace("TWLC1256-SP-55", "OK-SP-1", 1).replace("TWLC1256-SP-55|", "OK-SP-1|") + "\n" + sin_desc})
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["resumen"]["generadas"] == 1 and data["resumen"]["rechazadas"] == 1
+    assert "No se pudo consultar ZK" in data["errores"][0]["motivo"]
+    assert "zip" not in r.text.lower() and str(settings.ZK_PATH) not in r.text
+
+
+def test_repuestos_total_zk_danado_a_medio_leer_no_da_500_ni_reintenta_por_fila(togroup_client, monkeypatch):
+    from app.services import zk_consulta_service
+    client, settings = togroup_client
+    llamadas = []
+
+    def falla(_settings, force_reload=False):
+        llamadas.append(1)
+        raise RuntimeError(f"XML truncado en {settings.ZK_PATH}")
+
+    monkeypatch.setattr(zk_consulta_service, "get_consulta_cache", falla)
+    sin_desc = _FILA_REPUESTO.replace("STATOR P/RANIRADORA TWLC1256", "", 1)
+    filas = [sin_desc.replace("TWLC1256-SP-55", f"M{i}-SP-1", 1).replace("TWLC1256-SP-55|", f"M{i}-SP-1|") for i in range(5)]
+    r = client.post("/api/admin/togroup-pipeline/repuestos-total/generar", json={"texto": "\n".join(filas)})
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["resumen"]["rechazadas"] == 5 and len(llamadas) == 1
+    assert all("No se pudo consultar ZK" in e["motivo"] for e in data["errores"])
+    assert "truncado" not in r.text and str(settings.ZK_PATH) not in r.text

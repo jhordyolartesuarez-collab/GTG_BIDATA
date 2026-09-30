@@ -236,15 +236,17 @@ todavia con dos dispositivos reales. Limites a proposito: sondeo en vez de
 SSE; el servidor no limpia borradores ajenos cuando otro usuario guarda el
 mismo modelo.
 
-**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): implementada, SIN commitear.**
+**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): tarjeta+servicio commiteados (`49b3eab`); precarga de Descripcion desde ZK y extension recolector, sin commitear.**
 Tarjeta `RepuestosTotalCard` + `POST /api/admin/togroup-pipeline/repuestos-total/generar` +
 `repuestos_total_service.py` (servicio puro, sin estado, sin Copilot ni XLSM/ZK/base auxiliar; el resultado
 se copia y se pega en el Excel del packing). Mismo algoritmo con que se lleno PACKING 86 TOTAL de
 AVANCE_OLSU_P2026: textos de 61-79 palabras y Campo/Valor. Detalle en docs/REPUESTOS_TOTAL_FICHA.md.
-**Pendiente (lo que la hace realmente util):** hoy el usuario todavia junta a mano los datos de AMS y del modal
-"Compatible" de togroup (ambas exigen sesion iniciada y CORS impide llamarlas desde el backend). Falta el
-recolector (extension de Chrome) que arme las 8 columnas solo, y precargar Modelo/Descripcion desde ZK para
-no pegarlos. Sin eso ahorra la redaccion, no la captura.
+**Ahorro de clics (2026-09-30):** la Descripcion se completa sola desde TOTAL_ZK si va vacia, y la extension
+`extensions/recolector-repuestos-total/` junta de AMS y togroup las 8 columnas (solo lee, con la sesion del
+usuario; se pega a mano en la tarjeta). **Pendiente:** el recolector esta probado solo contra DOM/`chrome.*`
+simulados -- los selectores reales de AMS y togroup NO se validaron en vivo; correr la "Primera prueba" de su
+README con un modelo conocido antes de confiar en el. No esta integrado al backend a proposito (AMS/togroup exigen
+sesion y CORS).
 
 **Subagentes de solo lectura** en `.claude/agents/` (versionados):
 `verificador` (typecheck/lint/tests, nunca `npm run build`), `revisor`

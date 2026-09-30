@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Recolector repuestos TOTAL (GTG.BIDATA)",
+  "version": "0.1.0",
+  "description": "Junta de AMS y togroup los datos de cada repuesto TOTAL y arma las filas que se pegan en FICHAS TOGROUP > Repuestos TOTAL. Solo lee; no escribe nada en AMS ni togroup.",
+  "minimum_chrome_version": "111",
+  "permissions": ["scripting", "storage"],
+  "host_permissions": ["https://ams-de.totalbusiness.com/*", "https://web.togroup.com/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Recolector repuestos TOTAL" }
+}

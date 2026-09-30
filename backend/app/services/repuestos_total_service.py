@@ -24,7 +24,7 @@ import io
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 #: Rango pedido por el usuario: más de 60 y menos de 80 palabras.
 PALABRAS_MIN = 61
@@ -60,6 +60,12 @@ _COLUMNAS_TSV = (
 
 class EntradaInvalida(ValueError):
     """Una fila de entrada no se puede interpretar. El mensaje va al usuario."""
+
+
+#: Dado un Modelo, devuelve su descripción (p. ej. la de ZK) o lanza
+#: `EntradaInvalida` con el motivo. Se inyecta desde fuera para que este módulo
+#: siga sin E/S: el servicio nunca abre ZK por su cuenta.
+ResolverDescripcion = Callable[[str], str]
 
 
 @dataclass(frozen=True)
@@ -345,20 +351,25 @@ def _parsear_facil_danar(txt: str) -> bool:
     t = txt.strip().lower()
     if t in ("yes", "sí", "si", "true", "1", "y"):
         return True
-    if t in ("no", "false", "0", "n", ""):
+    if t in ("no", "false", "0", "n"):
         return False
-    raise EntradaInvalida(f"«Fácil de dañar» debe ser Yes/No, no «{txt.strip()}».")
+    raise EntradaInvalida(
+        f"«Fácil de dañar» debe ser Yes/No, no «{txt.strip()}»." if t else "Falta «Fácil de dañar» (Yes/No).")
 
 
 def _es_encabezado(celdas: list[str]) -> bool:
     return bool(celdas) and celdas[0].strip().lower() in ("modelo", "model")
 
 
-def parsear_tsv(texto: str) -> tuple[list[EntradaRepuesto], list[dict[str, Any]]]:
+def parsear_tsv(
+    texto: str, resolver_descripcion: Optional[ResolverDescripcion] = None,
+) -> tuple[list[EntradaRepuesto], list[dict[str, Any]]]:
     """Filas pegadas desde Excel, una por repuesto, columnas separadas por
     tabulación: Modelo, Descripción, N.º de parte AMS, Unidad, Peso (kg),
     Fácil de dañar (Yes/No), Equipo (`CÓDIGO;Nombre` tal como sale en AMS),
     Compatibles (texto del modal de togroup, vacío si no está en togroup).
+    Si la Descripción viene vacía y hay `resolver_descripcion` (ZK), se completa
+    con la de ese Modelo; nunca se elige entre varias ni se adivina.
     Una primera línea de encabezados se ignora. Devuelve (entradas, errores);
     una fila con error no detiene a las demás y nunca se completa a ojo."""
     entradas: list[EntradaRepuesto] = []
@@ -394,10 +405,15 @@ def parsear_tsv(texto: str) -> tuple[list[EntradaRepuesto], list[dict[str, Any]]
                     raise EntradaInvalida(
                         "Un valor empieza por =, +, - o @: Excel lo tomaría como fórmula al pegarlo.")
             modelo, desc, parte, unidad, peso, facil, equipo, compat = celdas[:8]
-            for nombre, valor in (("Modelo", modelo), ("Descripción", desc), ("N.º de parte", parte),
-                                  ("Equipo", equipo)):
+            for nombre, valor in (("Modelo", modelo), ("N.º de parte", parte), ("Equipo", equipo)):
                 if not valor:
                     raise EntradaInvalida(f"Falta {nombre}.")
+            if not desc:
+                if resolver_descripcion is None:
+                    raise EntradaInvalida("Falta Descripción.")
+                desc = resolver_descripcion(modelo).strip()
+                if not desc:
+                    raise EntradaInvalida("La descripción de ZK está vacía; pegala en la columna Descripción.")
             clave = modelo.upper()
             if clave in vistos:
                 raise EntradaInvalida("Modelo repetido en la lista.")
@@ -415,8 +431,8 @@ def parsear_tsv(texto: str) -> tuple[list[EntradaRepuesto], list[dict[str, Any]]
     return entradas, errores
 
 
-def generar_lote(texto: str) -> dict[str, Any]:
-    entradas, errores = parsear_tsv(texto)
+def generar_lote(texto: str, resolver_descripcion: Optional[ResolverDescripcion] = None) -> dict[str, Any]:
+    entradas, errores = parsear_tsv(texto, resolver_descripcion)
     rechazadas_al_leer = len(errores)
     fichas: list[FichaRepuesto] = []
     for e in entradas:

@@ -38,7 +38,7 @@ export function RepuestosTotalCard() {
       <div className="mt-2 space-y-2">
         <p className="text-[var(--color-text-muted)]">
           Una fila por repuesto, columnas separadas por tabulación (se pega directo desde Excel):
-          Modelo, Descripción, N.º de parte de AMS, Unidad, Peso en kg, Fácil de dañar (Yes/No), Equipo
+          Modelo, Descripción (puede ir vacía: se completa desde TOTAL_ZK), N.º de parte de AMS, Unidad, Peso en kg, Fácil de dañar (Yes/No), Equipo
           tal como sale en AMS (<code>CÓDIGO;Nombre</code>) y el texto del modal «Compatible» de togroup
           (vacío si el repuesto no está en togroup; puede traer saltos de línea, Excel lo copia entrecomillado y se
           lee bien). Nada se completa a ojo: una fila con datos

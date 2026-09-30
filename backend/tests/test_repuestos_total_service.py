@@ -148,6 +148,7 @@ def test_parsear_tsv_compatibles_vacio_es_valido():
     ("\t".join(["M", "D P/E X1", "P", "pcs", "abc", "Yes", "X1;n", ""]), "Peso no numérico"),
     ("\t".join(["M", "D P/E X1", "P", "pcs", "-1", "Yes", "X1;n", ""]), "negativo"),
     ("\t".join(["M", "D P/E X1", "P", "pcs", "1", "quizá", "X1;n", ""]), "Yes/No"),
+    ("\t".join(["M", "D P/E X1", "P", "pcs", "1", "", "X1;n", ""]), "Falta «Fácil de dañar»"),
     ("\t".join(["M", "D P/E X1", "P", "pcs", "nan", "Yes", "X1;n", ""]), "Peso no numérico"),
     ("\t".join(["M", "D P/E X1", "P", "pcs", "inf", "Yes", "X1;n", ""]), "Peso no numérico"),
     ("\t".join(["M", "D P/E X1", "P", "pcs", "1e9", "Yes", "X1;n", ""]), "fuera de rango"),
@@ -265,3 +266,48 @@ def test_un_fallo_inesperado_al_generar_es_error_de_esa_fila(monkeypatch):
     r = svc.generar_lote(FILA + "\n" + malo)
     assert r["resumen"]["generadas"] == 1 and r["resumen"]["rechazadas"] == 1
     assert "secreto" not in str(r["errores"])
+
+
+# ---- descripción desde ZK ------------------------------------------------
+
+def _fila_sin_desc():
+    return FILA.replace("STATOR P/RANIRADORA TWLC1256", "", 1)
+
+
+def test_descripcion_vacia_sin_resolver_es_error():
+    entradas, errores = svc.parsear_tsv(_fila_sin_desc())
+    assert entradas == [] and "Falta Descripción" in errores[0]["motivo"]
+
+
+def test_descripcion_vacia_se_completa_con_el_resolver():
+    pedidos = []
+    def resolver(modelo):
+        pedidos.append(modelo)
+        return "  STATOR P/RANIRADORA TWLC1256 "
+    entradas, errores = svc.parsear_tsv(_fila_sin_desc(), resolver)
+    assert errores == [] and pedidos == ["TWLC1256-SP-55"]
+    assert entradas[0].descripcion == "STATOR P/RANIRADORA TWLC1256"
+
+
+def test_el_resolver_no_se_usa_si_la_descripcion_viene_pegada():
+    def resolver(modelo):
+        raise AssertionError("no debía consultarse")
+    entradas, errores = svc.parsear_tsv(FILA, resolver)
+    assert errores == [] and entradas[0].descripcion == "STATOR P/RANIRADORA TWLC1256"
+
+
+def test_el_motivo_del_resolver_llega_como_error_de_fila():
+    def resolver(modelo):
+        raise EntradaInvalida("ambiguo en ZK")
+    entradas, errores = svc.parsear_tsv(_fila_sin_desc() + "\n" + FILA.replace("TWLC1256-SP-55", "B-SP-1", 1).replace("TWLC1256-SP-55|", "B-SP-1|"), resolver)
+    assert errores[0]["motivo"] == "ambiguo en ZK" and len(entradas) == 1
+
+
+def test_resolver_que_devuelve_vacio_es_error():
+    entradas, errores = svc.parsear_tsv(_fila_sin_desc(), lambda m: "  ")
+    assert entradas == [] and "vacía" in errores[0]["motivo"]
+
+
+def test_generar_lote_pasa_el_resolver():
+    r = svc.generar_lote(_fila_sin_desc(), lambda m: "STATOR P/RANIRADORA TWLC1256")
+    assert r["resumen"]["generadas"] == 1 and r["fichas"][0]["descripcion"] == "STATOR P/RANIRADORA TWLC1256"

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Recolector repuestos TOTAL</title>
+<style>
+  body { font: 13px system-ui, sans-serif; width: 420px; margin: 10px; color: #1f2937; }
+  textarea { width: 100%; box-sizing: border-box; font: 12px ui-monospace, monospace; }
+  button { margin: 4px 4px 4px 0; padding: 4px 10px; }
+  h2 { font-size: 13px; margin: 10px 0 2px; }
+  #progreso { margin: 6px 0; font-weight: 600; }
+  ul { margin: 2px 0; padding-left: 18px; }
+  .muted { color: #6b7280; }
+</style>
+</head>
+<body>
+  <p class="muted">Abre AMS y togroup con tu sesión iniciada (una pestaña cada una). Pega los modelos, uno por línea, y pulsa Recolectar.</p>
+  <textarea id="modelos" rows="6" aria-label="Modelos" placeholder="TWLC1256-SP-55&#10;TT5006-2-SP-5"></textarea>
+  <div>
+    <button id="iniciar">Recolectar</button>
+    <button id="parar" disabled>Detener</button>
+    <button id="diag">Diagnóstico de páginas</button>
+  </div>
+  <div id="progreso" role="status"></div>
+  <h2>Filas listas (pegar en FICHAS TOGROUP → Repuestos TOTAL)</h2>
+  <textarea id="filas" rows="5" readonly aria-label="Filas recolectadas"></textarea>
+  <button id="copiar" disabled>Copiar filas</button>
+  <h2>No recolectados</h2>
+  <ul id="fallos"></ul>
+  <h2>Avisos</h2>
+  <ul id="avisos"></ul>
+  <textarea id="diagSalida" rows="6" readonly hidden aria-label="Diagnóstico"></textarea>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

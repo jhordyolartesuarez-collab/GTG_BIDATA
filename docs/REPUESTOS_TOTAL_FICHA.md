@@ -18,11 +18,19 @@ Fácil de dañar (Yes/No) | Equipo (`CÓDIGO;Nombre`, como sale en AMS) | Compat
 Las celdas entrecomilladas con saltos de línea (como las copia Excel) se leen bien. Un valor que empieza por
 `= + - @` se rechaza (Excel lo tomaría como fórmula).
 
-## Fuentes de los datos (se obtienen aparte, con sesión iniciada del usuario)
+## Fuentes de los datos y recolector
 - AMS (Part Infos): n.º de parte, unidad, peso (kg), fácil de dañar, equipo.
 - togroup (`web.togroup.com/part`, modal "Compatible"): números de repuesto y códigos de equipo.
-La consulta automática a esas dos páginas NO está integrada: exigen sesión y CORS impide llamarlas desde
-el backend; queda como paso siguiente (extensión de Chrome o recolector).
+- **Descripción**: si la columna va vacía, el backend la toma de TOTAL_ZK por Modelo (solo lectura, vía
+  `zk_consulta_service`; nunca elige entre filas ambiguas ni hace coincidencias aproximadas; si ZK no se puede
+  leer, esa fila pide pegar la descripción).
+- **Recolector**: extensión de Chrome en `extensions/recolector-repuestos-total/` (ver su README). Con la sesión
+  del usuario recorre AMS y togroup por cada modelo y entrega las 8 columnas listas para pegar. Solo lee; no
+  toca tokens ni escribe en AMS/togroup; el backend no la llama (se pega a mano) porque AMS/togroup exigen
+  sesión y CORS impide consultarlas desde el servidor.
+- **Estado del recolector: escrito y probado contra DOM/`chrome.*` simulados; los selectores reales de AMS y
+  togroup NO se validaron en vivo.** Hace falta una primera prueba con un modelo conocido (README, sección
+  "Primera prueba"); el botón «Diagnóstico de páginas» da lo necesario para ajustar `lib/dom.js`.
 
 ## Salidas
 - Por ficha: 3 textos + advertencias (sin compatibles en togroup, peso 0 -> "No especificado",
@@ -31,5 +39,6 @@ el backend; queda como paso siguiente (extensión de Chrome o recolector).
 - TSV para pegar: Modelo, Aplicación, Recomendaciones, Observaciones y Campo/Valor en pares.
 
 ## Pruebas
-`backend/tests/test_repuestos_total_service.py`, 3+ pruebas nuevas al final de
+`backend/tests/test_repuestos_total_service.py`, pruebas nuevas al final de
 `backend/tests/test_togroup_pipeline_api.py`, `frontend/.../RepuestosTotalCard.test.tsx`.
+Recolector: `cd extensions/recolector-repuestos-total && npm install && npm test`.
