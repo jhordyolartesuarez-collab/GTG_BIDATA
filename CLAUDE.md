@@ -236,7 +236,7 @@ todavia con dos dispositivos reales. Limites a proposito: sondeo en vez de
 SSE; el servidor no limpia borradores ajenos cuando otro usuario guarda el
 mismo modelo.
 
-**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): tarjeta+servicio (`49b3eab`), Descripcion desde ZK (`b0805a7`), recolector AMS/togroup integrado al backend (sin commitear).**
+**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): tarjeta+servicio (`49b3eab`), Descripcion desde ZK (`b0805a7`), recolector AMS/togroup integrado al backend (`2021a8f`, frontend desplegado).**
 Tarjeta `RepuestosTotalCard` + `POST /api/admin/togroup-pipeline/repuestos-total/generar` +
 `repuestos_total_service.py` (servicio puro; el resultado se copia y se pega en el Excel del packing). Mismo
 algoritmo con que se lleno PACKING 86 TOTAL de AVANCE_OLSU_P2026. La Descripcion vacia se completa desde TOTAL_ZK.
