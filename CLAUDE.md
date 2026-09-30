@@ -236,7 +236,7 @@ todavia con dos dispositivos reales. Limites a proposito: sondeo en vez de
 SSE; el servidor no limpia borradores ajenos cuando otro usuario guarda el
 mismo modelo.
 
-**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): tarjeta+servicio commiteados (`49b3eab`); precarga de Descripcion desde ZK y extension recolector, sin commitear.**
+**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): tarjeta+servicio commiteados (`49b3eab`); precarga de Descripcion desde ZK y extension recolector en `b0805a7`.**
 Tarjeta `RepuestosTotalCard` + `POST /api/admin/togroup-pipeline/repuestos-total/generar` +
 `repuestos_total_service.py` (servicio puro, sin estado, sin Copilot ni XLSM/ZK/base auxiliar; el resultado
 se copia y se pega en el Excel del packing). Mismo algoritmo con que se lleno PACKING 86 TOTAL de
