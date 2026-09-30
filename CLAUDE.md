@@ -236,17 +236,14 @@ todavia con dos dispositivos reales. Limites a proposito: sondeo en vez de
 SSE; el servidor no limpia borradores ajenos cuando otro usuario guarda el
 mismo modelo.
 
-**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): tarjeta+servicio commiteados (`49b3eab`); precarga de Descripcion desde ZK y extension recolector en `b0805a7`.**
+**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): tarjeta+servicio (`49b3eab`), Descripcion desde ZK (`b0805a7`), recolector AMS/togroup integrado al backend (sin commitear).**
 Tarjeta `RepuestosTotalCard` + `POST /api/admin/togroup-pipeline/repuestos-total/generar` +
-`repuestos_total_service.py` (servicio puro, sin estado, sin Copilot ni XLSM/ZK/base auxiliar; el resultado
-se copia y se pega en el Excel del packing). Mismo algoritmo con que se lleno PACKING 86 TOTAL de
-AVANCE_OLSU_P2026: textos de 61-79 palabras y Campo/Valor. Detalle en docs/REPUESTOS_TOTAL_FICHA.md.
-**Ahorro de clics (2026-09-30):** la Descripcion se completa sola desde TOTAL_ZK si va vacia, y la extension
-`extensions/recolector-repuestos-total/` junta de AMS y togroup las 8 columnas (solo lee, con la sesion del
-usuario; se pega a mano en la tarjeta). **Pendiente:** el recolector esta probado solo contra DOM/`chrome.*`
-simulados -- los selectores reales de AMS y togroup NO se validaron en vivo; correr la "Primera prueba" de su
-README con un modelo conocido antes de confiar en el. No esta integrado al backend a proposito (AMS/togroup exigen
-sesion y CORS).
+`repuestos_total_service.py` (servicio puro; el resultado se copia y se pega en el Excel del packing). Mismo
+algoritmo con que se lleno PACKING 86 TOTAL de AVANCE_OLSU_P2026. La Descripcion vacia se completa desde TOTAL_ZK.
+El recolector (`repuestos_total_recolector.py` + `repuestos_total_dom.js`) reemplaza a la extension de Chrome que
+hubo en `b0805a7`: Selenium con perfil dedicado `REPUESTOS_CHROME_PROFILE_DIR` (login manual una vez), solo lee,
+en segundo plano, estado en memoria. **Pendiente:** probado solo con navegador falso -- los selectores reales de
+AMS y togroup NO se validaron en vivo. Detalle y primera prueba en docs/REPUESTOS_TOTAL_FICHA.md.
 
 **Subagentes de solo lectura** en `.claude/agents/` (versionados):
 `verificador` (typecheck/lint/tests, nunca `npm run build`), `revisor`

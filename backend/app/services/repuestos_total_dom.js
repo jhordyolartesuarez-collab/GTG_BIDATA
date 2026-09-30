@@ -1,9 +1,10 @@
-// Funciones que se INYECTAN en las páginas (chrome.scripting.executeScript, world MAIN).
-// Cada una es AUTOCONTENIDA (se serializa con toString: no puede usar nada de fuera)
-// y SOLO LEE la página o usa sus propios controles (escribir en el buscador, pulsar
-// Search/Buscar/Compatible) -- nunca guarda, edita ni envía nada en AMS ni togroup.
-// Los selectores vienen de la exploración manual del 2026-09-30 (antd en AMS;
-// antd + ReactVirtualized en togroup) y se validan en vivo con el modo diagnóstico.
+// Funciones que `repuestos_total_recolector.py` INYECTA en AMS/togroup con
+// Selenium (execute_script: el archivo entero sin los `export`, y se llama una
+// por nombre). Cada una SOLO LEE la página o usa sus propios controles (escribir
+// en el buscador, pulsar Search/Buscar/Compatible) -- nunca guarda, edita ni
+// envía nada en AMS ni togroup. Los selectores vienen de la exploración manual
+// del 2026-09-30 (antd en AMS; antd + ReactVirtualized en togroup); ante un
+// fallo, el backend deja en el log el diagnóstico de la página para ajustarlos.
 
 // ---------------------------------------------------------------- AMS
 export function amsPreparar() {

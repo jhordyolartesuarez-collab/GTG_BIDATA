@@ -417,3 +417,9 @@ class TogroupRepuestosTotalEntradaInvalidaError(DomainError):
     por fila NO llegan aquí: se devuelven junto con las fichas generadas."""
     codigo = "TOGROUP_REPUESTOS_TOTAL_ENTRADA_INVALIDA"
     status_code = 422
+
+
+class TogroupRepuestosRecolectorOcupadoError(DomainError):
+    """Ya hay una recolección de AMS/togroup en curso (un solo Chrome)."""
+    codigo = "TOGROUP_REPUESTOS_RECOLECTOR_OCUPADO"
+    status_code = 409

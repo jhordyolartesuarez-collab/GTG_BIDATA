@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RepuestosTotalCard } from './RepuestosTotalCard'
 import * as api from '../../api/togroupPipeline'
-import type { TogroupRepuestosTotalResultado } from '../../types/api'
+import type { TogroupRepuestosRecoleccion, TogroupRepuestosTotalResultado } from '../../types/api'
 
 vi.mock('../../api/togroupPipeline')
 
@@ -22,6 +22,10 @@ const RESULTADO: TogroupRepuestosTotalResultado = {
   tsv: 'TWLC1256-SP-55\tTexto',
 }
 
+const SIN_RECOLECCION: TogroupRepuestosRecoleccion = {
+  corriendo: false, total: 0, hechos: 0, actual: '', filas: [], fallos: [], avisos: [],
+}
+
 function renderCard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
@@ -34,6 +38,25 @@ function renderCard() {
 describe('RepuestosTotalCard', () => {
   beforeEach(() => {
     vi.mocked(api.generarRepuestosTotal).mockResolvedValue(RESULTADO)
+    vi.mocked(api.estadoRecoleccionRepuestos).mockResolvedValue(SIN_RECOLECCION)
+  })
+
+  it('recolecta de AMS/togroup, muestra lo no recolectado y pasa las filas a la lista', async () => {
+    vi.mocked(api.recolectarRepuestosTotal).mockResolvedValue({
+      ...SIN_RECOLECCION, total: 2, hechos: 2, filas: ['TWLC1256-SP-55\t\tTP-1'],
+      fallos: [{ modelo: 'X-1', motivo: 'AMS no encontró el repuesto (N.º de parte vacío).' }],
+    })
+    renderCard()
+    const user = userEvent.setup()
+    await user.click(screen.getByText('Repuestos TOTAL (ficha desde AMS + togroup)'))
+    await user.type(screen.getByLabelText('Modelos a recolectar'), 'TWLC1256-SP-55{enter}X-1')
+    await user.click(screen.getByRole('button', { name: 'Recolectar' }))
+
+    expect(api.recolectarRepuestosTotal).toHaveBeenCalledWith('TWLC1256-SP-55\nX-1')
+    expect(await screen.findByText(/1 recolectado/)).toBeInTheDocument()
+    expect(screen.getByText(/N.º de parte vacío/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Pasar 1 fila(s) a la lista' }))
+    expect(screen.getByLabelText('Filas de repuestos TOTAL')).toHaveValue('TWLC1256-SP-55\t\tTP-1')
   })
 
   it('no permite generar sin texto', async () => {

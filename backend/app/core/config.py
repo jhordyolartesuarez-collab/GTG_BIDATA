@@ -345,6 +345,11 @@ class Settings(BaseSettings):
     # individual (no el de negocio `COPILOT_RESPONSE_TIMEOUT_SECONDS`, que
     # nunca llega a evaluarse si el comando de adentro no vuelve).
     COPILOT_COMMAND_TIMEOUT_SECONDS: float = 30.0
+    # Recolector de repuestos TOTAL (2026-09-30): Chrome DEDICADO para AMS y
+    # togroup, distinto del de Copilot y del de `bot_togroup.py` (Chrome no
+    # deja abrir dos veces el mismo perfil). Login manual, una sola vez, en esa
+    # ventana. Con default: carpeta propia de la app, como BIGDATA_DIR.
+    REPUESTOS_CHROME_PROFILE_DIR: Path = _PROJECT_ROOT_DEFAULT / "data" / "repuestos_chrome_profile"
 
     # --- Procesamiento de fondo de imágenes (fase 2026-08-29) --------------
     # Carpeta PROPIA para los derivados (fondo procesado) -- nunca dentro de

@@ -1,0 +1,402 @@
+"""Recolector de repuestos TOTAL desde AMS y togroup (2026-09-30).
+
+Arma, por cada Modelo, la fila de 8 columnas que consume
+`repuestos_total_service.parsear_tsv` (la Descripción va vacía: la completa
+TOTAL_ZK). Recorre las páginas con Selenium sobre un Chrome con perfil
+DEDICADO (`REPUESTOS_CHROME_PROFILE_DIR`, visible en la PC servidor): el login
+en AMS y togroup es manual, una sola vez, en esa ventana -- nunca se guardan
+credenciales ni se intenta loguear.
+
+Solo lee: escribe el modelo en los buscadores y pulsa Search/Buscar/Compatible
+(`repuestos_total_dom.js`). No toca XLSM, ZK ni la base auxiliar. Ante
+cualquier duda el modelo va a `fallos` con su motivo y no genera fila; "no
+está en togroup" solo se concluye con evidencia (aviso de sin resultados, o una
+lista que cargó y no trae el modelo). Las demás validaciones (modal de otro
+repuesto, Yes/No, fórmulas) las hace `parsear_tsv` al generar.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable, Optional
+from urllib.parse import quote, urljoin
+
+from app.core.config import Settings
+from app.core.exceptions import TogroupRepuestosRecolectorOcupadoError, TogroupRepuestosTotalEntradaInvalidaError
+from app.services.repuestos_total_service import MAX_FILAS
+
+_log = logging.getLogger(__name__)
+
+AMS_URL = "https://ams-de.totalbusiness.com/#/fitting/product/accessories/product"
+_AMS_RUTA = "#/fitting/product/accessories/product"
+TG_BASE = "https://web.togroup.com"
+
+_DOM_JS = re.sub(r"^export ", "", (Path(__file__).with_name("repuestos_total_dom.js")).read_text(encoding="utf-8"),
+                 flags=re.MULTILINE)
+
+#: Se reemplazan en las pruebas para no esperar de verdad.
+_dormir: Callable[[float], None] = time.sleep
+_reloj: Callable[[], float] = time.monotonic
+
+
+class Fallo(Exception):
+    """El modelo no se pudo recolectar; el mensaje va al usuario tal cual."""
+
+
+class SesionRequerida(Fallo):
+    """AMS o togroup piden iniciar sesión: se corta la recolección entera (todos
+    los modelos fallarían igual)."""
+
+
+# --------------------------------------------------------------------------
+# Lógica pura
+# --------------------------------------------------------------------------
+
+def limpiar(valor: Any) -> str:
+    return re.sub(r"\s+", " ", str(valor if valor is not None else "")).strip()
+
+
+def dividir_modelos(texto: str) -> list[str]:
+    """Un modelo por línea; sin vacíos ni repetidos (sin distinguir mayúsculas)."""
+    vistos: set[str] = set()
+    modelos = []
+    for linea in texto.splitlines():
+        m = limpiar(linea)
+        if m and m.upper() not in vistos:
+            vistos.add(m.upper())
+            modelos.append(m)
+    return modelos
+
+
+def interpretar_campos_ams(ro: list[str]) -> dict[str, str]:
+    """Campos de solo lectura de AMS, en el orden en que los muestra la página:
+    N.º de parte, Nombre, Unidad, Peso neto, Fácil de dañar."""
+    v = [limpiar(x) for x in ro]
+    if len(v) < 5:
+        raise Fallo(f"AMS mostró {len(v)} campos de solo lectura (se esperaban 5).")
+    numero_parte, _nombre, unidad, peso, facil = v[:5]
+    if not numero_parte:
+        raise Fallo("AMS no encontró el repuesto (N.º de parte vacío).")
+    m = re.fullmatch(r"(\d+(?:[.,]\d+)?)\s*(?:kg)?", peso, flags=re.IGNORECASE)
+    if peso and not m:
+        raise Fallo(f"Peso de AMS no reconocido: «{peso}» (se espera un número en kg).")
+    return {"numero_parte": numero_parte, "unidad": unidad, "peso": m[1].replace(",", ".") if m else "",
+            "facil": facil}
+
+
+def elegir_equipo(filas: list[list[str]]) -> Optional[str]:
+    """Primera fila de "productos aplicables" de AMS -> `CÓDIGO;Nombre`. Ignora
+    una primera celda que sea solo un índice numérico."""
+    for fila in filas:
+        celdas = [c for c in (limpiar(x) for x in fila) if c]
+        if len(celdas) > 1 and re.fullmatch(r"\d{1,3}", celdas[0]):
+            celdas = celdas[1:]
+        if celdas:
+            return f"{celdas[0]};{celdas[1] if len(celdas) > 1 else ''}"
+    return None
+
+
+def modal_a_pipes(texto: str) -> str:
+    """innerText del modal "Compatible" -> celdas separadas por `|` (lo que lee
+    `parsear_modal_compatibles`)."""
+    return "|".join(c for c in (limpiar(x) for x in re.split(r"[\t\r\n]+", texto)) if c)
+
+
+def fila_tsv(modelo: str, ams: dict[str, str], equipo: str, compat: str) -> str:
+    celdas = [modelo, "", ams["numero_parte"], ams["unidad"], ams["peso"], ams["facil"], equipo, compat]
+    if any(c.startswith('"') for c in celdas):
+        # `parsear_tsv` lee con csv: una comilla inicial correría las columnas.
+        raise Fallo("Un valor empieza por comillas: se leería mal al pegarlo.")
+    return "\t".join(celdas)
+
+
+# --------------------------------------------------------------------------
+# Páginas (Selenium)
+# --------------------------------------------------------------------------
+
+def _js(d, nombre: str, *args: Any) -> Any:
+    return d.execute_script(f"{_DOM_JS}\nreturn {nombre}.apply(null, arguments);", *args)
+
+
+def _esperar(fn: Callable[[], Any], pred: Callable[[Any], bool], timeout: float, motivo: str) -> Any:
+    limite = _reloj() + timeout
+    while _reloj() < limite:
+        _cortar_si_detenido()
+        try:
+            r = fn()
+        except Exception:  # noqa: BLE001 -- la página a medio cargar: se reintenta hasta el límite
+            r = None
+        if r is not None and pred(r):
+            return r
+        _dormir(0.3)
+    raise Fallo(motivo)
+
+
+def _pide_login(d) -> bool:
+    return bool((_js(d, "tgListaEstado") or {}).get("login"))
+
+
+def _sesion(sitio: str) -> SesionRequerida:
+    return SesionRequerida(
+        f"{sitio} pide iniciar sesión: iniciala en la ventana de Chrome del recolector "
+        "(PC servidor) y volvé a Recolectar.")
+
+
+def _consultar_ams(d, modelo: str) -> tuple[dict[str, str], str, int]:
+    if _AMS_RUTA not in d.current_url:
+        d.get(AMS_URL)
+        _dormir(1.5)
+    try:
+        _esperar(lambda: _js(d, "amsPreparar"), lambda r: r["ok"], 12, "AMS: no aparece la pestaña «Part Infos».")
+    except Fallo:
+        if _pide_login(d):
+            raise _sesion("AMS") from None
+        raise
+    _dormir(0.4)
+    antes = (_js(d, "amsLeer")["ro"] or [""])[0]
+    b = _js(d, "amsBuscar", modelo)
+    if not b["ok"]:
+        raise Fallo(f"AMS: {b['error']}")
+    # Los campos conservan el repuesto anterior hasta que llega el nuevo: solo
+    # se acepta una lectura tras ver cargar (spinner) o tras un cambio.
+    vio_carga = [False]
+
+    def listo(r: dict) -> bool:
+        if r["cargando"]:
+            vio_carga[0] = True
+            return False
+        return len(r["ro"]) >= 5 and (vio_carga[0] or r["ro"][0] != antes)
+
+    lectura = _esperar(lambda: _js(d, "amsLeer"), listo, 12,
+                       "AMS no devolvió datos nuevos (repuesto inexistente, o igual al anterior).")
+    ams = interpretar_campos_ams(lectura["ro"])
+    equipo = elegir_equipo(lectura["filas"])
+    if not equipo:
+        raise Fallo("AMS no mostró productos aplicables para este repuesto.")
+    return ams, equipo, len(lectura["filas"])
+
+
+def _consultar_togroup(d, modelo: str) -> tuple[str, Optional[str]]:
+    """(compatibles con `|`, aviso). Compatibles vacío solo con evidencia."""
+    url_lista = f"{TG_BASE}/part?keywords={quote(modelo)}"
+    d.get(url_lista)
+    _js(d, "tgInstalarGancho")
+    # 1) Lista de resultados: UN solo clic sobre el resultado exacto.
+    clic = None
+    limite = _reloj() + 20
+    while _reloj() < limite:
+        _cortar_si_detenido()
+        r = _js(d, "tgListaClic", modelo) or {}
+        if r.get("ambiguo"):
+            raise Fallo(f"togroup: {r['ambiguo']} resultados distintos coinciden con el modelo; revisalo a mano.")
+        if r.get("ok"):
+            clic = r
+            break
+        _dormir(0.4)
+    if not clic:
+        est = _js(d, "tgListaEstado") or {}
+        if est.get("login"):
+            raise _sesion("togroup")
+        if not est.get("cargando") and est.get("vacio"):
+            return "", "No está en togroup (la búsqueda no devolvió resultados)."
+        raise Fallo("togroup no mostró el resultado ni un aviso de «sin resultados»; revisá este modelo a mano.")
+    destino = None
+    limite = _reloj() + 6
+    while not destino and _reloj() < limite:
+        cap = _js(d, "tgListaCaptura") or {}
+        if cap.get("cap"):
+            destino = urljoin(TG_BASE, cap["cap"])
+        elif cap.get("url") and cap["url"] != url_lista.split("?")[0] and re.search(r"/part/[^/?#]+", cap["url"]):
+            destino = cap["url"]
+        else:
+            _dormir(0.25)
+    if not destino:
+        raise Fallo("togroup no abrió la página del producto al pulsar el resultado.")
+    if not destino.startswith(f"{TG_BASE}/part/"):
+        raise Fallo("togroup devolvió una dirección inesperada.")
+    if destino.split("#")[0] != d.current_url.split("#")[0]:
+        d.get(destino)
+    _dormir(0.5)
+    # 2) Página del producto: filtrar por el modelo y abrir «Compatible» de SU fila.
+    _esperar(lambda: _js(d, "tgProductoBuscar", modelo), lambda r: r["ok"], 12,
+                 "togroup: no aparece el buscador del producto.")
+    vio_carga = [False]
+
+    def listo(r: dict) -> bool:
+        if r["cargando"]:
+            vio_carga[0] = True
+            return False
+        return r["hay"] or (vio_carga[0] and r["total"] > 0)
+
+    try:
+        filas = _esperar(lambda: _js(d, "tgProductoFilas", modelo), listo, 12, "")
+    except Fallo:
+        est = _js(d, "tgListaEstado") or {}
+        r = _js(d, "tgProductoFilas", modelo) or {}
+        if est.get("login"):
+            raise _sesion("togroup") from None
+        if r.get("total") == 0 and not est.get("cargando") and est.get("vacio"):
+            return "", "No está en togroup (la lista de partes está vacía)."
+        raise Fallo("togroup: la lista de partes no cargó; revisá este modelo a mano.") from None
+    if not filas["hay"]:
+        return "", "No está en togroup (la lista de partes cargó y no trae el modelo)."
+    if filas["n"] > 1:
+        raise Fallo(f"togroup: {filas['n']} filas coinciden con el modelo; revisalo a mano.")
+    c = _js(d, "tgProductoCompatibleClic", modelo)
+    if not c["ok"]:
+        if c["error"] == "TG_SIN_ENLACE_COMPATIBLE":
+            return "", "togroup no muestra «Compatible» para este repuesto."
+        raise Fallo(f"togroup: {c['error']}")
+    # 3) Modal: se acepta cuando el texto quedó igual en dos lecturas seguidas.
+    previo = None
+    limite = _reloj() + 10
+    while _reloj() < limite:
+        _cortar_si_detenido()
+        t = ((_js(d, "tgModalLeer") or {}).get("texto") or "").strip()
+        if t and t == previo:
+            return modal_a_pipes(t), None
+        previo = t or None
+        _dormir(0.4)
+    raise Fallo("togroup: el modal de compatibles no se abrió o no se estabilizó.")
+
+
+# --------------------------------------------------------------------------
+# Navegador y trabajo en segundo plano
+# --------------------------------------------------------------------------
+
+def _abrir_chrome(settings: Settings):
+    """Chrome con el perfil dedicado y dos pestañas: AMS y togroup."""
+    from selenium import webdriver  # import perezoso, como copilot_selenium_driver
+    from selenium.webdriver.chrome.options import Options
+    from selenium.webdriver.chrome.service import Service
+    from selenium.webdriver.remote.remote_connection import RemoteConnection
+
+    opciones = Options()
+    opciones.add_argument(f"--user-data-dir={settings.REPUESTOS_CHROME_PROFILE_DIR}")
+    opciones.add_argument("--start-maximized")
+    Path(settings.LOG_DIR).mkdir(parents=True, exist_ok=True)
+    servicio = Service(log_output=str(Path(settings.LOG_DIR) / "chromedriver_repuestos.log"),
+                       service_args=["--log-level=WARNING"])
+    d = webdriver.Chrome(options=opciones, service=servicio)
+    # Mismo motivo que en copilot_selenium_driver: una ventana cerrada a mano no
+    # debe dejar un comando colgado para siempre.
+    RemoteConnection.set_timeout(settings.COPILOT_COMMAND_TIMEOUT_SECONDS)
+    d.get(AMS_URL)
+    ams = d.current_window_handle
+    d.switch_to.new_window("tab")
+    d.get(f"{TG_BASE}/part")
+    return d, ams, d.current_window_handle
+
+
+#: Se reemplaza en las pruebas por un navegador falso.
+_crear_navegador = _abrir_chrome
+
+# ponytail: estado en memoria de un solo proceso -- un reinicio del backend lo
+# pierde (se vuelve a Recolectar). Pasar a la base auxiliar si hiciera falta
+# retomar lotes largos.
+_lock = threading.Lock()
+_nav: Optional[tuple[Any, str, str]] = None
+_estado: dict[str, Any] = {"corriendo": False, "parar": False, "total": 0, "hechos": 0, "actual": "",
+                           "filas": [], "fallos": [], "avisos": []}
+
+
+def _cortar_si_detenido() -> None:
+    if _estado["parar"]:
+        raise Fallo("Detenido por el usuario.")
+
+
+def _navegador(settings: Settings):
+    global _nav
+    if _nav is not None:
+        d, ams, tg = _nav
+        try:
+            if {ams, tg} <= set(d.window_handles):
+                return _nav
+        except Exception:  # noqa: BLE001 -- ventana cerrada a mano: se abre otra
+            pass
+        try:
+            d.quit()
+        except Exception:  # noqa: BLE001
+            pass
+        _nav = None
+    _nav = _crear_navegador(settings)
+    return _nav
+
+
+def estado() -> dict[str, Any]:
+    with _lock:
+        return {k: (list(v) if isinstance(v, list) else v) for k, v in _estado.items() if k != "parar"}
+
+
+def parar() -> dict[str, Any]:
+    _estado["parar"] = True
+    return estado()
+
+
+def iniciar(settings: Settings, texto: str) -> dict[str, Any]:
+    modelos = dividir_modelos(texto)
+    if not modelos:
+        raise TogroupRepuestosTotalEntradaInvalidaError("No hay modelos: pegá uno por línea.")
+    if len(modelos) > MAX_FILAS:
+        raise TogroupRepuestosTotalEntradaInvalidaError(f"Máximo {MAX_FILAS} modelos por vez.")
+    with _lock:
+        if _estado["corriendo"]:
+            raise TogroupRepuestosRecolectorOcupadoError("Ya hay una recolección en curso; esperá o detenela.")
+        _estado.update(corriendo=True, parar=False, total=len(modelos), hechos=0, actual="",
+                       filas=[], fallos=[], avisos=[])
+    threading.Thread(target=_correr, args=(settings, modelos), daemon=True, name="repuestos-recolector").start()
+    return estado()
+
+
+def _correr(settings: Settings, modelos: list[str]) -> None:
+    try:
+        try:
+            d, ams_h, tg_h = _navegador(settings)
+        except Exception:  # noqa: BLE001 -- el motivo técnico va al log, nunca a la interfaz
+            _log.warning("repuestos-recolector: no se pudo abrir Chrome", exc_info=True)
+            _estado["fallos"].append({"modelo": "(inicio)", "motivo": "No se pudo abrir el Chrome del recolector."})
+            return
+        for modelo in modelos:
+            if _estado["parar"]:
+                break
+            _estado["actual"] = modelo
+            try:
+                d.switch_to.window(ams_h)
+                ams, equipo, n_productos = _consultar_ams(d, modelo)
+                d.switch_to.window(tg_h)
+                compat, aviso = _consultar_togroup(d, modelo)
+                _estado["filas"].append(fila_tsv(modelo, ams, equipo, compat))
+                if aviso:
+                    _estado["avisos"].append({"modelo": modelo, "motivo": aviso})
+                if n_productos > 1:
+                    _estado["avisos"].append({"modelo": modelo, "motivo": (
+                        f"AMS lista {n_productos} productos aplicables; se usó el primero "
+                        f"({equipo.split(';')[0]}).")})
+            except SesionRequerida as exc:
+                _estado["fallos"].append({"modelo": modelo, "motivo": str(exc)})
+                break
+            except Fallo as exc:
+                _estado["fallos"].append({"modelo": modelo, "motivo": str(exc)})
+                _log_diagnostico(d, modelo, str(exc))
+            except Exception:  # noqa: BLE001 -- ventana cerrada / Chrome colgado
+                _log.warning("repuestos-recolector: error de navegador en %s", modelo, exc_info=True)
+                _estado["fallos"].append({"modelo": modelo, "motivo": (
+                    "El Chrome del recolector se cerró o no responde; volvé a Recolectar.")})
+                break
+            _estado["hechos"] += 1
+    finally:
+        with _lock:
+            _estado.update(corriendo=False, actual="")
+
+
+def _log_diagnostico(d, modelo: str, motivo: str) -> None:
+    """Resumen de la página (sin valores editables ni contraseñas) en el log,
+    para ajustar los selectores de `repuestos_total_dom.js`."""
+    try:
+        diag = _js(d, "amsDiagnostico" if "ams-de." in d.current_url else "tgDiagnostico")
+    except Exception:  # noqa: BLE001
+        diag = None
+    _log.info("repuestos-recolector: %s -> %s; pagina=%s", modelo, motivo, diag)

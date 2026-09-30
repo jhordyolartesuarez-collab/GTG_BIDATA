@@ -48,6 +48,7 @@ data/dashboard_cache_*.json
 # copilot_bridge_service._perfil_dir_worker) -- hallazgo posterior: el
 # patron exacto original solo cubria el perfil del worker 0.
 data/copilot_chrome_profile*/
+data/repuestos_chrome_profile/
 
 # Cache de imagenes derivadas de productos, por contenido (SHA-256), regenerable
 # desde el original -- PRODUCT_IMAGE_DERIVED_DIR, ver

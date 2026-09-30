@@ -1285,6 +1285,17 @@ export interface TogroupRepuestoTotalFicha {
   advertencias: string[]
 }
 
+/** Avance del recolector AMS/togroup. `filas`: TSV de 8 columnas, una por modelo recolectado. */
+export interface TogroupRepuestosRecoleccion {
+  corriendo: boolean
+  total: number
+  hechos: number
+  actual: string
+  filas: string[]
+  fallos: { modelo: string; motivo: string }[]
+  avisos: { modelo: string; motivo: string }[]
+}
+
 export interface TogroupRepuestosTotalResultado {
   fichas: TogroupRepuestoTotalFicha[]
   errores: { linea: number; modelo: string; motivo: string }[]

@@ -13,6 +13,7 @@ import type {
   TogroupReprocesarPreviewResponse,
   TogroupReutilizarFuentesLoteResponse,
   TogroupRepuestosTotalResultado,
+  TogroupRepuestosRecoleccion,
 } from '../types/api'
 
 const BASE = '/api/admin/togroup-pipeline'
@@ -310,4 +311,21 @@ export function generarRepuestosTotal(texto: string) {
     method: 'POST',
     body: { texto },
   })
+}
+
+/** Recolector AMS/togroup (Chrome propio en la PC servidor): `texto` = un modelo
+ * por línea. Corre en segundo plano; el avance se consulta con `estadoRecoleccionRepuestos`. */
+export function recolectarRepuestosTotal(texto: string) {
+  return apiRequest<TogroupRepuestosRecoleccion>(`${BASE}/repuestos-total/recolectar`, {
+    method: 'POST',
+    body: { texto },
+  })
+}
+
+export function estadoRecoleccionRepuestos() {
+  return apiRequest<TogroupRepuestosRecoleccion>(`${BASE}/repuestos-total/recolectar`)
+}
+
+export function pararRecoleccionRepuestos() {
+  return apiRequest<TogroupRepuestosRecoleccion>(`${BASE}/repuestos-total/recolectar/parar`, { method: 'POST' })
 }

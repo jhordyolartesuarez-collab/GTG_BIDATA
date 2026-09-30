@@ -46,6 +46,7 @@ from app.services import descripcion_solicitud_service as descripciones
 from app.services import history_db
 from app.services import togroup_copilot_coordinator as coordinator
 from app.services import repuestos_total_service as repuestos_total
+from app.services import repuestos_total_recolector as recolector
 from app.services import zk_consulta_service
 from app.utils.normalization import normalize_modelo
 from app.services import togroup_pipeline_service as pipeline
@@ -190,6 +191,26 @@ def generar_repuestos_total(
         return success_response(repuestos_total.generar_lote(body.texto, _resolver_descripcion_zk(settings)))
     except repuestos_total.EntradaInvalida as exc:
         raise TogroupRepuestosTotalEntradaInvalidaError(str(exc)) from exc
+
+
+@router.post(
+    "/repuestos-total/recolectar",
+    dependencies=[Depends(rate_limit("togroup-repuestos-recolectar", limit=10, window_seconds=60))],
+)
+def recolectar_repuestos_total(body: TogroupRepuestosTotalRequest, settings: Settings = Depends(get_settings)):
+    """Arranca en segundo plano la recolección desde AMS/togroup (un modelo por
+    línea en `texto`); el avance se consulta con GET."""
+    return success_response(recolector.iniciar(settings, body.texto))
+
+
+@router.get("/repuestos-total/recolectar")
+def estado_recoleccion_repuestos_total():
+    return success_response(recolector.estado())
+
+
+@router.post("/repuestos-total/recolectar/parar")
+def parar_recoleccion_repuestos_total():
+    return success_response(recolector.parar())
 
 
 # --------------------------------------------------------------------------

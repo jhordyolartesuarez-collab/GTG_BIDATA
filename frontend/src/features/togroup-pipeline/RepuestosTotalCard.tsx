@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner } from '../../components/feedback/StateViews'
+import type { TogroupRepuestosRecoleccion } from '../../types/api'
 
 /** Cabecera de las 8 columnas que se pegan (con o sin ella: la primera línea se ignora). */
 const ENCABEZADO_REPUESTOS_TOTAL = [
@@ -9,8 +10,10 @@ const ENCABEZADO_REPUESTOS_TOTAL = [
   'Equipo (CÓDIGO;Nombre)', 'Compatibles (modal togroup)',
 ].join('\t')
 
-/** Ficha de REPUESTOS TOTAL: pegá lo sacado de AMS y del modal "Compatible" de
- * togroup (una fila por repuesto) y el servidor genera Aplicación,
+const CLAVE_RECOLECCION = ['togroup', 'repuestos-total', 'recoleccion']
+
+/** Ficha de REPUESTOS TOTAL: el recolector del servidor junta de AMS y del modal
+ * "Compatible" de togroup una fila por repuesto (o se pegan a mano) y el servidor genera Aplicación,
  * Recomendaciones, Observaciones (61–79 palabras cada una) y los pares
  * Campo/Valor. No crea lote, no usa Copilot ni toca ningún Excel productivo:
  * el resultado se copia y se pega en la hoja del packing. */
@@ -18,8 +21,21 @@ export function RepuestosTotalCard() {
   const [texto, setTexto] = useState('')
   const [copiado, setCopiado] = useState(false)
   const [abierta, setAbierta] = useState<string | null>(null)
+  const [modelos, setModelos] = useState('')
+  const [desplegada, setDesplegada] = useState(false)
   const generar = useMutation({ mutationFn: () => api.generarRepuestosTotal(texto) })
   const r = generar.data
+  const qc = useQueryClient()
+  const recoleccion = useQuery({
+    queryKey: CLAVE_RECOLECCION,
+    queryFn: api.estadoRecoleccionRepuestos,
+    enabled: desplegada,
+    refetchInterval: (q) => (q.state.data?.corriendo ? 2000 : false),
+  })
+  const alRecibirEstado = (e: TogroupRepuestosRecoleccion) => qc.setQueryData(CLAVE_RECOLECCION, e)
+  const recolectar = useMutation({ mutationFn: () => api.recolectarRepuestosTotal(modelos), onSuccess: alRecibirEstado })
+  const parar = useMutation({ mutationFn: api.pararRecoleccionRepuestos, onSuccess: alRecibirEstado })
+  const rec = recoleccion.data
 
   const copiar = async () => {
     if (!r) return
@@ -33,11 +49,74 @@ export function RepuestosTotalCard() {
   }
 
   return (
-    <details className="card-surface space-y-2 text-sm">
+    <details className="card-surface space-y-2 text-sm" onToggle={(e) => setDesplegada(e.currentTarget.open)}>
       <summary className="cursor-pointer font-semibold">Repuestos TOTAL (ficha desde AMS + togroup)</summary>
       <div className="mt-2 space-y-2">
         <p className="text-[var(--color-text-muted)]">
-          Una fila por repuesto, columnas separadas por tabulación (se pega directo desde Excel):
+          Recolectar: un modelo por línea. El servidor abre su propio Chrome en la PC servidor y lee AMS y
+          togroup (solo lee). La primera vez, o si pide sesión, iniciá sesión en esa ventana y volvé a Recolectar.
+        </p>
+        <textarea
+          aria-label="Modelos a recolectar"
+          className="h-24 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono text-xs"
+          value={modelos}
+          onChange={(e) => setModelos(e.target.value)}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn-primary"
+            aria-busy={recolectar.isPending}
+            disabled={recolectar.isPending || rec?.corriendo || modelos.trim().length === 0}
+            onClick={() => recolectar.mutate()}
+          >
+            Recolectar
+          </button>
+          {rec?.corriendo && (
+            <button type="button" className="btn-secondary" disabled={parar.isPending} onClick={() => parar.mutate()}>
+              Detener
+            </button>
+          )}
+          {rec && !rec.corriendo && rec.filas.length > 0 && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setTexto(rec.filas.join('\n'))
+                generar.reset()
+              }}
+            >
+              Pasar {rec.filas.length} fila(s) a la lista
+            </button>
+          )}
+        </div>
+        {recolectar.isError && <ErrorBanner error={recolectar.error} />}
+        {rec && rec.total > 0 && (
+          <div className="space-y-1">
+            <p role="status">
+              {rec.corriendo ? `Recolectando ${rec.hechos + 1} de ${rec.total}: ${rec.actual}` : 'Recolección terminada'}
+              {' · '}{rec.filas.length} recolectado(s)
+              {rec.fallos.length > 0 && <> · {rec.fallos.length} sin recolectar</>}
+            </p>
+            {rec.fallos.length > 0 && (
+              <ul role="alert" className="space-y-1 rounded-md border border-[var(--color-border)] p-2">
+                {rec.fallos.map((f) => (
+                  <li key={f.modelo}><span className="font-mono">{f.modelo}</span>: {f.motivo}</li>
+                ))}
+              </ul>
+            )}
+            {rec.avisos.length > 0 && (
+              <ul className="text-xs text-[var(--color-text-muted)]">
+                {rec.avisos.map((a, i) => (
+                  <li key={`${a.modelo}-${i}`}><span className="font-mono">{a.modelo}</span>: {a.motivo}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+        <p className="text-[var(--color-text-muted)]">
+          Filas a generar (las pasa el recolector o se pegan a mano): una por repuesto, columnas separadas por
+          tabulación (se pega directo desde Excel):
           Modelo, Descripción (puede ir vacía: se completa desde TOTAL_ZK), N.º de parte de AMS, Unidad, Peso en kg, Fácil de dañar (Yes/No), Equipo
           tal como sale en AMS (<code>CÓDIGO;Nombre</code>) y el texto del modal «Compatible» de togroup
           (vacío si el repuesto no está en togroup; puede traer saltos de línea, Excel lo copia entrecomillado y se

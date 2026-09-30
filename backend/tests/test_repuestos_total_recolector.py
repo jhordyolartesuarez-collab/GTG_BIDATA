@@ -1,0 +1,109 @@
+"""Recolector AMS/togroup con un navegador FALSO (sin Selenium ni Chrome real):
+valida la orquestación y el formato de fila, NO los selectores reales."""
+from __future__ import annotations
+
+import re
+from types import SimpleNamespace
+
+import pytest
+
+from app.services import repuestos_total_recolector as rec
+from app.services import repuestos_total_service as svc
+
+AMS_OK = {"ro": ["TP-1", "Estator", "PCS", "0,81 kg", "Yes"], "cargando": False, "filas": [["1", "TWLC1256", "ROUTER"]]}
+MODAL = "Número de parte\nNúmero de repuesto\nCódigo\nTP-1\nR1\nTWLC1256"
+
+
+class Navegador:
+    """Responde cada función de repuestos_total_dom.js desde un dict (valor o callable)."""
+
+    def __init__(self, respuestas):
+        self.r = respuestas
+        self.current_url = ""
+        self.window_handles = ["ams", "tg"]
+        self.switch_to = SimpleNamespace(window=lambda h: None)
+
+    def get(self, url):
+        self.current_url = url
+
+    def execute_script(self, script, *args):
+        nombre = re.search(r"return (\w+)\.apply", script)[1]
+        v = self.r[nombre]
+        return v(*args) if callable(v) else v
+
+
+def _respuestas(**cambios):
+    lecturas = iter([{"ro": [], "cargando": False, "filas": []}])
+    base = {
+        "amsPreparar": {"ok": True},
+        "amsLeer": lambda: next(lecturas, AMS_OK),
+        "amsBuscar": {"ok": True},
+        "tgInstalarGancho": True,
+        "tgListaClic": {"ok": True},
+        "tgListaCaptura": {"cap": "/part/123"},
+        "tgListaEstado": {"cargando": False, "login": False, "vacio": False},
+        "tgProductoBuscar": {"ok": True},
+        "tgProductoFilas": {"hay": True, "n": 1, "total": 3, "cargando": False},
+        "tgProductoCompatibleClic": {"ok": True},
+        "tgModalLeer": {"texto": MODAL},
+        "tgDiagnostico": {}, "amsDiagnostico": {},
+    }
+    return {**base, **cambios}
+
+
+@pytest.fixture
+def correr(monkeypatch):
+    reloj = [0.0]
+    monkeypatch.setattr(rec, "_reloj", lambda: reloj[0])
+    monkeypatch.setattr(rec, "_dormir", lambda s: reloj.__setitem__(0, reloj[0] + s))
+    monkeypatch.setattr(rec, "_nav", None)
+
+    def _correr(respuestas, modelos=("TWLC1256-SP-55",)):
+        nav = Navegador(respuestas)
+        monkeypatch.setattr(rec, "_crear_navegador", lambda s: (nav, "ams", "tg"))
+        rec._estado.update(corriendo=True, parar=False, total=len(modelos), hechos=0, filas=[], fallos=[], avisos=[])
+        rec._correr(SimpleNamespace(), list(modelos))
+        return rec.estado()
+
+    return _correr
+
+
+def test_arma_la_fila_que_generar_acepta_con_descripcion_de_zk(correr):
+    e = correr(_respuestas())
+    assert e["fallos"] == [] and not e["corriendo"]
+    assert e["filas"] == [
+        "TWLC1256-SP-55\t\tTP-1\tPCS\t0.81\tYes\tTWLC1256;ROUTER\t"
+        "Número de parte|Número de repuesto|Código|TP-1|R1|TWLC1256"]
+    entradas, errores = svc.parsear_tsv(e["filas"][0], lambda m: "STATOR P/RANIRADORA TWLC1256")
+    assert errores == [] and entradas[0].numero_parte == "TP-1"
+
+
+def test_sin_resultados_en_togroup_da_fila_sin_compatibles_y_aviso(correr):
+    e = correr(_respuestas(tgListaClic={"ok": False, "n": 0},
+                           tgListaEstado={"cargando": False, "login": False, "vacio": True}))
+    assert e["filas"][0].endswith("\tTWLC1256;ROUTER\t")
+    assert "No está en togroup" in e["avisos"][0]["motivo"]
+
+
+def test_togroup_sin_evidencia_no_da_fila(correr):
+    e = correr(_respuestas(tgListaClic={"ok": False, "n": 0}))
+    assert e["filas"] == [] and "revisá este modelo a mano" in e["fallos"][0]["motivo"]
+
+
+def test_login_pedido_corta_toda_la_recoleccion(correr):
+    e = correr(_respuestas(amsPreparar={"ok": False},
+                           tgListaEstado={"cargando": False, "login": True, "vacio": False}),
+               modelos=("A", "B"))
+    assert len(e["fallos"]) == 1 and "AMS pide iniciar sesión" in e["fallos"][0]["motivo"]
+    assert e["hechos"] == 0
+
+
+def test_peso_en_otra_unidad_no_se_adivina():
+    with pytest.raises(rec.Fallo, match="Peso de AMS no reconocido"):
+        rec.interpretar_campos_ams(["TP-1", "x", "PCS", "810 g", "Yes"])
+
+
+def test_todas_las_funciones_llamadas_existen_en_el_js():
+    llamadas = set(re.findall(r'_js\(d, "(\w+)"', open(rec.__file__, encoding="utf-8").read()))
+    assert llamadas and all(f"function {n}(" in rec._DOM_JS for n in llamadas)
+    assert "export " not in rec._DOM_JS
