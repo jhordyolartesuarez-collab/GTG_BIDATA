@@ -5,6 +5,7 @@ import * as saveApi from '../../api/save'
 import * as reconciliationApi from '../../api/reconciliation'
 import { useAuth } from '../../features/auth/AuthContext'
 import { ErrorBanner } from '../feedback/StateViews'
+import { girarMahoraga } from '../feedback/mahoraga'
 import { StatusBadge } from '../common/StatusBadge'
 
 const ESTADO_TONE: Record<string, 'success' | 'danger' | 'warning' | 'neutral'> = {
@@ -150,7 +151,10 @@ export function CommitPanel({
   const mutation = useMutation({
     mutationFn: () => saveApi.commit(previewId, user?.username ?? 'desconocido'),
     onSuccess: (resultado) => {
-      if (resultado.status === 'COMPLETED') onCommitted?.()
+      if (resultado.status === 'COMPLETED') {
+        girarMahoraga()
+        onCommitted?.()
+      }
     },
   })
 

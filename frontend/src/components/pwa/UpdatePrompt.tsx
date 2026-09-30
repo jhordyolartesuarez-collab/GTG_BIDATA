@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { hasUnsavedChanges } from '../../app/unsavedChanges'
+import { MARCA_VERSION_NUEVA } from '../feedback/mahoraga'
 
 // Aviso de actualización controlada (sección 13 del encargo de la fase
 // PWA). `registerType: 'prompt'` en vite.config.ts hace que el service
@@ -22,12 +23,22 @@ export function UpdatePrompt() {
     setConfirmOpen(false)
   }
 
+  // La página recarga con la versión nueva: la marca hace girar la rueda de Mahoraga al volver.
+  function aplicar() {
+    try {
+      sessionStorage.setItem(MARCA_VERSION_NUEVA, '1')
+    } catch {
+      // sin sessionStorage solo se pierde la animación
+    }
+    void updateServiceWorker(true)
+  }
+
   function requestUpdate() {
     if (hasUnsavedChanges()) {
       setConfirmOpen(true)
       return
     }
-    void updateServiceWorker(true)
+    aplicar()
   }
 
   return (
@@ -71,7 +82,7 @@ export function UpdatePrompt() {
               </button>
               <button
                 type="button"
-                onClick={() => void updateServiceWorker(true)}
+                onClick={aplicar}
                 className="btn-danger"
               >
                 Actualizar y perder cambios

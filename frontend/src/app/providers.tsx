@@ -5,6 +5,7 @@ import { AuthProvider } from '../features/auth/AuthContext'
 import { ToastProvider } from '../components/feedback/ToastProvider'
 import { ConfirmProvider } from '../components/feedback/ConfirmDialog'
 import { UpdatePrompt } from '../components/pwa/UpdatePrompt'
+import { MahoragaWheel } from '../components/feedback/MahoragaWheel'
 import { ThemeProvider } from '../hooks/useThemePreference'
 
 export function AppProviders({ children }: { children: ReactNode }) {
@@ -15,6 +16,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
           <ConfirmProvider>
             <AuthProvider>{children}</AuthProvider>
             <UpdatePrompt />
+            <MahoragaWheel />
           </ConfirmProvider>
         </ToastProvider>
       </QueryClientProvider>
