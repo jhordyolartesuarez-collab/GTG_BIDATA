@@ -17,7 +17,7 @@ describe('sistema de movimiento -- invariantes estáticas del CSS', () => {
 
   it('la rueda de Mahoraga es la única excepción: gira aun con prefers-reduced-motion', () => {
     const bloque = indexCss.slice(indexCss.indexOf('@media (prefers-reduced-motion: reduce)'))
-    expect(bloque).toMatch(/\.mahoraga-wheel\s*\{\s*animation-duration: 1400ms !important;/)
+    expect(bloque).toMatch(/\.mahoraga-wheel\s*\{\s*animation-duration: var\(--mahoraga-duracion\) !important;/)
   })
 
   it('la transición genérica de botón/enlace/input queda anulada dentro de AG Grid (.ag-root-wrapper)', () => {

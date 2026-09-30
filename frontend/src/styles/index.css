@@ -597,17 +597,22 @@ textarea,
   outline-offset: 2px;
 }
 
-/* Rueda de Mahoraga (MahoragaWheel.tsx): una sola vuelta cuando el sistema
+/* Rueda de Mahoraga (MahoragaWheel.tsx): aparece una vez cuando el sistema
    "se adapta" (guardado real completado o versión nueva). Decorativa y
    gira aun con prefers-reduced-motion (excepción en ese bloque, abajo). */
+/* Coreografía pedida por el usuario: entra girando rápido, se frena, pausa y
+   da UNA vuelta lenta (la adaptación). La curva va por tramo: cada keyframe
+   fija la del tramo que empieza en él. */
 @keyframes mahoraga-giro {
-  0% { opacity: 0; transform: rotate(0deg) scale(0.8); }
-  15% { opacity: 1; transform: rotate(20deg) scale(1); }
-  85% { opacity: 1; transform: rotate(340deg) scale(1); }
+  0% { opacity: 0; transform: rotate(-1080deg) scale(0.8); animation-timing-function: cubic-bezier(0, 0, 0.2, 1); }
+  25% { opacity: 1; transform: rotate(0deg) scale(1); animation-timing-function: linear; }
+  35% { opacity: 1; transform: rotate(0deg) scale(1); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  88% { opacity: 1; transform: rotate(360deg) scale(1); animation-timing-function: ease-in; }
   100% { opacity: 0; transform: rotate(360deg) scale(0.8); }
 }
 
 .mahoraga-wheel {
+  --mahoraga-duracion: 3000ms;
   position: fixed;
   right: 1.5rem;
   bottom: 1.5rem;
@@ -615,7 +620,7 @@ textarea,
   pointer-events: none;
   color: var(--color-accent-gold);
   filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.25));
-  animation: mahoraga-giro 1400ms var(--motion-ease-standard) 1 both;
+  animation: mahoraga-giro var(--mahoraga-duracion) linear 1 both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -628,9 +633,9 @@ textarea,
     scroll-behavior: auto !important;
   }
   /* Única excepción, pedida por el usuario (2026-09-30): la rueda de Mahoraga
-     gira igual. Es una sola vuelta de 1,4 s, decorativa y sin bloquear nada. */
+     gira igual. Son 3 s, una sola vez, decorativa y sin bloquear nada. */
   .mahoraga-wheel {
-    animation-duration: 1400ms !important;
+    animation-duration: var(--mahoraga-duracion) !important;
   }
   /* Los cambios de ESTADO se conservan (regla de accesibilidad): solo se
      quita el movimiento/la duración, nunca el resultado final -- por eso
