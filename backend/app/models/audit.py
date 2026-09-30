@@ -122,6 +122,17 @@ class AuditPreviewRequest(BaseModel):
             raise ValueError("Debes enviar 'filas' (lista de objetos) o 'texto_pegado' (TSV), al menos uno de los dos.")
         return self
 
+    @model_validator(mode="after")
+    def _sin_apostrofo_de_excel(self) -> "AuditPreviewRequest":
+        # "'10 A" es el truco de Excel para que no lo convierta en hora; Excel
+        # no guarda el apostrofo (usa quotePrefix). El writer ya escribe todo
+        # texto como inlineStr, asi que aqui el apostrofo solo ensuciaria el dato.
+        for fila in self.filas or []:
+            for k, v in fila.items():
+                if isinstance(v, str) and v.startswith("'"):
+                    fila[k] = v[1:]
+        return self
+
 
 class TsvParseRequest(BaseModel):
     """Entrada de /api/audit/parse-tsv (Etapa 6) -- solo diagnóstico de

@@ -4,6 +4,7 @@ Una linea por cambio, la mas reciente arriba. Detalle en el commit.
 
 | Fecha | Commit | Cambio | Desplegado | Pendiente |
 |---|---|---|---|---|
+| 2026-09-30 | (este) | Ficha: al guardar se quita un apostrofo inicial ("'10 A" -> "10 A"), truco de Excel que desde el sistema quedaba como caracter real (validador en AuditPreviewRequest; caso real U3905) | NO (requiere reiniciar backend) | reguardar U3905 desde la ficha |
 | 2026-09-29 | c71acf9 | Mesa de revision: chips de observacion pasan a 4 fijos (Accesorio faltante (CCA), Caja Rota (CCA), Cambio de descripcion (BIDATA), Diferencia de Diseno (ID)); observaciones.json viejos se leen traducidos sin reescribirse ("Especificaciones no coinciden" y "Otro" se descartan al guardar, a pedido de Jhordy); camara abierta desde la hoja muestra fotos sugeridas plegables segun los chips | SI (bundle index-hm8mhXHP.js; backend reiniciado 2026-09-29 20:58) | probar en celular vertical y apaisado |
 | 2026-09-29 | 6d2e79d | Packing 88: foto de referencia de modelos nuevos cae al scrapeo (BASURA_UI/<MODELO>_ALLI) + solicitudes de cambio de descripcion para WhatsApp (tabla descripcion_solicitudes, tarjeta "Copiar mensaje" / "Marcar como enviadas" en Fichas TOGroup) | SI (bundle index-hm8mhXHP.js; backend reiniciado 2026-09-29 20:58) | probar con el packing 88 real |
 | 2026-09-29 | (este) | ARRANCAR_GTG.cmd ya no abre el navegador al arrancar | SI (efecto en el proximo arranque) | - |
