@@ -14,7 +14,7 @@ function tomarMarcaVersionNueva() {
 const RAYOS = Array.from({ length: 8 }, (_, i) => i * 45)
 
 /** Montada una vez en AppProviders. Decorativa: aria-hidden, sin eventos de
- * puntero; con prefers-reduced-motion el CSS global la reduce a un instante. */
+ * puntero; gira aun con prefers-reduced-motion (pedido del usuario, ver index.css). */
 export function MahoragaWheel() {
   const [giro, setGiro] = useState(() => (tomarMarcaVersionNueva() ? 1 : 0))
 

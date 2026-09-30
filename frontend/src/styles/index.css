@@ -599,7 +599,7 @@ textarea,
 
 /* Rueda de Mahoraga (MahoragaWheel.tsx): una sola vuelta cuando el sistema
    "se adapta" (guardado real completado o versión nueva). Decorativa y
-   anulada por el bloque prefers-reduced-motion de abajo. */
+   gira aun con prefers-reduced-motion (excepción en ese bloque, abajo). */
 @keyframes mahoraga-giro {
   0% { opacity: 0; transform: rotate(0deg) scale(0.8); }
   15% { opacity: 1; transform: rotate(20deg) scale(1); }
@@ -626,6 +626,11 @@ textarea,
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
+  }
+  /* Única excepción, pedida por el usuario (2026-09-30): la rueda de Mahoraga
+     gira igual. Es una sola vuelta de 1,4 s, decorativa y sin bloquear nada. */
+  .mahoraga-wheel {
+    animation-duration: 1400ms !important;
   }
   /* Los cambios de ESTADO se conservan (regla de accesibilidad): solo se
      quita el movimiento/la duración, nunca el resultado final -- por eso

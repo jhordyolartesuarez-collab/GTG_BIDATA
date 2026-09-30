@@ -4,6 +4,7 @@ Una linea por cambio, la mas reciente arriba. Detalle en el commit.
 
 | Fecha | Commit | Cambio | Desplegado | Pendiente |
 |---|---|---|---|---|
+| 2026-09-30 | (este) | Rueda de Mahoraga gira aun con prefers-reduced-motion (unica excepcion, pedido del usuario: su Windows tiene los efectos de animacion apagados) | pendiente de build | - |
 | 2026-09-30 | 69a47ed | Rueda de Mahoraga: gira una vez (dorada, abajo a la derecha, decorativa) al completarse un guardado real (CommitPanel COMPLETED) y al recargar con "Actualizar ahora" en una version nueva; respeta prefers-reduced-motion | SI (bundle index-BmAXFd_u.js) | - |
 | 2026-09-30 | (este) | Recolector repuestos TOTAL validado en vivo con TWLC1256-SP-55 (identico a PACKING 86): AMS en espanol, login solo con password visible, clic Buscar diferido, togroup entra al EQUIPO de AMS, buscador de la pagina del equipo nunca dentro de una fila (esos inputs son cantidades de pedido), lista virtual | NO (falta reiniciar backend) | - |
 | 2026-09-30 | 2021a8f | Repuestos TOTAL: el recolector de AMS/togroup pasa de extension de Chrome a GTG.BIDATA (repuestos_total_recolector.py con Selenium y Chrome de perfil dedicado, en segundo plano; tarjeta con "Modelos a recolectar", avance y "Pasar filas a la lista"). Se borra extensions/ | frontend SI (bundle index-DVvVwy0u.js); backend falta reiniciar | primera prueba en vivo con TWLC1256-SP-55; ajustar selectores con el log |
