@@ -150,48 +150,50 @@ def _consultar_ams(d, modelo: str) -> tuple[dict[str, str], str, int]:
         d.get(AMS_URL)
         _dormir(1.5)
     try:
-        _esperar(lambda: _js(d, "amsPreparar"), lambda r: r["ok"], 12, "AMS: no aparece la pestaña «Part Infos».")
+        _esperar(lambda: _js(d, "amsPreparar"), lambda r: r["ok"], 12, "AMS: no aparece la pestaña «Part Infos» / «Información De Repuestos».")
     except Fallo:
         if _pide_login(d):
             raise _sesion("AMS") from None
         raise
     _dormir(0.4)
-    antes = (_js(d, "amsLeer")["ro"] or [""])[0]
     b = _js(d, "amsBuscar", modelo)
     if not b["ok"]:
         raise Fallo(f"AMS: {b['error']}")
-    # Los campos conservan el repuesto anterior hasta que llega el nuevo: solo
-    # se acepta una lectura tras ver cargar (spinner) o tras un cambio.
-    vio_carga = [False]
+    # Los campos conservan el repuesto anterior hasta que llega el nuevo: solo se
+    # acepta la lectura cuando la tabla trae una fila con ESTE modelo exacto
+    # (columna «Pieza de repuesto Número»).
+    buscado = modelo.upper()
 
     def listo(r: dict) -> bool:
-        if r["cargando"]:
-            vio_carga[0] = True
-            return False
-        return len(r["ro"]) >= 5 and (vio_carga[0] or r["ro"][0] != antes)
+        return (not r["cargando"] and len(r["ro"]) >= 5
+                and any(limpiar(c).upper() == buscado for fila in r["filas"] for c in fila))
 
     lectura = _esperar(lambda: _js(d, "amsLeer"), listo, 12,
-                       "AMS no devolvió datos nuevos (repuesto inexistente, o igual al anterior).")
+                       "AMS no encontró el repuesto (la tabla no trae este modelo).")
+    filas = [f for f in lectura["filas"] if any(limpiar(c) for c in f)]
     ams = interpretar_campos_ams(lectura["ro"])
-    equipo = elegir_equipo(lectura["filas"])
+    equipo = elegir_equipo(filas)
     if not equipo:
         raise Fallo("AMS no mostró productos aplicables para este repuesto.")
-    return ams, equipo, len(lectura["filas"])
+    return ams, equipo, len(filas)
 
 
-def _consultar_togroup(d, modelo: str) -> tuple[str, Optional[str]]:
-    """(compatibles con `|`, aviso). Compatibles vacío solo con evidencia."""
+def _consultar_togroup(d, modelo: str, codigo_equipo: str) -> tuple[str, Optional[str]]:
+    """(compatibles con `|`, aviso). Compatibles vacío solo con evidencia.
+
+    Buscar el repuesto en togroup lista el EQUIPO al que pertenece (verificado en
+    vivo 2026-09-30): se entra al equipo que dio AMS y ahí se filtra el repuesto."""
     url_lista = f"{TG_BASE}/part?keywords={quote(modelo)}"
     d.get(url_lista)
     _js(d, "tgInstalarGancho")
-    # 1) Lista de resultados: UN solo clic sobre el resultado exacto.
+    # 1) Lista de resultados: UN solo clic sobre el equipo exacto.
     clic = None
     limite = _reloj() + 20
     while _reloj() < limite:
         _cortar_si_detenido()
-        r = _js(d, "tgListaClic", modelo) or {}
+        r = _js(d, "tgListaClic", codigo_equipo) or {}
         if r.get("ambiguo"):
-            raise Fallo(f"togroup: {r['ambiguo']} resultados distintos coinciden con el modelo; revisalo a mano.")
+            raise Fallo(f"togroup: {r['ambiguo']} resultados distintos coinciden con el equipo {codigo_equipo}; revisalo a mano.")
         if r.get("ok"):
             clic = r
             break
@@ -221,28 +223,25 @@ def _consultar_togroup(d, modelo: str) -> tuple[str, Optional[str]]:
         d.get(destino)
     _dormir(0.5)
     # 2) Página del producto: filtrar por el modelo y abrir «Compatible» de SU fila.
+    # Primero que termine de cargar: una búsqueda antes de eso se pierde, y el
+    # spinner de la carga no es el de la búsqueda.
+    _esperar(lambda: _js(d, "tgProductoFilas", modelo), lambda r: not r["cargando"] and r["total"] > 0, 15,
+             "togroup: la lista de partes del equipo no cargó; revisá este modelo a mano.")
     _esperar(lambda: _js(d, "tgProductoBuscar", modelo), lambda r: r["ok"], 12,
-                 "togroup: no aparece el buscador del producto.")
-    vio_carga = [False]
-
-    def listo(r: dict) -> bool:
-        if r["cargando"]:
-            vio_carga[0] = True
-            return False
-        return r["hay"] or (vio_carga[0] and r["total"] > 0)
-
+             "togroup: no aparece el buscador del producto.")
+    # La lista es virtual (solo dibuja lo visible): "está" solo si aparece la fila
+    # exacta, "no está" solo si la lista filtrada quedó vacía con aviso de sin datos.
     try:
-        filas = _esperar(lambda: _js(d, "tgProductoFilas", modelo), listo, 12, "")
+        filas = _esperar(lambda: _js(d, "tgProductoFilas", modelo), lambda r: not r["cargando"] and r["hay"], 12, "")
     except Fallo:
         est = _js(d, "tgListaEstado") or {}
         r = _js(d, "tgProductoFilas", modelo) or {}
         if est.get("login"):
             raise _sesion("togroup") from None
         if r.get("total") == 0 and not est.get("cargando") and est.get("vacio"):
-            return "", "No está en togroup (la lista de partes está vacía)."
-        raise Fallo("togroup: la lista de partes no cargó; revisá este modelo a mano.") from None
-    if not filas["hay"]:
-        return "", "No está en togroup (la lista de partes cargó y no trae el modelo)."
+            return "", "No está en togroup (el equipo no lista este repuesto)."
+        raise Fallo("togroup: la búsqueda del repuesto en el equipo no dio un resultado claro; "
+                    "revisá este modelo a mano.") from None
     if filas["n"] > 1:
         raise Fallo(f"togroup: {filas['n']} filas coinciden con el modelo; revisalo a mano.")
     c = _js(d, "tgProductoCompatibleClic", modelo)
@@ -367,7 +366,7 @@ def _correr(settings: Settings, modelos: list[str]) -> None:
                 d.switch_to.window(ams_h)
                 ams, equipo, n_productos = _consultar_ams(d, modelo)
                 d.switch_to.window(tg_h)
-                compat, aviso = _consultar_togroup(d, modelo)
+                compat, aviso = _consultar_togroup(d, modelo, equipo.split(";")[0])
                 _estado["filas"].append(fila_tsv(modelo, ams, equipo, compat))
                 if aviso:
                     _estado["avisos"].append({"modelo": modelo, "motivo": aviso})

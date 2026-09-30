@@ -10,7 +10,8 @@ import pytest
 from app.services import repuestos_total_recolector as rec
 from app.services import repuestos_total_service as svc
 
-AMS_OK = {"ro": ["TP-1", "Estator", "PCS", "0,81 kg", "Yes"], "cargando": False, "filas": [["1", "TWLC1256", "ROUTER"]]}
+AMS_OK = {"ro": ["TP-1", "Estator", "PCS", "0,81 kg", "Yes"], "cargando": False,
+          "filas": [["", "", ""], ["", "TWLC1256", "ROUTER", "TWLC1256-SP-55"]]}
 MODAL = "Número de parte\nNúmero de repuesto\nCódigo\nTP-1\nR1\nTWLC1256"
 
 
@@ -39,7 +40,7 @@ def _respuestas(**cambios):
         "amsLeer": lambda: next(lecturas, AMS_OK),
         "amsBuscar": {"ok": True},
         "tgInstalarGancho": True,
-        "tgListaClic": {"ok": True},
+        "tgListaClic": lambda codigo: {"ok": codigo == "TWLC1256", "n": 0},  # el EQUIPO de AMS, no el repuesto
         "tgListaCaptura": {"cap": "/part/123"},
         "tgListaEstado": {"cargando": False, "login": False, "vacio": False},
         "tgProductoBuscar": {"ok": True},

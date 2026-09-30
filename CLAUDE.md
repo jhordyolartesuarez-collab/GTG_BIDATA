@@ -242,8 +242,9 @@ Tarjeta `RepuestosTotalCard` + `POST /api/admin/togroup-pipeline/repuestos-total
 algoritmo con que se lleno PACKING 86 TOTAL de AVANCE_OLSU_P2026. La Descripcion vacia se completa desde TOTAL_ZK.
 El recolector (`repuestos_total_recolector.py` + `repuestos_total_dom.js`) reemplaza a la extension de Chrome que
 hubo en `b0805a7`: Selenium con perfil dedicado `REPUESTOS_CHROME_PROFILE_DIR` (login manual una vez), solo lee,
-en segundo plano, estado en memoria. **Pendiente:** probado solo con navegador falso -- los selectores reales de
-AMS y togroup NO se validaron en vivo. Detalle y primera prueba en docs/REPUESTOS_TOTAL_FICHA.md.
+en segundo plano, estado en memoria. Validado en vivo el 2026-09-30 con TWLC1256-SP-55 (identico a PACKING 86
+TOTAL) tras corregir selectores; en la pagina del equipo de togroup los campos de fila son CANTIDADES DE
+PEDIDO -- nunca escribir en un input dentro de `.r-table-row`. Detalle en docs/REPUESTOS_TOTAL_FICHA.md.
 
 **Subagentes de solo lectura** en `.claude/agents/` (versionados):
 `verificador` (typecheck/lint/tests, nunca `npm run build`), `revisor`

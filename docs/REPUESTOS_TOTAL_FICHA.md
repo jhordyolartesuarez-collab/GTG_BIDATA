@@ -32,12 +32,14 @@ Las celdas entrecomilladas con saltos de línea (como las copia Excel) se leen b
   "Pasar N fila(s) a la lista" llena el cuadro de filas. Login manual una sola vez en esa ventana: si AMS o
   togroup piden sesión se corta toda la recolección con ese motivo. Endpoints: `POST|GET
   /repuestos-total/recolectar`, `POST /repuestos-total/recolectar/parar`.
-- **Estado del recolector: probado solo con un navegador falso; los selectores reales de AMS y togroup NO se
-  validaron en vivo.** Primera prueba: un solo modelo conocido (p. ej. `TWLC1256-SP-55`) y comparar con PACKING
-  86 TOTAL. Ante un fallo el backend deja en el log (`repuestos-recolector: ... pagina=`) el diagnóstico de la
-  página (sin valores editables ni contraseñas) para ajustar los selectores. Supuestos a confirmar: orden de
-  los 5 campos de AMS (N.º de parte, Nombre, Unidad, Peso neto, Fácil de dañar), peso en kg, y que togroup abre
-  el producto con `window.open`.
+- **Estado del recolector: validado en vivo el 2026-09-30** con `TWLC1256-SP-55` (Campo/Valor idénticos a PACKING
+  86 TOTAL). Hallazgos de esa prueba, ya corregidos: AMS en español («Información De Repuestos», «Buscar»,
+  `pzas`/`Si`); AMS trae campos de contraseña OCULTOS con sesión iniciada (el login se detecta solo con visibles);
+  el clic en Buscar va diferido 300 ms (si no, React busca con el valor anterior); buscar el repuesto en togroup
+  lista su EQUIPO (se entra al código de equipo de AMS); en la página del equipo los campos de las filas son
+  CANTIDADES DE PEDIDO (el buscador es el campo junto a «Buscar», nunca uno dentro de `.r-table-row`); la lista
+  de partes es virtual (solo "está" con la fila exacta, "no está" solo con la lista filtrada vacía). Ante un
+  fallo el backend deja en el log (`repuestos-recolector: ... pagina=`) el diagnóstico de la página.
 
 ## Salidas
 - Por ficha: 3 textos + advertencias (sin compatibles en togroup, peso 0 -> "No especificado",

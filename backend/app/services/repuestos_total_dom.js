@@ -10,7 +10,8 @@
 export function amsPreparar() {
   const visible = (e) => e.offsetParent !== null
   const tabs = [...document.querySelectorAll('.ant-tabs-tab')].filter(visible)
-  const tab = tabs.find((t) => /part\s*infos?/i.test(t.textContent || ''))
+  // AMS muestra la interfaz en inglés o en español según el perfil.
+  const tab = tabs.find((t) => /part\s*infos?|informaci[oó]n\s+de\s+repuestos/i.test(t.textContent || ''))
   if (!tab) return { ok: false, error: 'AMS_SIN_PESTANA_PART_INFOS', tabs: tabs.map((t) => (t.textContent || '').trim()).slice(0, 12) }
   if (!tab.classList.contains('ant-tabs-tab-active')) (tab.querySelector('.ant-tabs-tab-btn') || tab).click()
   return { ok: true }
@@ -25,9 +26,10 @@ export function amsBuscar(modelo) {
   poner.call(campo, modelo)
   campo.dispatchEvent(new Event('input', { bubbles: true }))
   const botones = [...document.querySelectorAll('button')].filter(visible)
-  const buscar = botones.find((b) => /^\s*search\s*$/i.test(b.textContent || '')) || botones.find((b) => /search/i.test(b.textContent || ''))
+  const buscar = botones.find((b) => /^\s*(search|buscar)\s*$/i.test(b.textContent || '')) || botones.find((b) => /search|buscar/i.test(b.textContent || ''))
   if (!buscar) return { ok: false, error: 'AMS_SIN_BOTON_SEARCH', botones: botones.map((b) => (b.textContent || '').trim()).slice(0, 12) }
-  buscar.click()
+  // Clic DIFERIDO: en el mismo instante React aún no registró el valor y buscaría con el anterior.
+  setTimeout(() => buscar.click(), 300)
   return { ok: true }
 }
 
@@ -101,7 +103,8 @@ export function tgListaEstado() {
   const cuerpo = document.body ? document.body.innerText || '' : ''
   return {
     cargando: !!document.querySelector('.ant-spin-spinning'),
-    login: !!document.querySelector('input[type=password]'),
+    // Solo VISIBLES: AMS trae formularios de contraseña ocultos aun con sesión iniciada.
+    login: [...document.querySelectorAll('input[type=password]')].some((i) => i.offsetParent !== null),
     vacio: !!document.querySelector('.ant-empty') || /no\s+(hay\s+)?(datos|resultados)|sin\s+resultados|no\s+(data|results)/i.test(cuerpo),
   }
 }
@@ -109,15 +112,22 @@ export function tgListaEstado() {
 /** Página del producto: escribe el modelo en su buscador y pulsa Buscar. */
 export function tgProductoBuscar(modelo) {
   const visible = (e) => e.offsetParent !== null
-  const editables = [...document.querySelectorAll('input.ant-input')].filter((i) => !i.readOnly && visible(i))
-  const campo = editables[editables.length - 1]
+  const boton = [...document.querySelectorAll('button')].filter(visible).find((b) => /^\s*buscar\s*$/i.test(b.textContent || ''))
+  if (!boton) return { ok: false, error: 'TG_SIN_BOTON_BUSCAR' }
+  // El buscador es el campo más cercano al botón Buscar. NUNCA uno dentro de una
+  // fila de repuestos: esos son las cantidades de pedido (verificado en vivo 2026-09-30).
+  const libre = (i) => !i.readOnly && visible(i) && !i.closest('.r-table-row')
+  let campo = null
+  for (let e = boton.parentElement; e && !campo; e = e.parentElement) {
+    const cands = [...e.querySelectorAll('input.ant-input')].filter(libre)
+    if (cands.length > 1) return { ok: false, error: 'TG_BUSCADOR_AMBIGUO' }
+    campo = cands[0] || null
+  }
   if (!campo) return { ok: false, error: 'TG_SIN_BUSCADOR' }
   const poner = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
   poner.call(campo, modelo)
   campo.dispatchEvent(new Event('input', { bubbles: true }))
-  const boton = [...document.querySelectorAll('button')].filter(visible).find((b) => /buscar/i.test(b.textContent || ''))
-  if (!boton) return { ok: false, error: 'TG_SIN_BOTON_BUSCAR' }
-  boton.click()
+  setTimeout(() => boton.click(), 300) // diferido: ver amsBuscar
   return { ok: true }
 }
 
