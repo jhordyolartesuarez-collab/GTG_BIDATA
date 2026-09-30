@@ -409,3 +409,11 @@ class RateLimitExceededError(DomainError):
     def __init__(self, mensaje: str, retry_after_seconds: int):
         super().__init__(mensaje)
         self.retry_after_seconds = retry_after_seconds
+
+
+class TogroupRepuestosTotalEntradaInvalidaError(DomainError):
+    """La lista pegada para la ficha de repuestos TOTAL (2026-09-30) no se
+    puede procesar en conjunto (p. ej. supera el máximo de filas). Los errores
+    por fila NO llegan aquí: se devuelven junto con las fichas generadas."""
+    codigo = "TOGROUP_REPUESTOS_TOTAL_ENTRADA_INVALIDA"
+    status_code = 422

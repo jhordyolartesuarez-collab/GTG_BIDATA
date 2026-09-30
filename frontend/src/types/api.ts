@@ -1269,3 +1269,26 @@ export interface TogroupReprocesarPreviewResponse {
   pregunta_auditoria: string | null
   motivo_invalido: string | null
 }
+
+/** Ficha de repuestos TOTAL (2026-09-30): resultado de
+ * `POST /api/admin/togroup-pipeline/repuestos-total/generar`. Sin estado en el
+ * servidor -- no hay lote ni id. */
+export interface TogroupRepuestoTotalFicha {
+  modelo: string
+  descripcion: string
+  aplicacion: string
+  recomendaciones: string
+  observaciones: string
+  campos: { campo: string; valor: string }[]
+  palabras: { aplicacion: number; recomendaciones: number; observaciones: number }
+  estado: 'OK' | 'REVISAR'
+  advertencias: string[]
+}
+
+export interface TogroupRepuestosTotalResultado {
+  fichas: TogroupRepuestoTotalFicha[]
+  errores: { linea: number; modelo: string; motivo: string }[]
+  resumen: { recibidas: number; generadas: number; rechazadas: number; a_revisar: number }
+  /** Filas listas para pegar en Excel (Modelo, Aplicación, Recomendaciones, Observaciones, Campo/Valor…). */
+  tsv: string
+}

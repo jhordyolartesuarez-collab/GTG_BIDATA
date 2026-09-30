@@ -24,6 +24,7 @@ import { ReprocesarModal } from './ReprocesarModal'
 import { TogroupResultadosLista } from './TogroupResultadosLista'
 import { FuentesReutilizablesCard } from './FuentesReutilizablesCard'
 import { DescripcionesWspCard } from './DescripcionesWspCard'
+import { RepuestosTotalCard } from './RepuestosTotalCard'
 import type {
   TogroupBatchItem,
   TogroupModoLote,
@@ -272,6 +273,8 @@ export function TogroupPipelinePage() {
       <CopilotCard />
 
       <DescripcionesWspCard />
+
+      <RepuestosTotalCard />
 
       <PlantillaPersonalizadaCard batchId={batchId} items={estadoLote?.items ?? []} />
 

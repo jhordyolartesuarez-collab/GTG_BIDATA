@@ -400,3 +400,14 @@ class TogroupEncolarResultadoItem(BaseModel):
 
 class TogroupEncolarResponse(BaseModel):
     resultados: list[TogroupEncolarResultadoItem]
+
+
+# --------------------------------------------------------------------------
+# Ficha de repuestos TOTAL (2026-09-30): texto pegado desde Excel, una fila
+# por repuesto, columnas separadas por tabulación. Ver
+# `repuestos_total_service.parsear_tsv`. Sin estado: no crea lote ni toca la
+# base auxiliar.
+# --------------------------------------------------------------------------
+
+class TogroupRepuestosTotalRequest(BaseModel):
+    texto: str = Field(min_length=1, max_length=400_000)

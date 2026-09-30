@@ -12,6 +12,7 @@ import type {
   TogroupPromptResponse,
   TogroupReprocesarPreviewResponse,
   TogroupReutilizarFuentesLoteResponse,
+  TogroupRepuestosTotalResultado,
 } from '../types/api'
 
 const BASE = '/api/admin/togroup-pipeline'
@@ -299,5 +300,14 @@ export function marcarDescripcionesEnviadas(ids: number[]) {
   return apiRequest<{ marcadas: number }>(`${BASE}/descripciones/marcar-enviadas`, {
     method: 'POST',
     body: { ids },
+  })
+}
+
+/** Ficha de repuestos TOTAL: `texto` son las filas pegadas desde Excel
+ * (columnas separadas por tabulación). Sin lote ni estado en el servidor. */
+export function generarRepuestosTotal(texto: string) {
+  return apiRequest<TogroupRepuestosTotalResultado>(`${BASE}/repuestos-total/generar`, {
+    method: 'POST',
+    body: { texto },
   })
 }

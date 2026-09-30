@@ -17,7 +17,9 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import require_admin
 from app.core.config import Settings, get_settings
-from app.core.exceptions import TogroupBatchNotFoundError, TogroupReprocesoInvalidoError
+from app.core.exceptions import (
+    TogroupBatchNotFoundError, TogroupReprocesoInvalidoError, TogroupRepuestosTotalEntradaInvalidaError,
+)
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.togroup_pipeline import (
@@ -34,12 +36,14 @@ from app.models.togroup_pipeline import (
     TogroupReprocesarConfirmarRequest,
     TogroupReutilizarFuentesLoteRequest,
     TogroupReutilizarFuentesRequest,
+    TogroupRepuestosTotalRequest,
     TogroupSpecsLineasRutaRequest,
 )
 from app.services import copilot_bridge_service as bridge
 from app.services import descripcion_solicitud_service as descripciones
 from app.services import history_db
 from app.services import togroup_copilot_coordinator as coordinator
+from app.services import repuestos_total_service as repuestos_total
 from app.services import togroup_pipeline_service as pipeline
 
 router = APIRouter(prefix="/api/admin/togroup-pipeline", tags=["togroup-pipeline"])
@@ -126,6 +130,24 @@ async def stream_estado(
                 break
 
     return StreamingResponse(eventos(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
+
+
+# --------------------------------------------------------------------------
+# Ficha de repuestos TOTAL (2026-09-30). Sin estado, sin archivos, sin base
+# auxiliar: recibe el texto pegado y devuelve las fichas generadas (o el
+# motivo por fila rechazada). Ruta literal -- va antes de las rutas con
+# parámetro de ruta, como `/batches/ultimo`.
+# --------------------------------------------------------------------------
+
+@router.post(
+    "/repuestos-total/generar",
+    dependencies=[Depends(rate_limit("togroup-repuestos-total", limit=30, window_seconds=60))],
+)
+def generar_repuestos_total(body: TogroupRepuestosTotalRequest):
+    try:
+        return success_response(repuestos_total.generar_lote(body.texto))
+    except repuestos_total.EntradaInvalida as exc:
+        raise TogroupRepuestosTotalEntradaInvalidaError(str(exc)) from exc
 
 
 # --------------------------------------------------------------------------

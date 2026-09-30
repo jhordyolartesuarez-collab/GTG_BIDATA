@@ -827,3 +827,56 @@ def test_preparar_lote_supera_el_rate_limit_por_item_en_un_solo_request(togroup_
     assert r.json()["data"]["codigos_fallidos"] == ["YA_ENVIADO"]
     items = tc.get("/api/admin/togroup-pipeline/batches/b1").json()["data"]["items"]
     assert sum(1 for it in items if it["prompt_version"] == "v2") == 25
+
+
+# --------------------------------------------------------------------------
+# Ficha de repuestos TOTAL (2026-09-30)
+# --------------------------------------------------------------------------
+
+_FILA_REPUESTO = "\t".join([
+    "TWLC1256-SP-55", "STATOR P/RANIRADORA TWLC1256", "AA048S00050", "pcs", "0.81", "Yes",
+    "TWLC1256;Cortadora De Cerámica",
+    "Número de parte|Número de repuesto|Código|AA048S00050|TWLC1256-SP-55|TG11512526-SP-33|"
+    "TWLC1256|TG11512526",
+])
+
+
+def test_repuestos_total_generar_devuelve_fichas_y_errores_por_fila(togroup_client):
+    client, _ = togroup_client
+    r = client.post("/api/admin/togroup-pipeline/repuestos-total/generar",
+                    json={"texto": _FILA_REPUESTO + "\nfila mala"})
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["resumen"] == {"recibidas": 2, "generadas": 1, "rechazadas": 1, "a_revisar": 0}
+    ficha = data["fichas"][0]
+    assert ficha["modelo"] == "TWLC1256-SP-55" and ficha["estado"] == "OK"
+    assert all(61 <= n <= 79 for n in ficha["palabras"].values())
+    assert data["errores"][0]["linea"] == 2
+    assert data["tsv"].startswith("TWLC1256-SP-55\t")
+
+
+def test_repuestos_total_generar_exceso_de_filas_es_422(togroup_client):
+    client, _ = togroup_client
+    r = client.post("/api/admin/togroup-pipeline/repuestos-total/generar",
+                    json={"texto": "\n".join(["x"] * 400)})
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["codigo"] == "TOGROUP_REPUESTOS_TOTAL_ENTRADA_INVALIDA"
+
+
+def test_repuestos_total_generar_no_toca_la_base_auxiliar(togroup_client):
+    client, settings = togroup_client
+    client.post("/api/admin/togroup-pipeline/repuestos-total/generar", json={"texto": _FILA_REPUESTO})
+    with history_db.session(settings.META_DB_PATH) as conn:
+        assert history_db.batch_en_curso_existe(conn) is False
+        assert conn.execute("SELECT COUNT(*) FROM togroup_batches").fetchone()[0] == 0
+
+
+def test_repuestos_total_peso_nan_es_error_de_fila_no_500(togroup_client):
+    client, _ = togroup_client
+    fila_nan = _FILA_REPUESTO.replace("\t0.81\t", "\tnan\t")
+    r = client.post("/api/admin/togroup-pipeline/repuestos-total/generar",
+                    json={"texto": _FILA_REPUESTO + "\n" + fila_nan.replace("TWLC1256-SP-55", "OTRO-SP-1", 1)})
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["resumen"]["generadas"] == 1 and data["resumen"]["rechazadas"] == 1
+    assert "Peso no numérico" in data["errores"][0]["motivo"]

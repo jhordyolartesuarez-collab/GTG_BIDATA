@@ -67,6 +67,7 @@ el archivo completo.
 - [[PLAN_PACKING88_DESCRIPCIONES_OBSERVACIONES_20260929]] -- imagen de nuevos por scrapeo, descripciones a WhatsApp, chips de observacion + sugerencias de camara
 - [[COPILOT_BRIDGE_2B2]] -- bridge de Copilot
 - [[COPILOT_PROCESS_LOCK_2C]] -- candado interproceso
+- [[REPUESTOS_TOTAL_FICHA]] -- ficha de repuestos TOTAL (AMS + togroup) en FICHAS TOGROUP
 - [[NOTIFICATIONS]] -- notificaciones in-app + push
 
 ## Autenticacion y dispositivos
