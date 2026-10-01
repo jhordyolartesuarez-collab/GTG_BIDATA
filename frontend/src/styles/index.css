@@ -604,18 +604,19 @@ textarea,
    da UNA vuelta lenta (la adaptación). La curva va por tramo: cada keyframe
    fija la del tramo que empieza en él. */
 @keyframes mahoraga-giro {
-  0% { opacity: 0; transform: rotate(-1080deg) scale(0.8); animation-timing-function: cubic-bezier(0, 0, 0.2, 1); }
-  25% { opacity: 1; transform: rotate(0deg) scale(1); animation-timing-function: linear; }
-  35% { opacity: 1; transform: rotate(0deg) scale(1); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
-  88% { opacity: 1; transform: rotate(360deg) scale(1); animation-timing-function: ease-in; }
-  100% { opacity: 0; transform: rotate(360deg) scale(0.8); }
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(-1080deg) scale(0.8); animation-timing-function: cubic-bezier(0, 0, 0.2, 1); }
+  25% { opacity: 1; transform: translate(-50%, -50%) rotate(0deg) scale(1); animation-timing-function: linear; }
+  35% { opacity: 1; transform: translate(-50%, -50%) rotate(0deg) scale(1); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  80% { opacity: 1; transform: translate(-50%, -50%) rotate(360deg) scale(1); animation-timing-function: ease-in; }
+  /* Final: se agranda hasta pasar la pantalla mientras se desvanece. */
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(360deg) scale(8); }
 }
 
 .mahoraga-wheel {
   --mahoraga-duracion: 3000ms;
   position: fixed;
-  right: 1.5rem;
-  bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  top: 50%;
+  left: 50%;
   z-index: 60;
   pointer-events: none;
   color: var(--color-accent-gold);
