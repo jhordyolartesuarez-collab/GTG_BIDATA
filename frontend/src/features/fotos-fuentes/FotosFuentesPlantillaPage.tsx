@@ -286,21 +286,25 @@ export function FotosFuentesPlantillaPage() {
     }
   }
 
-  // QC-B: informe PDF del contenedor (parcial si quedan hojas pendientes: lo
-  // marca el propio PDF). Armarlo dibuja las fotos de todas las observaciones,
-  // así que tarda unos segundos -- se avisa y se evita el doble clic.
-  const sacarInforme = async () => {
+  // El informe de siempre es el de marketing (réplica de la plantilla de Word: una
+  // hoja por modelo con su collage y su nota). El resumen de calidad (portada,
+  // observaciones, conformes, pendientes) queda aparte, en "Más". Ambos van parciales
+  // si quedan hojas pendientes (lo marca el propio PDF). Armarlos dibuja las fotos,
+  // así que tardan unos segundos -- se avisa y se evita el doble clic.
+  const armarDescarga = async (descarga: () => Promise<void>) => {
     if (generandoInforme) return
     setErrorDescarga(null)
     setGenerandoInforme(true)
     try {
-      await descargarInformePacking(prefijo, Number(numero), todos)
+      await descarga()
     } catch (err) {
       setErrorDescarga(err instanceof Error ? err.message : 'No se pudo armar el informe.')
     } finally {
       setGenerandoInforme(false)
     }
   }
+  const sacarInforme = () => armarDescarga(() => descargarInformeMarketing(prefijo, Number(numero)))
+  const sacarResumenCalidad = () => armarDescarga(() => descargarInformePacking(prefijo, Number(numero), todos))
 
   const alternarPantallaCompleta = () => {
     if (document.fullscreenElement) void document.exitFullscreen()
@@ -528,8 +532,8 @@ export function FotosFuentesPlantillaPage() {
         )}
         {totalModelos > 0 && (
           <button
-            type="button" className="btn-secondary hidden sm:inline-block" aria-label="Informe del contenedor"
-            title="Informe del contenedor (PDF)" aria-busy={generandoInforme} disabled={generandoInforme}
+            type="button" className="btn-secondary hidden sm:inline-block" aria-label="Informe para marketing"
+            title="Informe para marketing (PDF)" aria-busy={generandoInforme} disabled={generandoInforme}
             onClick={() => void sacarInforme()}
           >
             <Icono nombre="informe" />
@@ -547,11 +551,7 @@ export function FotosFuentesPlantillaPage() {
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
           onInforme={totalModelos > 0 ? () => void sacarInforme() : undefined}
-          onInformeMarketing={totalModelos > 0 ? () => {
-            setErrorDescarga(null)
-            descargarInformeMarketing(prefijo, Number(numero)).catch((err) =>
-              setErrorDescarga(err instanceof Error ? err.message : 'No se pudo armar el informe.'))
-          } : undefined}
+          onResumenCalidad={totalModelos > 0 ? () => void sacarResumenCalidad() : undefined}
           onExcelMedidas={totalModelos > 0 ? () => {
             setErrorDescarga(null)
             descargarExcelPesosMedidas(prefijo, Number(numero)).catch((err) =>
@@ -576,7 +576,7 @@ export function FotosFuentesPlantillaPage() {
       )}
       {generandoInforme && (
         <div role="status" className="visor-oscuro visor-no-imprimir bg-[var(--color-info-bg)] px-3 py-1 text-sm text-[var(--color-info)]">
-          Armando el informe del contenedor… puede tardar unos segundos.
+          Armando el informe… puede tardar unos segundos.
         </div>
       )}
       {errorDescarga && (

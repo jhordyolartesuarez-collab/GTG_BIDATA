@@ -1,67 +1,106 @@
-"""Informe "PRODUCTO NUEVO & OBSERVACIONES -- ÁREA DE MARKETING" de un packing
-(2026-10-01): reemplaza el PDF que se armaba a mano a partir de las fotos y
-las notas de calidad (ver `PRODUCTO_NUEVO_(OBSERVACIONES)_PK85.pdf`).
+"""Informe "PRODUCTO NUEVO & OBSERVACIONES -- ÁREA DE MARKETING" de un packing:
+réplica de la plantilla que se armaba a mano en Word
+(`PRODUCTO_NUEVO_(OBSERVACIONES)_PK85.pdf`).
 
-Horizontal (A4 apaisado), UNA página por modelo -- quien lo recibe lo separa
-página por página y por área responsable, así que cada hoja se entiende sola:
-modelo, SKU, etiqueta PRODUCTO NUEVO, la nota de calidad con la sigla del área
-(CCA / BIDATA / ID, la que ya traen los chips de observación), peso y medidas
-si se registraron, y un collage con las fotos tomadas (Producto, luego
-Especificaciones y Manual; máximo 6, el resto se cuenta).
+Medidas tomadas de esa plantilla (A4 apaisado, 841.9 x 595.3 pt): márgenes
+laterales de 76.5 pt, todo el texto en Calibri negrita de 14 pt y en negro, sin
+bandas ni cajas. La primera página lleva el título centrado y "Packing N";
+cada página, UNA por modelo, lleva "Modelo: X - SKU: N  PRODUCTO NUEVO", un
+collage de fotos a todo el ancho con huecos blancos finos y debajo "Nota: ...".
+El bloque se centra verticalmente, igual que Word. Quien lo recibe separa las
+hojas tal cual salen, así que cada una se entiende sola.
 
-Solo lectura, sin dependencias nuevas (Pillow, igual que `informe_calidad_service`,
-de donde se reusan los dibujantes). Un informe con modelos sin revisar sale
-marcado PARCIAL en el encabezado de TODAS las páginas y en el nombre del
-archivo. Ninguna ruta del servidor aparece en el PDF ni en los errores.
+El collage reparte las fotos del modelo (Producto, luego Especificaciones y
+Manual; hasta 9) en filas de hasta 3, de igual altura dentro de cada fila y
+sin deformarlas: si no caben a todo el ancho, se recorta como máximo un 20 %
+del alto de cada foto y, si aún no basta, se reduce parejo. Nada de fondos
+grises ni de fotos pequeñas flotando.
+
+Solo lectura y sin dependencias nuevas (Pillow). Memoria acotada: cada página
+se dibuja, se comprime a JPEG y se descarta antes de la siguiente, y el PDF se
+arma a mano con esos JPEG (un informe de 60 modelos no llega a decenas de MB en
+memoria). Un informe con modelos sin revisar sale marcado PARCIAL en cada
+página y en el nombre del archivo. Ninguna ruta del servidor aparece en el PDF
+ni en los errores.
 """
 from __future__ import annotations
 
 import io
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from app.core.config import Settings
 from app.core.exceptions import DomainError
 from app.services import foto_fuentes_service as ff
 from app.services import informe_calidad_service as ic
 
-# A4 apaisado a 150 dpi (misma `resolution` que el resto de PDF del proyecto).
-ANCHO, ALTO = 1754, 1240
-_MARGEN = 70
-_ANCHO_UTIL = ANCHO - 2 * _MARGEN
-_ALTO_ENCABEZADO = 84
-_ALTO_PIE = 56
-_MAX_FOTOS = 6
+_DPI = 150
+_K = _DPI / 72  # píxeles por punto
 
-# Color por área responsable: (texto, fondo). Cualquier otra sigla sale en gris.
-_AREAS = {
-    "CCA": (ic._AMBAR, ic._AMBAR_FONDO),
-    "BIDATA": ((30, 64, 175), (219, 234, 254)),
-    "ID": ((91, 33, 182), (237, 233, 254)),
-}
-_AREA_DE_CHIP = re.compile(r"\(([^)]+)\)\s*$")
+
+def _px(pt: float) -> int:
+    return round(pt * _K)
+
+
+# Página A4 apaisada.
+ANCHO, ALTO = 1754, 1240
+# Medidas de la plantilla de Word, convertidas a píxeles.
+_MARGEN_X = _px(76.5)
+_ANCHO_UTIL = ANCHO - 2 * _MARGEN_X
+_MARGEN_Y = _px(54)
+_TAM_TEXTO = _px(14)
+_TAM_PACKING = _px(16)
+_INTERLINEA = _px(17)
+_ASCENSO = _px(10.6)  # de la línea base hacia arriba (Calibri)
+_DESCENSO = 7
+_SEP_MODELO_COLLAGE = _px(4.4)  # base del texto del modelo sobre el collage
+_SEP_COLLAGE_NOTA = _px(13.8)  # del collage a la base de "Nota:"
+_SEP_PRODUCTO_NUEVO = _px(7)
+_CENTRO_Y = _px(595.3 - 321)  # Word centra el bloque alrededor de este eje
+_ALTO_COLLAGE = _px(408)
+_ALTO_COLLAGE_PORTADA = _px(366)
+_BASE_MODELO_PORTADA = _px(595.3 - 458.2)
+_BASE_TITULO = _px(595.3 - 527.3)
+_BASE_PACKING = _px(595.3 - 506.9)
+
+_HUECO = 10  # px entre fotos
+_MAX_FOTOS = 9
+_FOTOS_POR_FILA = (3, 2, 4, 5, 6)  # en orden de preferencia: la primera que no pierda área frente a otra
+_RECORTE_MAX = 0.2  # parte del alto de cada foto que se puede recortar
+_ALTO_SIN_FOTOS = 200
+
+_NEGRO = (0, 0, 0)
+_GRIS = (140, 140, 140)
+_AMBAR = (146, 64, 14)
 _ORDEN_FOTOS = ("ALLI", "ESPEC", "MAN")
+_TITULO = "PRODUCTO NUEVO & OBSERVACIONES – ÁREA DE MARKETING"
+_AREA_DE_CHIP = re.compile(r"\(([^)]+)\)\s*$")
+
+
+@lru_cache(maxsize=None)
+def _calibri(tam: int) -> ImageFont.FreeTypeFont:
+    """Calibri negrita como la plantilla; si el sistema no la tiene, la mejor disponible."""
+    for nombre in ("calibrib.ttf", "arialbd.ttf", "DejaVuSans-Bold.ttf"):
+        try:
+            return ImageFont.truetype(nombre, tam)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=tam)
 
 
 @dataclass
 class _Hoja:
     modelo: str
     sku: str
-    descripcion: str
     es_new: bool
     veredicto: Optional[str]
     nota: str
-    areas: list[str]
-    medidas: str
-    revisado_por: str
-    revisado_at: str
     fotos: list[Path]
-    fotos_total: int
 
 
 @dataclass
@@ -72,31 +111,22 @@ class InformeMarketing:
     parcial: bool
 
 
-def _areas_y_nota(obs: dict) -> tuple[list[str], str]:
-    """Áreas (sin repetir, en orden) y texto de la nota con el formato del PDF
-    manual: `<detalle> - (AREA)`. Sin detalle escrito, la nota son los motivos."""
+def _nota(obs: dict) -> str:
+    """Texto de la nota con el formato de la plantilla: `<detalle> - (AREA)`.
+    Sin detalle escrito, la nota son los motivos sin la sigla repetida."""
+    veredicto = obs.get("veredicto")
+    if veredicto == "CONFORME":
+        return "sin observación"
+    if veredicto != "OBSERVACION":
+        return "pendiente de revisión"
     chips = list(obs.get("chips") or [])
     areas: list[str] = []
     for chip in chips:
         m = _AREA_DE_CHIP.search(chip)
         if m and m.group(1).upper() not in areas:
             areas.append(m.group(1).upper())
-    veredicto = obs.get("veredicto")
-    if veredicto == "CONFORME":
-        return [], "sin observación"
-    if veredicto != "OBSERVACION":
-        return [], "pendiente de revisión"
     detalle = (obs.get("texto") or "").strip() or ", ".join(_AREA_DE_CHIP.sub("", c).strip() for c in chips)
-    return areas, f"{detalle} - ({' / '.join(areas)})" if areas else detalle
-
-
-def _texto_medidas(m: dict) -> str:
-    partes = []
-    if m.get("peso_kg") is not None:
-        partes.append(f"Peso: {m['peso_kg']:g} kg")
-    if m.get("medidas"):
-        partes.append(f"Medidas: {m['medidas']} cm")
-    return "   ·   ".join(partes)
+    return f"{detalle} - ({' / '.join(areas)})" if areas else detalle
 
 
 def _recolectar(settings: Settings, prefijo: str, numero: int) -> list[_Hoja]:
@@ -113,93 +143,192 @@ def _recolectar(settings: Settings, prefijo: str, numero: int) -> list[_Hoja]:
         # Un modelo que no es NEW solo entra si hay algo que contar de él (fotos o revisión).
         if not (t["es_new"] or fotos or obs.get("veredicto")):
             continue
-        areas, nota = _areas_y_nota(obs)
         hojas.append(_Hoja(
-            modelo=t["modelo"], sku=t["sku"] or "", descripcion=t["descripcion"] or "", es_new=t["es_new"],
-            veredicto=obs.get("veredicto"), nota=nota, areas=areas, medidas=_texto_medidas(t.get("medidas") or {}),
-            revisado_por=obs.get("revisado_por") or "", revisado_at=obs.get("revisado_at") or "",
-            fotos=fotos[:_MAX_FOTOS], fotos_total=len(fotos),
+            modelo=t["modelo"], sku=t["sku"] or "", es_new=t["es_new"],
+            veredicto=obs.get("veredicto"), nota=_nota(obs), fotos=fotos,
         ))
     return hojas
 
 
-def _pildora(d: ImageDraw.ImageDraw, x_der: int, y: int, texto: str, color, fondo) -> int:
-    """Pastilla de texto alineada a la derecha en `x_der`; devuelve el x donde empieza."""
-    fuente = ic._fuente(28, True)
-    ancho = int(d.textlength(texto, font=fuente)) + 40
-    d.rounded_rectangle([x_der - ancho, y, x_der, y + 52], radius=26, fill=fondo, outline=color, width=3)
-    d.text((x_der - ancho + 20, y + 9), texto, font=fuente, fill=color)
-    return x_der - ancho - 14
+# --- Collage ---------------------------------------------------------------
+
+def _filas(n: int, por_fila: int) -> list[int]:
+    """Cuántas fotos por fila, lo más parejo posible (8 de a 3 -> 3,3,2; 4 de a 3 -> 2,2)."""
+    filas = -(-n // por_fila)
+    base, extra = divmod(n, filas)
+    return [base + (1 if i < extra else 0) for i in range(filas)]
 
 
-def _rejilla(n: int) -> tuple[int, int]:
-    return {1: (1, 1), 2: (2, 1), 3: (2, 2), 4: (2, 2)}.get(n, (3, 2))
+def _geometria(
+    razones: list[float], ancho: int, alto_max: int, por_fila: int = 3,
+) -> tuple[list[tuple[int, int, int, int]], int]:
+    """Caja (x, y, w, h) de cada foto y alto total del collage. Cada fila tiene
+    una sola altura y llena el ancho; si el conjunto no cabe en `alto_max` se
+    recorta primero el alto de las fotos (hasta `_RECORTE_MAX`) y solo después
+    se reduce todo parejo, centrando las filas."""
+    tam = _filas(len(razones), por_fila)
+    alturas: list[float] = []
+    i = 0
+    for k in tam:
+        alturas.append((ancho - (k - 1) * _HUECO) / sum(razones[i:i + k]))
+        i += k
+    util = alto_max - (len(tam) - 1) * _HUECO
+    s = min(1.0, util / sum(alturas))  # factor vertical que hace falta
+    recorte = max(s, 1 - _RECORTE_MAX)  # lo que se logra recortando alto
+    q = s / recorte  # lo que falta, reducido parejo (<= 1)
+    cajas: list[tuple[int, int, int, int]] = []
+    y, i = 0, 0
+    for k, h_fila in zip(tam, alturas):
+        h = max(1, round(h_fila * s))
+        anchos = [razones[j] * h_fila * q for j in range(i, i + k)]
+        x = (ancho - (sum(anchos) + (k - 1) * _HUECO)) / 2
+        for a in anchos:
+            cajas.append((round(x), y, max(1, round(a)), h))
+            x += a + _HUECO
+        y += h + _HUECO
+        i += k
+    return cajas, y - _HUECO
 
 
-def _pagina(h: _Hoja, packing_id: str, parcial: bool) -> Image.Image:
+def _mejor_geometria(razones: list[float], ancho: int, alto_max: int) -> tuple[list[tuple[int, int, int, int]], int]:
+    """Prueba de 2 a 6 fotos por fila y se queda con la que más área aprovecha:
+    con fotos horizontales gana de a 3 (como la plantilla); con fotos verticales
+    caben más por fila y el collage no queda angosto. Una alternativa solo
+    desplaza a la preferida si gana más de 1.5 % de área."""
+    mejor, area_mejor = None, 0.0
+    for por_fila in dict.fromkeys(min(p, len(razones)) for p in _FOTOS_POR_FILA):
+        cajas, alto = _geometria(razones, ancho, alto_max, por_fila)
+        area = sum(w * h for _, _, w, h in cajas)
+        if mejor is None or area > area_mejor * 1.015:
+            mejor, area_mejor = (cajas, alto), area
+    return mejor
+
+
+def _tamano(ruta: Path) -> Optional[tuple[int, int]]:
+    try:
+        with Image.open(ruta) as im:
+            return im.size if im.size[0] > 0 and im.size[1] > 0 else None
+    except Exception:  # noqa: BLE001 -- PIL levanta de todo con archivos rotos
+        return None
+
+
+def _foto_ajustada(ruta: Path, w: int, h: int) -> Optional[Image.Image]:
+    """La foto llenando `w` x `h` (recorte centrado, sin deformar). `draft` hace
+    que un JPEG grande se decodifique ya reducido: menos CPU, menos memoria."""
+    try:
+        with Image.open(ruta) as im:
+            if im.format == "JPEG":
+                im.draft("RGB", (w, h))
+            return ImageOps.fit(ff._a_rgb(im), (w, h), method=Image.Resampling.BICUBIC)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _collage(rutas: list[Path], ancho: int, alto_max: int) -> Optional[Image.Image]:
+    validas = [(r, t) for r in rutas[:_MAX_FOTOS * 2] if (t := _tamano(r))][:_MAX_FOTOS]
+    if not validas:
+        return None
+    cajas, alto = _mejor_geometria([w / h for _, (w, h) in validas], ancho, alto_max)
+    lienzo = Image.new("RGB", (ancho, alto), "white")
+    for (ruta, _), (x, y, w, h) in zip(validas, cajas):
+        foto = _foto_ajustada(ruta, w, h)
+        if foto is not None:
+            lienzo.paste(foto, (x, y))
+    return lienzo
+
+
+# --- Página ----------------------------------------------------------------
+
+def _pagina(h: _Hoja, *, numero: int, packing_id: str, indice: int, total: int, parcial: bool) -> Image.Image:
     img = Image.new("RGB", (ANCHO, ALTO), "white")
     d = ImageDraw.Draw(img)
+    texto, grande = _calibri(_TAM_TEXTO), _calibri(_TAM_PACKING)
+    primera = indice == 1
 
-    # Encabezado fijo: se repite en cada página para que una hoja suelta se entienda.
-    d.rectangle([0, 0, ANCHO, _ALTO_ENCABEZADO], fill=ic._AZUL)
-    d.text((_MARGEN, 24), "PRODUCTO NUEVO & OBSERVACIONES · ÁREA DE MARKETING", font=ic._fuente(32, True), fill="white")
-    derecha = f"Packing {packing_id}" + ("  ·  PARCIAL" if parcial else "")
-    d.text((ANCHO - _MARGEN - d.textlength(derecha, font=ic._fuente(32, True)), 24), derecha,
-           font=ic._fuente(32, True), fill=ic._AMBAR_FONDO if parcial else "white")
-
-    # Modelo y SKU, con las etiquetas a la derecha.
-    y = _ALTO_ENCABEZADO + 34
-    x_pildora = ANCHO - _MARGEN
-    if h.es_new:
-        x_pildora = _pildora(d, x_pildora, y + 4, "PRODUCTO NUEVO", (3, 105, 161), (224, 242, 254))
-    for area in reversed(h.areas):
-        color, fondo = _AREAS.get(area, (ic._MUTED, ic._GRIS_FONDO))
-        x_pildora = _pildora(d, x_pildora, y + 4, area, color, fondo)
-    titulo = ic._recortar(d, f"Modelo: {h.modelo}", ic._fuente(56, True), x_pildora - _MARGEN - 20)
-    d.text((_MARGEN, y), titulo, font=ic._fuente(56, True), fill=ic._TEXTO)
-    y += 74
-    sku = f"SKU: {h.sku}" if h.sku else "SKU: -"
-    d.text((_MARGEN, y), sku, font=ic._fuente(36, True), fill=ic._TEXTO)
-    if h.descripcion:
-        x0 = _MARGEN + int(d.textlength(sku, font=ic._fuente(36, True))) + 30
-        d.text((x0, y + 4), ic._recortar(d, h.descripcion, ic._fuente(28), ANCHO - _MARGEN - x0), font=ic._fuente(28), fill=ic._MUTED)
-    y += 64
-
-    # Nota de calidad: caja de color según el estado de la revisión.
-    color, fondo = {
-        "CONFORME": (ic._VERDE, ic._VERDE_FONDO), "OBSERVACION": (ic._AMBAR, ic._AMBAR_FONDO),
-    }.get(h.veredicto or "", (ic._MUTED, ic._GRIS_FONDO))
-    lineas = ic._envolver(d, f"Nota: {h.nota}", ic._fuente(38, True), _ANCHO_UTIL - 48)[:3]
-    alto_nota = len(lineas) * 50 + 28
-    d.rounded_rectangle([_MARGEN, y, ANCHO - _MARGEN, y + alto_nota], radius=14, fill=fondo, outline=color, width=3)
-    for i, linea in enumerate(lineas):
-        d.text((_MARGEN + 24, y + 14 + i * 50), linea, font=ic._fuente(38, True), fill=color)
-    y += alto_nota + 14
-    if h.medidas:
-        d.text((_MARGEN, y), h.medidas, font=ic._fuente(32, True), fill=ic._TEXTO)
-        y += 50
-    y += 6
-
-    # Collage de fotos en el resto de la página.
-    alto_libre = ALTO - _ALTO_PIE - y - 10
-    n = len(h.fotos)
-    if n == 0:
-        ic._pegar_foto(img, d, None, _MARGEN, y, _ANCHO_UTIL, alto_libre)
+    lineas_nota = ic._envolver(d, f"Nota: {h.nota}", texto, _ANCHO_UTIL)[:4]
+    fijo = _ASCENSO + _SEP_MODELO_COLLAGE + _SEP_COLLAGE_NOTA + (len(lineas_nota) - 1) * _INTERLINEA + _DESCENSO
+    if primera:
+        base_modelo = _BASE_MODELO_PORTADA
+        alto_max = min(_ALTO_COLLAGE_PORTADA, ALTO - _MARGEN_Y - base_modelo - fijo + _ASCENSO)
     else:
-        cols, filas = _rejilla(n)
-        hueco = 16
-        ancho_f = (_ANCHO_UTIL - (cols - 1) * hueco) // cols
-        alto_f = (alto_libre - (filas - 1) * hueco) // filas
-        for i, ruta in enumerate(h.fotos):
-            fila, col = divmod(i, cols)
-            ic._pegar_foto(img, d, ruta, _MARGEN + col * (ancho_f + hueco), y + fila * (alto_f + hueco), ancho_f, alto_f)
-    resto = h.fotos_total - n
-    if resto > 0:
-        d.text((_MARGEN, ALTO - _ALTO_PIE + 14), f"+ {resto} foto(s) más en la captura del modelo", font=ic._fuente(24), fill=ic._MUTED)
+        alto_max = min(_ALTO_COLLAGE, ALTO - 2 * _MARGEN_Y - fijo)
+
+    collage = _collage(h.fotos, _ANCHO_UTIL, alto_max)
+    alto_collage = collage.height if collage is not None else _ALTO_SIN_FOTOS
+    if not primera:
+        bloque = fijo + alto_collage
+        arriba = min(max(_CENTRO_Y - bloque // 2, _MARGEN_Y), ALTO - _MARGEN_Y - bloque)
+        base_modelo = arriba + _ASCENSO
+
+    if primera:
+        d.text((ANCHO // 2, _BASE_TITULO), _TITULO, font=texto, fill=_NEGRO, anchor="ms")
+        d.text((ANCHO // 2, _BASE_PACKING), f"Packing {numero}", font=grande, fill=_NEGRO, anchor="ms")
+
+    linea = f"Modelo: {h.modelo} - SKU: {h.sku or '-'}"
+    d.text((_MARGEN_X, base_modelo), linea, font=texto, fill=_NEGRO, anchor="ls")
+    if h.es_new:
+        x = _MARGEN_X + d.textlength(linea, font=texto) + _SEP_PRODUCTO_NUEVO
+        d.text((x, base_modelo), "PRODUCTO NUEVO", font=texto, fill=_NEGRO, anchor="ls")
+
+    y_collage = base_modelo + _SEP_MODELO_COLLAGE
+    if collage is not None:
+        img.paste(collage, (_MARGEN_X, y_collage))
+    else:
+        d.text((ANCHO // 2, y_collage + alto_collage // 2), "Sin fotos de este modelo", font=texto, fill=_GRIS, anchor="mm")
+
+    y_nota = y_collage + alto_collage + _SEP_COLLAGE_NOTA
+    for i, texto_linea in enumerate(lineas_nota):
+        d.text((_MARGEN_X, y_nota + i * _INTERLINEA), texto_linea, font=texto, fill=_NEGRO, anchor="ls")
+
+    # Discreto: de qué packing es la hoja suelta y, si falta revisar, que es parcial.
+    pie = _calibri(_px(10))
+    d.text((ANCHO // 2, ALTO - 36), f"{packing_id} · {indice} de {total}", font=pie, fill=_GRIS, anchor="ms")
+    if parcial:
+        d.text((ANCHO - _MARGEN_X, 56), "INFORME PARCIAL", font=_calibri(_px(11)), fill=_AMBAR, anchor="rs")
     return img
 
 
-def construir_paginas(settings: Settings, prefijo: str, numero: int) -> tuple[list[Image.Image], bool, str]:
+# --- PDF -------------------------------------------------------------------
+
+def _pdf_de_jpegs(jpegs: list[bytes], titulo: str) -> bytes:
+    """PDF mínimo: una imagen JPEG (DCTDecode) a página completa por página. Se
+    arma a mano para no tener todas las páginas descomprimidas en memoria."""
+    w_pt, h_pt = ANCHO * 72 / _DPI, ALTO * 72 / _DPI
+    salida = io.BytesIO()
+    salida.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets: dict[int, int] = {}
+
+    def objeto(num: int, cuerpo: bytes) -> None:
+        offsets[num] = salida.tell()
+        salida.write(f"{num} 0 obj\n".encode() + cuerpo + b"\nendobj\n")
+
+    n = len(jpegs)
+    kids = " ".join(f"{4 + 3 * i} 0 R" for i in range(n))
+    objeto(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+    objeto(2, f"<< /Type /Pages /Kids [{kids}] /Count {n} >>".encode())
+    objeto(3, f"<< /Title ({re.sub(r'[^A-Za-z0-9 ._-]', '', titulo)}) /Producer (GTG.BIDATA) >>".encode())
+    for i, jpg in enumerate(jpegs):
+        pagina, contenido, imagen = 4 + 3 * i, 5 + 3 * i, 6 + 3 * i
+        objeto(pagina, (
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w_pt:.2f} {h_pt:.2f}] "
+            f"/Resources << /XObject << /Im0 {imagen} 0 R >> >> /Contents {contenido} 0 R >>"
+        ).encode())
+        dibujo = f"q {w_pt:.2f} 0 0 {h_pt:.2f} 0 0 cm /Im0 Do Q".encode()
+        objeto(contenido, f"<< /Length {len(dibujo)} >>\nstream\n".encode() + dibujo + b"\nendstream")
+        objeto(imagen, (
+            f"<< /Type /XObject /Subtype /Image /Width {ANCHO} /Height {ALTO} /ColorSpace /DeviceRGB "
+            f"/BitsPerComponent 8 /Filter /DCTDecode /Length {len(jpg)} >>\nstream\n"
+        ).encode() + jpg + b"\nendstream")
+    total = 3 + 3 * n + 1
+    xref = salida.tell()
+    salida.write(f"xref\n0 {total}\n0000000000 65535 f \n".encode())
+    for num in range(1, total):
+        salida.write(f"{offsets[num]:010d} 00000 n \n".encode())
+    salida.write(f"trailer\n<< /Size {total} /Root 1 0 R /Info 3 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return salida.getvalue()
+
+
+def construir_informe(settings: Settings, prefijo: str, numero: int) -> "InformeMarketing":
     try:
         hojas = _recolectar(settings, prefijo, numero)
     except DomainError as exc:
@@ -210,23 +339,12 @@ def construir_paginas(settings: Settings, prefijo: str, numero: int) -> tuple[li
         raise ff.FotoFuenteNoEncontradaError("Este packing no tiene modelos para armar el informe.")
     packing_id = ff._packing_carpeta_id(prefijo, numero)
     parcial = any(not h.veredicto for h in hojas)
-    paginas = [_pagina(h, packing_id, parcial) for h in hojas]
-    # Pie de TODAS las páginas: quién revisó, fecha del informe y "n de N".
-    for i, (img, h) in enumerate(zip(paginas, hojas), start=1):
-        d = ImageDraw.Draw(img)
-        d.line([_MARGEN, ALTO - _ALTO_PIE, ANCHO - _MARGEN, ALTO - _ALTO_PIE], fill=ic._LINEA)
-        quien = f"Revisó {h.revisado_por}" if h.revisado_por else "Sin revisar"
-        d.text((ANCHO / 2 - 150, ALTO - _ALTO_PIE + 14), f"{quien} · {datetime.now().strftime('%d/%m/%Y %H:%M')}",
-               font=ic._fuente(24), fill=ic._MUTED)
-        texto = f"Página {i} de {len(paginas)}"
-        d.text((ANCHO - _MARGEN - d.textlength(texto, font=ic._fuente(24)), ALTO - _ALTO_PIE + 14), texto,
-               font=ic._fuente(24), fill=ic._MUTED)
-    return paginas, parcial, packing_id
-
-
-def construir_informe(settings: Settings, prefijo: str, numero: int) -> InformeMarketing:
-    paginas, parcial, packing_id = construir_paginas(settings, prefijo, numero)
-    buf = io.BytesIO()
-    paginas[0].save(buf, "PDF", save_all=True, append_images=paginas[1:], resolution=150)
+    jpegs: list[bytes] = []
+    for i, h in enumerate(hojas, start=1):
+        pagina = _pagina(h, numero=numero, packing_id=packing_id, indice=i, total=len(hojas), parcial=parcial)
+        buf = io.BytesIO()
+        pagina.save(buf, "JPEG", quality=85, dpi=(_DPI, _DPI))
+        jpegs.append(buf.getvalue())
+        pagina.close()  # una página a la vez en memoria
     nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_marketing_{packing_id}{'_PARCIAL' if parcial else ''}") + ".pdf"
-    return InformeMarketing(pdf=buf.getvalue(), nombre=nombre, paginas=len(paginas), parcial=parcial)
+    return InformeMarketing(pdf=_pdf_de_jpegs(jpegs, f"Informe marketing {packing_id}"), nombre=nombre, paginas=len(hojas), parcial=parcial)

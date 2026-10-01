@@ -146,11 +146,11 @@ export function CameraCapture<T extends string>({
         return
       }
       try {
-        // Sin restricciones, getUserMedia suele entregar 640x480 -- ideal
-        // alto para que una página de manual salga legible. El servidor ya
-        // reduce a 2000px, así que no hace falta reducir en el cliente.
+        // Sin restricciones, getUserMedia suele entregar 640x480 -- por eso se pide
+        // alto. 1080p alcanza: el servidor guarda como máximo 2000px por lado, así que
+        // un stream 4K solo gastaba batería (cámara, GPU, codificación y subida).
         const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 } },
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false,
         })
         if (cancelado) {

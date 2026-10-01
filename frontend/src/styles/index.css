@@ -156,6 +156,17 @@
   }
 }
 
+/* Batería (2026-10-01): en pantallas táctiles el encabezado fijo con blur obliga
+   a la GPU a re-difuminar el fondo en cada fotograma del scroll. Mismo aspecto
+   con la superficie opaca, sin ese costo continuo. */
+@media (hover: none) and (pointer: coarse) {
+  .glass-surface {
+    background: var(--color-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
 /* ==========================================================================
    Sistema de fluidez y movimiento (fase "optimización visual", ver
    docs/GTG_BIDATA_MOTION_SYSTEM.md). Fuente única de duraciones, curvas,

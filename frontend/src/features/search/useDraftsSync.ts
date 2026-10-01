@@ -21,7 +21,9 @@ export function useDraftsSync(enabled: boolean = true): void {
     queryKey: ['drafts'],
     queryFn: ({ signal }) => listarBorradores(signal),
     refetchInterval: CADA_MS,
-    refetchIntervalInBackground: true,
+    // Batería (2026-10-01): con la pantalla apagada o la app en segundo plano no se
+    // consulta. Al volver, TanStack refetchea solo (refetchOnWindowFocus, dato viejo).
+    refetchIntervalInBackground: false,
     enabled,
   })
   useEffect(() => {

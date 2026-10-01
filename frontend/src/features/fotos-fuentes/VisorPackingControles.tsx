@@ -192,12 +192,12 @@ const MARCA = <span className="w-4" aria-hidden="true" />
  * en la barra) y atajos. */
 export function MenuMas({
   abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir, onInforme,
-  onExcelMedidas, onInformeMarketing,
+  onExcelMedidas, onResumenCalidad,
 }: {
   /** Excel de pesos y medidas del packing (uno por packing). */
   onExcelMedidas?: () => void
-  /** PDF horizontal para marketing: una página por modelo. */
-  onInformeMarketing?: () => void
+  /** Resumen de control de calidad (portada, observaciones, conformes, pendientes). */
+  onResumenCalidad?: () => void
   abierto: boolean; onCambiar: (abierto: boolean) => void
   todos: boolean; onTodos: (todos: boolean) => void
   /** QC-A: mostrar solo las hojas sin veredicto. */
@@ -205,7 +205,7 @@ export function MenuMas({
   onAtajos: () => void
   pantallaCompleta?: { activa: boolean; onAlternar: () => void }
   onImprimir?: () => void
-  /** QC-B: informe PDF del contenedor (en pantallas anchas tiene su botón en la barra). */
+  /** Informe para marketing (en pantallas anchas tiene su botón en la barra). */
   onInforme?: () => void
 }) {
   const elegir = (accion: () => void) => () => { onCambiar(false); accion() }
@@ -230,9 +230,9 @@ export function MenuMas({
           {MARCA}{pantallaCompleta.activa ? 'Salir de pantalla completa' : 'Pantalla completa'}
         </button>
       )}
-      {onInformeMarketing && (
-        <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(onInformeMarketing)}>
-          {MARCA}Informe para marketing (PDF)
+      {onResumenCalidad && (
+        <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(onResumenCalidad)}>
+          {MARCA}Resumen de calidad (PDF)
         </button>
       )}
       {onExcelMedidas && (
@@ -242,7 +242,7 @@ export function MenuMas({
       )}
       {onInforme && (
         <button type="button" role="menuitem" className={`${CLASE_ITEM_MENU} sm:hidden`} onClick={elegir(onInforme)}>
-          {MARCA}Informe del contenedor
+          {MARCA}Informe para marketing
         </button>
       )}
       {onImprimir && (

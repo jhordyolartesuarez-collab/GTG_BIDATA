@@ -1,5 +1,6 @@
-"""Informe de marketing (2026-10-01): PDF horizontal, una página por modelo,
-nota con la sigla del área (CCA/BIDATA/ID). Mismos fixtures sintéticos que
+"""Informe de marketing (2026-10-01): réplica de la plantilla de Word -- A4
+apaisado, una página por modelo, collage de fotos a todo el ancho y nota con la
+sigla del área (CCA/BIDATA/ID). Mismos fixtures sintéticos que
 test_informe_calidad.py: nada toca archivos ni bases reales."""
 from __future__ import annotations
 
@@ -17,19 +18,45 @@ def _escenario(cfg, tmp_path):  # noqa: F811
     return _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "MOD-B"])
 
 
-def test_nota_con_area_formato_del_pdf_manual():
+def test_nota_con_area_formato_de_la_plantilla():
     obs = {"veredicto": "OBSERVACION", "chips": ["Cambio de descripción (BIDATA)", "Caja Rota (CCA)"], "texto": "3000 a 3200"}
-    assert marketing._areas_y_nota(obs) == (["BIDATA", "CCA"], "3000 a 3200 - (BIDATA / CCA)")
+    assert marketing._nota(obs) == "3000 a 3200 - (BIDATA / CCA)"
     # Sin detalle escrito, la nota son los motivos sin la sigla repetida.
     sin_texto = {"veredicto": "OBSERVACION", "chips": ["Diferencia de Diseño (ID)"], "texto": ""}
-    assert marketing._areas_y_nota(sin_texto) == (["ID"], "Diferencia de Diseño - (ID)")
-    assert marketing._areas_y_nota({"veredicto": "CONFORME"}) == ([], "sin observación")
-    assert marketing._areas_y_nota({}) == ([], "pendiente de revisión")
+    assert marketing._nota(sin_texto) == "Diferencia de Diseño - (ID)"
+    assert marketing._nota({"veredicto": "CONFORME"}) == "sin observación"
+    assert marketing._nota({}) == "pendiente de revisión"
 
 
-def test_una_pagina_por_modelo_horizontal_y_parcial_si_falta_revisar(cfg, tmp_path):  # noqa: F811
+def test_collage_llena_el_ancho_sin_salirse_ni_solaparse():
+    ancho, alto_max = 1436, 850
+    cajas, alto = marketing._geometria([1.5] * 6, ancho, alto_max)
+
+    assert len(cajas) == 6 and alto <= alto_max
+    for x, y, w, h in cajas:
+        assert x >= 0 and x + w <= ancho and y >= 0 and y + h <= alto
+    # Dos filas de 3: misma altura dentro de cada fila y la segunda justo debajo de la primera.
+    assert len({c[3] for c in cajas[:3]}) == 1 and cajas[3][1] > cajas[0][1] + cajas[0][3]
+    # Con fotos horizontales la fila ocupa todo el ancho (sin márgenes blancos de relleno).
+    primera = cajas[:3]
+    assert primera[0][0] <= 1 and primera[-1][0] + primera[-1][2] >= ancho - 1
+
+
+def test_con_fotos_verticales_caben_mas_por_fila_y_el_collage_no_queda_angosto():
+    razones = [0.6] * 7  # celular en vertical
+    tres, _ = marketing._geometria(razones, 1436, 850, por_fila=3)
+    mejor, _ = marketing._mejor_geometria(razones, 1436, 850)
+
+    area = lambda cajas: sum(w * h for _, _, w, h in cajas)  # noqa: E731
+    assert area(mejor) > area(tres) * 1.5
+    assert max(x + w for x, _, w, _ in mejor) - min(x for x, _, _, _ in mejor) > 0.7 * 1436
+
+
+def test_un_pdf_con_una_pagina_por_modelo_apaisado_y_parcial_si_falta_revisar(cfg, tmp_path):  # noqa: F811
     s = _escenario(cfg, tmp_path)
-    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), prefijo="P2026", numero=1)
+    for color in ("green", "red", "blue", "green", "red"):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(color), prefijo="P2026", numero=1)
+    ff.agregar(s, "PACKING", "MOD-A", "ESPEC", _jpg("blue"), prefijo="P2026", numero=1)
     ff.guardar_medidas(s, "PACKING", "MOD-A", peso_kg="10,2", medidas="56.5x45x27", usuario="MLUIS", prefijo="P2026", numero=1)
     ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="CONFORME", chips=[], texto="", usuario="MLUIS", prefijo="P2026", numero=1)
 
@@ -37,6 +64,45 @@ def test_una_pagina_por_modelo_horizontal_y_parcial_si_falta_revisar(cfg, tmp_pa
 
     assert inf.parcial is True  # MOD-B sin revisar
     assert inf.nombre == "Informe_marketing_P2026-1_PARCIAL.pdf"
-    paginas = PdfReader(io.BytesIO(inf.pdf)).pages
-    assert len(paginas) == 2
-    assert float(paginas[0].mediabox.width) > float(paginas[0].mediabox.height)  # apaisado
+    assert inf.paginas == 2
+    lector = PdfReader(io.BytesIO(inf.pdf))
+    assert len(lector.pages) == 2
+    caja = lector.pages[0].mediabox
+    assert float(caja.width) > float(caja.height)  # apaisado
+    assert abs(float(caja.width) - 841.9) < 0.1 and abs(float(caja.height) - 595.3) < 0.2  # A4, como la plantilla
+    assert lector.pages[0].images[0].image.size == (marketing.ANCHO, marketing.ALTO)
+
+
+def test_un_modelo_que_no_es_nuevo_y_no_tiene_nada_no_sale_en_el_informe(cfg, tmp_path):  # noqa: F811
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "24001")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), prefijo="P2026", numero=1)
+
+    hojas = marketing._recolectar(s, "P2026", 1)
+
+    assert [h.modelo for h in hojas] == ["MOD-A"] and hojas[0].es_new and len(hojas[0].fotos) == 1
+
+
+def test_api_informe_marketing_headers_y_sin_rutas_del_servidor_en_los_errores(client, cfg, tmp_path):  # noqa: F811
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    s = _escenario(cfg, tmp_path)
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), prefijo="P2026", numero=1)
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        r = client.get("/api/fotos-fuentes/packing/P2026/1/informe-marketing")
+        assert r.status_code == 200, r.text
+        assert r.headers["content-type"] == "application/pdf"
+        assert r.headers["content-disposition"] == 'attachment; filename="Informe_marketing_P2026-1_PARCIAL.pdf"'
+        assert r.headers["cache-control"] == "private, no-store"
+        assert r.content.startswith(b"%PDF")
+
+        malo = client.get("/api/fotos-fuentes/packing/P2026/999/informe-marketing")
+        assert malo.status_code >= 400
+        assert str(tmp_path) not in malo.text and "BIGDATA" not in malo.text
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)

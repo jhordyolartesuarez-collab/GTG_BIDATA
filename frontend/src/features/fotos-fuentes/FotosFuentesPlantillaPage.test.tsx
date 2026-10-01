@@ -592,31 +592,43 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     }
   })
 
-  // QC-B: informe PDF del contenedor (reemplaza el Word que se armaba a mano).
-  it('"Informe del contenedor" pide el PDF del packing (con el alcance de la vista) y avisa mientras se arma', async () => {
+  // El informe de siempre es el de marketing (réplica de la plantilla de Word); el
+  // resumen de calidad (QC-B) queda aparte, en el menú "Más".
+  it('"Informe para marketing" pide el PDF de la plantilla y avisa mientras se arma', async () => {
     const user = await abrir()
     let terminar: () => void = () => {}
-    vi.mocked(api.descargarInformePacking).mockReturnValue(new Promise<void>((resolve) => { terminar = resolve }))
+    vi.mocked(api.descargarInformeMarketing).mockReturnValue(new Promise<void>((resolve) => { terminar = resolve }))
 
-    await user.click(screen.getByRole('button', { name: 'Informe del contenedor' }))
+    await user.click(screen.getByRole('button', { name: 'Informe para marketing' }))
 
-    expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true)
-    screen.getByText(/Armando el informe del contenedor/)
-    expect(screen.getByRole('button', { name: 'Informe del contenedor' })).toBeDisabled() // sin doble clic
+    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1)
+    expect(api.descargarInformePacking).not.toHaveBeenCalled()
+    screen.getByText(/Armando el informe/)
+    expect(screen.getByRole('button', { name: 'Informe para marketing' })).toBeDisabled() // sin doble clic
     await act(async () => { terminar() })
-    await waitFor(() => expect(screen.queryByText(/Armando el informe del contenedor/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(/Armando el informe/)).not.toBeInTheDocument())
   })
 
-  it('el informe respeta "Todos" y muestra el error del servidor sin más', async () => {
+  it('el resumen de calidad sigue disponible en "Más" y respeta "Todos"', async () => {
+    const user = await abrir()
+    vi.mocked(api.descargarInformePacking).mockResolvedValue(undefined)
+
+    await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+    await user.click(screen.getByRole('menuitem', { name: /Resumen de calidad/ }))
+
+    expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true)
+    expect(api.descargarInformeMarketing).not.toHaveBeenCalled()
+  })
+
+  it('muestra el error del servidor del informe sin más', async () => {
     vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tarjetas() })
-    vi.mocked(api.descargarInformePacking).mockRejectedValue(new Error('Este packing no tiene modelos para armar el informe.'))
+    vi.mocked(api.descargarInformeMarketing).mockRejectedValue(new Error('Este packing no tiene modelos para armar el informe.'))
     const user = userEvent.setup()
     renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
     await screen.findByLabelText('Página 1 de 3')
 
-    await user.click(screen.getByRole('button', { name: 'Informe del contenedor' }))
+    await user.click(screen.getByRole('button', { name: 'Informe para marketing' }))
 
-    expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true)
     expect(await screen.findByRole('alert')).toHaveTextContent('Este packing no tiene modelos para armar el informe.')
   })
 
@@ -626,13 +638,13 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
       'MOD-B': { chips: [], texto: '', veredicto: 'CONFORME' },
     })
     vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME' }))
-    vi.mocked(api.descargarInformePacking).mockResolvedValue(undefined)
+    vi.mocked(api.descargarInformeMarketing).mockResolvedValue(undefined)
 
     await user.click(within(hoja(3)).getByRole('button', { name: '✓ Conforme' }))
 
     screen.getByText('3 de 3 revisados')
     screen.getByText(/No quedan hojas pendientes/)
     await user.click(screen.getByRole('button', { name: 'Sacar informe' }))
-    expect(api.descargarInformePacking).toHaveBeenCalledTimes(1)
+    expect(api.descargarInformeMarketing).toHaveBeenCalledTimes(1)
   })
 })
