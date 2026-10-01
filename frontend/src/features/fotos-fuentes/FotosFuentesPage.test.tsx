@@ -266,7 +266,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     await user.click(screen.getByRole('tab', { name: 'Por packing' }))
     await user.type(screen.getByLabelText('Prefijo (ej. P2026)'), 'P2026')
     await user.type(screen.getByLabelText('Número (ej. 55)'), '1')
-    await user.click(screen.getByRole('button', { name: 'Buscar modelos NEW' }))
+    await user.click(screen.getByRole('button', { name: 'Buscar modelos' }))
 
     await screen.findByText('MOD-A')
     screen.getByText('MOD-B')
@@ -279,7 +279,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
 
     await screen.findByText('Fotos de fuentes -- MOD-A')
-    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, false)
+    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, true)
   })
 
   it('con el packing ya confirmado en la URL, la grilla carga sola sin tocar "Buscar" (recargar deja todo igual)', async () => {
@@ -296,7 +296,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     renderPage('/fotos-fuentes?modo=packing&prefijo=P2026&numero=1')
 
     await screen.findByText('MOD-C')
-    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, false)
+    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, true)
     // El formulario de prefijo/número ya no aparece -- el espacio ya está confirmado.
     expect(screen.queryByLabelText('Prefijo (ej. P2026)')).not.toBeInTheDocument()
     screen.getByText('Packing P2026-1')

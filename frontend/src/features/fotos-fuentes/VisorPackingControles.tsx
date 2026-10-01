@@ -192,10 +192,12 @@ const MARCA = <span className="w-4" aria-hidden="true" />
  * en la barra) y atajos. */
 export function MenuMas({
   abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir, onInforme,
-  onExcelMedidas,
+  onExcelMedidas, onInformeMarketing,
 }: {
   /** Excel de pesos y medidas del packing (uno por packing). */
   onExcelMedidas?: () => void
+  /** PDF horizontal para marketing: una página por modelo. */
+  onInformeMarketing?: () => void
   abierto: boolean; onCambiar: (abierto: boolean) => void
   todos: boolean; onTodos: (todos: boolean) => void
   /** QC-A: mostrar solo las hojas sin veredicto. */
@@ -226,6 +228,11 @@ export function MenuMas({
       {pantallaCompleta && (
         <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(pantallaCompleta.onAlternar)}>
           {MARCA}{pantallaCompleta.activa ? 'Salir de pantalla completa' : 'Pantalla completa'}
+        </button>
+      )}
+      {onInformeMarketing && (
+        <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(onInformeMarketing)}>
+          {MARCA}Informe para marketing (PDF)
         </button>
       )}
       {onExcelMedidas && (

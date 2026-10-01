@@ -777,13 +777,13 @@ def test_foto_grande_es_mas_grande_que_la_miniatura(cfg, tmp_path):
 
 
 def test_catalogo_packing_estado_rojo_verde_ambar(cfg, tmp_path):
-    """Fase 5. ROJO: nada capturado. VERDE: hay Producto y (Especificaciones
-    o "sin placa"). Todo lo demás: ÁMBAR. Calculado sobre la captura de ESTE
+    """ROJO: nada capturado. VERDE: hay foto de Producto (sola alcanza, desde
+    2026-10-01). Todo lo demás (sin Producto): ÁMBAR. Calculado sobre la captura de ESTE
     packing -- nunca `ultima_captura`."""
     s = _con_zk(cfg, tmp_path, [("MOD-ROJO", "S1"), ("MOD-AMBAR", "S2"), ("MOD-VERDE", "S3"), ("MOD-SINPLACA", "S4")])
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-ROJO", "MOD-AMBAR", "MOD-VERDE", "MOD-SINPLACA"])
 
-    ff.agregar(s, "PACKING", "MOD-AMBAR", "ALLI", _jpg(), prefijo="2026", numero=1)  # solo Producto
+    ff.agregar(s, "PACKING", "MOD-AMBAR", "ESPEC", _jpg(), prefijo="2026", numero=1)  # sin Producto
 
     ff.agregar(s, "PACKING", "MOD-VERDE", "ALLI", _jpg(), prefijo="2026", numero=1)
     ff.agregar(s, "PACKING", "MOD-VERDE", "ESPEC", _jpg(), prefijo="2026", numero=1)
@@ -796,6 +796,9 @@ def test_catalogo_packing_estado_rojo_verde_ambar(cfg, tmp_path):
     assert tarjetas["MOD-AMBAR"]["estado"] == "ambar"
     assert tarjetas["MOD-VERDE"]["estado"] == "verde"
     assert tarjetas["MOD-SINPLACA"]["estado"] == "verde"
+    # Solo foto de Producto, sin Especificaciones ni "sin placa": verde.
+    ff.agregar(s, "PACKING", "MOD-ROJO", "ALLI", _jpg(), prefijo="2026", numero=1)
+    assert {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}["MOD-ROJO"]["estado"] == "verde"
 
 
 def test_catalogo_packing_expone_observaciones_de_calidad(cfg, tmp_path):

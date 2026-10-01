@@ -92,10 +92,11 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
   // (`useSearchParams` propio: es un filtro de ESTA vista, no algo que
   // `FotosFuentesPage` necesite conocer más arriba).
   const [searchParams, setSearchParams] = useSearchParams()
-  const todos = searchParams.get('todos') === '1'
+  // "Todos" es el valor de siempre; solo `?nuevos=1` filtra a los modelos NEW.
+  const todos = searchParams.get('nuevos') !== '1'
   const elegirTodos = (valor: boolean) => {
     const params = new URLSearchParams(searchParams)
-    if (valor) params.set('todos', '1'); else params.delete('todos')
+    if (valor) params.delete('nuevos'); else params.set('nuevos', '1')
     setSearchParams(params, { replace: true })
   }
 
@@ -108,7 +109,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
           disabled={!prefijo.trim() || !numero.trim()}
           onClick={() => onConfirmar(prefijo.trim(), numero.trim())}
         >
-          Buscar modelos NEW
+          Buscar modelos
         </button>
       </section>
     )
@@ -125,7 +126,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
             <button
               type="button" className="btn-secondary"
               onClick={() => window.open(
-                `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '&todos=1' : ''}`,
+                `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
                 '_blank',
               )}
             >

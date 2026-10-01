@@ -19,6 +19,7 @@ import {
 import { GlobalMigrationPage } from '../features/global-migration/GlobalMigrationPage'
 import { TogroupPipelinePage } from '../features/togroup-pipeline/TogroupPipelinePage'
 import { FotosFuentesPage } from '../features/fotos-fuentes/FotosFuentesPage'
+import { ChangePasswordPage } from '../features/auth/ChangePasswordPage'
 import { FotosFuentesPlantillaPage } from '../features/fotos-fuentes/FotosFuentesPlantillaPage'
 import { HelpPage } from '../features/help/HelpPage'
 import { StatusPage } from '../features/settings/StatusPage'
@@ -265,6 +266,14 @@ const router = createBrowserRouter([
       <ProtectedRouteSinShell>
         <FotosFuentesPlantillaPage />
       </ProtectedRouteSinShell>
+    ),
+  },
+  {
+    path: '/cuenta/contrasena',
+    element: (
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
+        <ChangePasswordPage />
+      </ProtectedRoute>
     ),
   },
   {

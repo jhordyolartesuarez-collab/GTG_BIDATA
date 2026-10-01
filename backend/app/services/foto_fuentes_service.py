@@ -1177,15 +1177,16 @@ def obtener_pdf_fuente(settings: Settings, prefijo: str, numero: int, modelo: st
 
 
 def _estado_color(conteos: dict) -> str:
-    """Fase 5: color de la tarjeta de comparación de calidad, calculado
-    SIEMPRE sobre la captura de ESTE packing (nunca `ultima_captura`, mismo
-    motivo que `foto_llegada`). ROJO: nada capturado. VERDE: hay foto de
-    Producto y (hay foto de Especificaciones o se marcó "sin placa/etiqueta"
-    en la nota). Todo lo demás: ÁMBAR (parcial)."""
+    """Color de la tarjeta de comparación de calidad, calculado SIEMPRE sobre
+    la captura de ESTE packing (nunca `ultima_captura`, mismo motivo que
+    `foto_llegada`). ROJO: nada capturado. VERDE: hay foto de Producto (ALLI)
+    -- desde 2026-10-01 alcanza sola (pedido de calidad: en una actualización
+    solo con foto de producto no se exige placa/etiqueta). Todo lo demás
+    (solo MAN/ESPEC, sin producto): ÁMBAR (parcial)."""
     man, espec, alli = conteos["MAN"], conteos["ESPEC"], conteos["ALLI"]
     if man["fotos"] == 0 and espec["fotos"] == 0 and alli["fotos"] == 0 and not man["importado"]:
         return "rojo"
-    if alli["fotos"] >= 1 and (espec["fotos"] >= 1 or espec["clasificacion"]["sin_placa"]):
+    if alli["fotos"] >= 1:
         return "verde"
     return "ambar"
 

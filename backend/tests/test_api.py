@@ -455,6 +455,9 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # OBSERVACION) dentro de observaciones.json, con el revisor tomado de
         # la sesión -- solo escribe bajo BIGDATA_DIR, nunca BD_PRODUCTOS/XLSM/ZK.
         "/api/fotos-fuentes/{modo}/{modelo}/veredicto",
+        # 2026-10-01: peso y medidas del modelo (medidas.json en BIGDATA + Excel por
+        # packing). Solo escribe en BIGDATA, nunca en el XLSM/ZK/SQLite.
+        "/api/fotos-fuentes/{modo}/{modelo}/medidas",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (

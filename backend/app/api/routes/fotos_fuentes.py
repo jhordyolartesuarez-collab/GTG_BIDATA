@@ -14,6 +14,7 @@ from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
+from app.services import informe_marketing_service as informe_marketing
 from app.services.foto_fuentes_service import MODOS, FotoFuenteError
 
 router = APIRouter(prefix="/api/fotos-fuentes", tags=["fotos-fuentes"])
@@ -96,6 +97,19 @@ def informe_calidad(prefijo: str, numero: int, todos: bool = False, _=Depends(re
     ver `informe_calidad_service`. Con modelos pendientes sale marcado
     PARCIAL (portada, pie de cada página y nombre del archivo)."""
     inf = informe.construir_informe(settings, prefijo, numero, todos=todos)
+    return Response(content=inf.pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{inf.nombre}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.get("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
+def informe_marketing_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin),
+                               settings: Settings = Depends(get_settings)):
+    """PDF horizontal "Producto nuevo & observaciones" para marketing: una
+    página por modelo -- ver `informe_marketing_service`."""
+    inf = informe_marketing.construir_informe(settings, prefijo, numero)
     return Response(content=inf.pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{inf.nombre}"',
         "Cache-Control": "private, no-store",

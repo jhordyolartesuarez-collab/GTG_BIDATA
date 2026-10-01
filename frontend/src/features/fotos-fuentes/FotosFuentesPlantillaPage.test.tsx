@@ -75,7 +75,7 @@ describe('FotosFuentesPlantillaPage', () => {
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
 
     await screen.findByText('Fotos de fuentes -- MOD-A')
-    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, false)
+    expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, true)
 
     // "Volver" (dentro de CapturaPanel) regresa a las hojas, misma ventana.
     await user.click(screen.getByRole('button', { name: 'Volver' }))
@@ -279,9 +279,10 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     const user = await abrirVisor()
 
     await user.click(screen.getByRole('button', { name: 'Más opciones' }))
-    expect(screen.getByRole('menuitemradio', { name: /Solo nuevos/ })).toHaveAttribute('aria-checked', 'true')
-    await user.click(screen.getByRole('menuitemradio', { name: /Todos/ }))
-    expect(api.catalogoPacking).toHaveBeenLastCalledWith('P2026', 1, true)
+    // "Todos" es el valor de siempre; "Solo nuevos" es la opción que hay que elegir.
+    expect(screen.getByRole('menuitemradio', { name: /Todos/ })).toHaveAttribute('aria-checked', 'true')
+    await user.click(screen.getByRole('menuitemradio', { name: /Solo nuevos/ }))
+    expect(api.catalogoPacking).toHaveBeenLastCalledWith('P2026', 1, false)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Más opciones' }))
@@ -599,7 +600,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
 
     await user.click(screen.getByRole('button', { name: 'Informe del contenedor' }))
 
-    expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, false)
+    expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true)
     screen.getByText(/Armando el informe del contenedor/)
     expect(screen.getByRole('button', { name: 'Informe del contenedor' })).toBeDisabled() // sin doble clic
     await act(async () => { terminar() })
@@ -610,7 +611,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tarjetas() })
     vi.mocked(api.descargarInformePacking).mockRejectedValue(new Error('Este packing no tiene modelos para armar el informe.'))
     const user = userEvent.setup()
-    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1&todos=1')
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
     await screen.findByLabelText('Página 1 de 3')
 
     await user.click(screen.getByRole('button', { name: 'Informe del contenedor' }))

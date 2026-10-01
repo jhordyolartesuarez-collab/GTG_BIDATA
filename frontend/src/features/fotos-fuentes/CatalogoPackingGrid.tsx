@@ -54,24 +54,21 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
   return (
     <div className={`card-surface tarjeta-fuente flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
       <p className={`tarjeta-fuente__franja ${franja.clase}`}>{franja.texto}</p>
-      <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button" className="flex flex-col gap-1" disabled={!t.tiene_referencia}
-          onClick={() => onVerGrande(api.fotoReferenciaUrl(t.modelo, true, t.referencia_v), referenciaChica)}
-        >
-          <span className="text-xs text-[var(--color-text-muted)]">Referencia</span>
-          {t.tiene_referencia ? (
+      {/* Sin foto de referencia solo se muestra "Llegó", a todo el ancho. */}
+      <div className={`grid gap-2 ${t.tiene_referencia ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {t.tiene_referencia && (
+          <button
+            type="button" className="flex flex-col gap-1"
+            onClick={() => onVerGrande(api.fotoReferenciaUrl(t.modelo, true, t.referencia_v), referenciaChica)}
+          >
+            <span className="text-xs text-[var(--color-text-muted)]">Referencia</span>
             <img
               src={referenciaChica} alt=""
               loading={cargaInmediata ? 'eager' : 'lazy'} decoding="async"
               className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
             />
-          ) : (
-            <div className={`flex ${altoImagen} w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]`}>
-              sin foto
-            </div>
-          )}
-        </button>
+          </button>
+        )}
         <button
           type="button" className="flex flex-col gap-1" disabled={!t.tiene_llegada}
           onClick={() => onVerGrande(api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, t.llegada_v), llegadaChica)}

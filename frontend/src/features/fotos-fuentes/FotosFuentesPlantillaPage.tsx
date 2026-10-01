@@ -34,7 +34,7 @@ import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVent
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
-import { descargarExcelPesosMedidas, descargarInformePacking, descargarPdfFuente, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
+import { descargarExcelPesosMedidas, descargarInformeMarketing, descargarInformePacking, descargarPdfFuente, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
@@ -101,7 +101,8 @@ export function FotosFuentesPlantillaPage() {
   const prefijo = searchParams.get('prefijo') ?? ''
   const numero = searchParams.get('numero') ?? ''
   const modelo = searchParams.get('modelo')
-  const todos = searchParams.get('todos') === '1'
+  // "Todos" es el valor de siempre; solo `?nuevos=1` filtra a los modelos NEW.
+  const todos = searchParams.get('nuevos') !== '1'
   useDocumentTitle(
     modelo ? `Fotos de fuentes -- ${modelo}` : prefijo && numero ? `Fotos de fuentes -- ${prefijo}-${numero}` : 'Fotos de fuentes',
   )
@@ -175,7 +176,7 @@ export function FotosFuentesPlantillaPage() {
   }
   const elegirTodos = (valor: boolean) => {
     const params = new URLSearchParams(searchParams)
-    if (valor) params.set('todos', '1'); else params.delete('todos')
+    if (valor) params.delete('nuevos'); else params.set('nuevos', '1')
     setSearchParams(params, { replace: true })
     // Otra lista de hojas: arrancar de arriba, no en el scroll de la anterior.
     scrollGuardado.current = 0
@@ -546,6 +547,11 @@ export function FotosFuentesPlantillaPage() {
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
           onInforme={totalModelos > 0 ? () => void sacarInforme() : undefined}
+          onInformeMarketing={totalModelos > 0 ? () => {
+            setErrorDescarga(null)
+            descargarInformeMarketing(prefijo, Number(numero)).catch((err) =>
+              setErrorDescarga(err instanceof Error ? err.message : 'No se pudo armar el informe.'))
+          } : undefined}
           onExcelMedidas={totalModelos > 0 ? () => {
             setErrorDescarga(null)
             descargarExcelPesosMedidas(prefijo, Number(numero)).catch((err) =>

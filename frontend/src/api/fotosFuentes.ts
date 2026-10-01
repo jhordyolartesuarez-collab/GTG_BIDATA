@@ -227,6 +227,13 @@ export const descargarInformePacking = (prefijo: string, numero: number, todos: 
     todos ? { todos: 'true' } : undefined, `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
   )
 
+/** PDF horizontal "Producto nuevo & observaciones" para marketing: una página por modelo. */
+export const descargarInformeMarketing = (prefijo: string, numero: number) =>
+  descargarBinario(
+    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing`,
+    undefined, `Informe_marketing_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+  )
+
 /** Excel de pesos y medidas del packing (uno por packing, siempre al día). */
 export const descargarExcelPesosMedidas = (prefijo: string, numero: number) =>
   descargarBinario(
