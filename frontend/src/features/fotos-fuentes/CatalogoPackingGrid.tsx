@@ -36,7 +36,7 @@ const FRANJA_POR_ESTADO: Record<TarjetaCatalogo['estado'], { texto: string; clas
  * alto, sin recortar. Tocar una imagen abre la vista grande; tocar el resto
  * de la tarjeta abre CapturaPanel -- dos botones de imagen + un botón de
  * datos, nunca un botón anidado dentro de otro. */
-export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande, altoImagen = 'h-32' }: {
+export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande, altoImagen = 'h-32', cargaInmediata = false }: {
   t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
   onAbrir: (modelo: string) => void
   onVerGrande: (srcGrande: string, srcChica: string) => void
@@ -44,6 +44,9 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
    * (FotosFuentesPlantillaPage) las agranda; la grilla normal usa el valor
    * por defecto. */
   altoImagen?: string
+  /** Visor en ventana propia: las miniaturas pesan 10-25 KB, así que se piden todas de entrada
+   * en vez de esperar a que la hoja esté casi a la vista (con scroll+zoom se veía el hueco vacío). */
+  cargaInmediata?: boolean
 }) {
   const referenciaChica = api.fotoReferenciaUrl(t.modelo, false, t.referencia_v)
   const llegadaChica = api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_v)
@@ -60,7 +63,7 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
           {t.tiene_referencia ? (
             <img
               src={referenciaChica} alt=""
-              loading="lazy" decoding="async"
+              loading={cargaInmediata ? 'eager' : 'lazy'} decoding="async"
               className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
             />
           ) : (
@@ -77,7 +80,7 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
           {t.tiene_llegada ? (
             <img
               src={llegadaChica} alt=""
-              loading="lazy" decoding="async"
+              loading={cargaInmediata ? 'eager' : 'lazy'} decoding="async"
               className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
             />
           ) : (

@@ -36,7 +36,7 @@ export function ProtectedRoute({ children, roles }: { children: ReactNode; roles
   }
 
   if (!user) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
 
   if (!(roles ?? ROLES_POR_DEFECTO).includes(user.role)) {
@@ -63,7 +63,7 @@ export function ProtectedRouteSinShell({ children }: { children: ReactNode }) {
   }
 
   if (!sesion.autenticado) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
 
   return <>{children}</>

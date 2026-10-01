@@ -178,7 +178,7 @@ export function HojaRevision({
     <div className="flex flex-col gap-3">
       <TarjetaComparacion
         t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={mostrarBadgeNew}
-        altoImagen={altoImagen} onAbrir={onAbrir} onVerGrande={onVerGrande}
+        altoImagen={altoImagen} onAbrir={onAbrir} onVerGrande={onVerGrande} cargaInmediata
       />
 
       <div role="status" aria-label="Veredicto de calidad" data-veredicto={veredicto ?? 'PENDIENTE'} className={`rounded-md border-2 px-3 py-2 ${sello.clase}`}>
