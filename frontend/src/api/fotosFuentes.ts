@@ -41,6 +41,15 @@ export interface Observaciones {
   revisado_at?: string
 }
 
+/** Peso y medidas del modelo; `null` = no medido. Vacío `{}` si nunca se guardó. */
+export interface Medidas {
+  peso_kg?: number | null
+  largo_cm?: number | null
+  ancho_cm?: number | null
+  alto_cm?: number | null
+  registrado_por?: string
+}
+
 /** Fase 6: `versiones[i]` es la versión (`mtime_ns` como texto) de la foto
  * que se MUESTRA en el índice `i` -- pasarla a `miniaturaUrl` arma una URL
  * `immutable`. Cambia sola cuando llega una corregida o se reordena, aunque
@@ -56,6 +65,7 @@ export interface EstadoCaptura {
   ALLI: { fotos: number; importado: boolean; versiones: (string | null)[] }
   /** Fase 5: de toda la captura, no solo de ESPEC. */
   observaciones: Observaciones
+  medidas?: Medidas
   existe_en_bd?: boolean
 }
 
@@ -124,6 +134,7 @@ export interface TarjetaCatalogo {
   llegada_v: string | null
   estado: EstadoTarjeta
   observaciones: Observaciones
+  medidas?: Medidas
   /** Fase 6: si este modelo está marcado NEW hoy -- en la vista "Solo
    * nuevos" siempre es `true` (es lo que la filtra); en "Todos" distingue
    * cuáles son nuevos de los que no. */
@@ -217,6 +228,13 @@ export const descargarInformePacking = (prefijo: string, numero: number, todos: 
     todos ? { todos: 'true' } : undefined, `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
   )
 
+/** Excel de pesos y medidas del packing (uno por packing, siempre al día). */
+export const descargarExcelPesosMedidas = (prefijo: string, numero: number) =>
+  descargarBinario(
+    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/pesos-medidas`,
+    undefined, `PESOS_MEDIDAS_${prefijo}-${numero}.xlsx`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+  )
+
 export const verCandado = (modelo: string) =>
   apiRequest<CandadoEstado>(`/api/fotos-fuentes/candado/${encodeURIComponent(modelo)}`)
 
@@ -297,6 +315,11 @@ export const guardarVeredicto = (
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/veredicto`, {
     method: 'POST', query: query(p), body: { veredicto, chips, texto },
   })
+
+/** Peso y medidas de UN modelo (vacío = no medido). En packing el servidor
+ * deja al día el Excel de pesos y medidas del packing. */
+export const guardarMedidas = (p: CapturaParams, modelo: string, m: Record<'peso_kg' | 'largo_cm' | 'ancho_cm' | 'alto_cm', string>) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/medidas`, { method: 'POST', query: query(p), body: m })
 
 /** Para un <img src> directo -- nunca pasa por `apiRequest` (el navegador ya
  * manda la cookie de sesión solo en una petición del mismo origen). */

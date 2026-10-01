@@ -34,7 +34,7 @@ import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVent
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
-import { descargarInformePacking, descargarPdfFuente, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
+import { descargarExcelPesosMedidas, descargarInformePacking, descargarPdfFuente, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
@@ -546,6 +546,11 @@ export function FotosFuentesPlantillaPage() {
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
           onInforme={totalModelos > 0 ? () => void sacarInforme() : undefined}
+          onExcelMedidas={totalModelos > 0 ? () => {
+            setErrorDescarga(null)
+            descargarExcelPesosMedidas(prefijo, Number(numero)).catch((err) =>
+              setErrorDescarga(err instanceof Error ? err.message : 'No se pudo bajar el Excel.'))
+          } : undefined}
         />
       </header>
       {errorRevision && (

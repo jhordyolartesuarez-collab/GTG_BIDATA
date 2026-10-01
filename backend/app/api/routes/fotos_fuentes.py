@@ -103,6 +103,18 @@ def informe_calidad(prefijo: str, numero: int, todos: bool = False, _=Depends(re
     })
 
 
+@router.get("/packing/{prefijo}/{numero}/pesos-medidas", dependencies=[_rate_informe])
+def excel_pesos_medidas(prefijo: str, numero: int, _=Depends(require_calidad_o_admin),
+                         settings: Settings = Depends(get_settings)):
+    """Excel de pesos y medidas del packing (uno por packing, solo lectura)."""
+    contenido, nombre = fotos.obtener_excel_pesos_medidas(settings, prefijo, numero)
+    return Response(content=contenido, headers={
+        "Content-Disposition": f'attachment; filename="{nombre}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
 @router.post("/independiente/resolver", dependencies=[_rate])
 async def resolver_codigos_independiente(request: Request, _=Depends(require_calidad_o_admin),
                                           settings: Settings = Depends(get_settings)):
@@ -168,6 +180,19 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
     if _modo(modo) == "PACKING" and prefijo and numero is not None:
         informe.avisar_si_revision_completa(settings, prefijo, numero)
     return success_response(estado)
+
+
+@router.post("/{modo}/{modelo}/medidas", dependencies=[_rate])
+async def guardar_medidas(modo: str, modelo: str, request: Request, prefijo: str | None = None,
+                           numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                           user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    """Peso y medidas del modelo; en packing deja el Excel del packing al día."""
+    body = await request.json()
+    return success_response(fotos.guardar_medidas(
+        settings, _modo(modo), modelo,
+        peso_kg=body.get("peso_kg"), largo_cm=body.get("largo_cm"), ancho_cm=body.get("ancho_cm"),
+        alto_cm=body.get("alto_cm"), usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
 
 
 @router.post("/{modo}/{modelo}/observaciones", dependencies=[_rate])

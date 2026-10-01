@@ -1100,3 +1100,33 @@ def test_observaciones_con_nombres_viejos_se_leen_traducidas_sin_reescribir_el_a
     assert _obs(s, "AB-80")["chips"] == ["Cambio de descripción (BIDATA)"]
     with pytest.raises(ff.FotoFuenteError):
         ff.guardar_observaciones(s, "PACKING", "AB-80", chips=["Inventado"], texto="", prefijo="2026", numero=1)
+
+
+def test_medidas_por_api_dejan_un_excel_por_packing_y_validan_numeros(client, cfg):
+    import io
+
+    import openpyxl
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        # Regresión de orden de rutas: `/medidas` no puede caer en `agregar`.
+        r = client.post("/api/fotos-fuentes/packing/AB-73/medidas?prefijo=P2026&numero=1",
+                        json={"peso_kg": "12,5", "largo_cm": "40", "ancho_cm": "30", "alto_cm": ""})
+        assert r.status_code == 200, r.text
+        assert r.json()["data"]["medidas"]["peso_kg"] == 12.5
+        assert r.json()["data"]["medidas"]["alto_cm"] is None
+
+        malo = client.post("/api/fotos-fuentes/packing/AB-73/medidas?prefijo=P2026&numero=1", json={"peso_kg": "abc"})
+        assert malo.status_code == 400
+
+        x = client.get("/api/fotos-fuentes/packing/P2026/1/pesos-medidas")
+        assert x.status_code == 200, x.text
+        filas = list(openpyxl.load_workbook(io.BytesIO(x.content)).active.iter_rows(values_only=True))
+        assert filas[1][0] == "AB-73" and filas[1][3] == 12.5 and filas[1][4] == 40
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)

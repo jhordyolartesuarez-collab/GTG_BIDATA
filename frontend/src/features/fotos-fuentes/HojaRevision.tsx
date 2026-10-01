@@ -18,6 +18,7 @@ import type {
 import { CameraCapture } from '../../components/camera/CameraCapture'
 import { sugerenciasParaChips } from './sugerenciasFotos'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
+import { girarMahoraga } from '../../components/feedback/mahoraga'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
 import { ObservacionChips } from './ObservacionChips'
 import type { SubidaEvidencia } from './useSubidaEvidencia'
@@ -49,6 +50,49 @@ function fechaCorta(iso: string | undefined): string {
     : d.toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
+const CAMPOS_MEDIDAS = [
+  { campo: 'peso_kg', etiqueta: 'Peso (kg)' }, { campo: 'largo_cm', etiqueta: 'Largo (cm)' },
+  { campo: 'ancho_cm', etiqueta: 'Ancho (cm)' }, { campo: 'alto_cm', etiqueta: 'Alto (cm)' },
+] as const
+
+// Peso y medidas del modelo -> Excel del packing (lo arma el servidor al guardar).
+function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: CapturaParams; onError: (modelo: string, error: unknown) => void }) {
+  const qc = useQueryClient()
+  const [valores, setValores] = useState<Record<string, string>>(
+    () => Object.fromEntries(CAMPOS_MEDIDAS.map(({ campo }) => [campo, String(t.medidas?.[campo] ?? '')])),
+  )
+  const guardar = useMutation({
+    mutationFn: () => api.guardarMedidas(params, t.modelo, valores as Record<'peso_kg' | 'largo_cm' | 'ancho_cm' | 'alto_cm', string>),
+    onSuccess: (estado: EstadoCaptura) => {
+      qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) =>
+        c && { ...c, tarjetas: c.tarjetas.map((x) => (x.modelo === t.modelo ? { ...x, medidas: estado.medidas } : x)) })
+      girarMahoraga()
+    },
+    onError: (error) => onError(t.modelo, error),
+  })
+  return (
+    <details className="visor-no-imprimir rounded-md border border-[var(--color-border)] p-3" open={Boolean(t.medidas?.registrado_por)}>
+      <summary className="cursor-pointer text-sm font-semibold">
+        Pesos y medidas{t.medidas?.registrado_por ? ' ✓' : ''}
+      </summary>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        {CAMPOS_MEDIDAS.map(({ campo, etiqueta }) => (
+          <label key={campo} className="flex flex-col gap-1 text-xs">
+            {etiqueta}
+            <input
+              type="text" inputMode="decimal" className="input-field text-base" value={valores[campo]}
+              onChange={(e) => setValores((v) => ({ ...v, [campo]: e.target.value }))}
+            />
+          </label>
+        ))}
+      </div>
+      <button type="button" className="btn-secondary mt-2" disabled={guardar.isPending} onClick={() => guardar.mutate()}>
+        {guardar.isPending ? 'Guardando…' : guardar.isSuccess ? 'Guardado ✓' : 'Guardar medidas'}
+      </button>
+    </details>
+  )
+}
+
 export function HojaRevision({
   t, prefijo, numero, params, altoImagen, mostrarBadgeNew, subida, onAbrir, onVerGrande, onRevisado, onError,
 }: {
@@ -78,6 +122,7 @@ export function HojaRevision({
       // Lo que devuelve el servidor manda: trae el revisor de la SESIÓN y la hora UTC.
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => conObservaciones(c, t.modelo, estado.observaciones))
       qc.setQueryData(['fotos-fuentes-estado', params.modo, t.modelo, params.prefijo, params.numero], estado)
+      girarMahoraga()
     },
     onError: (error, v) => {
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => conObservaciones(c, t.modelo, v.previas))
@@ -191,6 +236,8 @@ export function HojaRevision({
           {chips.length === 0 && <p className="text-xs text-[var(--color-text-muted)]">Elegí al menos un motivo.</p>}
         </div>
       )}
+
+      <MedidasForm key={`${t.modelo}-${JSON.stringify(t.medidas ?? {})}`} t={t} params={params} onError={onError} />
 
       {enCola.length > 0 && (
         <div className="visor-no-imprimir flex flex-wrap items-center gap-2 text-sm" role="status" aria-label="Fotos en camino">

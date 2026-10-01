@@ -597,6 +597,99 @@ def guardar_veredicto(
     return _estado_capturas(root)
 
 
+# --- Pesos y medidas por modelo + Excel por packing -------------------------
+
+_CAMPOS_MEDIDAS = ("peso_kg", "largo_cm", "ancho_cm", "alto_cm")
+
+
+def _medidas_path(root: Path) -> Path:
+    return root / "medidas.json"
+
+
+def _leer_medidas(root: Path) -> dict:
+    ruta = _medidas_path(root)
+    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.is_file() else {}
+
+
+def _numero_medida(valor, campo: str) -> Optional[float]:
+    """Vacío = no medido (None). Acepta coma decimal; rechaza negativos/cero."""
+    if valor is None or str(valor).strip() == "":
+        return None
+    try:
+        n = float(str(valor).strip().replace(",", "."))
+    except ValueError:
+        raise FotoFuenteError(f"'{campo}' no es un número.") from None
+    if not 0 < n < 100000:
+        raise FotoFuenteError(f"'{campo}' fuera de rango.")
+    return round(n, 3)
+
+
+def excel_pesos_medidas_path(settings: Settings, prefijo: str, numero: int) -> Path:
+    packing_id = _packing_carpeta_id(prefijo, numero)
+    return settings.BIGDATA_DIR / "PACKING" / packing_id / f"PESOS_MEDIDAS_{packing_id}.xlsx"
+
+
+def _generar_excel_pesos_medidas(settings: Settings, prefijo: str, numero: int) -> Path:
+    """Reescribe entero el Excel del packing desde los `medidas.json` de cada
+    modelo (idempotente; el JSON es la fuente, el Excel es solo la vista).
+    Nuevo archivo en BIGDATA, nunca toca el XLSM productivo."""
+    import openpyxl
+    from app.services import zk_consulta_service
+    from app.utils.normalization import normalize_modelo
+
+    destino = excel_pesos_medidas_path(settings, prefijo, numero)
+    cache = zk_consulta_service.get_consulta_cache(settings)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "PESOS_MEDIDAS"
+    ws.append(["MODELO", "SKU", "DESCRIPCION", "PESO (kg)", "LARGO (cm)", "ANCHO (cm)", "ALTO (cm)",
+               "VOLUMEN (m3)", "REGISTRADO POR", "FECHA (UTC)"])
+    for carpeta in sorted(p for p in destino.parent.iterdir() if p.is_dir()):
+        m = _leer_medidas(carpeta)
+        if not m:
+            continue
+        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(carpeta.name).normalized, [])
+        valores = filas[0].valores if filas else {}
+        dims = [m.get("largo_cm"), m.get("ancho_cm"), m.get("alto_cm")]
+        volumen = round(dims[0] * dims[1] * dims[2] / 1_000_000, 4) if all(dims) else None
+        ws.append([carpeta.name, valores.get("SKU"), valores.get("NOMBRE"), m.get("peso_kg"), *dims, volumen,
+                   m.get("registrado_por"), m.get("registrado_at")])
+    ws.freeze_panes = "A2"
+    tmp = destino.with_suffix(".tmp")
+    wb.save(tmp)
+    wb.close()
+    os.replace(tmp, destino)
+    return destino
+
+
+@_con_candado
+def guardar_medidas(
+    settings: Settings, modo: str, modelo: str, *, peso_kg, largo_cm, ancho_cm, alto_cm, usuario: str,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Peso y medidas de UN modelo (todo opcional, vacío = no medido). Se
+    valida ANTES de resolver la captura. En modo packing regenera el Excel del
+    packing; en independiente solo queda el JSON (el Excel es por packing)."""
+    valores = {c: _numero_medida(v, c) for c, v in zip(_CAMPOS_MEDIDAS, (peso_kg, largo_cm, ancho_cm, alto_cm))}
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    ruta = _medidas_path(root)
+    tmp = ruta.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({**valores, "registrado_por": usuario, "registrado_at": datetime.now(timezone.utc).isoformat()}),
+                   encoding="utf-8")
+    os.replace(tmp, ruta)
+    if modo == "PACKING":
+        _generar_excel_pesos_medidas(settings, prefijo, numero)
+    return _estado_capturas(root)
+
+
+def obtener_excel_pesos_medidas(settings: Settings, prefijo: str, numero: int) -> tuple[bytes, str]:
+    """Descarga de solo lectura; lo regenera al pedirlo (siempre al día)."""
+    if not (settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero)).is_dir():
+        raise FotoFuenteNoEncontradaError("Este packing todavía no tiene capturas.")
+    ruta = _generar_excel_pesos_medidas(settings, prefijo, numero)
+    return ruta.read_bytes(), ruta.name
+
+
 @_con_candado
 def guardar_nota_espec(
     settings: Settings, modo: str, modelo: str, *, sin_placa: bool, nota: str,
@@ -858,6 +951,7 @@ def _estado_capturas(root: Path) -> dict:
     # solo de ESPEC (a diferencia de `clasificacion`, que sí es específica de
     # esas fotos).
     out["observaciones"] = _leer_observaciones(root)
+    out["medidas"] = _leer_medidas(root)
     return out
 
 
@@ -1139,6 +1233,7 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "llegada_v": _version_foto(ruta_llegada),
             "estado": _estado_color(conteos_packing),
             "observaciones": conteos_packing["observaciones"],
+            "medidas": conteos_packing["medidas"],
             "es_new": es_new,
             "man": conteos["MAN"]["fotos"] if conteos else 0,
             "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
