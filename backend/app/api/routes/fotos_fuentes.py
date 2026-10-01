@@ -190,8 +190,7 @@ async def guardar_medidas(modo: str, modelo: str, request: Request, prefijo: str
     body = await request.json()
     return success_response(fotos.guardar_medidas(
         settings, _modo(modo), modelo,
-        peso_kg=body.get("peso_kg"), largo_cm=body.get("largo_cm"), ancho_cm=body.get("ancho_cm"),
-        alto_cm=body.get("alto_cm"), usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
+        peso_kg=body.get("peso_kg"), medidas=body.get("medidas"), usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
 

@@ -44,9 +44,8 @@ export interface Observaciones {
 /** Peso y medidas del modelo; `null` = no medido. Vacío `{}` si nunca se guardó. */
 export interface Medidas {
   peso_kg?: number | null
-  largo_cm?: number | null
-  ancho_cm?: number | null
-  alto_cm?: number | null
+  /** "largo x ancho x alto" en cm, un solo campo. */
+  medidas?: string | null
   registrado_por?: string
 }
 
@@ -318,7 +317,7 @@ export const guardarVeredicto = (
 
 /** Peso y medidas de UN modelo (vacío = no medido). En packing el servidor
  * deja al día el Excel de pesos y medidas del packing. */
-export const guardarMedidas = (p: CapturaParams, modelo: string, m: Record<'peso_kg' | 'largo_cm' | 'ancho_cm' | 'alto_cm', string>) =>
+export const guardarMedidas = (p: CapturaParams, modelo: string, m: { peso_kg: string; medidas: string }) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/medidas`, { method: 'POST', query: query(p), body: m })
 
 /** Para un <img src> directo -- nunca pasa por `apiRequest` (el navegador ya

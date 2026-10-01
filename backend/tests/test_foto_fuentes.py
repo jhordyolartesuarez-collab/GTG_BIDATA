@@ -1115,18 +1115,21 @@ def test_medidas_por_api_dejan_un_excel_por_packing_y_validan_numeros(client, cf
     try:
         # Regresión de orden de rutas: `/medidas` no puede caer en `agregar`.
         r = client.post("/api/fotos-fuentes/packing/AB-73/medidas?prefijo=P2026&numero=1",
-                        json={"peso_kg": "12,5", "largo_cm": "40", "ancho_cm": "30", "alto_cm": ""})
+                        json={"peso_kg": "12,5", "medidas": "40X30,5*20"})
         assert r.status_code == 200, r.text
         assert r.json()["data"]["medidas"]["peso_kg"] == 12.5
-        assert r.json()["data"]["medidas"]["alto_cm"] is None
+        assert r.json()["data"]["medidas"]["medidas"] == "40 x 30.5 x 20"
 
-        malo = client.post("/api/fotos-fuentes/packing/AB-73/medidas?prefijo=P2026&numero=1", json={"peso_kg": "abc"})
+        malo = client.post("/api/fotos-fuentes/packing/AB-73/medidas?prefijo=P2026&numero=1", json={"medidas": "40x30"})
         assert malo.status_code == 400
+        assert client.post("/api/fotos-fuentes/packing/AB-73/medidas?prefijo=P2026&numero=1",
+                           json={"peso_kg": "abc"}).status_code == 400
 
         x = client.get("/api/fotos-fuentes/packing/P2026/1/pesos-medidas")
         assert x.status_code == 200, x.text
         filas = list(openpyxl.load_workbook(io.BytesIO(x.content)).active.iter_rows(values_only=True))
-        assert filas[1][0] == "AB-73" and filas[1][3] == 12.5 and filas[1][4] == 40
+        assert filas[0] == ("SKU", "MODELO", "PESO (kg)", "MEDIDAS (cm)")
+        assert filas[1][1:] == ("AB-73", 12.5, "40 x 30.5 x 20")
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)

@@ -599,9 +599,6 @@ def guardar_veredicto(
 
 # --- Pesos y medidas por modelo + Excel por packing -------------------------
 
-_CAMPOS_MEDIDAS = ("peso_kg", "largo_cm", "ancho_cm", "alto_cm")
-
-
 def _medidas_path(root: Path) -> Path:
     return root / "medidas.json"
 
@@ -611,7 +608,7 @@ def _leer_medidas(root: Path) -> dict:
     return json.loads(ruta.read_text(encoding="utf-8")) if ruta.is_file() else {}
 
 
-def _numero_medida(valor, campo: str) -> Optional[float]:
+def _numero_positivo(valor, campo: str) -> Optional[float]:
     """Vacío = no medido (None). Acepta coma decimal; rechaza negativos/cero."""
     if valor is None or str(valor).strip() == "":
         return None
@@ -622,6 +619,18 @@ def _numero_medida(valor, campo: str) -> Optional[float]:
     if not 0 < n < 100000:
         raise FotoFuenteError(f"'{campo}' fuera de rango.")
     return round(n, 3)
+
+
+def _texto_medidas(valor) -> Optional[str]:
+    """Un solo campo `largo x ancho x alto` (cm). Acepta x, X, × o * como
+    separador; se guarda normalizado ("40 x 30 x 20"). Vacío = no medido."""
+    if valor is None or str(valor).strip() == "":
+        return None
+    partes = re.split(r"\s*[xX×*]\s*", str(valor).strip())
+    numeros = [_numero_positivo(p, "medidas") for p in partes]
+    if len(numeros) != 3 or None in numeros:
+        raise FotoFuenteError("Las medidas van como largo x ancho x alto (ej. 40 x 30 x 20).")
+    return " x ".join(f"{n:g}" for n in numeros)
 
 
 def excel_pesos_medidas_path(settings: Settings, prefijo: str, numero: int) -> Path:
@@ -642,18 +651,20 @@ def _generar_excel_pesos_medidas(settings: Settings, prefijo: str, numero: int) 
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "PESOS_MEDIDAS"
-    ws.append(["MODELO", "SKU", "DESCRIPCION", "PESO (kg)", "LARGO (cm)", "ANCHO (cm)", "ALTO (cm)",
-               "VOLUMEN (m3)", "REGISTRADO POR", "FECHA (UTC)"])
-    for carpeta in sorted(p for p in destino.parent.iterdir() if p.is_dir()):
+    ws.append(["SKU", "MODELO", "PESO (kg)", "MEDIDAS (cm)"])
+    filas_out = []
+    for carpeta in (p for p in destino.parent.iterdir() if p.is_dir()):
         m = _leer_medidas(carpeta)
         if not m:
             continue
         filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(carpeta.name).normalized, [])
-        valores = filas[0].valores if filas else {}
-        dims = [m.get("largo_cm"), m.get("ancho_cm"), m.get("alto_cm")]
-        volumen = round(dims[0] * dims[1] * dims[2] / 1_000_000, 4) if all(dims) else None
-        ws.append([carpeta.name, valores.get("SKU"), valores.get("NOMBRE"), m.get("peso_kg"), *dims, volumen,
-                   m.get("registrado_por"), m.get("registrado_at")])
+        fila = filas[0] if filas else None
+        sku = fila.valores.get("SKU") if fila else None
+        # Mismo orden que el catálogo del packing: el de ZK_ORDENAMIENTO; sin fila de ZK, al final.
+        filas_out.append(((fila is None, fila.excel_row if fila else 0, carpeta.name),
+                          [sku, carpeta.name, m.get("peso_kg"), m.get("medidas")]))
+    for _, fila_excel in sorted(filas_out, key=lambda x: x[0]):
+        ws.append(fila_excel)
     ws.freeze_panes = "A2"
     tmp = destino.with_suffix(".tmp")
     wb.save(tmp)
@@ -664,13 +675,13 @@ def _generar_excel_pesos_medidas(settings: Settings, prefijo: str, numero: int) 
 
 @_con_candado
 def guardar_medidas(
-    settings: Settings, modo: str, modelo: str, *, peso_kg, largo_cm, ancho_cm, alto_cm, usuario: str,
+    settings: Settings, modo: str, modelo: str, *, peso_kg, medidas, usuario: str,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
 ) -> dict:
     """Peso y medidas de UN modelo (todo opcional, vacío = no medido). Se
     valida ANTES de resolver la captura. En modo packing regenera el Excel del
     packing; en independiente solo queda el JSON (el Excel es por packing)."""
-    valores = {c: _numero_medida(v, c) for c, v in zip(_CAMPOS_MEDIDAS, (peso_kg, largo_cm, ancho_cm, alto_cm))}
+    valores = {"peso_kg": _numero_positivo(peso_kg, "peso"), "medidas": _texto_medidas(medidas)}
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     ruta = _medidas_path(root)
     tmp = ruta.with_suffix(".json.tmp")

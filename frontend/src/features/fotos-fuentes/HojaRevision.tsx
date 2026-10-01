@@ -50,19 +50,13 @@ function fechaCorta(iso: string | undefined): string {
     : d.toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
-const CAMPOS_MEDIDAS = [
-  { campo: 'peso_kg', etiqueta: 'Peso (kg)' }, { campo: 'largo_cm', etiqueta: 'Largo (cm)' },
-  { campo: 'ancho_cm', etiqueta: 'Ancho (cm)' }, { campo: 'alto_cm', etiqueta: 'Alto (cm)' },
-] as const
-
 // Peso y medidas del modelo -> Excel del packing (lo arma el servidor al guardar).
 function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: CapturaParams; onError: (modelo: string, error: unknown) => void }) {
   const qc = useQueryClient()
-  const [valores, setValores] = useState<Record<string, string>>(
-    () => Object.fromEntries(CAMPOS_MEDIDAS.map(({ campo }) => [campo, String(t.medidas?.[campo] ?? '')])),
-  )
+  const [peso, setPeso] = useState(String(t.medidas?.peso_kg ?? ''))
+  const [medidas, setMedidas] = useState(t.medidas?.medidas ?? '')
   const guardar = useMutation({
-    mutationFn: () => api.guardarMedidas(params, t.modelo, valores as Record<'peso_kg' | 'largo_cm' | 'ancho_cm' | 'alto_cm', string>),
+    mutationFn: () => api.guardarMedidas(params, t.modelo, { peso_kg: peso, medidas }),
     onSuccess: (estado: EstadoCaptura) => {
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) =>
         c && { ...c, tarjetas: c.tarjetas.map((x) => (x.modelo === t.modelo ? { ...x, medidas: estado.medidas } : x)) })
@@ -76,15 +70,17 @@ function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: Captu
         Pesos y medidas{t.medidas?.registrado_por ? ' ✓' : ''}
       </summary>
       <div className="mt-2 grid grid-cols-2 gap-2">
-        {CAMPOS_MEDIDAS.map(({ campo, etiqueta }) => (
-          <label key={campo} className="flex flex-col gap-1 text-xs">
-            {etiqueta}
-            <input
-              type="text" inputMode="decimal" className="input-field text-base" value={valores[campo]}
-              onChange={(e) => setValores((v) => ({ ...v, [campo]: e.target.value }))}
-            />
-          </label>
-        ))}
+        <label className="flex flex-col gap-1 text-xs">
+          Peso (kg)
+          <input type="text" inputMode="decimal" className="input-field text-base" value={peso} onChange={(e) => setPeso(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1 text-xs">
+          Medidas (cm): largo x ancho x alto
+          <input
+            type="text" className="input-field text-base" placeholder="40 x 30 x 20" value={medidas}
+            onChange={(e) => setMedidas(e.target.value)}
+          />
+        </label>
       </div>
       <button type="button" className="btn-secondary mt-2" disabled={guardar.isPending} onClick={() => guardar.mutate()}>
         {guardar.isPending ? 'Guardando…' : guardar.isSuccess ? 'Guardado ✓' : 'Guardar medidas'}
