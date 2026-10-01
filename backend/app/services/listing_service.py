@@ -75,6 +75,10 @@ def _matches_text(item: ProductListItem, query: str, q_campo: Optional[str] = No
         campos = (item.modelo,)
     elif q_campo == "sku":
         campos = (item.sku,)
+    elif q_campo == "auto":
+        # Automático (2026-10-01): lo escrito puede ser Modelo o SKU -- hay Modelos
+        # numéricos (p. ej. 201802), así que nunca se asume por la forma del texto.
+        campos = (item.modelo, item.sku)
     else:
         campos = (item.modelo, item.sku, item.descripcion)
     haystack = " ".join(v for v in campos if v).upper()
@@ -127,6 +131,16 @@ def listar_productos(
         "familia": lambda i: i.familia or "", "excel_row": lambda i: i.excel_row,
     }[orden]
     items.sort(key=key_fn)
+    if q and q_campo == "auto":
+        # Estable: dentro de cada grupo se conserva el orden de arriba. Primero la
+        # coincidencia exacta de Modelo o SKU, luego las que empiezan igual, luego el resto.
+        buscado = q.strip().upper()
+
+        def relevancia(i: ProductListItem) -> int:
+            m, k = (i.modelo or "").upper(), str(i.sku or "").upper()
+            return 0 if buscado in (m, k) else 1 if m.startswith(buscado) or k.startswith(buscado) else 2
+
+        items.sort(key=relevancia)
 
     total_items = len(items)
     page = max(1, page)

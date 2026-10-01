@@ -1046,12 +1046,16 @@ def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
     SAFARI/AUTOPARTES: `None` (nunca vuelve a BASURA_UI, nunca bloquea el
     catálogo entero -- el llamador muestra "sin foto" para esa tarjeta).
 
-    2026-09-29: un modelo NUEVO no tiene foto en SAFARI/AUTOPARTES todavía
-    -- si no hay, cae a la `<MODELO>_ALLI/<MODELO>_A.*` que dejó el scrapeo
-    (TOTAL/JADEVER) en `BASURA_UI`, misma búsqueda exacta que usa Copilot
-    (`togroup_pipeline_service._encontrar_imagen`). Pedido del usuario."""
+    Prioridad (2026-10-01, invierte la de 2026-09-29): primero la
+    `<MODELO>_ALLI/<MODELO>_A.*` que dejó el scrapeo (TOTAL/JADEVER) en
+    `BASURA_UI`, misma búsqueda exacta que usa Copilot
+    (`togroup_pipeline_service._encontrar_imagen`: siempre la "A", nunca "la
+    primera que aparezca"); si el scrapeo no la tiene, SAFARI/AUTOPARTES."""
     modelo = _validar_modelo(modelo)
-    return _foto_referencia_safari(settings, modelo) or _foto_referencia_scrapeo(settings, modelo)
+    # 2026-10-01: TOTAL/JADEVER siempre tienen foto tras el scrapeo -- se toma de
+    # `BASURA_UI/<MODELO>_ALLI/<MODELO>_A.*` (pedido del usuario) y SAFARI/AUTOPARTES
+    # queda de respaldo para los modelos que el scrapeo no cubre.
+    return _foto_referencia_scrapeo(settings, modelo) or _foto_referencia_safari(settings, modelo)
 
 
 def _foto_referencia_safari(settings: Settings, modelo: str) -> Optional[Path]:

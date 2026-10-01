@@ -212,7 +212,7 @@ export function HojaRevision({
       </div>
 
       {abierta && (
-        <div ref={panelRef} role="group" aria-label="Observación" className="visor-no-imprimir flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-3">
+        <div ref={panelRef} role="group" aria-label="Observación" className="section-enter visor-no-imprimir flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-3">
           <ObservacionChips chips={chips} onAlternar={alternar} />
           {/* Textarea normal: el micrófono del teclado del celular ya dicta. */}
           <textarea

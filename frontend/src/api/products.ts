@@ -51,7 +51,7 @@ export interface ListarProductosParams {
   q?: string
   /** Acota `q` al campo elegido en el selector Modelo/SKU. Sin él, el backend
    * busca en Modelo + SKU + Descripción a la vez (comportamiento previo). */
-  q_campo?: 'modelo' | 'sku'
+  q_campo?: 'modelo' | 'sku' | 'auto'
   orden?: string
 }
 

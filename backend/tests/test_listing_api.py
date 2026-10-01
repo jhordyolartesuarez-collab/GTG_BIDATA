@@ -124,6 +124,22 @@ def test_q_campo_no_busca_en_descripcion(client):
     assert acotado["total_items"] == 0
 
 
+def test_q_campo_auto_encuentra_por_modelo_o_sku_sin_mirar_la_descripcion(client):
+    """Automático: el mismo texto vale como Modelo o como SKU, sin que el usuario
+    elija, y nunca mira la Descripción."""
+    por_sku = client.get("/api/products?q=10006&q_campo=auto").json()["data"]
+    assert any(i["sku"] == "10006" for i in por_sku["items"])
+    por_modelo = client.get("/api/products?q=241208&q_campo=auto").json()["data"]
+    assert any(i["modelo"] == "241208" for i in por_modelo["items"])
+    assert client.get("/api/products?q=AMOLADORA&q_campo=auto").json()["data"]["total_items"] == 0
+
+
+def test_q_campo_auto_pone_primero_la_coincidencia_exacta(client):
+    items = client.get("/api/products?q=10006&q_campo=auto&page_size=500").json()["data"]["items"]
+    exactos = [i for i in items if i["sku"] == "10006" or i["modelo"] == "10006"]
+    assert exactos and items[: len(exactos)] == exactos
+
+
 def test_q_campo_valor_invalido_se_rechaza(client):
     """Está tipado como Literal en la ruta: un valor fuera del conjunto es un
     422 explícito, nunca un filtro silenciosamente ignorado."""

@@ -62,7 +62,6 @@ const MAX_RESULTADOS_VISIBLES = 25
  * vez de al editor. */
 function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
   const navigate = useNavigate()
-  const [tipo, setTipo] = useState<'modelo' | 'sku'>('modelo')
   const [valor, setValor] = useState('')
   const [resaltado, setResaltado] = useState(0)
   // El término "reposado" viaja en la queryKey: TanStack aborta la petición
@@ -73,10 +72,11 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
   const habilitada = termino.length >= MIN_CARACTERES_BUSQUEDA
 
   const query = useQuery({
-    queryKey: ['search-individual', tipo, termino],
+    queryKey: ['search-individual', termino],
+    // Automático: lo escrito vale como Modelo o como SKU (el servidor pone primero la coincidencia exacta).
     queryFn: ({ signal }) =>
       productsApi.listarProductos(
-        { page: 1, page_size: MAX_RESULTADOS_VISIBLES, q: termino, q_campo: tipo },
+        { page: 1, page_size: MAX_RESULTADOS_VISIBLES, q: termino, q_campo: 'auto' },
         signal,
       ),
     enabled: habilitada,
@@ -123,9 +123,12 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
   // alta nada, así que ni siquiera se consulta (el backend le daría 403).
   const sinResultadosEnBd = habilitada && !query.isFetching && query.data !== undefined && items.length === 0
   const zkQuery = useQuery({
-    queryKey: ['zk-identidad', tipo, termino],
-    queryFn: ({ signal }) =>
-      productsApi.zkIdentidad(tipo === 'modelo' ? { modelo: termino } : { sku: termino }, signal),
+    queryKey: ['zk-identidad', termino],
+    // Primero como Modelo y, solo si ahí no hay ningún indicio, como SKU (mismo orden que la búsqueda masiva automática).
+    queryFn: async ({ signal }) => {
+      const comoModelo = await productsApi.zkIdentidad({ modelo: termino }, signal)
+      return comoModelo.clasificacion === 'NO_EXISTE_EN_BD_NI_ZK' ? productsApi.zkIdentidad({ sku: termino }, signal) : comoModelo
+    },
     enabled: sinResultadosEnBd && !soloLectura,
   })
 
@@ -137,15 +140,6 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
         onSubmit={(e) => e.preventDefault()}
         role="search"
       >
-        <select
-          aria-label="Buscar por"
-          value={tipo}
-          onChange={(e) => setTipo(e.target.value as 'modelo' | 'sku')}
-          className="input-field text-sm"
-        >
-          <option value="modelo">Modelo</option>
-          <option value="sku">SKU</option>
-        </select>
         <input
           type="search"
           aria-label="Valor a buscar"
@@ -154,14 +148,14 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
           value={valor}
           onChange={(e) => setValor(e.target.value)}
           onKeyDown={alBajarTecla}
-          placeholder={tipo === 'modelo' ? 'Ej. 241208' : 'Ej. 1000'}
+          placeholder="Modelo o SKU, ej. 241208"
           className="input-field flex-1 text-base"
           autoFocus
         />
       </form>
       <p id="ayuda-busqueda-individual" className="mt-1 text-xs text-[var(--color-text-muted)]">
-        Los resultados se filtran automáticamente mientras escribes (mínimo {MIN_CARACTERES_BUSQUEDA}{' '}
-        caracteres).
+        Escribe un Modelo o un SKU: se detecta solo y los resultados se filtran mientras escribes (mínimo{' '}
+        {MIN_CARACTERES_BUSQUEDA} caracteres).
       </p>
 
       {/* Estado discreto y anunciado a lectores de pantalla, sin desmontar la
@@ -192,7 +186,7 @@ function IndividualSearch({ soloLectura }: { soloLectura: boolean }) {
                 <p className="font-medium">Se encontró en ZK_ORDENAMIENTO.xlsx.</p>
                 <p className="text-[var(--color-text-muted)]">{zkQuery.data.datos?.descripcion}</p>
                 <Link
-                  to={`/productos/nuevo-desde-zk?${tipo}=${encodeURIComponent(termino)}`}
+                  to={`/productos/nuevo-desde-zk?modelo=${encodeURIComponent(zkQuery.data.datos?.modelo ?? termino)}`}
                   className="btn-primary mt-2 inline-block"
                 >
                   Crear desde ZK
@@ -660,7 +654,7 @@ export function SearchPage() {
     return (
       <div className="page-shell space-y-4">
         <h1 className="page-title">Buscar productos</h1>
-        <p className="text-sm text-[var(--color-text-muted)]">Busca un producto por Modelo o SKU y abrí su ficha en solo lectura.</p>
+        <p className="text-sm text-[var(--color-text-muted)]">Escribe un Modelo o un SKU y abre su ficha en solo lectura.</p>
         <IndividualSearch soloLectura />
       </div>
     )

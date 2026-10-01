@@ -62,8 +62,9 @@ def listar(
                     "Varios valores = OR entre ellos; combinado con marca/familia/etc. = AND.",
     ),
     q: Optional[str] = None,
-    q_campo: Optional[Literal["modelo", "sku"]] = Query(
-        None, description="Acota `q` a un solo campo (selector Modelo/SKU). Sin él busca en Modelo+SKU+Descripción."
+    q_campo: Optional[Literal["modelo", "sku", "auto"]] = Query(
+        None, description="Acota `q` a un campo: `modelo`, `sku` o `auto` (Modelo o SKU, la coincidencia exacta "
+                          "primero). Sin él busca en Modelo+SKU+Descripción."
     ),
     orden: OrdenListado = "excel_row",
     settings: Settings = Depends(get_settings),

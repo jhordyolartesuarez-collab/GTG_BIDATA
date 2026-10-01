@@ -279,7 +279,7 @@ const router = createBrowserRouter([
   {
     path: '/ayuda',
     element: (
-      <ProtectedRoute>
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
         <HelpPage />
       </ProtectedRoute>
     ),

@@ -108,27 +108,16 @@ describe('SearchPage — búsqueda automática', () => {
     expect(vi.mocked(productsApi.listarProductos).mock.calls.length).toBeLessThan(4)
   })
 
-  it('respeta el selector: busca por SKU cuando se elige SKU', async () => {
+  it('es automático: el mismo cuadro busca por Modelo o por SKU sin que el usuario elija', async () => {
     const user = userEvent.setup()
     renderPage()
 
-    await user.selectOptions(screen.getByLabelText('Buscar por'), 'sku')
     await user.type(screen.getByLabelText('Valor a buscar'), '10006')
 
     await waitFor(() => expect(productsApi.listarProductos).toHaveBeenCalled())
     const params = vi.mocked(productsApi.listarProductos).mock.calls.at(-1)![0]
-    expect(params.q_campo).toBe('sku')
+    expect(params.q_campo).toBe('auto')
     expect(params.q).toBe('10006')
-  })
-
-  it('busca por Modelo por defecto', async () => {
-    const user = userEvent.setup()
-    renderPage()
-
-    await user.type(screen.getByLabelText('Valor a buscar'), '241208')
-
-    await waitFor(() => expect(productsApi.listarProductos).toHaveBeenCalled())
-    expect(vi.mocked(productsApi.listarProductos).mock.calls.at(-1)![0].q_campo).toBe('modelo')
   })
 
   it('funciona al borrar: vuelve a consultar con el término más corto', async () => {
@@ -193,15 +182,10 @@ describe('SearchPage — búsqueda automática', () => {
     await waitFor(() => expect(screen.getByText(/No se encontró en BD_PRODUCTOS/i)).toBeInTheDocument())
   })
 
-  it('el selector Modelo/SKU es accesible por teclado y tiene nombre', () => {
+  it('ya no pide elegir Modelo o SKU en la búsqueda individual', () => {
     renderPage()
-    const selector = screen.getByLabelText('Buscar por')
-    expect(selector.tagName).toBe('SELECT')
-    expect(selector).toBeEnabled()
-    // Acotado a ESTE selector: el de búsqueda masiva tiene sus propias
-    // opciones Modelo/SKU y una consulta global encontraría ambas.
-    const opciones = within(selector).getAllByRole('option').map((o) => o.textContent)
-    expect(opciones).toEqual(['Modelo', 'SKU'])
+    expect(screen.queryByLabelText('Buscar por')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Valor a buscar')).toHaveAttribute('placeholder', 'Modelo o SKU, ej. 241208')
   })
 
   it('con un solo resultado, Enter abre el editor (Tanda 5: facilidad de uso)', async () => {

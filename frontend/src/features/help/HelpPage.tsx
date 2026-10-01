@@ -1,7 +1,54 @@
+import { useState } from 'react'
+import { useAuth } from '../auth/AuthContext'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+
 interface HelpItem {
   question: string
   answer: string
 }
+
+interface Paso {
+  icono: string
+  titulo: string
+  texto: string
+}
+
+// Guía del equipo de calidad (rol CONTROL_CALIDAD): lo que hacen cada día, en orden.
+const PASOS_CALIDAD: Paso[] = [
+  { icono: '📷', titulo: '1. Elige el packing', texto: 'Entra a "Fotos de fuentes", escribe el prefijo y el número del packing y toca "Buscar modelos". Siempre se muestran todos los modelos.' },
+  { icono: '🪟', titulo: '2. Abre la ventana propia', texto: 'Toca "Abrir en ventana propia": verás una hoja por modelo con la foto de referencia y la que llegó. Baja con el dedo o con las flechas.' },
+  { icono: '✅', titulo: '3. Da el veredicto', texto: '"Conforme" con un toque. Si algo no coincide, "Observación": elige el motivo (CCA, BIDATA o ID), escribe el detalle y suma fotos con la cámara.' },
+  { icono: '⚖️', titulo: '4. Peso y medidas', texto: 'Abre "Pesos y medidas" en la hoja: el peso en kg y las medidas como largo x ancho x alto, por ejemplo 40 x 30 x 20. Toca "Guardar medidas".' },
+  { icono: '📄', titulo: '5. Saca los informes', texto: 'En el menú ⋮ ("Más") están el informe de calidad, el informe para marketing (una página por modelo) y el Excel de pesos y medidas del packing.' },
+  { icono: '🔑', titulo: '6. Cuida tu cuenta', texto: 'Cambia tu contraseña cuando quieras desde "Cambiar contraseña" en el menú. Lo que escribes se guarda solo: si se recarga la app, no pierdes nada.' },
+]
+
+const ITEMS_CALIDAD: HelpItem[] = [
+  {
+    question: '¿Qué significan los colores de la tarjeta?',
+    answer: 'Rojo: todavía no hay fotos de ese modelo. Verde: ya hay foto del producto. Ámbar: hay fotos de placa o manual pero falta la del producto. El color solo habla de las fotos; el veredicto (Conforme / Observación) es aparte.',
+  },
+  {
+    question: '¿Por qué un modelo solo muestra la foto "Llegó"?',
+    answer: 'Porque no tiene foto de referencia todavía. La referencia sale de la carpeta del scrapeo (siempre la foto "A") o, si no está ahí, del repositorio de productos.',
+  },
+  {
+    question: '¿Qué significan CCA, BIDATA e ID?',
+    answer: 'Son las áreas a las que va cada observación: CCA (accesorio faltante, caja rota), BIDATA (cambio de descripción) e ID (diferencia de diseño). El informe para marketing las muestra como etiquetas de color para separar las hojas por responsable.',
+  },
+  {
+    question: 'Las imágenes tardan en aparecer, ¿qué hago?',
+    answer: 'La primera vez que abres un packing en un dispositivo se descargan todas las fotos; después quedan guardadas en el equipo y cargan al instante. Si no llegan, revisa tu conexión y recarga la página.',
+  },
+  {
+    question: 'Me equivoqué en un veredicto o en una medida',
+    answer: 'Vuelve a tocar "Conforme" u "Observación" (o a guardar las medidas): el último dato guardado es el que cuenta. Marcar conforme una hoja con observación borra los motivos y la nota, y te pregunta antes.',
+  },
+  {
+    question: '¿Cómo busco un producto?',
+    answer: 'En "Buscar productos" escribe un Modelo o un SKU: la aplicación detecta sola cuál es y muestra los resultados mientras escribes. Con las flechas ↑/↓ eliges uno y con Enter abres su ficha.',
+  },
+]
 
 // Migra conceptualmente el contenido útil de INSTRUCCIONES_DASH (sección 28
 // del encargo) -- redactado de nuevo para la aplicación, no copiado tal cual.
@@ -92,19 +139,72 @@ const ITEMS: HelpItem[] = [
   },
 ]
 
-export function HelpPage() {
+function Tarjetas({ pasos }: { pasos: Paso[] }) {
   return (
-    <div className="page-shell space-y-4">
-      <h1 className="page-title">Ayuda</h1>
-      <p className="text-sm text-[var(--color-text-muted)]">Preguntas frecuentes sobre cada pantalla de la aplicación.</p>
+    <div className="stagger-in grid gap-3 sm:grid-cols-2">
+      {pasos.map((p) => (
+        <div key={p.titulo} className="card-surface flex gap-3">
+          <span aria-hidden="true" className="help-icono">{p.icono}</span>
+          <div>
+            <h3 className="font-semibold">{p.titulo}</h3>
+            <p className="mt-1 text-sm text-[var(--color-text-muted)]">{p.texto}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+const coincide = (i: HelpItem, filtro: string) => `${i.question} ${i.answer}`.toLowerCase().includes(filtro)
+
+function Preguntas({ titulo, items, filtro }: { titulo: string; items: HelpItem[]; filtro: string }) {
+  const visibles = filtro ? items.filter((i) => coincide(i, filtro)) : items
+  if (visibles.length === 0) return null
+  return (
+    <section className="section-enter space-y-3" aria-label={titulo}>
+      <h2 className="text-lg font-semibold">{titulo}</h2>
       <div className="divide-y divide-[var(--color-border)] rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)]">
-        {ITEMS.map((item) => (
-          <details key={item.question} className="p-4">
+        {visibles.map((item) => (
+          <details key={item.question} className="faq-item p-4">
             <summary className="cursor-pointer font-medium">{item.question}</summary>
             <p className="mt-2 text-sm text-[var(--color-text-muted)]">{item.answer}</p>
           </details>
         ))}
       </div>
+    </section>
+  )
+}
+
+export function HelpPage() {
+  useDocumentTitle('Ayuda')
+  const { user } = useAuth()
+  const esCalidad = user?.role === 'CONTROL_CALIDAD'
+  const [texto, setTexto] = useState('')
+  const filtro = texto.trim().toLowerCase()
+  // El equipo de calidad solo ve lo suyo; el administrador ve además edición y administración.
+  const hayResultados = ITEMS_CALIDAD.some((i) => coincide(i, filtro)) || (!esCalidad && ITEMS.some((i) => coincide(i, filtro)))
+
+  return (
+    <div className="page-shell space-y-5">
+      <div>
+        <h1 className="page-title">Ayuda</h1>
+        <p className="text-sm text-[var(--color-text-muted)]">
+          {esCalidad ? 'Tu guía rápida de control de calidad y las dudas más comunes.' : 'Guía rápida y preguntas frecuentes sobre cada pantalla.'}
+        </p>
+      </div>
+      <input
+        type="search" className="input-field w-full sm:max-w-sm" placeholder="Buscar en la ayuda…" aria-label="Buscar en la ayuda"
+        value={texto} onChange={(e) => setTexto(e.target.value)}
+      />
+      {!filtro && (
+        <section className="space-y-3" aria-label="Guía rápida de calidad">
+          <h2 className="text-lg font-semibold">{esCalidad ? 'Tu trabajo en 6 pasos' : 'Equipo de calidad: guía rápida'}</h2>
+          <Tarjetas pasos={PASOS_CALIDAD} />
+        </section>
+      )}
+      <Preguntas titulo="Fotos, veredictos e informes" items={ITEMS_CALIDAD} filtro={filtro} />
+      {!esCalidad && <Preguntas titulo="Edición de productos y administración" items={ITEMS} filtro={filtro} />}
+      {filtro && !hayResultados && <p className="text-sm text-[var(--color-text-muted)]">No hay resultados para "{texto.trim()}".</p>}
     </div>
   )
 }

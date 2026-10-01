@@ -675,14 +675,13 @@ def test_foto_referencia_version_desactualizada_da_409_y_sin_foto_da_404(cfg, tm
     assert exc_info2.value.status_code == 404
 
 
-def test_referencia_de_un_nuevo_sin_safari_cae_a_la_foto_del_scrapeo(cfg, tmp_path):
-    """2026-09-29: un modelo NUEVO (sin foto en SAFARI) usa la
-    `<MODELO>_ALLI/<MODELO>_A.*` del scrapeo en BASURA_UI; SAFARI sigue
-    ganando si existe."""
+def test_referencia_prefiere_la_foto_del_scrapeo_y_safari_es_respaldo(cfg, tmp_path):
+    """2026-10-01: la `<MODELO>_ALLI/<MODELO>_A.*` del scrapeo en BASURA_UI
+    (TOTAL/JADEVER) gana siempre; SAFARI solo cubre lo que el scrapeo no tiene."""
     s = _con_zk(cfg, tmp_path, [("MOD-A", "24001"), ("MOD-NEW", "24009")])
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "MOD-NEW"])
     s = _con_safari(s, tmp_path, {"24001": _png_rgb("blue")})
-    for modelo, color in (("MOD-NEW", "green"), ("MOD-A", "red")):
+    for modelo, color in (("MOD-NEW", "green"), ("MOD-A", "red")):  # MOD-A tiene SAFARI azul Y scrapeo rojo
         carpeta = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / f"{modelo}_ALLI"
         carpeta.mkdir(parents=True)
         (carpeta / f"{modelo}_A.jpg").write_bytes(_jpg(color))
@@ -690,9 +689,14 @@ def test_referencia_de_un_nuevo_sin_safari_cae_a_la_foto_del_scrapeo(cfg, tmp_pa
     tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
     assert tarjetas["MOD-NEW"]["tiene_referencia"] is True
     verde = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-NEW"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
-    azul = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
+    rojo = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
     assert verde[1] > verde[0] and verde[1] > verde[2]
-    assert azul[2] > azul[0] and azul[2] > azul[1]  # SAFARI gana sobre el scrapeo
+    assert rojo[0] > rojo[1] and rojo[0] > rojo[2]  # el scrapeo gana sobre SAFARI
+    # Sin carpeta del scrapeo, SAFARI responde.
+    import shutil
+    shutil.rmtree(s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-A_ALLI")
+    azul = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
+    assert azul[2] > azul[0] and azul[2] > azul[1]
 
 
 def test_a_rgb_compone_sobre_blanco_en_vez_de_dejar_basura_bajo_alfa_0():
