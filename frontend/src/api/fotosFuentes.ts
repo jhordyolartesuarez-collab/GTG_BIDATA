@@ -405,3 +405,9 @@ export const enviarChat = (prefijo: string, numero: number, texto: string, model
   apiRequest<MensajeChat>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/chat`, {
     method: 'POST', body: { texto, modelo },
   })
+
+/** Avisos del chat en este dispositivo (equipo de calidad y administradores). */
+export const obtenerClavePush = () => apiRequest<{ public_key: string }>('/api/fotos-fuentes/push/clave')
+
+export const registrarPushChat = (subscription: PushSubscriptionJSON) =>
+  apiRequest<{ ok: boolean }>('/api/fotos-fuentes/push/suscripcion', { method: 'POST', body: subscription })

@@ -2,16 +2,20 @@
 // visor, como un grupo de WhatsApp por packing; un mensaje puede ir sobre el
 // modelo que se está viendo y tocar su etiqueta lleva a esa hoja.
 //
-// ponytail: se pide la lista entera cada 5 s mientras la ventana está abierta
-// (tope 500 mensajes por packing en el servidor); pasar a `desde` incremental
-// si un packing llega a tener cientos de mensajes.
+// Cada mensaje avisa por push al celular del resto del equipo (lo manda el
+// servidor); tocar el aviso abre el packing con el chat (`?chat=1`).
+//
+// ponytail: con la ventana abierta se pide la lista entera cada 3 s y al volver
+// a la ventana (tope 500 mensajes por packing en el servidor); pasar a `desde`
+// incremental o a SSE si un packing llega a tener cientos de mensajes.
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import { useAuth } from '../auth/AuthContext'
 import { ErrorBanner } from '../../components/feedback/StateViews'
+import { PUSH_SOPORTADO, suscribirPush, suscripcionActual } from '../../utils/pushSuscripcion'
 
-const SONDEO_MS = 5000
+const SONDEO_MS = 3000
 
 function leer(clave: string): string {
   try {
@@ -46,7 +50,9 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   const queryKey = ['fotos-fuentes-chat', prefijo, numero]
   const claveVisto = `fotos-fuentes:chat-visto:${prefijo}-${numero}`
   const claveBorrador = `fotos-fuentes:chat-borrador:${prefijo}-${numero}`
-  const [abierto, setAbierto] = useState(false)
+  // Desde un aviso push (`?chat=1`) la ventana abre con el chat a la vista.
+  const [abierto, setAbierto] = useState(() => new URLSearchParams(window.location.search).has('chat'))
+  const [avisosActivos, setAvisosActivos] = useState<boolean | null>(null)
   // Lo tipeado sobrevive a cerrar el panel y a recargar la ventana.
   const [texto, setTexto] = useState(() => leer(claveBorrador))
   const [sobreModelo, setSobreModelo] = useState(true)
@@ -64,6 +70,23 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   const sinLeer = mensajes.filter((m) => m.id > vistoHasta && m.usuario !== user?.username).length
 
   useEffect(() => { guardar(claveBorrador, texto) }, [claveBorrador, texto])
+  // Si este navegador ya tiene avisos, se vuelven a registrar a nombre de la
+  // sesión: así nunca le llega el aviso de su propio mensaje.
+  useEffect(() => {
+    suscripcionActual()
+      .then(async (sub) => {
+        if (sub) await api.registrarPushChat(sub.toJSON())
+        setAvisosActivos(Boolean(sub))
+      })
+      .catch(() => setAvisosActivos(false))
+  }, [])
+  const activarAvisos = useMutation({
+    mutationFn: async () => {
+      const { public_key } = await api.obtenerClavePush()
+      await api.registrarPushChat(await suscribirPush(public_key))
+    },
+    onSuccess: () => setAvisosActivos(true),
+  })
   useEffect(() => {
     if (abierto && ultimoId > 0) guardar(claveVisto, String(ultimoId))
   }, [abierto, ultimoId, claveVisto])
@@ -106,6 +129,15 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
             <p className="text-sm font-semibold">Chat · Packing {prefijo}-{numero}</p>
             <button type="button" className="btn-secondary" aria-label="Cerrar chat" onClick={() => alternar(false)}>✕</button>
           </header>
+          {PUSH_SOPORTADO && avisosActivos === false && (
+            <div className="flex flex-col gap-1 border-b border-[var(--color-border)] p-3">
+              <button type="button" className="btn-primary" disabled={activarAvisos.isPending} onClick={() => activarAvisos.mutate()}>
+                🔔 Activar avisos en este celular
+              </button>
+              <p className="text-xs text-[var(--color-text-muted)]">Te llega cada mensaje del equipo aunque tengas la app cerrada.</p>
+              {activarAvisos.error && <ErrorBanner error={activarAvisos.error} />}
+            </div>
+          )}
           <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-3" role="log" aria-live="polite">
             {chat.error && <ErrorBanner error={chat.error} />}
             {mensajes.length === 0 && !chat.isLoading && (

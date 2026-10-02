@@ -5,23 +5,13 @@ import * as notificationsApi from '../../api/notifications'
 import type { Notification, NotificationList } from '../../api/notifications'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { StatusBadge } from '../common/StatusBadge'
+import { PUSH_SOPORTADO, suscribirPush } from '../../utils/pushSuscripcion'
 
 function fecha(valor: string): string {
   const d = new Date(valor)
   return Number.isNaN(d.getTime()) ? valor : d.toLocaleString('es')
 }
 
-/** base64url (formato de `settings.VAPID_PUBLIC_KEY`) -> Uint8Array, el
- * formato que exige `PushManager.subscribe({ applicationServerKey })`. */
-function base64UrlToUint8Array(base64Url: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64Url.length % 4)) % 4)
-  const base64 = (base64Url + padding).replace(/-/g, '+').replace(/_/g, '/')
-  const raw = window.atob(base64)
-  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)))
-}
-
-const PUSH_SOPORTADO =
-  typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window
 
 /** Campana de notificaciones (fase 2026-09-04): sondeo in-app (mismo
  * intervalo discreto que `DevicesPage`) + activación opcional de push real
@@ -64,15 +54,8 @@ export function NotificationBell({ enabled = true }: { enabled?: boolean }) {
 
   const activarPush = useMutation({
     mutationFn: async () => {
-      const permiso = await Notification.requestPermission()
-      if (permiso !== 'granted') throw new Error('Permiso de notificaciones denegado.')
-      const registration = await navigator.serviceWorker.ready
       const { public_key } = await notificationsApi.obtenerClavePublicaVapid()
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: base64UrlToUint8Array(public_key) as BufferSource,
-      })
-      await notificationsApi.guardarSuscripcionPush(subscription.toJSON())
+      await notificationsApi.guardarSuscripcionPush(await suscribirPush(public_key))
     },
     onSuccess: () => setPushActivo(true),
   })

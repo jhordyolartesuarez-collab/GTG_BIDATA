@@ -97,11 +97,17 @@ def descartar(conn: sqlite3.Connection, id_: str) -> None:
     conn.execute("DELETE FROM notifications WHERE id = ?", (id_,))
 
 
-def guardar_suscripcion(conn: sqlite3.Connection, endpoint: str, p256dh: str, auth: str) -> None:
+def guardar_suscripcion(
+    conn: sqlite3.Connection, endpoint: str, p256dh: str, auth: str,
+    usuario: Optional[str] = None, rol: Optional[str] = None,
+) -> None:
+    """`usuario`/`rol`: de quién es el dispositivo (2026-10-02). NULL = de un
+    administrador (las suscripciones anteriores a esa fecha)."""
     conn.execute(
-        "INSERT INTO web_push_subscriptions (endpoint, p256dh, auth, creado_at) VALUES (?, ?, ?, ?) "
-        "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth",
-        (endpoint, p256dh, auth, _ahora()),
+        "INSERT INTO web_push_subscriptions (endpoint, p256dh, auth, creado_at, usuario, rol) VALUES (?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, "
+        "usuario = excluded.usuario, rol = excluded.rol",
+        (endpoint, p256dh, auth, _ahora(), usuario, rol),
     )
 
 
@@ -112,8 +118,27 @@ def borrar_suscripcion(conn: sqlite3.Connection, endpoint: str) -> None:
 def enviar(settings: Settings, conn: sqlite3.Connection, tipo: str, mensaje: str,
            enlace: Optional[str] = None, *, referencia: Optional[str] = None) -> sqlite3.Row:
     fila = crear(conn, tipo, mensaje, enlace, referencia)
-    payload = json.dumps({"titulo": "GTG.BIDATA", "mensaje": mensaje, "enlace": enlace})
-    for sub in conn.execute("SELECT * FROM web_push_subscriptions").fetchall():
+    # Las notificaciones de administración nunca llegan al celular del equipo de calidad.
+    subs = conn.execute(
+        "SELECT * FROM web_push_subscriptions WHERE rol IS NULL OR rol = 'ADMINISTRADOR'"
+    ).fetchall()
+    _push(settings, conn, subs, json.dumps({"titulo": "GTG.BIDATA", "mensaje": mensaje, "enlace": enlace}))
+    return fila
+
+
+def push_equipo(settings: Settings, conn: sqlite3.Connection, titulo: str, mensaje: str, enlace: str,
+                *, excluir_usuario: str) -> None:
+    """Push a TODOS los dispositivos suscritos (equipo y administradores)
+    menos los de `excluir_usuario` -- el chat del packing. Sin notificación
+    in-app: el mensaje ya vive en el chat."""
+    subs = conn.execute(
+        "SELECT * FROM web_push_subscriptions WHERE usuario IS NULL OR usuario != ?", (excluir_usuario,),
+    ).fetchall()
+    _push(settings, conn, subs, json.dumps({"titulo": titulo, "mensaje": mensaje, "enlace": enlace}))
+
+
+def _push(settings: Settings, conn: sqlite3.Connection, subs: list, payload: str) -> None:
+    for sub in subs:
         try:
             webpush(
                 subscription_info={
@@ -130,4 +155,3 @@ def enviar(settings: Settings, conn: sqlite3.Connection, tipo: str, mensaje: str
                 borrar_suscripcion(conn, sub["endpoint"])
             else:
                 logger.warning("Push a %s falló (%s): %s", sub["endpoint"], status, exc)
-    return fila

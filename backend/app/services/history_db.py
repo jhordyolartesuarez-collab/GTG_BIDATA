@@ -854,6 +854,15 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
     # que este DROP no se la lleve por delante.
     conn.execute("DROP TABLE IF EXISTS push_subscriptions")
 
+    # 2026-10-02 (chat del packing): de quién es cada suscripción push, para
+    # avisar al equipo de calidad sin mandarle las notificaciones de
+    # administración. Las anteriores quedan con NULL = de un administrador
+    # (solo un administrador podía suscribirse hasta hoy).
+    existentes_push = {fila["name"] for fila in conn.execute("PRAGMA table_info(web_push_subscriptions)")}
+    for nombre in ("usuario", "rol"):
+        if nombre not in existentes_push:
+            conn.execute(f"ALTER TABLE web_push_subscriptions ADD COLUMN {nombre} TEXT")
+
 
 @contextmanager
 def session(db_path: Path) -> Iterator[sqlite3.Connection]:

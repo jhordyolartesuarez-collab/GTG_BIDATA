@@ -5,7 +5,7 @@ Un JPEG/PDF por POST con el cuerpo crudo (el backend no tiene
 python-multipart). `modo` en la URL es "packing" o "independiente"."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.responses import FileResponse
 
 from app.api.deps import get_current_device_id, require_calidad_o_admin
@@ -13,9 +13,11 @@ from app.core.config import Settings, get_settings
 from app.core.exceptions import AuthorizationError
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
+from app.models.notification import PushSubscriptionRequest
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
+from app.services import history_db, notification_service
 from app.services import packing_chat_service as packing_chat
 from app.services.foto_fuentes_service import MODOS, FotoFuenteError
 
@@ -128,13 +130,35 @@ def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_ca
 
 
 @router.post("/packing/{prefijo}/{numero}/chat", dependencies=[_rate])
-async def enviar_chat_packing(prefijo: str, numero: int, request: Request, user=Depends(require_calidad_o_admin),
-                              settings: Settings = Depends(get_settings)):
+async def enviar_chat_packing(prefijo: str, numero: int, request: Request, tareas: BackgroundTasks,
+                              user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     body = await request.json()
-    return success_response(packing_chat.enviar(
+    mensaje = packing_chat.enviar(
         settings, prefijo, numero, usuario=user["username"],
         texto=str(body.get("texto") or ""), modelo=str(body.get("modelo") or "") or None,
-    ))
+    )
+    # El push sale después de responder: quien escribe no espera a los celulares.
+    tareas.add_task(packing_chat.avisar, settings, prefijo, numero, mensaje)
+    return success_response(mensaje)
+
+
+@router.get("/push/clave", dependencies=[_rate])
+def clave_push(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    """Clave pública VAPID para que el equipo de calidad active los avisos del chat."""
+    return success_response({"public_key": settings.VAPID_PUBLIC_KEY})
+
+
+@router.post("/push/suscripcion", dependencies=[_rate])
+def suscribir_push(body: PushSubscriptionRequest, user=Depends(require_calidad_o_admin),
+                   settings: Settings = Depends(get_settings)):
+    """Avisos del chat del packing en este dispositivo, a nombre de la sesión
+    (así nunca le llega el aviso de su propio mensaje). El equipo de calidad
+    solo recibe los del chat, nunca las notificaciones de administración."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notification_service.guardar_suscripcion(
+            conn, body.endpoint, body.keys.p256dh, body.keys.auth, user["username"], user["role"],
+        )
+    return success_response({"ok": True})
 
 
 @router.get("/packing/{prefijo}/{numero}/pesos-medidas", dependencies=[_rate_informe])

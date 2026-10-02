@@ -64,9 +64,12 @@ def vapid_public_key(settings: Settings = Depends(get_settings)):
 
 
 @router.post("/push-subscription", dependencies=[_rate])
-def guardar_suscripcion(body: PushSubscriptionRequest, settings: Settings = Depends(get_settings)):
+def guardar_suscripcion(body: PushSubscriptionRequest, user=Depends(require_admin),
+                        settings: Settings = Depends(get_settings)):
     with history_db.session(settings.META_DB_PATH) as conn:
-        notification_service.guardar_suscripcion(conn, body.endpoint, body.keys.p256dh, body.keys.auth)
+        notification_service.guardar_suscripcion(
+            conn, body.endpoint, body.keys.p256dh, body.keys.auth, user["username"], user["role"],
+        )
     return success_response({"ok": True})
 
 
