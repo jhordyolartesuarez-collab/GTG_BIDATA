@@ -670,6 +670,30 @@ textarea,
   animation: mahoraga-giro var(--mahoraga-duracion) linear 1 both;
 }
 
+/* Guardados frecuentes (veredicto, medidas): chica, en la esquina, ~1 s y sin
+   agrandarse -- nunca tapa la hoja ni interrumpe al que sigue revisando. */
+@keyframes mahoraga-giro-discreta {
+  0% { opacity: 0; transform: rotate(-180deg); }
+  20% { opacity: 0.9; }
+  75% { opacity: 0.9; }
+  100% { opacity: 0; transform: rotate(180deg); }
+}
+
+.mahoraga-wheel--discreta {
+  --mahoraga-duracion: 1000ms;
+  top: auto;
+  left: auto;
+  right: calc(0.75rem + env(safe-area-inset-right));
+  bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  animation-name: mahoraga-giro-discreta;
+  animation-timing-function: ease-out;
+}
+
+.mahoraga-wheel--discreta svg {
+  width: 32px;
+  height: 32px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

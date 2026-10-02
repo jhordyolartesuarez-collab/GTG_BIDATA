@@ -17,9 +17,13 @@ const RAYOS = Array.from({ length: 8 }, (_, i) => i * 45)
  * puntero; gira aun con prefers-reduced-motion (pedido del usuario, ver index.css). */
 export function MahoragaWheel() {
   const [giro, setGiro] = useState(() => (tomarMarcaVersionNueva() ? 1 : 0))
+  const [discreta, setDiscreta] = useState(false)
 
   useEffect(() => {
-    const alGirar = () => setGiro((n) => n + 1)
+    const alGirar = (e: Event) => {
+      setDiscreta(Boolean((e as CustomEvent<{ discreta?: boolean }>).detail?.discreta))
+      setGiro((n) => n + 1)
+    }
     window.addEventListener(EVENTO_MAHORAGA, alGirar)
     return () => window.removeEventListener(EVENTO_MAHORAGA, alGirar)
   }, [])
@@ -30,7 +34,7 @@ export function MahoragaWheel() {
       key={giro}
       data-testid="mahoraga-wheel"
       aria-hidden="true"
-      className="mahoraga-wheel"
+      className={discreta ? 'mahoraga-wheel mahoraga-wheel--discreta' : 'mahoraga-wheel'}
       onAnimationEnd={() => setGiro(0)}
     >
       <svg viewBox="-50 -50 100 100" width="96" height="96" fill="none" stroke="currentColor" strokeLinecap="round">

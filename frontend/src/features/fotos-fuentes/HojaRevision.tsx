@@ -60,7 +60,7 @@ function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: Captu
     onSuccess: (estado: EstadoCaptura) => {
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) =>
         c && { ...c, tarjetas: c.tarjetas.map((x) => (x.modelo === t.modelo ? { ...x, medidas: estado.medidas } : x)) })
-      girarMahoraga()
+      girarMahoraga({ discreta: true })
     },
     onError: (error) => onError(t.modelo, error),
   })
@@ -118,7 +118,7 @@ export function HojaRevision({
       // Lo que devuelve el servidor manda: trae el revisor de la SESIÓN y la hora UTC.
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => conObservaciones(c, t.modelo, estado.observaciones))
       qc.setQueryData(['fotos-fuentes-estado', params.modo, t.modelo, params.prefijo, params.numero], estado)
-      girarMahoraga()
+      girarMahoraga({ discreta: true })
     },
     onError: (error, v) => {
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => conObservaciones(c, t.modelo, v.previas))

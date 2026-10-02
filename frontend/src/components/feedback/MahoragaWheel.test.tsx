@@ -17,6 +17,14 @@ describe('MahoragaWheel', () => {
     expect(screen.queryByTestId('mahoraga-wheel')).not.toBeInTheDocument()
   })
 
+  it('en un guardado frecuente sale discreta (esquina, sin tapar la pantalla)', () => {
+    render(<MahoragaWheel />)
+    act(() => girarMahoraga({ discreta: true }))
+    expect(screen.getByTestId('mahoraga-wheel')).toHaveClass('mahoraga-wheel--discreta')
+    act(() => girarMahoraga())
+    expect(screen.getByTestId('mahoraga-wheel')).not.toHaveClass('mahoraga-wheel--discreta')
+  })
+
   it('gira al cargar la versión nueva y consume la marca (una sola vez)', () => {
     sessionStorage.setItem(MARCA_VERSION_NUEVA, '1')
     render(<MahoragaWheel />)
