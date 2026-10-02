@@ -116,7 +116,7 @@ export function PildoraVisor({
     <div
       role="group" aria-label="Página y zoom"
       onMouseEnter={onRetener} onMouseLeave={onSoltar}
-      className={`visor-oscuro visor-no-imprimir absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-sm text-[var(--color-text)] shadow-lg transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 ${
+      className={`flotante visor-oscuro visor-no-imprimir absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-sm text-[var(--color-text)] shadow-lg transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 ${
         visible ? 'opacity-100' : 'pointer-events-none opacity-0'
       }`}
     >
@@ -303,7 +303,7 @@ export function BuscadorVisor({ termino, onTermino, cantidad, cursor, onAvanzar,
   return (
     <div
       role="search"
-      className="visor-oscuro visor-no-imprimir absolute right-2 top-2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1 text-sm text-[var(--color-text)] shadow-lg"
+      className="flotante visor-oscuro visor-no-imprimir absolute right-2 top-2 z-20 flex max-w-[calc(100%-1rem)] items-center gap-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1 text-sm text-[var(--color-text)] shadow-lg"
     >
       <input
         ref={inputRef} type="text" inputMode="search" aria-label="Buscar en el packing"

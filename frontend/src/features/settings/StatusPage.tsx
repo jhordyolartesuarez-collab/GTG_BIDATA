@@ -9,10 +9,12 @@ const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
   { id: 'sol', label: 'Sol' },
   { id: 'terra', label: 'Terra' },
   { id: 'luna', label: 'Luna' },
+  { id: 'cristal', label: 'Cristal' },
   { id: 'auto', label: 'Predeterminado del dispositivo' },
 ]
 
-function ThemeCard() {
+/** También en la página de cuenta: es la única que ven todos los roles. */
+export function ThemeCard() {
   const { preference, setPreference } = useTheme()
   return (
     <div className="card-surface">

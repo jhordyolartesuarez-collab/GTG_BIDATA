@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { changePassword } from '../../api/auth'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { ThemeCard } from '../settings/StatusPage'
 
 const MIN_LARGO = 8 // mismo mínimo que `ChangePasswordRequest.new_password` en el backend
 
@@ -54,6 +55,9 @@ export function ChangePasswordPage() {
           {cambiar.isPending ? 'Guardando…' : 'Cambiar contraseña'}
         </button>
       </form>
+      <div className="mt-4">
+        <ThemeCard />
+      </div>
     </section>
   )
 }

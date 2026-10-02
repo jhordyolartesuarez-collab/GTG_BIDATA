@@ -20,7 +20,7 @@ const PASOS_CALIDAD: Paso[] = [
   { icono: '✅', titulo: '3. Da el veredicto', texto: '"Sin observaciones" con un toque. Si algo no coincide, "Observación": marca uno o varios motivos (CCA, BIDATA o ID). Cada motivo tiene su línea de detalle y su 📷: la foto queda como evidencia de ese motivo y cada área ve solo lo suyo en su informe. Lo último que escribiste para un motivo aparece como sugerencia (↺) en el siguiente modelo. Si revisaste varias cajas, anota cuántas y en cuántas estaba el problema. Si una foto no alcanza, "Grabar video" en la captura del modelo.' },
   { icono: '⚖️', titulo: '4. Peso y medidas', texto: 'Abre "Pesos y medidas" en la hoja: el peso en kg y las medidas como largo x ancho x alto, por ejemplo 40 x 30 x 20. Toca "Guardar medidas".' },
   { icono: '📄', titulo: '5. Saca los informes', texto: 'En el menú ⋮ ("Más") están el informe de calidad, el informe para marketing completo (una página por modelo), el mismo informe solo con las observaciones de CCA, BIDATA o ID, y el Excel de pesos y medidas del packing.' },
-  { icono: '🔑', titulo: '6. Cuida tu cuenta', texto: 'Cambia tu contraseña cuando quieras desde "Cambiar contraseña" en el menú. Lo que escribes se guarda solo: si se recarga la app, no pierdes nada.' },
+  { icono: '🔑', titulo: '6. Cuida tu cuenta', texto: 'Cambia tu contraseña o el tema visual (por ejemplo "Cristal") cuando quieras desde "Cuenta y tema" en el menú. Lo que escribes se guarda solo: si se recarga la app, no pierdes nada.' },
 ]
 
 const ITEMS_CALIDAD: HelpItem[] = [

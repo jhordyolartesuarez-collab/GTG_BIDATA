@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
-export type ThemeName = 'sol' | 'terra' | 'luna'
+export type ThemeName = 'sol' | 'terra' | 'luna' | 'cristal'
 export type ThemePreference = ThemeName | 'auto'
 
 export const THEME_STORAGE_KEY = 'gtg_bidata_theme_preference'
-const VALID_PREFERENCES: ThemePreference[] = ['sol', 'terra', 'luna', 'auto']
+const VALID_PREFERENCES: ThemePreference[] = ['sol', 'terra', 'luna', 'cristal', 'auto']
 
 function readStoredPreference(): ThemePreference {
   try {
@@ -21,8 +21,8 @@ function prefersDarkOS(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
-/** "auto" nunca llega al DOM tal cual -- siempre resuelve a uno de los tres
- * temas reales (terra nunca sale de acá: solo se llega a mano). */
+/** "auto" nunca llega al DOM tal cual -- siempre resuelve a sol o luna
+ * (terra y cristal nunca salen de acá: solo se llega a mano). */
 export function resolveTheme(preference: ThemePreference): ThemeName {
   if (preference === 'auto') return prefersDarkOS() ? 'luna' : 'sol'
   return preference

@@ -34,7 +34,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦' },
   { to: '/fotos-fuentes', label: 'Fotos de fuentes', icon: '📷', roles: ROLES_TODOS },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'avanzado' },
-  { to: '/cuenta/contrasena', label: 'Cambiar contraseña', icon: '🔑', roles: ROLES_TODOS },
+  { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_TODOS },
   { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'avanzado' },
 ]

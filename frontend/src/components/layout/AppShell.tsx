@@ -191,7 +191,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <p className={`border-b border-[var(--color-border)] px-4 py-1 text-center text-xs font-medium sm:hidden ${bannerToneClass}`}>
+      <p className={`aviso-modo border-b border-[var(--color-border)] px-4 py-1 text-center text-xs font-medium sm:hidden ${bannerToneClass}`}>
         {banner.text}
       </p>
 
