@@ -21,6 +21,7 @@ import { useSearchParams } from 'react-router-dom'
 import { CapturaPanel } from './FotosFuentesPage'
 import { CatalogoErrorBlock, useResumenCatalogo } from './CatalogoPackingGrid'
 import { HojaRevision } from './HojaRevision'
+import { ChatPacking } from './ChatPacking'
 import { useSubidaEvidencia } from './useSubidaEvidencia'
 import { indicesQueCoinciden } from './busquedaCatalogo'
 import {
@@ -538,6 +539,12 @@ export function FotosFuentesPlantillaPage() {
           >
             <Icono nombre="informe" />
           </button>
+        )}
+        {prefijo && Number(numero) > 0 && (
+          <ChatPacking
+            prefijo={prefijo} numero={Number(numero)} modeloActual={modeloDescarga}
+            onIrAModelo={(m) => (modelo ? abrirModelo(m) : irAModelo(m))}
+          />
         )}
         <MenuDescargar
           abierto={menu === 'descargar'} onCambiar={(v) => setMenu(v ? 'descargar' : null)}

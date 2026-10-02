@@ -556,6 +556,18 @@ CREATE TABLE IF NOT EXISTS descripcion_solicitudes (
     UNIQUE (batch_id, codigo_ingresado)
 );
 
+-- Chat del packing (2026-10-02): el equipo de calidad conversa dentro del
+-- visor, opcionalmente sobre un modelo. Solo texto; nunca toca el XLSM.
+CREATE TABLE IF NOT EXISTS packing_mensajes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    packing_id TEXT NOT NULL,
+    modelo TEXT,
+    usuario TEXT NOT NULL,
+    texto TEXT NOT NULL,
+    creado_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_packing_mensajes ON packing_mensajes (packing_id, id);
+
 -- Notificaciones (fase 2026-09-04): in-app + push real. `enlace` es la ruta
 -- del frontend a la que navega la campana al hacer click; `referencia` es
 -- texto libre (operation_id, o "batch_id:codigo_ingresado") solo para

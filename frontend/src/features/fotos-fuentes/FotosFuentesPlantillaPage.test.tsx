@@ -18,6 +18,8 @@ vi.mock('../../api/fotosFuentes', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../api/fotosFuentes')>()
   return Object.fromEntries(Object.entries(real).map(([k, v]) => [k, typeof v === 'function' ? vi.fn() : v]))
 })
+// El chat del packing (en la barra) muestra quién escribe: necesita la sesión.
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'MLUIS', role: 'CONTROL_CALIDAD' } }) }))
 
 function estadoVacio(): EstadoCaptura {
   return {

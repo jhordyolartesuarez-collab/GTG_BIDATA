@@ -1168,3 +1168,28 @@ def test_videos_por_api_se_guardan_se_ven_con_range_y_se_borran(client, cfg):
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
+def test_chat_del_packing_guarda_quien_escribe_y_se_sondea_desde_el_ultimo_id(client, cfg):
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    try:
+        ruta = "/api/fotos-fuentes/packing/P2026/88/chat"
+        a = client.post(ruta, json={"texto": "Revisen la etiqueta del maletín", "modelo": "TIDLI16665"})
+        assert a.status_code == 200, a.text
+        primero = a.json()["data"]
+        assert primero["usuario"] and primero["modelo"] == "TIDLI16665"
+        client.post(ruta, json={"texto": "Listo, ya la fotografié", "usuario": "SUPLANTADO"})
+        assert client.post(ruta, json={"texto": "   "}).status_code == 400
+        assert client.post(ruta, json={"texto": "x", "modelo": "../etc"}).status_code == 400
+
+        todos = client.get(ruta).json()["data"]["mensajes"]
+        assert [m["texto"] for m in todos] == ["Revisen la etiqueta del maletín", "Listo, ya la fotografié"]
+        assert todos[1]["usuario"] == primero["usuario"]  # sale de la sesión, nunca del cuerpo
+        nuevos = client.get(ruta, params={"desde": primero["id"]}).json()["data"]["mensajes"]
+        assert [m["texto"] for m in nuevos] == ["Listo, ya la fotografié"]
+        assert client.get("/api/fotos-fuentes/packing/P2026/85/chat").json()["data"]["mensajes"] == []
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)

@@ -1,0 +1,161 @@
+// Chat del packing (2026-10-02): el equipo de calidad conversa dentro del
+// visor, como un grupo de WhatsApp por packing; un mensaje puede ir sobre el
+// modelo que se está viendo y tocar su etiqueta lleva a esa hoja.
+//
+// ponytail: se pide la lista entera cada 5 s mientras la ventana está abierta
+// (tope 500 mensajes por packing en el servidor); pasar a `desde` incremental
+// si un packing llega a tener cientos de mensajes.
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import * as api from '../../api/fotosFuentes'
+import { useAuth } from '../auth/AuthContext'
+import { ErrorBanner } from '../../components/feedback/StateViews'
+
+const SONDEO_MS = 5000
+
+function leer(clave: string): string {
+  try {
+    return localStorage.getItem(clave) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function guardar(clave: string, valor: string) {
+  try {
+    if (valor) localStorage.setItem(clave, valor)
+    else localStorage.removeItem(clave)
+  } catch {
+    // Sin almacenamiento: solo se pierde el borrador o la marca de leído.
+  }
+}
+
+const hora = (iso: string) => {
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
+  prefijo: string; numero: number
+  /** Modelo de la hoja que se está viendo: el mensaje nuevo va sobre él (se puede quitar). */
+  modeloActual: string | null
+  onIrAModelo: (modelo: string) => void
+}) {
+  const { user } = useAuth()
+  const qc = useQueryClient()
+  const queryKey = ['fotos-fuentes-chat', prefijo, numero]
+  const claveVisto = `fotos-fuentes:chat-visto:${prefijo}-${numero}`
+  const claveBorrador = `fotos-fuentes:chat-borrador:${prefijo}-${numero}`
+  const [abierto, setAbierto] = useState(false)
+  // Lo tipeado sobrevive a cerrar el panel y a recargar la ventana.
+  const [texto, setTexto] = useState(() => leer(claveBorrador))
+  const [sobreModelo, setSobreModelo] = useState(true)
+  const [visto, setVisto] = useState(() => Number(leer(claveVisto)) || 0)
+  const finRef = useRef<HTMLDivElement>(null)
+
+  const chat = useQuery({
+    queryKey, queryFn: () => api.listarChat(prefijo, numero),
+    refetchInterval: SONDEO_MS, refetchIntervalInBackground: false,
+  })
+  const mensajes = chat.data?.mensajes ?? []
+  const ultimoId = mensajes.at(-1)?.id ?? 0
+  // Con el panel abierto todo está leído; al cerrarlo se fija hasta dónde.
+  const vistoHasta = abierto ? ultimoId : visto
+  const sinLeer = mensajes.filter((m) => m.id > vistoHasta && m.usuario !== user?.username).length
+
+  useEffect(() => { guardar(claveBorrador, texto) }, [claveBorrador, texto])
+  useEffect(() => {
+    if (abierto && ultimoId > 0) guardar(claveVisto, String(ultimoId))
+  }, [abierto, ultimoId, claveVisto])
+  const alternar = (abrir: boolean) => {
+    if (!abrir) setVisto(ultimoId)
+    setAbierto(abrir)
+  }
+  useEffect(() => {
+    if (abierto) finRef.current?.scrollIntoView?.({ block: 'end' })
+  }, [abierto, ultimoId])
+
+  const enviar = useMutation({
+    mutationFn: () => api.enviarChat(prefijo, numero, texto, sobreModelo ? modeloActual ?? undefined : undefined),
+    onSuccess: () => {
+      setTexto('')
+      void qc.invalidateQueries({ queryKey })
+    },
+  })
+  const puedeEnviar = texto.trim().length > 0 && !enviar.isPending
+
+  return (
+    <>
+      <button
+        type="button" className="btn-secondary relative" aria-label={sinLeer ? `Chat del packing, ${sinLeer} sin leer` : 'Chat del packing'}
+        aria-expanded={abierto} onClick={() => alternar(!abierto)}
+      >
+        💬
+        {sinLeer > 0 && (
+          <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--color-danger)] px-1 text-xs text-white" aria-hidden="true">
+            {sinLeer}
+          </span>
+        )}
+      </button>
+      {abierto && (
+        <aside
+          role="dialog" aria-label="Chat del packing"
+          className="visor-oscuro visor-no-imprimir fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] shadow-xl sm:w-96"
+        >
+          <header className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] p-3">
+            <p className="text-sm font-semibold">Chat · Packing {prefijo}-{numero}</p>
+            <button type="button" className="btn-secondary" aria-label="Cerrar chat" onClick={() => alternar(false)}>✕</button>
+          </header>
+          <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-3" role="log" aria-live="polite">
+            {chat.error && <ErrorBanner error={chat.error} />}
+            {mensajes.length === 0 && !chat.isLoading && (
+              <p className="text-sm text-[var(--color-text-muted)]">Todavía no hay mensajes en este packing.</p>
+            )}
+            {mensajes.map((m) => {
+              const mio = m.usuario === user?.username
+              return (
+                <div
+                  key={m.id}
+                  className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${mio ? 'self-end bg-[var(--color-info-bg)]' : 'self-start border border-[var(--color-border)]'}`}
+                >
+                  <p className="text-xs text-[var(--color-text-muted)]">{mio ? 'Tú' : m.usuario} · {hora(m.creado_at)}</p>
+                  {m.modelo && (
+                    <button
+                      type="button" className="text-xs font-semibold underline"
+                      onClick={() => { onIrAModelo(m.modelo!); if (window.innerWidth < 640) alternar(false) }}
+                    >
+                      {m.modelo}
+                    </button>
+                  )}
+                  <p className="whitespace-pre-wrap break-words">{m.texto}</p>
+                </div>
+              )
+            })}
+            <div ref={finRef} />
+          </div>
+          <form
+            className="flex flex-col gap-2 border-t border-[var(--color-border)] p-3"
+            onSubmit={(e) => { e.preventDefault(); if (puedeEnviar) enviar.mutate() }}
+          >
+            {modeloActual && (
+              <label className="flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={sobreModelo} onChange={(e) => setSobreModelo(e.target.checked)} />
+                Sobre {modeloActual}
+              </label>
+            )}
+            <div className="flex gap-2">
+              <textarea
+                aria-label="Mensaje" value={texto} maxLength={1000} rows={2} placeholder="Escribe al equipo…"
+                onChange={(e) => setTexto(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (puedeEnviar) enviar.mutate() } }}
+                className="input-field min-w-0 flex-1 text-base"
+              />
+              <button type="submit" className="btn-primary" disabled={!puedeEnviar}>Enviar</button>
+            </div>
+            {enviar.error && <ErrorBanner error={enviar.error} />}
+          </form>
+        </aside>
+      )}
+    </>
+  )
+}

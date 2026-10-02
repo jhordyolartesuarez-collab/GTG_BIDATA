@@ -386,3 +386,22 @@ export const miniaturaUrl = (p: CapturaParams, modelo: string, tipo: TipoFuente,
   if (v) url.searchParams.set('v', v)
   return url.toString()
 }
+
+/** Chat del packing: un mensaje del equipo, opcionalmente sobre un modelo. */
+export interface MensajeChat {
+  id: number
+  modelo: string | null
+  usuario: string
+  texto: string
+  /** UTC, ISO 8601. */
+  creado_at: string
+}
+
+export const listarChat = (prefijo: string, numero: number) =>
+  apiRequest<{ mensajes: MensajeChat[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/chat`)
+
+/** Quién escribe lo pone el servidor (la sesión), nunca se manda desde acá. */
+export const enviarChat = (prefijo: string, numero: number, texto: string, modelo?: string) =>
+  apiRequest<MensajeChat>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/chat`, {
+    method: 'POST', body: { texto, modelo },
+  })

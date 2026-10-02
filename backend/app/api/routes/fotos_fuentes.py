@@ -16,6 +16,7 @@ from app.core.response import success_response
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
+from app.services import packing_chat_service as packing_chat
 from app.services.foto_fuentes_service import MODOS, FotoFuenteError
 
 router = APIRouter(prefix="/api/fotos-fuentes", tags=["fotos-fuentes"])
@@ -117,6 +118,23 @@ def informe_marketing_packing(prefijo: str, numero: int, area: str | None = None
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
     })
+
+
+@router.get("/packing/{prefijo}/{numero}/chat", dependencies=[_rate_catalogo])
+def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_calidad_o_admin),
+                 settings: Settings = Depends(get_settings)):
+    """Mensajes del chat del packing con id mayor que `desde` (sondeo)."""
+    return success_response({"mensajes": packing_chat.listar(settings, prefijo, numero, desde)})
+
+
+@router.post("/packing/{prefijo}/{numero}/chat", dependencies=[_rate])
+async def enviar_chat_packing(prefijo: str, numero: int, request: Request, user=Depends(require_calidad_o_admin),
+                              settings: Settings = Depends(get_settings)):
+    body = await request.json()
+    return success_response(packing_chat.enviar(
+        settings, prefijo, numero, usuario=user["username"],
+        texto=str(body.get("texto") or ""), modelo=str(body.get("modelo") or "") or None,
+    ))
 
 
 @router.get("/packing/{prefijo}/{numero}/pesos-medidas", dependencies=[_rate_informe])
