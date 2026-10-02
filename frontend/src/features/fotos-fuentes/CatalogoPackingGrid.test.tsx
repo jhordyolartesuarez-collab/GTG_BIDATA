@@ -17,7 +17,7 @@ function tarjeta(overrides: Partial<TarjetaCatalogo>): TarjetaCatalogo {
   return {
     modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 1,
     tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo',
-    observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
+    observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0, fotos_packing: 3,
     ...overrides,
   }
 }

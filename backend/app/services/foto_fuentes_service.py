@@ -68,6 +68,10 @@ _CHIPS_OBSOLETOS = ("Especificaciones no coinciden", "Otro")
 #: ausente = pendiente de revisar. Es independiente del color rojo/ámbar/verde
 #: de la tarjeta, que sigue saliendo solo de los conteos de fotos.
 VEREDICTOS = ("CONFORME", "OBSERVACION")
+#: 2026-10-02: un modelo solo se revisa (cualquier veredicto) con MÁS de dos fotos
+#: de fuentes (MAN/ESPEC/ALLI) en su captura -- se pasaron modelos marcados
+#: conformes sin una sola foto. La evidencia (OBS) no cuenta.
+MIN_FOTOS_VEREDICTO = 3
 _MAX_LADO = 2000
 _MAX_FOTOS = 40
 _MODELO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,60}$")
@@ -338,14 +342,17 @@ def ultima_captura(settings: Settings, modelo: str) -> Optional[dict]:
 def _resolver_captura(
     settings: Settings, modo: str, modelo: str, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+    crear: bool = True,
 ) -> Path:
+    """`crear=False`: solo la ruta, sin crear la captura (una vacía pasaría a ser la `ultima_captura`)."""
     modelo = _validar_modelo(modelo)
     if modo == "PACKING":
         if not prefijo or numero is None:
             raise FotoFuenteError("Falta prefijo/número de packing.")
         packing_id = _packing_carpeta_id(prefijo, numero)
         root = settings.BIGDATA_DIR / "PACKING" / packing_id / modelo
-        _crear_captura_si_no_existe(root, modo, packing_id)
+        if crear:
+            _crear_captura_si_no_existe(root, modo, packing_id)
         return root
     if modo == "INDEPENDIENTE":
         if not device_id:
@@ -355,7 +362,8 @@ def _resolver_captura(
         if candado is None or candado["device_id"] != device_id:
             raise FotoFuenteCandadoError("Este modelo no está tomado por este dispositivo en modo independiente.")
         root = settings.BIGDATA_DIR / "INDEPENDIENTE" / modelo / candado["captura_ts"]
-        _crear_captura_si_no_existe(root, modo, None)
+        if crear:
+            _crear_captura_si_no_existe(root, modo, None)
         return root
     raise FotoFuenteError(f"Modo desconocido '{modo}'.")
 
@@ -676,6 +684,13 @@ def guardar_veredicto(
             valor = str(valor or "").strip()[:200]
             if chip in chips and valor:
                 limpios[chip] = valor
+    sin_crear = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
+    fotos = sum(len(_fotos(sin_crear, tipo)) for tipo in TIPOS)
+    if fotos < MIN_FOTOS_VEREDICTO:
+        raise FotoFuenteError(
+            f"Faltan fotos: tiene {fotos} de Producto, Manual o Especificaciones en este packing "
+            f"y para revisarlo hacen falta al menos {MIN_FOTOS_VEREDICTO}."
+        )
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     ahora = datetime.now(timezone.utc).isoformat()
     datos = {"chips": list(chips), "texto": texto, "veredicto": veredicto, "revisado_por": usuario, "revisado_at": ahora}
@@ -1451,6 +1466,8 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "referencia_v": _version_foto(ruta_referencia),
             "llegada_v": _version_foto(ruta_llegada),
             "estado": _estado_color(conteos_packing),
+            # Fotos de fuentes de ESTE packing: el visor no deja revisar con menos de MIN_FOTOS_VEREDICTO.
+            "fotos_packing": sum(conteos_packing[tipo]["fotos"] for tipo in TIPOS),
             "observaciones": conteos_packing["observaciones"],
             "medidas": conteos_packing["medidas"],
             "es_new": es_new,

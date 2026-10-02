@@ -17,7 +17,7 @@ from app.core.exceptions import DomainError
 from app.services import foto_fuentes_service as ff
 from app.services import history_db, notification_service
 from app.services import informe_calidad_service as informe
-from tests.test_foto_fuentes import _con_packing_source, _con_safari, _con_zk, _jpg, _png_rgb, cfg  # noqa: F401
+from tests.test_foto_fuentes import _con_packing_source, _con_safari, _con_zk, _jpg, _png_rgb, cfg, sin_minimo_de_fotos  # noqa: F401
 
 
 def _escenario(cfg, tmp_path):  # noqa: F811

@@ -63,7 +63,7 @@ describe('FotosFuentesPlantillaPage', () => {
       tarjetas: [{
         modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 1,
         tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'verde',
-        observaciones: { chips: [], texto: '' }, es_new: true, man: 1, espec: 1, alli: 1,
+        observaciones: { chips: [], texto: '' }, es_new: true, man: 1, espec: 1, alli: 1, fotos_packing: 3,
       }],
     })
     vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
@@ -98,7 +98,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     return ['MOD-A', 'MOD-B', 'MOD-C'].map((modelo, i) => ({
       modelo, sku: i === 1 ? 'X-77' : null, descripcion: i === 1 ? 'Bomba de agüita' : null, excel_row: 1,
       tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado,
-      observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
+      observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0, fotos_packing: 3,
     }))
   }
 
@@ -429,7 +429,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     return ['MOD-A', 'MOD-B', 'MOD-C'].map((modelo) => ({
       modelo, sku: null, descripcion: null, excel_row: 1,
       tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo' as const,
-      observaciones: observaciones[modelo] ?? { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
+      observaciones: observaciones[modelo] ?? { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0, fotos_packing: 3,
     }))
   }
   async function abrir(observaciones: Record<string, Obs> = {}) {
@@ -687,5 +687,18 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     screen.getByText(/No quedan hojas pendientes/)
     await user.click(screen.getByRole('button', { name: 'Sacar informe' }))
     expect(api.descargarInformeMarketing).toHaveBeenCalledTimes(1)
+  })
+
+  it('sin más de dos fotos de fuentes no deja revisar y dice cuántas faltan', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: tarjetas().map((t) => (t.modelo === 'MOD-A' ? { ...t, fotos_packing: 2 } : t)),
+    })
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+    await screen.findByLabelText('Página 1 de 3')
+
+    expect(within(hoja(1)).getByRole('button', { name: '✓ Sin observaciones' })).toBeDisabled()
+    within(hoja(1)).getByText(/Faltan 1 foto de Producto, Manual o Especificaciones/)
+    expect(within(hoja(2)).getByRole('button', { name: '✓ Sin observaciones' })).toBeEnabled()
   })
 })

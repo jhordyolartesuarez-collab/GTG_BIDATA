@@ -279,12 +279,12 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
         {
           modelo: 'MOD-A', sku: 'SKU-A', descripcion: 'Descripción A', excel_row: 5,
           tiene_referencia: true, tiene_llegada: true, referencia_v: '111', llegada_v: '222', estado: 'verde',
-          observaciones: { chips: ['Accesorio faltante (CCA)'], texto: '' }, es_new: true, man: 1, espec: 0, alli: 2,
+          observaciones: { chips: ['Accesorio faltante (CCA)'], texto: '' }, es_new: true, man: 1, espec: 0, alli: 2, fotos_packing: 3,
         },
         {
           modelo: 'MOD-B', sku: null, descripcion: null, excel_row: null,
           tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo',
-          observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
+          observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0, fotos_packing: 3,
         },
       ],
     })
@@ -318,7 +318,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
         {
           modelo: 'MOD-C', sku: null, descripcion: null, excel_row: 1,
           tiene_referencia: false, tiene_llegada: false, referencia_v: null, llegada_v: null, estado: 'rojo',
-          observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0,
+          observaciones: { chips: [], texto: '' }, es_new: true, man: 0, espec: 0, alli: 0, fotos_packing: 3,
         },
       ],
     })

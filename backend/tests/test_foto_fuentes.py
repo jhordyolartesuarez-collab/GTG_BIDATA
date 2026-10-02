@@ -60,6 +60,16 @@ def _pdf(s, modelo, tipo):
     return ff.resolver_fuentes_bigdata(s, modelo)["archivos"][tipo]
 
 
+_MIN_FOTOS_REAL = ff.MIN_FOTOS_VEREDICTO
+
+
+@pytest.fixture(autouse=True)
+def sin_minimo_de_fotos(monkeypatch):
+    """Las pruebas de veredicto que no son de la regla de fotos mínimas no suben
+    3 fotos por modelo; esa regla tiene su propia prueba."""
+    monkeypatch.setattr(ff, "MIN_FOTOS_VEREDICTO", 0)
+
+
 @pytest.fixture
 def cfg(tmp_path, settings):
     """META_DB_PATH y BIGDATA_DIR aislados en tmp_path; EXCEL_PATH/ZK_PATH
@@ -995,6 +1005,26 @@ def test_descarga_pdf_por_api_headers_y_errores_sin_rutas_del_servidor(client, c
 
 def _obs(s, modelo):
     return json.loads((s.BIGDATA_DIR / "PACKING" / "P2026-1" / modelo / "observaciones.json").read_text(encoding="utf-8"))
+
+
+def test_no_se_revisa_un_modelo_con_dos_fotos_de_fuentes_o_menos(cfg, tmp_path, monkeypatch):
+    monkeypatch.setattr(ff, "MIN_FOTOS_VEREDICTO", _MIN_FOTOS_REAL)
+    s = _con_packing_source(_con_zk(cfg, tmp_path, [("AB-80", "1")]), tmp_path, "P2026", 1, ["AB-80"])
+    q = {"prefijo": "P2026", "numero": 1}
+    conforme = dict(veredicto="CONFORME", chips=[], texto="", usuario="MLUIS", **q)
+    with pytest.raises(ff.FotoFuenteError, match="tiene 0"):
+        ff.guardar_veredicto(s, "PACKING", "AB-80", **conforme)
+    assert not (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-80").exists()  # el rechazo no deja una captura vacía
+
+    for tipo in ("ALLI", "ESPEC", "OBS"):  # la evidencia (OBS) no cuenta
+        ff.agregar(s, "PACKING", "AB-80", tipo, _jpg(), **q)
+    with pytest.raises(ff.FotoFuenteError, match="tiene 2"):
+        ff.guardar_veredicto(s, "PACKING", "AB-80", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="",
+                             usuario="MLUIS", **q)
+    assert ff.catalogo_packing(s, "P2026", 1)[0]["fotos_packing"] == 2
+
+    ff.agregar(s, "PACKING", "AB-80", "MAN", _jpg(), **q)
+    assert ff.guardar_veredicto(s, "PACKING", "AB-80", **conforme)["observaciones"]["veredicto"] == "CONFORME"
 
 
 def test_veredicto_conforme_y_observacion_guardan_revisor_y_fecha_utc(cfg):

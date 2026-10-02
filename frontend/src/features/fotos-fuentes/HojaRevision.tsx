@@ -221,6 +221,8 @@ export function HojaRevision({
 
   const sello = ESTILO_SELLO[veredicto ?? 'PENDIENTE']
   const enCola = subida.cola.filter((f) => f.modelo === t.modelo)
+  // El conteo se refresca cuando terminan de subir las fotos (useSubidaEvidencia).
+  const faltan = Math.max(0, api.MIN_FOTOS_VEREDICTO - t.fotos_packing)
   const conError = enCola.find((f) => f.estado === 'error')
   const cuando = fechaCorta(obs.revisado_at)
 
@@ -254,7 +256,7 @@ export function HojaRevision({
       <div className="visor-no-imprimir flex gap-2">
         <button
           type="button" className="btn-primary flex-1" style={{ minHeight: '3.5rem' }}
-          aria-pressed={veredicto === 'CONFORME'} onClick={() => void conforme()}
+          aria-pressed={veredicto === 'CONFORME'} disabled={faltan > 0} onClick={() => void conforme()}
         >
           ✓ Sin observaciones
         </button>
@@ -271,6 +273,12 @@ export function HojaRevision({
           📷
         </button>
       </div>
+      {faltan > 0 && enCola.length === 0 && (
+        <p className="visor-no-imprimir text-sm text-[var(--color-warning)]">
+          Faltan {faltan} foto{faltan === 1 ? '' : 's'} de Producto, Manual o Especificaciones para revisar este modelo
+          (mínimo {api.MIN_FOTOS_VEREDICTO}).
+        </p>
+      )}
 
       {abierta && (
         <div ref={panelRef} role="group" aria-label="Observación" className="section-enter visor-no-imprimir flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-3">
@@ -332,7 +340,7 @@ export function HojaRevision({
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary" onClick={() => abrirCamara('OBS')}>📷 Foto de evidencia</button>
             <button
-              type="button" className="btn-primary" disabled={chips.length === 0}
+              type="button" className="btn-primary" disabled={chips.length === 0 || faltan > 0}
               onClick={() => {
                 const elegidos = Object.fromEntries(
                   chips.map((c) => [c, (detalles[c] ?? '').trim()] as const).filter(([, v]) => v),

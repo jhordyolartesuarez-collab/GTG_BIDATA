@@ -170,7 +170,13 @@ export interface TarjetaCatalogo {
   man: number
   espec: number
   alli: number
+  /** Fotos de fuentes (MAN+ESPEC+ALLI) de la captura de ESTE packing. */
+  fotos_packing: number
 }
+
+/** Sin MÁS de dos fotos de fuentes en el packing no se puede revisar un modelo
+ * (2026-10-02). Lo hace cumplir el servidor (`MIN_FOTOS_VEREDICTO`); acá solo se avisa. */
+export const MIN_FOTOS_VEREDICTO = 3
 
 /** `todos`: Fase 6 -- por defecto (false) solo los modelos NEW de hoy
  * (comportamiento de siempre); `true` trae TODOS los modelos del packing,

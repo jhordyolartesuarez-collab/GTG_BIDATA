@@ -11,7 +11,7 @@ from pypdf import PdfReader
 
 from app.services import foto_fuentes_service as ff
 from app.services import informe_marketing_service as marketing
-from tests.test_foto_fuentes import _con_packing_source, _con_zk, _jpg, cfg  # noqa: F401
+from tests.test_foto_fuentes import _con_packing_source, _con_zk, _jpg, cfg, sin_minimo_de_fotos  # noqa: F401
 
 
 def _escenario(cfg, tmp_path):  # noqa: F811
