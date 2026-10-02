@@ -125,12 +125,16 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
           <p className="text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
           <div className="flex flex-wrap gap-2">
             {/* Fase 7: la plantilla es la MISMA grilla, en su propia ventana
-             * (más espacio) -- se abre con el packing y el filtro actual. */}
+             * (más espacio) -- se abre con el packing y el filtro actual.
+             * 2026-10-02: ventana del navegador aparte (no pestaña), a pantalla
+             * completa, para seguir usando el sistema en la otra. En el celular
+             * el navegador la abre igual como pestaña. */}
             <button
               type="button" className="btn-secondary"
               onClick={() => window.open(
                 `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
                 '_blank',
+                `popup,left=0,top=0,width=${window.screen.availWidth},height=${window.screen.availHeight}`,
               )}
             >
               Abrir en ventana propia
