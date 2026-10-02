@@ -44,7 +44,7 @@ CATEGORIAS_ESPEC = (
 #: packing -- nunca texto libre en los chips (ver `guardar_observaciones`),
 #: solo la nota de texto corto acompaña con detalle.
 OBSERVACIONES_CHIPS = (
-    "Accesorio faltante (CCA)", "Caja Rota (CCA)", "Cambio de descripción (BIDATA)", "Diferencia de Diseño (ID)",
+    "Accesorio faltante (CCA)", "Caja Rota (CCA)", "Observación de caja (CCA)", "Cambio de descripción (BIDATA)", "Diferencia de Diseño (ID)",
 )
 #: 2026-09-29: los `observaciones.json` ya guardados en BIGDATA traen los
 #: nombres anteriores. Se traducen al LEER (nunca se reescribe el archivo);
@@ -935,8 +935,90 @@ def importar_manual_pdf(
     return _estado_capturas(root)
 
 
+# --- Videos (VIDEO/NNN.mp4|mov|webm) -----------------------------------------
+
+MAX_VIDEO_BYTES = 300 * 1024 * 1024
+_MAX_VIDEOS = 10
+_VIDEO_TIPOS = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
+
+
+def _videos(root: Path) -> list[Path]:
+    carpeta = root / "VIDEO"
+    return sorted(p for p in carpeta.glob("[0-9][0-9][0-9].*") if p.suffix in _VIDEO_TIPOS) if carpeta.is_dir() else []
+
+
+def _extension_video(cabecera: bytes) -> Optional[str]:
+    """Por los primeros bytes, nunca por el Content-Type que manda el cliente."""
+    if cabecera[:4] == b"\x1a\x45\xdf\xa3":
+        return ".webm"
+    if cabecera[4:8] == b"ftyp":
+        return ".mov" if cabecera[8:12] == b"qt  " else ".mp4"
+    return None
+
+
+async def agregar_video(
+    settings: Settings, modo: str, modelo: str, trozos, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Guarda el video tal cual llega (sin recodificar), por trozos directo a
+    disco -- un video de cientos de MB nunca entra entero en memoria."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    carpeta = root / "VIDEO"
+    carpeta.mkdir(parents=True, exist_ok=True)
+    tmp = carpeta / f".subiendo-{os.urandom(8).hex()}.tmp"
+    try:
+        total = 0
+        # ponytail: escritura síncrona dentro del handler async (trozos de
+        # ~64 KB, milisegundos); pasar a un hilo si frena otras peticiones.
+        with tmp.open("wb") as f:
+            async for trozo in trozos:
+                total += len(trozo)
+                if total > MAX_VIDEO_BYTES:
+                    raise FotoFuenteError(f"Video demasiado grande (máximo {MAX_VIDEO_BYTES // 2**20} MB).")
+                f.write(trozo)
+        with tmp.open("rb") as f:
+            ext = _extension_video(f.read(12))
+        if ext is None:
+            raise FotoFuenteError("El archivo no es un video MP4, MOV o WebM.")
+        with _LOCK:
+            videos = _videos(root)
+            if len(videos) >= _MAX_VIDEOS:
+                raise FotoFuenteError(f"Máximo {_MAX_VIDEOS} videos por modelo.")
+            n = int(videos[-1].stem) + 1 if videos else 1
+            os.replace(tmp, carpeta / f"{n:03d}{ext}")
+            return _estado_capturas(root)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@_con_candado
+def eliminar_video(
+    settings: Settings, modo: str, modelo: str, indice: int, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    videos = _videos(root)
+    if not 0 <= indice < len(videos):
+        raise FotoFuenteError("Video inexistente.")
+    videos[indice].unlink()
+    return _estado_capturas(root)
+
+
+def ruta_video(
+    settings: Settings, modo: str, modelo: str, indice: int, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> tuple[Path, str]:
+    """Ruta y tipo MIME del video `indice` -- la ruta solo la usa la respuesta
+    de archivo, nunca se muestra."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    videos = _videos(root)
+    if not 0 <= indice < len(videos):
+        raise FotoFuenteNoEncontradaError("Video inexistente.")
+    return videos[indice], _VIDEO_TIPOS[videos[indice].suffix]
+
+
 def _estado_capturas(root: Path) -> dict:
-    out: dict = {}
+    out: dict = {"VIDEO": {"videos": len(_videos(root))}}
     for tipo in TIPOS:
         fotos_tipo = _fotos(root, tipo)
         out[tipo] = {

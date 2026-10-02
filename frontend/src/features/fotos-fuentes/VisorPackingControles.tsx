@@ -6,7 +6,7 @@
 // Luna, ver index.css) para reusar `.btn-secondary`/`.input-field` tal cual.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import * as api from '../../api/fotosFuentes'
-import type { TarjetaCatalogo, TipoFuente, Veredicto } from '../../api/fotosFuentes'
+import type { AreaInforme, TarjetaCatalogo, TipoFuente, Veredicto } from '../../api/fotosFuentes'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 const ICONOS = {
@@ -205,8 +205,8 @@ export function MenuMas({
   onAtajos: () => void
   pantallaCompleta?: { activa: boolean; onAlternar: () => void }
   onImprimir?: () => void
-  /** Informe para marketing (en pantallas anchas tiene su botón en la barra). */
-  onInforme?: () => void
+  /** Informe para marketing: completo (sin área) o solo los modelos con observaciones de un área. */
+  onInforme?: (area?: AreaInforme) => void
 }) {
   const elegir = (accion: () => void) => () => { onCambiar(false); accion() }
   return (
@@ -241,9 +241,16 @@ export function MenuMas({
         </button>
       )}
       {onInforme && (
-        <button type="button" role="menuitem" className={`${CLASE_ITEM_MENU} sm:hidden`} onClick={elegir(onInforme)}>
-          {MARCA}Informe para marketing
-        </button>
+        <>
+          <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(() => onInforme())}>
+            {MARCA}Informe completo (marketing)
+          </button>
+          {api.AREAS_INFORME.map((area) => (
+            <button key={area} type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(() => onInforme(area))}>
+              {MARCA}Informe solo {area}
+            </button>
+          ))}
+        </>
       )}
       {onImprimir && (
         <button type="button" role="menuitem" className={`${CLASE_ITEM_MENU} sm:hidden`} onClick={elegir(onImprimir)}>

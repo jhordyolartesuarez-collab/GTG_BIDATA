@@ -6,6 +6,7 @@ python-multipart). `modo` en la URL es "packing" o "independiente"."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import FileResponse
 
 from app.api.deps import get_current_device_id, require_calidad_o_admin
 from app.core.config import Settings, get_settings
@@ -105,11 +106,12 @@ def informe_calidad(prefijo: str, numero: int, todos: bool = False, _=Depends(re
 
 
 @router.get("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
-def informe_marketing_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin),
+def informe_marketing_packing(prefijo: str, numero: int, area: str | None = None, _=Depends(require_calidad_o_admin),
                                settings: Settings = Depends(get_settings)):
     """PDF horizontal "Producto nuevo & observaciones" para marketing: una
-    página por modelo -- ver `informe_marketing_service`."""
-    inf = informe_marketing.construir_informe(settings, prefijo, numero)
+    página por modelo -- ver `informe_marketing_service`. `area` (CCA /
+    BIDATA / ID) deja solo los modelos con observaciones de esa área."""
+    inf = informe_marketing.construir_informe(settings, prefijo, numero, area=area)
     return Response(content=inf.pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{inf.nombre}"',
         "Cache-Control": "private, no-store",
@@ -218,6 +220,34 @@ async def guardar_observaciones(modo: str, modelo: str, request: Request, prefij
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
+
+
+@router.post("/{modo}/{modelo}/VIDEO", dependencies=[_rate])
+async def agregar_video(modo: str, modelo: str, request: Request, prefijo: str | None = None,
+                         numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                         settings: Settings = Depends(get_settings)):
+    """Video del modelo (MP4/MOV/WebM), cuerpo crudo, guardado sin recodificar."""
+    if int(request.headers.get("content-length") or 0) > fotos.MAX_VIDEO_BYTES:
+        raise FotoFuenteError(f"Video demasiado grande (máximo {fotos.MAX_VIDEO_BYTES // 2**20} MB).")
+    return success_response(await fotos.agregar_video(
+        settings, _modo(modo), modelo, request.stream(), prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+@router.post("/{modo}/{modelo}/VIDEO/eliminar/{indice}", dependencies=[_rate])
+def eliminar_video(modo: str, modelo: str, indice: int, prefijo: str | None = None, numero: int | None = None,
+                   device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
+    return success_response(fotos.eliminar_video(
+        settings, _modo(modo), modelo, indice, prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+@router.get("/{modo}/{modelo}/VIDEO/{indice}", dependencies=[_rate])
+def ver_video(modo: str, modelo: str, indice: int, prefijo: str | None = None, numero: int | None = None,
+              device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
+    # FileResponse atiende Range: el celular adelanta el video sin bajarlo entero.
+    ruta, tipo = fotos.ruta_video(settings, _modo(modo), modelo, indice, prefijo=prefijo, numero=numero, device_id=device_id)
+    return FileResponse(ruta, media_type=tipo, headers={"Cache-Control": "private, no-store"})
 
 
 @router.post("/{modo}/{modelo}/{tipo}", dependencies=[_rate])

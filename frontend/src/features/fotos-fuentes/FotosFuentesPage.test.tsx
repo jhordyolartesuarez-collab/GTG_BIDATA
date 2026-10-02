@@ -172,6 +172,36 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByText(/Hay fotos con error/)).not.toBeInTheDocument())
   })
+
+  it('un video grabado sube solo y, si falla, se reintenta con el mismo archivo', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-3', tomado: false } satisfies CandadoEstado)
+    vi.mocked(api.tomarCandado).mockResolvedValue(
+      { modelo: 'MOD-3', tomado: true, mio: true, device_id: 'este', tomado_at: '2026-09-22T10:00:00' } satisfies CandadoEstado,
+    )
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    vi.mocked(api.videoUrl).mockReturnValue('/video/0')
+    vi.mocked(api.agregarVideo)
+      .mockRejectedValueOnce(new Error('falló la red'))
+      .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
+
+    const { container } = renderPage()
+    await user.click(screen.getByRole('tab', { name: 'Independiente' }))
+    await user.type(screen.getByPlaceholderText('Modelo o SKU'), '55555')
+    await user.click(screen.getByRole('button', { name: 'Identificar' }))
+    await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-3' }))
+    await screen.findByRole('button', { name: '🎥 Grabar video' })
+
+    const input = container.querySelector('input[type="file"][accept="video/*"][capture]')
+    if (!input) throw new Error('No se encontró el input de video')
+    const video = new File([new Uint8Array([1, 2, 3])], 'v.mp4', { type: 'video/mp4' })
+    await user.upload(input as HTMLInputElement, video)
+
+    await user.click(await screen.findByRole('button', { name: 'Reintentar' }))
+    await waitFor(() => expect(api.agregarVideo).toHaveBeenCalledTimes(2))
+    expect(api.agregarVideo).toHaveBeenLastCalledWith({ modo: 'independiente' }, 'MOD-3', video)
+    await screen.findByText('1 video(s)')
+  })
 })
 
 describe('FotosFuentesPage -- la cola espera la corregida antes de subir (cámara)', () => {

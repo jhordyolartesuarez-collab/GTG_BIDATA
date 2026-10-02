@@ -17,9 +17,9 @@ interface Paso {
 const PASOS_CALIDAD: Paso[] = [
   { icono: '📷', titulo: '1. Elige el packing', texto: 'Entra a "Fotos de fuentes", escribe el prefijo y el número del packing y toca "Buscar modelos". Siempre se muestran todos los modelos.' },
   { icono: '🪟', titulo: '2. Abre la ventana propia', texto: 'Toca "Abrir en ventana propia": verás una hoja por modelo con la foto de referencia y la que llegó. Baja con el dedo o con las flechas.' },
-  { icono: '✅', titulo: '3. Da el veredicto', texto: '"Conforme" con un toque. Si algo no coincide, "Observación": elige el motivo (CCA, BIDATA o ID), escribe el detalle y suma fotos con la cámara.' },
+  { icono: '✅', titulo: '3. Da el veredicto', texto: '"Conforme" con un toque. Si algo no coincide, "Observación": elige el motivo (CCA, BIDATA o ID), escribe el detalle y suma fotos con la cámara. Si una foto no alcanza, "Grabar video" en la captura del modelo.' },
   { icono: '⚖️', titulo: '4. Peso y medidas', texto: 'Abre "Pesos y medidas" en la hoja: el peso en kg y las medidas como largo x ancho x alto, por ejemplo 40 x 30 x 20. Toca "Guardar medidas".' },
-  { icono: '📄', titulo: '5. Saca los informes', texto: 'En el menú ⋮ ("Más") están el informe de calidad, el informe para marketing (una página por modelo) y el Excel de pesos y medidas del packing.' },
+  { icono: '📄', titulo: '5. Saca los informes', texto: 'En el menú ⋮ ("Más") están el informe de calidad, el informe para marketing completo (una página por modelo), el mismo informe solo con las observaciones de CCA, BIDATA o ID, y el Excel de pesos y medidas del packing.' },
   { icono: '🔑', titulo: '6. Cuida tu cuenta', texto: 'Cambia tu contraseña cuando quieras desde "Cambiar contraseña" en el menú. Lo que escribes se guarda solo: si se recarga la app, no pierdes nada.' },
 ]
 
@@ -34,7 +34,7 @@ const ITEMS_CALIDAD: HelpItem[] = [
   },
   {
     question: '¿Qué significan CCA, BIDATA e ID?',
-    answer: 'Son las áreas a las que va cada observación: CCA (accesorio faltante, caja rota), BIDATA (cambio de descripción) e ID (diferencia de diseño). El informe para marketing las muestra como etiquetas de color para separar las hojas por responsable.',
+    answer: 'Son las áreas a las que va cada observación: CCA (accesorio faltante, caja rota, observación de caja como doble cinta o caja chancada), BIDATA (cambio de descripción) e ID (diferencia de diseño). El informe para marketing las pone en la nota de cada hoja, y en el menú ⋮ se puede bajar solo lo de un área.',
   },
   {
     question: 'Las imágenes tardan en aparecer, ¿qué hago?',

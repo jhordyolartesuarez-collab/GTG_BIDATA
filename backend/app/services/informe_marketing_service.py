@@ -80,6 +80,8 @@ _AMBAR = (146, 64, 14)
 _ORDEN_FOTOS = ("ALLI", "ESPEC", "MAN")
 _TITULO = "PRODUCTO NUEVO & OBSERVACIONES – ÁREA DE MARKETING"
 _AREA_DE_CHIP = re.compile(r"\(([^)]+)\)\s*$")
+#: Áreas de los chips de observación (ver `foto_fuentes_service.OBSERVACIONES_CHIPS`).
+AREAS = ("CCA", "BIDATA", "ID")
 
 
 @lru_cache(maxsize=None)
@@ -101,6 +103,7 @@ class _Hoja:
     veredicto: Optional[str]
     nota: str
     fotos: list[Path]
+    areas: list[str]
 
 
 @dataclass
@@ -109,6 +112,18 @@ class InformeMarketing:
     nombre: str
     paginas: int
     parcial: bool
+
+
+def _areas(obs: dict) -> list[str]:
+    """Siglas de área de los chips de una observación, sin repetir y en orden."""
+    areas: list[str] = []
+    if obs.get("veredicto") != "OBSERVACION":
+        return areas
+    for chip in obs.get("chips") or []:
+        m = _AREA_DE_CHIP.search(chip)
+        if m and m.group(1).upper() not in areas:
+            areas.append(m.group(1).upper())
+    return areas
 
 
 def _nota(obs: dict) -> str:
@@ -120,11 +135,7 @@ def _nota(obs: dict) -> str:
     if veredicto != "OBSERVACION":
         return "pendiente de revisión"
     chips = list(obs.get("chips") or [])
-    areas: list[str] = []
-    for chip in chips:
-        m = _AREA_DE_CHIP.search(chip)
-        if m and m.group(1).upper() not in areas:
-            areas.append(m.group(1).upper())
+    areas = _areas(obs)
     detalle = (obs.get("texto") or "").strip() or ", ".join(_AREA_DE_CHIP.sub("", c).strip() for c in chips)
     return f"{detalle} - ({' / '.join(areas)})" if areas else detalle
 
@@ -145,7 +156,7 @@ def _recolectar(settings: Settings, prefijo: str, numero: int) -> list[_Hoja]:
             continue
         hojas.append(_Hoja(
             modelo=t["modelo"], sku=t["sku"] or "", es_new=t["es_new"],
-            veredicto=obs.get("veredicto"), nota=_nota(obs), fotos=fotos,
+            veredicto=obs.get("veredicto"), nota=_nota(obs), fotos=fotos, areas=_areas(obs),
         ))
     return hojas
 
@@ -239,7 +250,9 @@ def _collage(rutas: list[Path], ancho: int, alto_max: int) -> Optional[Image.Ima
 
 # --- Página ----------------------------------------------------------------
 
-def _pagina(h: _Hoja, *, numero: int, packing_id: str, indice: int, total: int, parcial: bool) -> Image.Image:
+def _pagina(
+    h: _Hoja, *, numero: int, packing_id: str, indice: int, total: int, parcial: bool, area: Optional[str] = None,
+) -> Image.Image:
     img = Image.new("RGB", (ANCHO, ALTO), "white")
     d = ImageDraw.Draw(img)
     texto, grande = _calibri(_TAM_TEXTO), _calibri(_TAM_PACKING)
@@ -262,7 +275,8 @@ def _pagina(h: _Hoja, *, numero: int, packing_id: str, indice: int, total: int, 
 
     if primera:
         d.text((ANCHO // 2, _BASE_TITULO), _TITULO, font=texto, fill=_NEGRO, anchor="ms")
-        d.text((ANCHO // 2, _BASE_PACKING), f"Packing {numero}", font=grande, fill=_NEGRO, anchor="ms")
+        packing = f"Packing {numero} – observaciones {area}" if area else f"Packing {numero}"
+        d.text((ANCHO // 2, _BASE_PACKING), packing, font=grande, fill=_NEGRO, anchor="ms")
 
     linea = f"Modelo: {h.modelo} - SKU: {h.sku or '-'}"
     d.text((_MARGEN_X, base_modelo), linea, font=texto, fill=_NEGRO, anchor="ls")
@@ -328,7 +342,13 @@ def _pdf_de_jpegs(jpegs: list[bytes], titulo: str) -> bytes:
     return salida.getvalue()
 
 
-def construir_informe(settings: Settings, prefijo: str, numero: int) -> "InformeMarketing":
+def construir_informe(settings: Settings, prefijo: str, numero: int, area: Optional[str] = None) -> "InformeMarketing":
+    """`area` (CCA / BIDATA / ID): solo los modelos con observaciones de esa
+    área. Sin `area`, el informe completo."""
+    if area is not None:
+        area = area.strip().upper()
+        if area not in AREAS:
+            raise ff.FotoFuenteError(f"Área desconocida '{area}'.")
     try:
         hojas = _recolectar(settings, prefijo, numero)
     except DomainError as exc:
@@ -338,13 +358,19 @@ def construir_informe(settings: Settings, prefijo: str, numero: int) -> "Informe
     if not hojas:
         raise ff.FotoFuenteNoEncontradaError("Este packing no tiene modelos para armar el informe.")
     packing_id = ff._packing_carpeta_id(prefijo, numero)
+    # Parcial sobre TODO el packing: un modelo sin revisar puede terminar siendo de esta área.
     parcial = any(not h.veredicto for h in hojas)
+    if area:
+        hojas = [h for h in hojas if area in h.areas]
+        if not hojas:
+            raise ff.FotoFuenteNoEncontradaError(f"Ningún modelo de este packing tiene observaciones de {area}.")
     jpegs: list[bytes] = []
     for i, h in enumerate(hojas, start=1):
-        pagina = _pagina(h, numero=numero, packing_id=packing_id, indice=i, total=len(hojas), parcial=parcial)
+        pagina = _pagina(h, numero=numero, packing_id=packing_id, indice=i, total=len(hojas), parcial=parcial, area=area)
         buf = io.BytesIO()
         pagina.save(buf, "JPEG", quality=85, dpi=(_DPI, _DPI))
         jpegs.append(buf.getvalue())
         pagina.close()  # una página a la vez en memoria
-    nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_marketing_{packing_id}{'_PARCIAL' if parcial else ''}") + ".pdf"
+    sufijo = f"{'_' + area if area else ''}{'_PARCIAL' if parcial else ''}"
+    nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_marketing_{packing_id}{sufijo}") + ".pdf"
     return InformeMarketing(pdf=_pdf_de_jpegs(jpegs, f"Informe marketing {packing_id}"), nombre=nombre, paginas=len(hojas), parcial=parcial)

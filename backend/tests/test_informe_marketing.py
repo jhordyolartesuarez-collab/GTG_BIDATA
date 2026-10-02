@@ -73,6 +73,28 @@ def test_un_pdf_con_una_pagina_por_modelo_apaisado_y_parcial_si_falta_revisar(cf
     assert lector.pages[0].images[0].image.size == (marketing.ANCHO, marketing.ALTO)
 
 
+def test_filtro_por_area_deja_solo_los_modelos_con_observaciones_de_esa_area(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="",
+                         usuario="MLUIS", prefijo="P2026", numero=1)
+    ff.guardar_veredicto(s, "PACKING", "MOD-B", veredicto="CONFORME", chips=[], texto="", usuario="MLUIS",
+                         prefijo="P2026", numero=1)
+
+    inf = marketing.construir_informe(s, "P2026", 1, area="cca")
+
+    assert inf.paginas == 1 and inf.nombre == "Informe_marketing_P2026-1_CCA.pdf"
+    try:
+        marketing.construir_informe(s, "P2026", 1, area="ID")
+        raise AssertionError("debió avisar que no hay modelos de ID")
+    except ff.FotoFuenteNoEncontradaError as exc:
+        assert "ID" in exc.mensaje
+    try:
+        marketing.construir_informe(s, "P2026", 1, area="OTRA")
+        raise AssertionError("debió rechazar un área desconocida")
+    except ff.FotoFuenteError:
+        pass
+
+
 def test_un_modelo_que_no_es_nuevo_y_no_tiene_nada_no_sale_en_el_informe(cfg, tmp_path):  # noqa: F811
     s = _con_zk(cfg, tmp_path, [("MOD-A", "24001")])
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])

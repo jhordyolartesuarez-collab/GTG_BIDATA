@@ -601,7 +601,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
 
     await user.click(screen.getByRole('button', { name: 'Informe para marketing' }))
 
-    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1)
+    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, undefined)
     expect(api.descargarInformePacking).not.toHaveBeenCalled()
     screen.getByText(/Armando el informe/)
     expect(screen.getByRole('button', { name: 'Informe para marketing' })).toBeDisabled() // sin doble clic
@@ -618,6 +618,16 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
 
     expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true)
     expect(api.descargarInformeMarketing).not.toHaveBeenCalled()
+  })
+
+  it('"Más" baja el informe filtrado por área', async () => {
+    const user = await abrir()
+    vi.mocked(api.descargarInformeMarketing).mockResolvedValue(undefined)
+
+    await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+    await user.click(screen.getByRole('menuitem', { name: /Informe solo CCA/ }))
+
+    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, 'CCA')
   })
 
   it('muestra el error del servidor del informe sin más', async () => {

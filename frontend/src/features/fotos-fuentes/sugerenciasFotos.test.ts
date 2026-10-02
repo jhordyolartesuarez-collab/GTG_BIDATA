@@ -17,7 +17,7 @@ describe('sugerenciasParaChips', () => {
 
   it('los 4 chips fijos tienen sugerencias propias', () => {
     expect(OBSERVACIONES_CHIPS).toEqual([
-      'Accesorio faltante (CCA)', 'Caja Rota (CCA)', 'Cambio de descripción (BIDATA)', 'Diferencia de Diseño (ID)',
+      'Accesorio faltante (CCA)', 'Caja Rota (CCA)', 'Observación de caja (CCA)', 'Cambio de descripción (BIDATA)', 'Diferencia de Diseño (ID)',
     ])
     for (const c of OBSERVACIONES_CHIPS) expect(sugerenciasParaChips([c]).length).toBeGreaterThan(1)
   })

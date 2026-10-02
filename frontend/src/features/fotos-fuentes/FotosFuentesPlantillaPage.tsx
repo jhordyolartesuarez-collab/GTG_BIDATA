@@ -34,7 +34,7 @@ import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVent
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
-import { descargarExcelPesosMedidas, descargarInformeMarketing, descargarInformePacking, descargarPdfFuente, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
+import { descargarExcelPesosMedidas, descargarInformeMarketing, descargarInformePacking, descargarPdfFuente, type AreaInforme, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
@@ -303,7 +303,7 @@ export function FotosFuentesPlantillaPage() {
       setGenerandoInforme(false)
     }
   }
-  const sacarInforme = () => armarDescarga(() => descargarInformeMarketing(prefijo, Number(numero)))
+  const sacarInforme = (area?: AreaInforme) => armarDescarga(() => descargarInformeMarketing(prefijo, Number(numero), area))
   const sacarResumenCalidad = () => armarDescarga(() => descargarInformePacking(prefijo, Number(numero), todos))
 
   const alternarPantallaCompleta = () => {
@@ -550,7 +550,7 @@ export function FotosFuentesPlantillaPage() {
           soloPendientes={soloPendientes} onSoloPendientes={elegirSoloPendientes}
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
-          onInforme={totalModelos > 0 ? () => void sacarInforme() : undefined}
+          onInforme={totalModelos > 0 ? (area) => void sacarInforme(area) : undefined}
           onResumenCalidad={totalModelos > 0 ? () => void sacarResumenCalidad() : undefined}
           onExcelMedidas={totalModelos > 0 ? () => {
             setErrorDescarga(null)

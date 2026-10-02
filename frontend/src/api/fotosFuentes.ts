@@ -21,10 +21,10 @@ export interface ClasificacionEspec {
  * nunca texto libre en los chips (ver `OBSERVACIONES_CHIPS`), solo la nota
  * de texto corto acompaña con detalle. */
 export type ChipObservacion =
-  | 'Accesorio faltante (CCA)' | 'Caja Rota (CCA)' | 'Cambio de descripción (BIDATA)' | 'Diferencia de Diseño (ID)'
+  | 'Accesorio faltante (CCA)' | 'Caja Rota (CCA)' | 'Observación de caja (CCA)' | 'Cambio de descripción (BIDATA)' | 'Diferencia de Diseño (ID)'
 
 export const OBSERVACIONES_CHIPS: ChipObservacion[] = [
-  'Accesorio faltante (CCA)', 'Caja Rota (CCA)', 'Cambio de descripción (BIDATA)', 'Diferencia de Diseño (ID)',
+  'Accesorio faltante (CCA)', 'Caja Rota (CCA)', 'Observación de caja (CCA)', 'Cambio de descripción (BIDATA)', 'Diferencia de Diseño (ID)',
 ]
 
 /** QC-A: veredicto de calidad del modelo. Conjunto cerrado; ausente =
@@ -65,6 +65,8 @@ export interface EstadoCaptura {
   /** Fase 5: de toda la captura, no solo de ESPEC. */
   observaciones: Observaciones
   medidas?: Medidas
+  /** Videos del modelo (`VIDEO/`), sin recodificar. */
+  VIDEO?: { videos: number }
   existe_en_bd?: boolean
 }
 
@@ -227,11 +229,16 @@ export const descargarInformePacking = (prefijo: string, numero: number, todos: 
     todos ? { todos: 'true' } : undefined, `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
   )
 
-/** PDF horizontal "Producto nuevo & observaciones" para marketing: una página por modelo. */
-export const descargarInformeMarketing = (prefijo: string, numero: number) =>
+export type AreaInforme = 'CCA' | 'BIDATA' | 'ID'
+export const AREAS_INFORME: AreaInforme[] = ['CCA', 'BIDATA', 'ID']
+
+/** PDF horizontal "Producto nuevo & observaciones" para marketing: una página por
+ * modelo. `area`: solo los modelos con observaciones de esa área; sin ella, completo. */
+export const descargarInformeMarketing = (prefijo: string, numero: number, area?: AreaInforme) =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing`,
-    undefined, `Informe_marketing_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+    area ? { area } : undefined,
+    `Informe_marketing_${prefijo}-${numero}${area ? `_${area}` : ''}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
   )
 
 /** Excel de pesos y medidas del packing (uno por packing, siempre al día). */
@@ -326,6 +333,21 @@ export const guardarVeredicto = (
  * deja al día el Excel de pesos y medidas del packing. */
 export const guardarMedidas = (p: CapturaParams, modelo: string, m: { peso_kg: string; medidas: string }) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/medidas`, { method: 'POST', query: query(p), body: m })
+
+/** Video grabado con la cámara del celular, crudo (el servidor lo reconoce por sus bytes). */
+export const agregarVideo = (p: CapturaParams, modelo: string, video: Blob) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO`, { method: 'POST', body: video, query: query(p) })
+
+export const eliminarVideo = (p: CapturaParams, modelo: string, indice: number) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO/eliminar/${indice}`, { method: 'POST', query: query(p) })
+
+/** Para un <video src> directo, igual que `miniaturaUrl`. */
+export const videoUrl = (p: CapturaParams, modelo: string, indice: number) => {
+  const url = new URL(`${base(p, modelo)}/VIDEO/${indice}`, BASE_URL)
+  if (p.prefijo) url.searchParams.set('prefijo', p.prefijo)
+  if (p.numero !== undefined) url.searchParams.set('numero', String(p.numero))
+  return url.toString()
+}
 
 /** Para un <img src> directo -- nunca pasa por `apiRequest` (el navegador ya
  * manda la cookie de sesión solo en una petición del mismo origen). */

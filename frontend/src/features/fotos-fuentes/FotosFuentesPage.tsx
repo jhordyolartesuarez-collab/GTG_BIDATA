@@ -487,6 +487,60 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
   )
 }
 
+/** Videos del modelo: se graban con la cámara nativa del celular (`capture`) y
+ * suben crudos, uno a la vez. Si la subida falla, el archivo queda para reintentar. */
+function VideosResumen({ params, modelo, estado, onCambio }: {
+  params: CapturaParams; modelo: string; estado: EstadoCaptura; onCambio: (e: EstadoCaptura) => void
+}) {
+  const confirm = useConfirm()
+  const inputRef = useRef<HTMLInputElement>(null)
+  const cantidad = estado.VIDEO?.videos ?? 0
+  const subir = useMutation({ mutationFn: (f: File) => api.agregarVideo(params, modelo, f), onSuccess: onCambio })
+  const eliminar = useMutation({ mutationFn: (i: number) => api.eliminarVideo(params, modelo, i), onSuccess: onCambio })
+  useEffect(() => {
+    if (!subir.isPending) return
+    const avisar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', avisar)
+    return () => window.removeEventListener('beforeunload', avisar)
+  }, [subir.isPending])
+
+  return (
+    <section className="card-surface flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-medium">Videos</p>
+          <p className="text-xs text-[var(--color-text-muted)]">Para mostrar lo que una foto no explica (un ruido, una pieza suelta, cómo funciona).</p>
+        </div>
+        <span className="text-sm">{cantidad} video(s)</span>
+      </div>
+      <input
+        ref={inputRef} type="file" accept="video/*" capture="environment" hidden
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) subir.mutate(f) }}
+      />
+      <button type="button" className="btn-secondary self-start" disabled={subir.isPending} onClick={() => inputRef.current?.click()}>
+        {subir.isPending ? 'Subiendo video…' : '🎥 Grabar video'}
+      </button>
+      {subir.error && subir.variables && (
+        <ErrorBanner error={subir.error} onRetry={() => subir.mutate(subir.variables!)} />
+      )}
+      {Array.from({ length: cantidad }, (_, i) => (
+        <div key={i} className="flex flex-col gap-1 rounded-md border border-[var(--color-border)] p-2">
+          <video src={api.videoUrl(params, modelo, i)} controls playsInline preload="metadata" className="max-h-64 w-full rounded bg-black" />
+          <button
+            type="button" className="btn-secondary self-start" disabled={eliminar.isPending}
+            onClick={async () => {
+              if (await confirm('¿Borrar este video?', { tono: 'danger', textoConfirmar: 'Borrar' })) eliminar.mutate(i)
+            }}
+          >
+            Borrar video
+          </button>
+        </div>
+      ))}
+      {eliminar.error && <ErrorBanner error={eliminar.error} />}
+    </section>
+  )
+}
+
 type EstadoCola = 'pendiente' | 'subiendo' | 'error'
 
 interface ColaItem {
@@ -669,6 +723,8 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
           />
         ))}
       </section>
+
+      <VideosResumen params={params} modelo={modelo} estado={estado} onCambio={cambiar} />
 
       <section className="card-surface flex flex-col gap-2">
         <p className="text-sm font-medium">Especificaciones -- sin fuente física</p>

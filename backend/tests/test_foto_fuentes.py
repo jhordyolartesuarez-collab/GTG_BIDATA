@@ -1140,3 +1140,31 @@ def test_medidas_por_api_dejan_un_excel_por_packing_y_validan_numeros(client, cf
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
+def test_videos_por_api_se_guardan_se_ven_con_range_y_se_borran(client, cfg):
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    q = "?prefijo=P2026&numero=1"
+    mp4 = b"\x00\x00\x00\x18ftypmp42" + b"x" * 5000
+    try:
+        # Regresión de orden de rutas: `/VIDEO` no puede caer en `agregar` (fotos).
+        r = client.post(f"/api/fotos-fuentes/packing/AB-90/VIDEO{q}", content=mp4)
+        assert r.status_code == 200, r.text
+        assert r.json()["data"]["VIDEO"]["videos"] == 1
+        assert client.post(f"/api/fotos-fuentes/packing/AB-90/VIDEO{q}", content=b"no es video").status_code == 400
+
+        v = client.get(f"/api/fotos-fuentes/packing/AB-90/VIDEO/0{q}", headers={"Range": "bytes=0-99"})
+        assert v.status_code == 206 and v.content == mp4[:100] and v.headers["content-type"] == "video/mp4"
+
+        b = client.post(f"/api/fotos-fuentes/packing/AB-90/VIDEO/eliminar/0{q}")
+        assert b.status_code == 200 and b.json()["data"]["VIDEO"]["videos"] == 0
+        assert client.get(f"/api/fotos-fuentes/packing/AB-90/VIDEO/0{q}").status_code == 404
+        assert not list((cfg.BIGDATA_DIR / "PACKING").rglob("*.tmp"))  # el rechazado no deja basura
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)

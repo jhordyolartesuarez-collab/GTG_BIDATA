@@ -11,6 +11,10 @@ const POR_CHIP: Record<ChipObservacion, string[]> = {
     'Primer plano del daño',
     'Etiqueta de la caja (modelo/lote)',
   ],
+  'Observación de caja (CCA)': [
+    'La caja completa mostrando la doble cinta o la parte chancada',
+    'Primer plano del detalle',
+  ],
   'Cambio de descripción (BIDATA)': [
     'Placa o etiqueta técnica legible',
     'Producto completo',
