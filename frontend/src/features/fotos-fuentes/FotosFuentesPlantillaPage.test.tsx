@@ -629,7 +629,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     expect(within(hoja(2)).getByLabelText('Detalle de Observación de caja (CCA)')).toHaveValue('Maletín abierto')
   })
 
-  it('la cámara de la hoja ofrece Producto (alimenta "Llegó"), Manual, Especificaciones y Evidencia sin abrir la captura completa', async () => {
+  it('la cámara de la hoja: desplegable Producto (alimenta "Llegó") / Manual / Especificaciones y Evidencia aparte, sin abrir la captura completa', async () => {
     const user = await abrir()
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) },
@@ -638,10 +638,17 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     try {
       await user.click(within(hoja(1)).getByRole('button', { name: 'Tomar foto del producto' }))
       const camara = await screen.findByRole('dialog', { name: 'Cámara' })
-      within(camara).getByRole('button', { name: 'Producto' })
-      within(camara).getByRole('button', { name: 'Manual' })
-      within(camara).getByRole('button', { name: 'Especificaciones' })
       within(camara).getByRole('button', { name: 'Evidencia' })
+      expect(within(camara).queryByRole('button', { name: 'Manual' })).not.toBeInTheDocument() // plegado
+
+      await user.click(within(camara).getByRole('button', { name: 'Producto' }))
+      const menu = within(camara).getByRole('menu', { name: 'Tipo de foto' })
+      expect(within(menu).getByRole('menuitemradio', { name: 'Producto' })).toBeChecked()
+      within(menu).getByRole('menuitemradio', { name: 'Especificaciones' })
+      await user.click(within(menu).getByRole('menuitemradio', { name: 'Manual' }))
+      // El botón pasa a mostrar el elegido y el desplegable se cierra.
+      within(camara).getByRole('button', { name: 'Manual' })
+      expect(within(camara).queryByRole('menu')).not.toBeInTheDocument()
       expect(within(camara).queryByRole('button', { name: /Escáner/ })).not.toBeInTheDocument()
     } finally {
       Reflect.deleteProperty(navigator, 'mediaDevices')

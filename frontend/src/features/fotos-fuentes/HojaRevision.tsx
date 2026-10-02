@@ -15,7 +15,7 @@ import * as api from '../../api/fotosFuentes'
 import type {
   CapturaParams, ChipObservacion, EstadoCaptura, Observaciones, TarjetaCatalogo, TipoFuente, Veredicto,
 } from '../../api/fotosFuentes'
-import { CameraCapture } from '../../components/camera/CameraCapture'
+import { CameraCapture, type GrupoCamara } from '../../components/camera/CameraCapture'
 import { sugerenciasParaChips } from './sugerenciasFotos'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { girarMahoraga } from '../../components/feedback/mahoraga'
@@ -32,10 +32,11 @@ function conObservaciones(cache: CatalogoCache, modelo: string, obs: Observacion
 }
 
 // Producto (la 1ª es el "Llegó", ver useSubidaEvidencia.ts) o Evidencia de la observación, en su propia carpeta OBS.
-// Manual y Especificaciones también, para no tener que abrir la captura completa del modelo.
-const GRUPOS_HOJA: { valor: TipoFuente; etiqueta: string }[] = [
-  { valor: 'ALLI', etiqueta: 'Producto' }, { valor: 'MAN', etiqueta: 'Manual' },
-  { valor: 'ESPEC', etiqueta: 'Especificaciones' }, { valor: 'OBS', etiqueta: 'Evidencia' },
+// Manual y Especificaciones también, para no tener que abrir la captura completa del
+// modelo: los tres en el desplegable de Producto, Evidencia aparte.
+const GRUPOS_HOJA: GrupoCamara<TipoFuente>[] = [
+  { valor: 'ALLI', etiqueta: 'Producto', enMenu: true }, { valor: 'MAN', etiqueta: 'Manual', enMenu: true },
+  { valor: 'ESPEC', etiqueta: 'Especificaciones', enMenu: true }, { valor: 'OBS', etiqueta: 'Evidencia' },
 ]
 
 // Último detalle escrito por motivo, en este dispositivo: se ofrece como sugerencia

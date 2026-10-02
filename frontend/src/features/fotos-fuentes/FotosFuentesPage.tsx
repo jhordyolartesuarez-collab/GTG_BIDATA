@@ -829,7 +829,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
 
       {camaraAbierta && (
         <CameraCapture<TipoFuente>
-          grupos={GRUPOS.map((g) => ({ valor: g.tipo, etiqueta: g.titulo }))}
+          grupos={GRUPOS.map((g) => ({ valor: g.tipo, etiqueta: g.titulo, enMenu: g.tipo !== 'OBS' }))}
           grupoInicial={grupoActivo}
           escaneable={GRUPOS_ESCANEABLES}
           onCerrar={() => setCamaraAbierta(false)}

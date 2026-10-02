@@ -50,6 +50,10 @@ type MensajeWorkerSaliente =
 export interface GrupoCamara<T extends string> {
   valor: T
   etiqueta: string
+  /** Va dentro del desplegable (2026-10-02: Producto/Manual/Especificaciones
+   * en un solo botón, para que la barra quepa en una fila en el celular). El
+   * botón muestra el activo, o el primero del desplegable si el activo es otro. */
+  enMenu?: boolean
 }
 
 type EstadoToma = 'pendiente' | 'subiendo' | 'error'
@@ -142,6 +146,9 @@ export function CameraCapture<T extends string>({
   const quadRef = useRef<{ puntos: Punto[]; ts: number } | null>(null)
   const intervaloRef = useRef<number | null>(null)
   const [grupoActivo, setGrupoActivo] = useState<T>(grupoInicial)
+  const [menuAbierto, setMenuAbierto] = useState(false)
+  const delMenu = grupos.filter((g) => g.enMenu)
+  const activoDelMenu = delMenu.find((g) => g.valor === grupoActivo)
   // Solo para pintar la tira -- la subida en sí la maneja el padre (`estadoPorId`).
   const [tomas, setTomas] = useState<Toma[]>([])
   const [destello, setDestello] = useState(false)
@@ -398,7 +405,42 @@ export function CameraCapture<T extends string>({
             <img src={referenciaUrl} alt="" className="h-full w-full bg-white object-contain" onError={() => setReferenciaFalla(true)} />
           </button>
         )}
-        {grupos.map((g) => (
+        {delMenu.length > 0 && (
+          <div className="relative">
+            <button
+              type="button" aria-haspopup="menu" aria-expanded={menuAbierto}
+              className={`btn-secondary ${activoDelMenu ? 'bg-[var(--color-info-bg)]' : ''}`}
+              onClick={() => setMenuAbierto((v) => !v)}
+            >
+              {(activoDelMenu ?? delMenu[0]).etiqueta} <span aria-hidden="true">▾</span>
+            </button>
+            {menuAbierto && (
+              <>
+                {/* Tocar fuera cierra el desplegable (encima del video, debajo del menú). */}
+                <button
+                  type="button" aria-label="Cerrar opciones" tabIndex={-1}
+                  className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuAbierto(false)}
+                />
+                <div
+                  role="menu" aria-label="Tipo de foto" style={{ transformOrigin: 'top left' }}
+                  className="dropdown-enter absolute left-0 top-full z-20 mt-1 flex min-w-48 flex-col rounded-md border border-[var(--color-border)] p-1"
+                >
+                  {delMenu.map((g) => (
+                    <button
+                      key={g.valor} type="button" role="menuitemradio" aria-checked={g.valor === grupoActivo}
+                      className="flex min-h-11 items-center gap-2 rounded px-3 text-left text-sm hover:bg-[var(--color-neutral-bg)]"
+                      onClick={() => { setGrupoActivo(g.valor); setMenuAbierto(false) }}
+                    >
+                      <span className="w-4" aria-hidden="true">{g.valor === grupoActivo ? '✓' : ''}</span>
+                      {g.etiqueta}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        {grupos.filter((g) => !g.enMenu).map((g) => (
           <button
             key={g.valor} type="button"
             className={`btn-secondary ${g.valor === grupoActivo ? 'bg-[var(--color-info-bg)]' : ''}`}
