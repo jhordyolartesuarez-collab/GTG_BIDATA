@@ -3,6 +3,7 @@
 // queda habilitado y no hay aviso de girar el celular).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { CameraCapture } from './CameraCapture'
 
 function mockMatchMedia(matches: boolean) {
@@ -90,5 +91,16 @@ describe('CameraCapture -- orientación', () => {
     render(<CameraCapture {...props} />)
     await screen.findByRole('button', { name: 'Cerrar cámara' })
     expect(screen.queryByText('Fotos sugeridas')).not.toBeInTheDocument()
+  })
+
+  it('la foto de referencia se ve junto a los grupos y se agranda al tocarla', async () => {
+    const { unmount } = render(<CameraCapture {...props} referenciaUrl="/ref.jpg" />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver foto de referencia' }))
+    expect(screen.getByRole('img', { name: 'Foto de referencia' })).toHaveAttribute('src', '/ref.jpg')
+    unmount()
+
+    render(<CameraCapture {...props} />)
+    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    expect(screen.queryByRole('button', { name: 'Ver foto de referencia' })).not.toBeInTheDocument()
   })
 })

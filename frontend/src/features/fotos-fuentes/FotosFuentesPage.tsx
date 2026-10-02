@@ -833,6 +833,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
           onCaptura={({ id, file, grupo, esperaCorregida }) => encolar(id, file, grupo, esperaCorregida)}
           onCorregida={adjuntarCorregida}
           estadoPorId={Object.fromEntries(cola.map((it) => [it.id, it.estado]))}
+          referenciaUrl={api.fotoReferenciaUrl(modelo, true)}
         />
       )}
 

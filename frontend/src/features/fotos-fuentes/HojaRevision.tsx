@@ -273,6 +273,7 @@ export function HojaRevision({
           onCorregida={() => {}}
           estadoPorId={subida.estadoPorId(t.modelo)}
           sugerencias={sugerenciasParaChips(chips)}
+          referenciaUrl={t.tiene_referencia ? api.fotoReferenciaUrl(t.modelo, true, t.referencia_v) : undefined}
         />,
         document.querySelector('.visor-marco') ?? document.body,
       )}

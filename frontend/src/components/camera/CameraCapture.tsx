@@ -89,6 +89,10 @@ interface CameraCaptureProps<T extends string> {
   /** Fotos sugeridas, mostradas (plegables) sobre la imagen en vivo. Omitido
    * o vacío: la cámara queda como siempre. */
   sugerencias?: string[]
+  /** Foto de referencia del modelo (la del scrapeo o SAFARI), para comparar
+   * mientras se fotografía: miniatura junto a los grupos; tocarla la agranda
+   * sobre la imagen en vivo. Si no carga, no se muestra nada. */
+  referenciaUrl?: string
 }
 
 const nuevoId = () => Math.random().toString(36).slice(2)
@@ -100,8 +104,11 @@ const INTERVALO_DETECCION_MS = 125
 const QUAD_VIGENCIA_MS = 400
 
 export function CameraCapture<T extends string>({
-  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, estadoPorId, onCerrar, onNoSoportado, sugerencias = [],
+  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, estadoPorId, onCerrar, onNoSoportado, sugerencias = [], referenciaUrl,
 }: CameraCaptureProps<T>) {
+  const [referenciaGrande, setReferenciaGrande] = useState(false)
+  const [referenciaFalla, setReferenciaFalla] = useState(false)
+  const conReferencia = Boolean(referenciaUrl) && !referenciaFalla
   const containerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
@@ -356,6 +363,15 @@ export function CameraCapture<T extends string>({
   const barraSuperior = (
     <div className="flex flex-wrap items-center justify-between gap-2 p-3">
       <div className="flex flex-wrap items-center gap-2">
+        {conReferencia && (
+          <button
+            type="button" aria-label={referenciaGrande ? 'Ocultar foto de referencia' : 'Ver foto de referencia'}
+            aria-pressed={referenciaGrande} onClick={() => setReferenciaGrande((v) => !v)}
+            className={`h-11 w-11 shrink-0 overflow-hidden rounded border-2 ${referenciaGrande ? 'border-[var(--color-accent-gold)]' : 'border-white/60'}`}
+          >
+            <img src={referenciaUrl} alt="" className="h-full w-full bg-white object-contain" onError={() => setReferenciaFalla(true)} />
+          </button>
+        )}
         {grupos.map((g) => (
           <button
             key={g.valor} type="button"
@@ -417,6 +433,15 @@ export function CameraCapture<T extends string>({
             {sugerencias.map((s) => <li key={s}>{s}</li>)}
           </ul>
         </details>
+      )}
+      {conReferencia && referenciaGrande && (
+        // Arriba a la derecha (las sugerencias van a la izquierda); tocarla la oculta.
+        <button
+          type="button" aria-label="Ocultar foto de referencia" onClick={() => setReferenciaGrande(false)}
+          className="absolute right-2 top-2 w-[min(45%,20rem)] overflow-hidden rounded border-2 border-[var(--color-accent-gold)] bg-white shadow-lg"
+        >
+          <img src={referenciaUrl} alt="Foto de referencia" className="max-h-[50vh] w-full object-contain" />
+        </button>
       )}
       {destello && <div className="absolute inset-0 bg-white" aria-hidden="true" />}
     </div>
