@@ -17,7 +17,7 @@ interface Paso {
 const PASOS_CALIDAD: Paso[] = [
   { icono: '📷', titulo: '1. Elige el packing', texto: 'Entra a "Fotos de fuentes", escribe el prefijo y el número del packing y toca "Buscar modelos". Siempre se muestran todos los modelos.' },
   { icono: '🪟', titulo: '2. Abre la ventana propia', texto: 'Toca "Abrir en ventana propia": verás una hoja por modelo con la foto de referencia y la que llegó. Baja con el dedo o con las flechas. Con 💬 (arriba) hablas con el equipo del packing; si el mensaje va sobre el modelo que estás viendo, tocar su nombre lleva a esa hoja. Toca "Activar avisos en este celular" una vez y te llega cada mensaje aunque tengas la app cerrada.' },
-  { icono: '✅', titulo: '3. Da el veredicto', texto: '"Conforme" con un toque. Si algo no coincide, "Observación": marca uno o varios motivos (CCA, BIDATA o ID). Cada motivo tiene su línea de detalle y su 📷: la foto queda como evidencia de ese motivo y cada área ve solo lo suyo en su informe. Lo último que escribiste para un motivo aparece como sugerencia (↺) en el siguiente modelo. Si revisaste varias cajas, anota cuántas y en cuántas estaba el problema. Si una foto no alcanza, "Grabar video" en la captura del modelo.' },
+  { icono: '✅', titulo: '3. Da el veredicto', texto: '"Sin observaciones" con un toque. Si algo no coincide, "Observación": marca uno o varios motivos (CCA, BIDATA o ID). Cada motivo tiene su línea de detalle y su 📷: la foto queda como evidencia de ese motivo y cada área ve solo lo suyo en su informe. Lo último que escribiste para un motivo aparece como sugerencia (↺) en el siguiente modelo. Si revisaste varias cajas, anota cuántas y en cuántas estaba el problema. Si una foto no alcanza, "Grabar video" en la captura del modelo.' },
   { icono: '⚖️', titulo: '4. Peso y medidas', texto: 'Abre "Pesos y medidas" en la hoja: el peso en kg y las medidas como largo x ancho x alto, por ejemplo 40 x 30 x 20. Toca "Guardar medidas".' },
   { icono: '📄', titulo: '5. Saca los informes', texto: 'En el menú ⋮ ("Más") están el informe de calidad, el informe para marketing completo (una página por modelo), el mismo informe solo con las observaciones de CCA, BIDATA o ID, y el Excel de pesos y medidas del packing.' },
   { icono: '🔑', titulo: '6. Cuida tu cuenta', texto: 'Cambia tu contraseña cuando quieras desde "Cambiar contraseña" en el menú. Lo que escribes se guarda solo: si se recarga la app, no pierdes nada.' },
@@ -26,7 +26,7 @@ const PASOS_CALIDAD: Paso[] = [
 const ITEMS_CALIDAD: HelpItem[] = [
   {
     question: '¿Qué significan los colores de la tarjeta?',
-    answer: 'Rojo: todavía no hay fotos de ese modelo. Verde: ya hay foto del producto. Ámbar: hay fotos de placa o manual pero falta la del producto. El color solo habla de las fotos; el veredicto (Conforme / Observación) es aparte.',
+    answer: 'Rojo: todavía no hay fotos de ese modelo. Verde: ya hay foto del producto. Ámbar: hay fotos de placa o manual pero falta la del producto. El color solo habla de las fotos; el veredicto (Sin observaciones / Observación) es aparte.',
   },
   {
     question: '¿Por qué un modelo solo muestra la foto "Llegó"?',
@@ -42,7 +42,7 @@ const ITEMS_CALIDAD: HelpItem[] = [
   },
   {
     question: 'Me equivoqué en un veredicto o en una medida',
-    answer: 'Vuelve a tocar "Conforme" u "Observación" (o a guardar las medidas): el último dato guardado es el que cuenta. Marcar conforme una hoja con observación borra los motivos y la nota, y te pregunta antes.',
+    answer: 'Vuelve a tocar "Sin observaciones" u "Observación" (o a guardar las medidas): el último dato guardado es el que cuenta. Marcar sin observaciones una hoja con observación borra los motivos y la nota, y te pregunta antes. Si la revisión fue por error (por ejemplo, de prueba), "Quitar observación" junto al sello la borra y el modelo vuelve a pendiente.',
   },
   {
     question: '¿Cómo busco un producto?',

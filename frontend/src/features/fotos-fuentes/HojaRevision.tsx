@@ -1,6 +1,6 @@
 // Contenido de cada hoja del visor (QC-A, plan de control de calidad sin
 // WhatsApp/Word): la MISMA tarjeta Referencia vs Llegó de siempre + el
-// veredicto de calidad en la propia hoja -- "✓ Conforme" en UN toque, o
+// veredicto de calidad en la propia hoja -- "✓ Sin observaciones" (CONFORME) en UN toque, o
 // "⚠ Observación" que despliega acá mismo los chips, la nota y la foto de
 // evidencia, sin abrir CapturaPanel. El estado de fotos (rojo/ámbar/verde) de
 // la tarjeta sigue igual y aparte: el veredicto NO lo cambia.
@@ -31,10 +31,11 @@ function conObservaciones(cache: CatalogoCache, modelo: string, obs: Observacion
   return cache && { ...cache, tarjetas: cache.tarjetas.map((t) => (t.modelo === modelo ? { ...t, observaciones: obs } : t)) }
 }
 
-// Solo ALLI (Producto): ahí vive la foto "Llegó" (ver useSubidaEvidencia.ts).
-// Producto (la 1ª es el "Llegó") o Evidencia de la observación, en su propia carpeta OBS.
+// Producto (la 1ª es el "Llegó", ver useSubidaEvidencia.ts) o Evidencia de la observación, en su propia carpeta OBS.
+// Manual y Especificaciones también, para no tener que abrir la captura completa del modelo.
 const GRUPOS_HOJA: { valor: TipoFuente; etiqueta: string }[] = [
-  { valor: 'ALLI', etiqueta: 'Producto' }, { valor: 'OBS', etiqueta: 'Evidencia' },
+  { valor: 'ALLI', etiqueta: 'Producto' }, { valor: 'MAN', etiqueta: 'Manual' },
+  { valor: 'ESPEC', etiqueta: 'Especificaciones' }, { valor: 'OBS', etiqueta: 'Evidencia' },
 ]
 
 // Último detalle escrito por motivo, en este dispositivo: se ofrece como sugerencia
@@ -59,10 +60,10 @@ function recordarDetalles(nuevos: Record<string, string>) {
   }
 }
 
-interface Envio { veredicto: Veredicto; chips: ChipObservacion[]; texto: string; cajas?: api.Cajas; previas: Observaciones }
+interface Envio { veredicto: Veredicto | 'PENDIENTE'; chips: ChipObservacion[]; texto: string; cajas?: api.Cajas; previas: Observaciones }
 
 const ESTILO_SELLO: Record<Veredicto | 'PENDIENTE', { texto: string; clase: string }> = {
-  CONFORME: { texto: '✓ CONFORME', clase: 'border-[var(--color-success)] bg-[var(--color-success-bg)] text-[var(--color-success)]' },
+  CONFORME: { texto: '✓ SIN OBSERVACIONES', clase: 'border-[var(--color-success)] bg-[var(--color-success-bg)] text-[var(--color-success)]' },
   OBSERVACION: { texto: '⚠ OBSERVACIÓN', clase: 'border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]' },
   PENDIENTE: { texto: 'PENDIENTE DE REVISIÓN', clase: 'border-dashed border-[var(--color-border)] text-[var(--color-text-muted)]' },
 }
@@ -157,25 +158,33 @@ export function HojaRevision({
     },
   })
 
-  const revisar = (nuevo: Veredicto, chipsNuevos: ChipObservacion[], textoNuevo: string, cajas?: api.Cajas) => {
+  const revisar = (nuevo: Veredicto | 'PENDIENTE', chipsNuevos: ChipObservacion[], textoNuevo: string, cajas?: api.Cajas) => {
     qc.setQueriesData<CatalogoCache>(
       { queryKey: CLAVE_CATALOGO },
       (c) => conObservaciones(c, t.modelo, {
-        chips: chipsNuevos, texto: textoNuevo, veredicto: nuevo, detalles: cajas?.detalles,
+        chips: chipsNuevos, texto: textoNuevo, veredicto: nuevo === 'PENDIENTE' ? undefined : nuevo, detalles: cajas?.detalles,
         cajas_revisadas: Number(cajas?.cajas_revisadas) || undefined,
         cajas_con_observacion: Number(cajas?.cajas_con_observacion) || undefined,
       }),
     )
     setAbierta(false)
     guardar.mutate({ veredicto: nuevo, chips: chipsNuevos, texto: textoNuevo, cajas, previas: obs })
-    onRevisado(t.modelo)
+    if (nuevo !== 'PENDIENTE') onRevisado(t.modelo)
+  }
+
+  // Revisión hecha por error (p. ej. de prueba): el modelo vuelve a pendiente.
+  const quitarRevision = async () => {
+    const ok = await confirm('Se borra la revisión de este modelo (motivos, nota y quién revisó) y vuelve a pendiente.', {
+      textoConfirmar: 'Quitar revisión',
+    })
+    if (ok) revisar('PENDIENTE', [], '')
   }
 
   const conforme = async () => {
     // Único caso con confirmación: pasar de OBSERVACIÓN a conforme borra motivos y nota.
     if (veredicto === 'OBSERVACION') {
-      const ok = await confirm('Esta hoja tiene una observación. Marcarla como conforme borra los motivos y la nota.', {
-        textoConfirmar: 'Marcar conforme',
+      const ok = await confirm('Esta hoja tiene una observación. Marcarla sin observaciones borra los motivos y la nota.', {
+        textoConfirmar: 'Sin observaciones',
       })
       if (!ok) return
     }
@@ -222,7 +231,14 @@ export function HojaRevision({
       />
 
       <div role="status" aria-label="Veredicto de calidad" data-veredicto={veredicto ?? 'PENDIENTE'} className={`rounded-md border-2 px-3 py-2 ${sello.clase}`}>
-        <p className="text-base font-bold tracking-wide">{sello.texto}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-base font-bold tracking-wide">{sello.texto}</p>
+          {veredicto && (
+            <button type="button" className="btn-secondary visor-no-imprimir text-xs" onClick={() => void quitarRevision()}>
+              {veredicto === 'OBSERVACION' ? 'Quitar observación' : 'Quitar revisión'}
+            </button>
+          )}
+        </div>
         {veredicto && (obs.revisado_por || cuando) && (
           <p className="text-xs">Revisó {obs.revisado_por ?? '…'}{cuando ? ` · ${cuando}` : ''}</p>
         )}
@@ -239,7 +255,7 @@ export function HojaRevision({
           type="button" className="btn-primary flex-1" style={{ minHeight: '3.5rem' }}
           aria-pressed={veredicto === 'CONFORME'} onClick={() => void conforme()}
         >
-          ✓ Conforme
+          ✓ Sin observaciones
         </button>
         <button
           type="button" className={`btn-secondary flex-1 ${abierta || veredicto === 'OBSERVACION' ? 'bg-[var(--color-warning-bg)]' : ''}`}
@@ -373,6 +389,7 @@ export function HojaRevision({
           onCaptura={({ id, file, grupo }) => subida.encolar(t.modelo, id, file, grupo, grupo === 'OBS' ? motivoFoto.current : undefined)}
           onCorregida={() => {}}
           estadoPorId={subida.estadoPorId(t.modelo)}
+          onReordenar={(id, pasos) => { subida.reordenar(id, pasos).catch((e) => onError(t.modelo, e)) }}
           sugerencias={sugerenciasParaChips(chips)}
           referenciaUrl={t.tiene_referencia ? api.fotoReferenciaUrl(t.modelo, true, t.referencia_v) : undefined}
         />,

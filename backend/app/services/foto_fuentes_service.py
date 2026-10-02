@@ -647,7 +647,15 @@ def guardar_veredicto(
 
     `detalles` (2026-10-02): una línea corta POR MOTIVO ({motivo: texto}),
     así cada área lee solo lo suyo y a Copilot solo llega lo del producto.
-    Solo se guardan los de motivos marcados y no vacíos."""
+    Solo se guardan los de motivos marcados y no vacíos.
+
+    `PENDIENTE` (2026-10-02): quita la revisión hecha por error (motivos,
+    nota, quién y cuándo) y el modelo vuelve a contar como pendiente."""
+    if veredicto == "PENDIENTE":
+        root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+        _guardar_observaciones_archivo(root, {"chips": [], "texto": ""})
+        (_carpeta_tipo(root, "OBS") / "observacion.txt").unlink(missing_ok=True)
+        return _estado_capturas(root)
     if veredicto not in VEREDICTOS:
         raise FotoFuenteError(f"Veredicto desconocido: '{veredicto}'.")
     revisadas = _cajas(cajas_revisadas, "Cajas revisadas")

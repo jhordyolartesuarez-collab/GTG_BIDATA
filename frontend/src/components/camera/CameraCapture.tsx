@@ -57,6 +57,7 @@ type EstadoToma = 'pendiente' | 'subiendo' | 'error'
 interface Toma {
   id: string
   url: string
+  grupo: string
 }
 
 interface CameraCaptureProps<T extends string> {
@@ -93,6 +94,9 @@ interface CameraCaptureProps<T extends string> {
    * mientras se fotografía: miniatura junto a los grupos; tocarla la agranda
    * sobre la imagen en vivo. Si no carga, no se muestra nada. */
   referenciaUrl?: string
+  /** Mantener presionada una miniatura ya subida y arrastrarla la mueve
+   * `pasos` lugares dentro de su grupo (negativo = antes). Omitido: sin reordenar. */
+  onReordenar?: (id: string, pasos: number) => void
 }
 
 const nuevoId = () => Math.random().toString(36).slice(2)
@@ -102,10 +106,19 @@ const INTERVALO_DETECCION_MS = 125
 //: Un cuadrilátero detectado hace más de esto se considera obsoleto (el
 //: usuario movió la cámara) -- ni se dibuja ni se usa para corregir.
 const QUAD_VIGENCIA_MS = 400
+//: Las sugerencias se ven al abrir y se pliegan solas para no tapar la imagen.
+const SUGERENCIAS_VISIBLES_MS = 5000
+const MANTENER_PRESIONADO_MS = 450
 
 export function CameraCapture<T extends string>({
-  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, estadoPorId, onCerrar, onNoSoportado, sugerencias = [], referenciaUrl,
+  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, estadoPorId, onCerrar, onNoSoportado, sugerencias = [], referenciaUrl, onReordenar,
 }: CameraCaptureProps<T>) {
+  const [sugerenciasAbiertas, setSugerenciasAbiertas] = useState(true)
+  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
+  const [arrastrando, setArrastrando] = useState<string | null>(null)
+  const arrastreRef = useRef<{ id: string; grupo: string; inicial: number } | null>(null)
+  const presionRef = useRef<{ x: number; y: number; timer: number } | null>(null)
+  const recienArrastroRef = useRef(false)
   const [referenciaGrande, setReferenciaGrande] = useState(false)
   const [referenciaFalla, setReferenciaFalla] = useState(false)
   const conReferencia = Boolean(referenciaUrl) && !referenciaFalla
@@ -144,6 +157,19 @@ export function CameraCapture<T extends string>({
   const escaneando = escaneable.includes(grupoActivo) && escanerActivado
 
   useFocusTrap(containerRef, onCerrar)
+
+  useEffect(() => {
+    const id = window.setTimeout(() => setSugerenciasAbiertas(false), SUGERENCIAS_VISIBLES_MS)
+    return () => window.clearTimeout(id)
+  }, [])
+
+  // Mientras se arrastra una miniatura, el dedo no debe desplazar la tira ni la página.
+  useEffect(() => {
+    const el = containerRef.current
+    const bloquear = (e: TouchEvent) => { if (arrastreRef.current && e.cancelable) e.preventDefault() }
+    el?.addEventListener('touchmove', bloquear, { passive: false })
+    return () => el?.removeEventListener('touchmove', bloquear)
+  }, [])
 
   useEffect(() => {
     let cancelado = false
@@ -323,7 +349,7 @@ export function CameraCapture<T extends string>({
     canvas.toBlob((blob) => {
       if (!blob) return
       const file = new File([blob], `foto-${Date.now()}.jpg`, { type: 'image/jpeg' })
-      setTomas((prev) => [...prev, { id, url: URL.createObjectURL(file) }])
+      setTomas((prev) => [...prev, { id, url: URL.createObjectURL(file), grupo: grupoActivo }])
       onCaptura({ id, file, grupo: grupoActivo, esperaCorregida: conCorreccion })
 
       if (!conCorreccion || !worker || !q || !ctx) return
@@ -425,7 +451,7 @@ export function CameraCapture<T extends string>({
         // Dentro de la zona de video: nunca tapa el disparador (que está en
         // los controles) y en apaisado sigue a la derecha de la columna.
         <details
-          open={!apaisadaBaja}
+          open={sugerenciasAbiertas} onToggle={(e) => setSugerenciasAbiertas(e.currentTarget.open)}
           className="absolute left-2 top-2 max-h-[45%] w-[min(22rem,calc(100%-1rem))] overflow-y-auto rounded bg-black/60 p-2 text-sm text-white"
         >
           <summary className="cursor-pointer select-none font-medium">Fotos sugeridas</summary>
@@ -447,23 +473,74 @@ export function CameraCapture<T extends string>({
     </div>
   )
 
-  // Ya no hay "quitar" -- cada toma ya se entregó a la cola de subida del
-  // padre apenas se disparó. Esta tira es solo el estado de esa subida (un
-  // id ausente en `estadoPorId` ya se subió con éxito).
+  // Solo se reordena entre fotos YA subidas del mismo grupo: las demás todavía no tienen lugar en el servidor.
+  const subidasDelGrupo = (grupo: string) => tomas.filter((t) => t.grupo === grupo && !estadoPorId[t.id]).map((t) => t.id)
+
+  const soltar = () => {
+    if (presionRef.current) window.clearTimeout(presionRef.current.timer)
+    presionRef.current = null
+    const a = arrastreRef.current
+    arrastreRef.current = null
+    setArrastrando(null)
+    if (!a) return
+    const pasos = subidasDelGrupo(a.grupo).indexOf(a.id) - a.inicial
+    if (pasos !== 0) onReordenar?.(a.id, pasos)
+  }
+
+  const moverSobre = (x: number, y: number) => {
+    const a = arrastreRef.current
+    if (!a) return
+    const sobre = (document.elementFromPoint(x, y)?.closest('[data-toma]') as HTMLElement | null)?.dataset.toma
+    if (!sobre || sobre === a.id || !subidasDelGrupo(a.grupo).includes(sobre)) return
+    setTomas((prev) => {
+      const copia = [...prev]
+      const [movida] = copia.splice(copia.findIndex((t) => t.id === a.id), 1)
+      copia.splice(copia.findIndex((t) => t.id === sobre), 0, movida)
+      return copia
+    })
+  }
+
+  // Tocar una miniatura la abre en grande; mantenerla presionada y arrastrar la cambia de lugar.
   const tiraTomas = tomas.length > 0 && (
     <div className="flex gap-2 overflow-x-auto p-3 pt-0">
-      {tomas.map((t) => {
+      {tomas.map((t, i) => {
         const estado = estadoPorId[t.id]
         return (
-          <div key={t.id} className="relative shrink-0">
-            <img src={t.url} alt="" className="h-14 w-14 rounded object-cover" />
+          <button
+            key={t.id} type="button" data-toma={t.id} aria-label={`Ver foto ${i + 1}`}
+            className={`relative shrink-0 select-none rounded ${arrastrando === t.id ? 'scale-110 ring-2 ring-[var(--color-accent-gold)]' : ''}`}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={() => {
+              if (recienArrastroRef.current) { recienArrastroRef.current = false; return }
+              setVistaPrevia(t.url)
+            }}
+            onPointerDown={(e) => {
+              recienArrastroRef.current = false
+              if (!onReordenar || estado) return
+              const timer = window.setTimeout(() => {
+                arrastreRef.current = { id: t.id, grupo: t.grupo, inicial: subidasDelGrupo(t.grupo).indexOf(t.id) }
+                recienArrastroRef.current = true
+                setArrastrando(t.id)
+                navigator.vibrate?.(20)
+              }, MANTENER_PRESIONADO_MS)
+              presionRef.current = { x: e.clientX, y: e.clientY, timer }
+            }}
+            onPointerMove={(e) => {
+              const p = presionRef.current
+              if (arrastreRef.current) moverSobre(e.clientX, e.clientY)
+              else if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) soltar()
+            }}
+            onPointerUp={soltar}
+            onPointerCancel={soltar}
+          >
+            <img src={t.url} alt="" draggable={false} className="pointer-events-none h-14 w-14 rounded object-cover" style={{ WebkitTouchCallout: 'none' }} />
             {estado === 'error' && (
               <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-danger)] text-xs text-white" aria-label="Error al subir">!</span>
             )}
             {(estado === 'pendiente' || estado === 'subiendo') && (
               <span className="absolute inset-0 flex items-center justify-center rounded bg-black/40 text-xs text-white" aria-label="Subiendo">…</span>
             )}
-          </div>
+          </button>
         )
       })}
     </div>
@@ -489,6 +566,14 @@ export function CameraCapture<T extends string>({
       ref={containerRef} role="dialog" aria-modal="true" aria-label="Cámara"
       className={`visor-oscuro fixed inset-0 z-50 flex bg-black text-[var(--color-text)] ${apaisadaBaja ? 'flex-row' : 'flex-col'}`}
     >
+      {vistaPrevia && (
+        <button
+          type="button" aria-label="Cerrar vista previa" onClick={() => setVistaPrevia(null)}
+          className="absolute inset-0 z-10 flex items-center justify-center bg-black/90 p-2"
+        >
+          <img src={vistaPrevia} alt="Vista previa de la foto" className="max-h-full max-w-full object-contain" />
+        </button>
+      )}
       {apaisadaBaja ? (
         <>
           <div className="flex w-64 shrink-0 flex-col overflow-y-auto">

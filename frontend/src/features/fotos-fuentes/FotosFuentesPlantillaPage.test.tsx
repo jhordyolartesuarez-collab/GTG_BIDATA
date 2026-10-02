@@ -472,7 +472,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     const user = await abrir({ 'MOD-B': { chips: [], texto: '', veredicto: 'CONFORME' } }) // la 2 ya está revisada
     vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME', revisado_por: 'MLUIS', revisado_at: '2026-09-25T18:00:00+00:00' }))
 
-    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' })) // el único toque
+    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Sin observaciones' })) // el único toque
 
     expect(api.guardarVeredicto).toHaveBeenCalledWith(
       { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'CONFORME', [], '', undefined,
@@ -514,21 +514,31 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     const user = await abrir({ 'MOD-A': { chips: ['Caja Rota (CCA)'], texto: 'x', veredicto: 'OBSERVACION' } })
     vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME' }))
 
-    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' }))
+    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Sin observaciones' }))
     await user.click(await screen.findByRole('button', { name: 'Cancelar' }))
     expect(api.guardarVeredicto).not.toHaveBeenCalled()
     expect(sello(1)).toHaveAttribute('data-veredicto', 'OBSERVACION')
 
-    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' }))
-    await user.click(await screen.findByRole('button', { name: 'Marcar conforme' }))
+    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Sin observaciones' }))
+    await user.click(await screen.findByRole('button', { name: 'Sin observaciones' }))
     expect(api.guardarVeredicto).toHaveBeenCalledWith(expect.anything(), 'MOD-A', 'CONFORME', [], '', undefined)
+  })
+
+  it('"Quitar observación" (hecha por error) confirma y deja el modelo pendiente', async () => {
+    const user = await abrir({ 'MOD-A': { chips: ['Caja Rota (CCA)'], texto: 'x', veredicto: 'OBSERVACION' } })
+    vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '' }))
+
+    await user.click(within(hoja(1)).getByRole('button', { name: 'Quitar observación' }))
+    await user.click(await screen.findByRole('button', { name: 'Quitar revisión' }))
+    expect(api.guardarVeredicto).toHaveBeenCalledWith(expect.anything(), 'MOD-A', 'PENDIENTE', [], '', undefined)
+    await waitFor(() => expect(sello(1)).toHaveAttribute('data-veredicto', 'PENDIENTE'))
   })
 
   it('si el servidor rechaza el veredicto, se restaura la hoja y se avisa arriba con el nombre del modelo', async () => {
     const user = await abrir()
     vi.mocked(api.guardarVeredicto).mockRejectedValue(new Error('Una observación necesita al menos un motivo.'))
 
-    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' }))
+    await user.click(within(hoja(1)).getByRole('button', { name: '✓ Sin observaciones' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo guardar el veredicto de MOD-A: Una observación necesita al menos un motivo.')
     await waitFor(() => expect(sello(1)).toHaveAttribute('data-veredicto', 'PENDIENTE'))
@@ -619,7 +629,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     expect(within(hoja(2)).getByLabelText('Detalle de Observación de caja (CCA)')).toHaveValue('Maletín abierto')
   })
 
-  it('la cámara de la hoja ofrece solo Producto (ALLI, alimenta "Llegó") y Evidencia (OBS)', async () => {
+  it('la cámara de la hoja ofrece Producto (alimenta "Llegó"), Manual, Especificaciones y Evidencia sin abrir la captura completa', async () => {
     const user = await abrir()
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) },
@@ -629,8 +639,9 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
       await user.click(within(hoja(1)).getByRole('button', { name: 'Tomar foto del producto' }))
       const camara = await screen.findByRole('dialog', { name: 'Cámara' })
       within(camara).getByRole('button', { name: 'Producto' })
+      within(camara).getByRole('button', { name: 'Manual' })
+      within(camara).getByRole('button', { name: 'Especificaciones' })
       within(camara).getByRole('button', { name: 'Evidencia' })
-      expect(within(camara).queryByRole('button', { name: 'Manual' })).not.toBeInTheDocument()
       expect(within(camara).queryByRole('button', { name: /Escáner/ })).not.toBeInTheDocument()
     } finally {
       Reflect.deleteProperty(navigator, 'mediaDevices')
@@ -695,7 +706,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME' }))
     vi.mocked(api.descargarInformeMarketing).mockResolvedValue(undefined)
 
-    await user.click(within(hoja(3)).getByRole('button', { name: '✓ Conforme' }))
+    await user.click(within(hoja(3)).getByRole('button', { name: '✓ Sin observaciones' }))
 
     screen.getByText('3 de 3 revisados')
     screen.getByText(/No quedan hojas pendientes/)

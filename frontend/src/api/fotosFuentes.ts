@@ -347,9 +347,10 @@ export const guardarObservaciones = (p: CapturaParams, modelo: string, chips: Ch
 
 /** QC-A: veredicto de calidad de UN modelo. CONFORME = sin chips ni nota;
  * OBSERVACION exige al menos un chip (el servidor lo valida). Quién revisó y
- * cuándo lo decide el servidor, nunca se manda desde acá. */
+ * cuándo lo decide el servidor, nunca se manda desde acá. PENDIENTE quita la
+ * revisión hecha por error (el modelo vuelve a pendiente). */
 export const guardarVeredicto = (
-  p: CapturaParams, modelo: string, veredicto: Veredicto, chips: ChipObservacion[], texto: string, cajas?: Cajas,
+  p: CapturaParams, modelo: string, veredicto: Veredicto | 'PENDIENTE', chips: ChipObservacion[], texto: string, cajas?: Cajas,
 ) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/veredicto`, {
     method: 'POST', query: query(p), body: { veredicto, chips, texto, ...cajas },

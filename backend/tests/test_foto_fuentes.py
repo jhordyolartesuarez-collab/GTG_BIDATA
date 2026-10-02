@@ -1020,6 +1020,13 @@ def test_veredicto_conforme_y_observacion_guardan_revisor_y_fecha_utc(cfg):
     assert obs2["revisado_por"] == "QJOSEPH"
     assert _obs(s, "AB-70") == obs2
 
+    # PENDIENTE quita la revisión hecha por error: vuelve a pendiente, sin revisor.
+    ff.guardar_veredicto(s, "PACKING", "AB-70", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="", usuario="MLUIS",
+                         prefijo="2026", numero=1)
+    ff.guardar_veredicto(s, "PACKING", "AB-70", veredicto="PENDIENTE", chips=[], texto="", usuario="MLUIS", prefijo="2026", numero=1)
+    assert _obs(s, "AB-70") == {"chips": [], "texto": ""}
+    assert not (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-70" / "OBS" / "observacion.txt").exists()
+
 
 def test_veredicto_invalido_se_rechaza_sin_crear_la_carpeta_del_modelo(cfg):
     s = cfg

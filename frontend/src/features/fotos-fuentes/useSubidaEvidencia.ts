@@ -31,6 +31,9 @@ export function useSubidaEvidencia(params: CapturaParams) {
   const [cola, setCola] = useState<FotoEnCola[]>([])
   const procesando = useRef(false)
   const subioAlgo = useRef(false)
+  // Posición en el servidor de cada foto ya subida en esta sesión (para reordenar desde la cámara).
+  const indices = useRef(new Map<string, { modelo: string; tipo: TipoFuente; indice: number }>())
+  const reordenando = useRef<Promise<unknown>>(Promise.resolve())
 
   const encolar = (modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI', motivo?: ChipObservacion) => {
     setCola((prev) => [...prev, { id, modelo, tipo, motivo, file, url: URL.createObjectURL(file), estado: 'pendiente' }])
@@ -56,9 +59,10 @@ export function useSubidaEvidencia(params: CapturaParams) {
     setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)))
     ;(async () => {
       try {
-        await (item.motivo
+        const r = await (item.motivo
           ? api.agregarFoto(params, item.modelo, item.tipo, item.file, undefined, item.motivo)
           : api.agregarFoto(params, item.modelo, item.tipo, item.file))
+        indices.current.set(item.id, { modelo: item.modelo, tipo: item.tipo, indice: r.indice_agregado })
         subioAlgo.current = true
         setCola((prev) => {
           const actual = prev.find((it) => it.id === item.id)
@@ -94,7 +98,33 @@ export function useSubidaEvidencia(params: CapturaParams) {
     return () => window.removeEventListener('beforeunload', avisar)
   }, [cola.length])
 
-  return { cola, encolar, reintentar, descartar, estadoPorId }
+  // Mueve una foto ya subida `pasos` lugares (negativo = antes) con intercambios
+  // adyacentes, de a uno y en orden. Las fotos de esta sesión quedan contiguas al
+  // final de su grupo, así que el vecino siempre es otra de esta sesión.
+  // ponytail: si otro dispositivo sube o borra fotos del mismo modelo a la vez, los
+  // índices guardados quedan corridos; pasar a ids del servidor si eso pasa.
+  const reordenar = (id: string, pasos: number) => {
+    const tarea = reordenando.current.then(async () => {
+      const foto = indices.current.get(id)
+      if (!foto) return
+      const hacia = pasos < 0 ? 'arriba' : 'abajo'
+      for (let i = 0; i < Math.abs(pasos); i++) {
+        const otro = foto.indice + (pasos < 0 ? -1 : 1)
+        await api.moverFoto(params, foto.modelo, foto.tipo, foto.indice, hacia)
+        indices.current.forEach((f) => {
+          if (f !== foto && f.modelo === foto.modelo && f.tipo === foto.tipo && f.indice === otro) f.indice = foto.indice
+        })
+        foto.indice = otro
+      }
+      // La primera foto de Producto es el "Llegó": puede haber cambiado.
+      void qc.invalidateQueries({ queryKey: ['fotos-fuentes-catalogo-packing'] })
+      void qc.invalidateQueries({ queryKey: ['fotos-fuentes-estado'] })
+    })
+    reordenando.current = tarea.catch(() => undefined)
+    return tarea
+  }
+
+  return { cola, encolar, reintentar, descartar, estadoPorId, reordenar }
 }
 
 export type SubidaEvidencia = ReturnType<typeof useSubidaEvidencia>
