@@ -37,6 +37,28 @@ const GRUPOS_HOJA: { valor: TipoFuente; etiqueta: string }[] = [
   { valor: 'ALLI', etiqueta: 'Producto' }, { valor: 'OBS', etiqueta: 'Evidencia' },
 ]
 
+// Último detalle escrito por motivo, en este dispositivo: se ofrece como sugerencia
+// para no volver a escribir lo mismo en el siguiente modelo.
+const CLAVE_ULTIMO_DETALLE = 'fotos-fuentes:ultimo-detalle'
+
+function ultimosDetalles(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(CLAVE_ULTIMO_DETALLE) ?? '{}') as Record<string, string>
+  } catch {
+    return {}
+  }
+}
+
+const ultimoDetalle = (chip: ChipObservacion): string | undefined => ultimosDetalles()[chip]
+
+function recordarDetalles(nuevos: Record<string, string>) {
+  try {
+    localStorage.setItem(CLAVE_ULTIMO_DETALLE, JSON.stringify({ ...ultimosDetalles(), ...nuevos }))
+  } catch {
+    // Sin almacenamiento solo se pierde la sugerencia.
+  }
+}
+
 interface Envio { veredicto: Veredicto; chips: ChipObservacion[]; texto: string; cajas?: api.Cajas; previas: Observaciones }
 
 const ESTILO_SELLO: Record<Veredicto | 'PENDIENTE', { texto: string; clase: string }> = {
@@ -110,6 +132,8 @@ export function HojaRevision({
   const [abierta, setAbierta] = useState(false)
   const [chips, setChips] = useState<ChipObservacion[]>(obs.chips)
   const [texto, setTexto] = useState(obs.texto)
+  const [detalles, setDetalles] = useState<Partial<Record<ChipObservacion, string>>>(obs.detalles ?? {})
+  const motivoFoto = useRef<ChipObservacion | undefined>(undefined)
   const [revisadas, setRevisadas] = useState(String(obs.cajas_revisadas ?? ''))
   const [conObs, setConObs] = useState(String(obs.cajas_con_observacion ?? ''))
   // Grupo con el que abre la cámara (null = cerrada); el input de respaldo sube al mismo.
@@ -137,7 +161,7 @@ export function HojaRevision({
     qc.setQueriesData<CatalogoCache>(
       { queryKey: CLAVE_CATALOGO },
       (c) => conObservaciones(c, t.modelo, {
-        chips: chipsNuevos, texto: textoNuevo, veredicto: nuevo,
+        chips: chipsNuevos, texto: textoNuevo, veredicto: nuevo, detalles: cajas?.detalles,
         cajas_revisadas: Number(cajas?.cajas_revisadas) || undefined,
         cajas_con_observacion: Number(cajas?.cajas_con_observacion) || undefined,
       }),
@@ -162,6 +186,7 @@ export function HojaRevision({
     if (abierta) { setAbierta(false); return }
     setChips(obs.chips)
     setTexto(obs.texto)
+    setDetalles(obs.detalles ?? {})
     setRevisadas(String(obs.cajas_revisadas ?? ''))
     setConObs(String(obs.cajas_con_observacion ?? ''))
     setAbierta(true)
@@ -169,8 +194,9 @@ export function HojaRevision({
     requestAnimationFrame(() => panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
   }
 
-  const abrirCamara = (grupo: TipoFuente) => {
+  const abrirCamara = (grupo: TipoFuente, motivo?: ChipObservacion) => {
     grupoArchivo.current = grupo
+    motivoFoto.current = motivo
     // Chequeo SÍNCRONO dentro del gesto del click (mismo motivo que en CapturaPanel).
     if (!navigator.mediaDevices?.getUserMedia) {
       setCamaraNoSoportada(true)
@@ -201,6 +227,9 @@ export function HojaRevision({
           <p className="text-xs">Revisó {obs.revisado_por ?? '…'}{cuando ? ` · ${cuando}` : ''}</p>
         )}
         {veredicto === 'OBSERVACION' && obs.texto && <p className="mt-1 text-sm text-[var(--color-text)]">{obs.texto}</p>}
+        {veredicto === 'OBSERVACION' && obs.chips.filter((c) => obs.detalles?.[c]).map((c) => (
+          <p key={c} className="mt-1 text-sm text-[var(--color-text)]">{c}: {obs.detalles?.[c]}</p>
+        ))}
         {veredicto === 'OBSERVACION' && api.textoCajas(obs) && <p className="text-xs">En {api.textoCajas(obs)}</p>}
       </div>
 
@@ -229,12 +258,43 @@ export function HojaRevision({
       {abierta && (
         <div ref={panelRef} role="group" aria-label="Observación" className="section-enter visor-no-imprimir flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-3">
           <ObservacionChips chips={chips} onAlternar={alternar} />
-          {/* Textarea normal: el micrófono del teclado del celular ya dicta. */}
-          <textarea
-            aria-label="Detalle de la observación" value={texto} onChange={(e) => setTexto(e.target.value)}
-            maxLength={500} rows={3} placeholder="Detalle (opcional)"
-            className="input-field w-full text-base"
-          />
+          {/* Una línea y un 📷 por motivo marcado: cada área lee lo suyo y cada foto
+           * queda con su motivo. El micrófono del teclado dicta la línea. */}
+          {chips.map((chip) => {
+            const ultimo = ultimoDetalle(chip)
+            return (
+              <div key={chip} className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <input
+                    aria-label={`Detalle de ${chip}`} placeholder={`${chip}: detalle (opcional)`} maxLength={200}
+                    value={detalles[chip] ?? ''} onChange={(e) => setDetalles((d) => ({ ...d, [chip]: e.target.value }))}
+                    className="input-field min-w-0 flex-1 text-base"
+                  />
+                  <button
+                    type="button" className="btn-secondary" aria-label={`Foto de evidencia de ${chip}`}
+                    onClick={() => abrirCamara('OBS', chip)}
+                  >
+                    📷
+                  </button>
+                </div>
+                {!detalles[chip] && ultimo && (
+                  <button
+                    type="button" className="btn-secondary self-start text-xs"
+                    onClick={() => setDetalles((d) => ({ ...d, [chip]: ultimo }))}
+                  >
+                    ↺ {ultimo}
+                  </button>
+                )}
+              </div>
+            )
+          })}
+          {/* Nota general de revisiones anteriores: se conserva mientras tenga texto. */}
+          {texto && (
+            <textarea
+              aria-label="Detalle de la observación" value={texto} onChange={(e) => setTexto(e.target.value)}
+              maxLength={500} rows={2} className="input-field w-full text-base"
+            />
+          )}
           {/* Varias cajas del mismo modelo: en cuántas estaba el problema (solo para los informes). */}
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <label className="flex items-center gap-1">
@@ -256,7 +316,13 @@ export function HojaRevision({
             <button type="button" className="btn-secondary" onClick={() => abrirCamara('OBS')}>📷 Foto de evidencia</button>
             <button
               type="button" className="btn-primary" disabled={chips.length === 0}
-              onClick={() => revisar('OBSERVACION', chips, texto, { cajas_revisadas: revisadas, cajas_con_observacion: conObs })}
+              onClick={() => {
+                const elegidos = Object.fromEntries(
+                  chips.map((c) => [c, (detalles[c] ?? '').trim()] as const).filter(([, v]) => v),
+                )
+                recordarDetalles(elegidos)
+                revisar('OBSERVACION', chips, texto, { cajas_revisadas: revisadas, cajas_con_observacion: conObs, detalles: elegidos })
+              }}
             >
               Guardar observación
             </button>
@@ -291,7 +357,10 @@ export function HojaRevision({
       <input
         ref={archivoRef} type="file" accept="image/*" capture="environment" multiple hidden
         onChange={(e) => {
-          Array.from(e.target.files ?? []).forEach((file) => subida.encolar(t.modelo, Math.random().toString(36).slice(2), file, grupoArchivo.current))
+          Array.from(e.target.files ?? []).forEach((file) => subida.encolar(
+            t.modelo, Math.random().toString(36).slice(2), file, grupoArchivo.current,
+            grupoArchivo.current === 'OBS' ? motivoFoto.current : undefined,
+          ))
           e.target.value = ''
         }}
       />
@@ -301,7 +370,7 @@ export function HojaRevision({
           grupos={GRUPOS_HOJA} grupoInicial={camara} escaneable={[]}
           onCerrar={() => setCamara(null)}
           onNoSoportado={() => { setCamara(null); setCamaraNoSoportada(true); archivoRef.current?.click() }}
-          onCaptura={({ id, file, grupo }) => subida.encolar(t.modelo, id, file, grupo)}
+          onCaptura={({ id, file, grupo }) => subida.encolar(t.modelo, id, file, grupo, grupo === 'OBS' ? motivoFoto.current : undefined)}
           onCorregida={() => {}}
           estadoPorId={subida.estadoPorId(t.modelo)}
           sugerencias={sugerenciasParaChips(chips)}

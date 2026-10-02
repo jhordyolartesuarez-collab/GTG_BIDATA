@@ -100,7 +100,7 @@ class _Hoja:
     sku: str
     es_new: bool
     veredicto: Optional[str]
-    nota: str
+    notas: list[str]
     fotos: list[Path]
     areas: list[str]
 
@@ -141,7 +141,26 @@ def _nota(obs: dict) -> str:
     return f"{detalle} - ({' / '.join(areas)})" if areas else detalle
 
 
-def _recolectar(settings: Settings, prefijo: str, numero: int) -> list[_Hoja]:
+def _notas(obs: dict, area: Optional[str] = None) -> list[str]:
+    """Una nota por motivo cuando hay detalle por motivo (2026-10-02):
+    `<detalle> [en N de M cajas revisadas] - (AREA)`; con `area`, solo las de
+    esa área. Sin detalles (revisiones anteriores), la nota única de siempre."""
+    detalles = obs.get("detalles") or {}
+    if obs.get("veredicto") != "OBSERVACION" or not detalles:
+        return [_nota(obs)]
+    cajas = ff.texto_cajas(obs)
+    notas = []
+    for chip in obs.get("chips") or []:
+        m = _AREA_DE_CHIP.search(chip)
+        sigla = m.group(1).upper() if m else ""
+        if area and sigla != area:
+            continue
+        detalle = detalles.get(chip) or _AREA_DE_CHIP.sub("", chip).strip()
+        notas.append(f"{detalle}{f' en {cajas}' if cajas else ''}{f' - ({sigla})' if sigla else ''}")
+    return notas
+
+
+def _recolectar(settings: Settings, prefijo: str, numero: int, area: Optional[str] = None) -> list[_Hoja]:
     tarjetas = ff.catalogo_packing(settings, prefijo, numero, solo_new=False)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
     hojas: list[_Hoja] = []
@@ -151,7 +170,8 @@ def _recolectar(settings: Settings, prefijo: str, numero: int) -> list[_Hoja]:
         # Producto ("Llegó") primero, enseguida la evidencia de la observación y
         # después el resto. `fromkeys`: en revisiones viejas la evidencia ES ALLI.
         alli = [ff._ruta_mostrar(root, "ALLI", p) for p in ff._fotos(root, "ALLI")]
-        evidencia = ff.fotos_evidencia(root) if obs.get("veredicto") == "OBSERVACION" else []
+        chips_area = [c for c in obs.get("chips") or [] if c.endswith(f"({area})")] if area else None
+        evidencia = ff.fotos_evidencia(root, chips_area) if obs.get("veredicto") == "OBSERVACION" else []
         resto = [ff._ruta_mostrar(root, tipo, p) for tipo in ("ESPEC", "MAN") for p in ff._fotos(root, tipo)]
         fotos = [r for r in dict.fromkeys(alli[:1] + evidencia + alli[1:] + resto) if ic._dentro_de_bigdata(settings, r)]
         # Un modelo que no es NEW solo entra si hay algo que contar de él (fotos o revisión).
@@ -159,7 +179,7 @@ def _recolectar(settings: Settings, prefijo: str, numero: int) -> list[_Hoja]:
             continue
         hojas.append(_Hoja(
             modelo=t["modelo"], sku=t["sku"] or "", es_new=t["es_new"],
-            veredicto=obs.get("veredicto"), nota=_nota(obs), fotos=fotos, areas=_areas(obs),
+            veredicto=obs.get("veredicto"), notas=_notas(obs, area), fotos=fotos, areas=_areas(obs),
         ))
     return hojas
 
@@ -261,7 +281,7 @@ def _pagina(
     texto, grande = _calibri(_TAM_TEXTO), _calibri(_TAM_PACKING)
     primera = indice == 1
 
-    lineas_nota = ic._envolver(d, f"Nota: {h.nota}", texto, _ANCHO_UTIL)[:4]
+    lineas_nota = [linea for nota in h.notas for linea in ic._envolver(d, f"Nota: {nota}", texto, _ANCHO_UTIL)][:5]
     fijo = _ASCENSO + _SEP_MODELO_COLLAGE + _SEP_COLLAGE_NOTA + (len(lineas_nota) - 1) * _INTERLINEA + _DESCENSO
     if primera:
         base_modelo = _BASE_MODELO_PORTADA
@@ -353,7 +373,7 @@ def construir_informe(settings: Settings, prefijo: str, numero: int, area: Optio
         if area not in AREAS:
             raise ff.FotoFuenteError(f"Área desconocida '{area}'.")
     try:
-        hojas = _recolectar(settings, prefijo, numero)
+        hojas = _recolectar(settings, prefijo, numero, area)
     except DomainError as exc:
         exc.mensaje = ic._sin_rutas(exc.mensaje)
         exc.args = (exc.mensaje,)

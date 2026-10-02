@@ -190,6 +190,7 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
         cajas_revisadas=body.get("cajas_revisadas"), cajas_con_observacion=body.get("cajas_con_observacion"),
+        detalles=body.get("detalles") if isinstance(body.get("detalles"), dict) else None,
     )
     # QC-B: si este era el último modelo pendiente del packing, avisa a los
     # administradores. Ya fuera del candado del guardado y a mejor esfuerzo
@@ -253,13 +254,13 @@ def ver_video(modo: str, modelo: str, indice: int, prefijo: str | None = None, n
 
 @router.post("/{modo}/{modelo}/{tipo}", dependencies=[_rate])
 async def agregar(modo: str, modelo: str, tipo: str, request: Request, categoria: str | None = None,
-                   prefijo: str | None = None, numero: int | None = None,
+                   motivo: str | None = None, prefijo: str | None = None, numero: int | None = None,
                    device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("Foto demasiado grande.")
     return success_response(fotos.agregar(
         settings, _modo(modo), modelo, tipo, await request.body(),
-        prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria,
+        prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria, motivo=motivo,
     ))
 
 

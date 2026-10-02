@@ -168,6 +168,7 @@ class _Modelo:
     chips: list[str]
     texto: str
     cajas: str
+    detalles: dict
     revisado_por: str
     revisado_at: str
     referencia: Optional[Path]
@@ -210,7 +211,7 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool) -> l
             evidencias = [r for r in todas[:_MAX_EVIDENCIAS] if _dentro_de_bigdata(settings, r)]
         modelos.append(_Modelo(
             modelo=t["modelo"], sku=t["sku"] or "", descripcion=t["descripcion"] or "",
-            veredicto=obs.get("veredicto"), chips=list(obs.get("chips") or []), texto=obs.get("texto") or "", cajas=ff.texto_cajas(obs),
+            veredicto=obs.get("veredicto"), chips=list(obs.get("chips") or []), texto=obs.get("texto") or "", cajas=ff.texto_cajas(obs), detalles=dict(obs.get("detalles") or {}),
             revisado_por=obs.get("revisado_por") or "", revisado_at=obs.get("revisado_at") or "",
             referencia=ff.foto_referencia(settings, t["modelo"]),
             llegada=ff.foto_llegada(settings, prefijo, numero, t["modelo"]),
@@ -310,7 +311,8 @@ def _pagina_observacion(m: _Modelo) -> Image.Image:
     d.text((_MARGEN, y), "Motivos", font=_fuente(28, True), fill=_MUTED)
     y += 42
     for chip in m.chips:
-        d.text((_MARGEN + 20, y), f"- {chip}", font=_fuente(32), fill=_TEXTO)
+        linea = f"- {chip}: {m.detalles[chip]}" if m.detalles.get(chip) else f"- {chip}"
+        d.text((_MARGEN + 20, y), _recortar(d, linea, _fuente(32), _ANCHO_UTIL - 20), font=_fuente(32), fill=_TEXTO)
         y += 44
     if m.cajas:
         d.text((_MARGEN + 20, y), f"- En {m.cajas}", font=_fuente(32), fill=_TEXTO)

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 
+import pytest
 from pypdf import PdfReader
 
 from app.services import foto_fuentes_service as ff
@@ -179,3 +180,36 @@ def test_cajas_revisadas_salen_en_la_nota_y_se_validan(cfg, tmp_path):  # noqa: 
     conforme = ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="CONFORME", chips=[], texto="", usuario="MLUIS",
                                     cajas_revisadas=3, **q)
     assert "cajas_revisadas" not in conforme["observaciones"]
+
+
+def test_detalle_por_motivo_separa_areas_fotos_y_lo_que_llega_a_copilot(cfg, tmp_path):  # noqa: F811
+    from app.services.togroup_pipeline_service import _texto_observaciones_calidad as prompt
+
+    s = _escenario(cfg, tmp_path)
+    q = {"prefijo": "P2026", "numero": 1}
+    diseno, caja = "Diferencia de Diseño (ID)", "Observación de caja (CCA)"
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), **q)
+    ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg("red"), motivo=diseno, **q)
+    ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg("blue"), motivo=caja, **q)
+    estado = ff.guardar_veredicto(
+        s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=[diseno, caja], texto="", usuario="MLUIS",
+        detalles={diseno: "Etiqueta con adhesivo, antes con encastre", caja: "Maletín abierto, tapa doblada", "Otro": "x"},
+        cajas_revisadas=3, cajas_con_observacion=3, **q,
+    )
+    obs = estado["observaciones"]
+    assert set(obs["detalles"]) == {diseno, caja}  # solo los motivos marcados
+
+    assert marketing._notas(obs) == [
+        "Etiqueta con adhesivo, antes con encastre en 3 de 3 cajas revisadas - (ID)",
+        "Maletín abierto, tapa doblada en 3 de 3 cajas revisadas - (CCA)",
+    ]
+    assert marketing._notas(obs, "CCA") == ["Maletín abierto, tapa doblada en 3 de 3 cajas revisadas - (CCA)"]
+    # Informe de CCA: solo la foto del maletín (además de Producto).
+    hoja = marketing._recolectar(s, "P2026", 1, "CCA")[0]
+    assert [p.parent.parent.name for p in hoja.fotos] == ["ALLI", "OBS"] and hoja.fotos[1].name == "002.jpg"
+    # Copilot: solo lo del producto, con su detalle; nada del maletín.
+    assert prompt(obs) == ["Observaciones de calidad al recibir: Diferencia de Diseño (ID): Etiqueta con adhesivo, antes con encastre"]
+    txt = (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A" / "OBS" / "observacion.txt").read_text(encoding="utf-8")
+    assert "- Observación de caja (CCA): Maletín abierto, tapa doblada" in txt
+    with pytest.raises(ff.FotoFuenteError):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), motivo=diseno, **q)  # el motivo es solo para evidencia

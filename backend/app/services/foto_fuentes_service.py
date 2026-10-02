@@ -381,12 +381,33 @@ def _fotos(root: Path, tipo: str) -> list[Path]:
     return sorted(carpeta.glob("*.jpg")) if carpeta.is_dir() else []
 
 
-def fotos_evidencia(root: Path) -> list[Path]:
+def _motivos_obs_path(root: Path) -> Path:
+    """{foto de OBS: motivo} -- de qué motivo es cada foto de evidencia."""
+    return root / "OBS" / "motivos.json"
+
+
+def _leer_motivos_obs(root: Path) -> dict:
+    ruta = _motivos_obs_path(root)
+    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.is_file() else {}
+
+
+def _quitar_motivo_obs(root: Path, nombre: str) -> None:
+    motivos = _leer_motivos_obs(root)
+    if motivos.pop(nombre, None) is not None:
+        _reemplazar(_motivos_obs_path(root), json.dumps(motivos, ensure_ascii=False).encode("utf-8"))
+
+
+def fotos_evidencia(root: Path, chips: Optional[list[str]] = None) -> list[Path]:
     """Fotos de evidencia de la observación, ya en la versión que se muestra:
     las de OBS; si no hay (revisiones anteriores al 2026-10-02, cuando la
-    evidencia iba a Producto), las de ALLI salvo la 1ª, que es la "Llegó"."""
+    evidencia iba a Producto), las de ALLI salvo la 1ª, que es la "Llegó".
+    `chips`: solo las de esos motivos (más las que no tienen motivo), para el
+    informe de un área."""
     obs = _fotos(root, "OBS")
     if obs:
+        if chips is not None:
+            motivos = _leer_motivos_obs(root)
+            obs = [p for p in obs if motivos.get(p.name) in (None, *chips)]
         return [_ruta_mostrar(root, "OBS", p) for p in obs]
     return [_ruta_mostrar(root, "ALLI", p) for p in _fotos(root, "ALLI")[1:]]
 
@@ -610,7 +631,7 @@ def texto_cajas(obs: dict) -> str:
 def guardar_veredicto(
     settings: Settings, modo: str, modelo: str, *, veredicto: str, chips: list[str], texto: str, usuario: str,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
-    cajas_revisadas=None, cajas_con_observacion=None,
+    cajas_revisadas=None, cajas_con_observacion=None, detalles: Optional[dict] = None,
 ) -> dict:
     """Veredicto de calidad de UN modelo (QC-A): CONFORME (un toque, sin
     chips ni nota) u OBSERVACION (al menos un chip de `OBSERVACIONES_CHIPS`,
@@ -622,7 +643,11 @@ def guardar_veredicto(
 
     `cajas_revisadas`/`cajas_con_observacion` (opcionales, solo OBSERVACION):
     se revisaron varias cajas del modelo y el problema estaba en algunas. Es
-    dato del ENVÍO, solo para los informes -- nunca llega a Copilot."""
+    dato del ENVÍO, solo para los informes -- nunca llega a Copilot.
+
+    `detalles` (2026-10-02): una línea corta POR MOTIVO ({motivo: texto}),
+    así cada área lee solo lo suyo y a Copilot solo llega lo del producto.
+    Solo se guardan los de motivos marcados y no vacíos."""
     if veredicto not in VEREDICTOS:
         raise FotoFuenteError(f"Veredicto desconocido: '{veredicto}'.")
     revisadas = _cajas(cajas_revisadas, "Cajas revisadas")
@@ -636,9 +661,18 @@ def guardar_veredicto(
         if not chips:
             raise FotoFuenteError("Una observación necesita al menos un motivo.")
         texto = (texto or "").strip()[:500]
+    limpios: dict[str, str] = {}
+    if veredicto == "OBSERVACION":
+        for chip, valor in (detalles or {}).items():
+            chip = _CHIPS_RENOMBRADOS.get(str(chip), str(chip))
+            valor = str(valor or "").strip()[:200]
+            if chip in chips and valor:
+                limpios[chip] = valor
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     ahora = datetime.now(timezone.utc).isoformat()
     datos = {"chips": list(chips), "texto": texto, "veredicto": veredicto, "revisado_por": usuario, "revisado_at": ahora}
+    if limpios:
+        datos["detalles"] = limpios
     if revisadas:
         datos["cajas_revisadas"] = revisadas
     if con_obs:
@@ -648,8 +682,10 @@ def guardar_veredicto(
     detalle = _carpeta_tipo(root, "OBS") / "observacion.txt"
     if veredicto == "OBSERVACION":
         _reemplazar(detalle, (
-            f"Modelo: {modelo}\nMotivos: {', '.join(chips)}\nDetalle: {texto or '-'}\n"
-            f"Cajas: {texto_cajas(datos) or '-'}\n"
+            f"Modelo: {modelo}\n"
+            + "".join(f"- {chip}: {limpios.get(chip, '-')}\n" for chip in chips)
+            + (f"Detalle general: {texto}\n" if texto else "")
+            + f"Cajas: {texto_cajas(datos) or '-'}\n"
             f"Revisó: {usuario} ({ahora[:16].replace('T', ' ')} UTC)\n"
         ).encode("utf-8"))
     else:
@@ -780,14 +816,19 @@ def guardar_nota_espec(
 def agregar(
     settings: Settings, modo: str, modelo: str, tipo: str, datos: bytes, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
-    categoria: Optional[str] = None,
+    categoria: Optional[str] = None, motivo: Optional[str] = None,
 ) -> dict:
+    """`motivo` (solo OBS): el motivo de observación del que es evidencia esta foto."""
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     modelo = _validar_modelo(modelo)
     if _importado_marker(root, tipo).exists():
         raise FotoFuenteError("Ya se importó un PDF para esta fuente; elimínalo antes de tomar fotos.")
     if categoria is not None and categoria not in CATEGORIAS_ESPEC:
         raise FotoFuenteError(f"Categoría ESPEC desconocida '{categoria}'.")
+    if motivo is not None:
+        motivo = _CHIPS_RENOMBRADOS.get(motivo, motivo)
+        if tipo != "OBS" or motivo not in OBSERVACIONES_CHIPS:
+            raise FotoFuenteError("Motivo de evidencia desconocido.")
     jpg = _normalizar(datos)
     fotos = _fotos(root, tipo)
     if len(fotos) >= _MAX_FOTOS:
@@ -800,6 +841,9 @@ def agregar(
         clasif = _leer_clasificacion(root)
         clasif["fotos"][nombre] = categoria
         _guardar_clasificacion(root, clasif)
+    if motivo:
+        motivos = {**_leer_motivos_obs(root), nombre: motivo}
+        _reemplazar(_motivos_obs_path(root), json.dumps(motivos, ensure_ascii=False).encode("utf-8"))
     # Posición de ESTA foto, recontada después de escribirla -- en modo
     # packing varios dispositivos suben al mismo modelo sin candado, así que
     # `estado(...)[tipo].fotos - 1` calculado más tarde por el cliente podría
@@ -828,6 +872,8 @@ def eliminar(
         clasif = _leer_clasificacion(root)
         clasif["fotos"].pop(nombre, None)
         _guardar_clasificacion(root, clasif)
+    if tipo == "OBS":
+        _quitar_motivo_obs(root, nombre)
     return _estado_capturas(root)
 
 
@@ -881,6 +927,11 @@ def mover_foto(
         if valor_a is not None:
             clasif["fotos"][b.name] = valor_a
         _guardar_clasificacion(root, clasif)
+    if tipo == "OBS":
+        motivos = _leer_motivos_obs(root)
+        valor_a, valor_b = motivos.pop(a.name, None), motivos.pop(b.name, None)
+        motivos.update({k: v for k, v in ((a.name, valor_b), (b.name, valor_a)) if v is not None})
+        _reemplazar(_motivos_obs_path(root), json.dumps(motivos, ensure_ascii=False).encode("utf-8"))
     _marcar_pdf_pendiente(root, modelo, tipo)
     return _estado_capturas(root)
 
@@ -949,6 +1000,8 @@ def mover_a_grupo(
         clasif = _leer_clasificacion(root)
         clasif["fotos"].pop(origen.name, None)
         _guardar_clasificacion(root, clasif)
+    if tipo_origen == "OBS":
+        _quitar_motivo_obs(root, origen.name)
 
     _marcar_pdf_pendiente(root, modelo, tipo_origen)
     _marcar_pdf_pendiente(root, modelo, tipo_destino)

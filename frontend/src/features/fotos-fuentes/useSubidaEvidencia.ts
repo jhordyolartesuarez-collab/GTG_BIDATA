@@ -12,12 +12,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
-import type { CapturaParams, TipoFuente } from '../../api/fotosFuentes'
+import type { CapturaParams, ChipObservacion, TipoFuente } from '../../api/fotosFuentes'
 
 export interface FotoEnCola {
   id: string
   modelo: string
   tipo: TipoFuente
+  /** Solo OBS: de qué motivo es evidencia. */
+  motivo?: ChipObservacion
   file: File
   url: string
   estado: 'pendiente' | 'subiendo' | 'error'
@@ -30,8 +32,8 @@ export function useSubidaEvidencia(params: CapturaParams) {
   const procesando = useRef(false)
   const subioAlgo = useRef(false)
 
-  const encolar = (modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI') => {
-    setCola((prev) => [...prev, { id, modelo, tipo, file, url: URL.createObjectURL(file), estado: 'pendiente' }])
+  const encolar = (modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI', motivo?: ChipObservacion) => {
+    setCola((prev) => [...prev, { id, modelo, tipo, motivo, file, url: URL.createObjectURL(file), estado: 'pendiente' }])
   }
   const reintentar = (id: string) => {
     setCola((prev) => prev.map((it) => (it.id === id ? { ...it, estado: 'pendiente', error: undefined } : it)))
@@ -54,7 +56,9 @@ export function useSubidaEvidencia(params: CapturaParams) {
     setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)))
     ;(async () => {
       try {
-        await api.agregarFoto(params, item.modelo, item.tipo, item.file)
+        await (item.motivo
+          ? api.agregarFoto(params, item.modelo, item.tipo, item.file, undefined, item.motivo)
+          : api.agregarFoto(params, item.modelo, item.tipo, item.file))
         subioAlgo.current = true
         setCola((prev) => {
           const actual = prev.find((it) => it.id === item.id)

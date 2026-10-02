@@ -493,15 +493,15 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
 
     await user.click(within(hoja(1)).getByRole('button', { name: 'Accesorio faltante (CCA)' })) // toque 2
     expect(guardar).toBeEnabled()
-    await user.type(within(hoja(1)).getByLabelText('Detalle de la observación'), 'Falta el cable')
+    await user.type(within(hoja(1)).getByLabelText('Detalle de Accesorio faltante (CCA)'), 'Falta el cable')
     // Opcional: se revisaron 3 cajas y el problema estaba en 1.
     await user.type(within(hoja(1)).getByLabelText('Cajas revisadas'), '3')
     await user.type(within(hoja(1)).getByLabelText('Con observación'), '1')
     await user.click(guardar) // toque 4 (el 3 es la foto de evidencia)
 
     expect(api.guardarVeredicto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBSERVACION', ['Accesorio faltante (CCA)'], 'Falta el cable',
-      { cajas_revisadas: '3', cajas_con_observacion: '1' },
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBSERVACION', ['Accesorio faltante (CCA)'], '',
+      { cajas_revisadas: '3', cajas_con_observacion: '1', detalles: { 'Accesorio faltante (CCA)': 'Falta el cable' } },
     )
     expect(sello(1)).toHaveAttribute('data-veredicto', 'OBSERVACION')
     expect(sello(1)).toHaveTextContent('Falta el cable')
@@ -591,6 +591,30 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
       { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'OBS', foto,
     ))
+  })
+
+  it('cada motivo tiene su 📷: la foto queda como evidencia de ESE motivo, y su detalle se sugiere en el siguiente modelo', async () => {
+    localStorage.clear()
+    const user = await abrir()
+    vi.mocked(api.agregarFoto).mockResolvedValue({ ...estadoVacio(), indice_agregado: 0 })
+    vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: ['Observación de caja (CCA)'], texto: '', veredicto: 'OBSERVACION' }))
+
+    await user.click(within(hoja(1)).getByRole('button', { name: '⚠ Observación' }))
+    await user.click(within(hoja(1)).getByRole('button', { name: 'Observación de caja (CCA)' }))
+    await user.click(within(hoja(1)).getByRole('button', { name: 'Foto de evidencia de Observación de caja (CCA)' }))
+    const foto = new File(['x'], 'maletin.jpg', { type: 'image/jpeg' })
+    await user.upload(hoja(1).querySelector('input[type="file"]') as HTMLInputElement, foto)
+    await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBS', foto, undefined, 'Observación de caja (CCA)',
+    ))
+
+    await user.type(within(hoja(1)).getByLabelText('Detalle de Observación de caja (CCA)'), 'Maletín abierto')
+    await user.click(within(hoja(1)).getByRole('button', { name: 'Guardar observación' }))
+
+    await user.click(within(hoja(2)).getByRole('button', { name: '⚠ Observación' }))
+    await user.click(within(hoja(2)).getByRole('button', { name: 'Observación de caja (CCA)' }))
+    await user.click(within(hoja(2)).getByRole('button', { name: '↺ Maletín abierto' }))
+    expect(within(hoja(2)).getByLabelText('Detalle de Observación de caja (CCA)')).toHaveValue('Maletín abierto')
   })
 
   it('la cámara de la hoja ofrece solo Producto (ALLI, alimenta "Llegó") y Evidencia (OBS)', async () => {

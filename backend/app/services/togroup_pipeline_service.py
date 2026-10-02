@@ -1281,7 +1281,9 @@ def _texto_observaciones_calidad(observaciones: dict) -> list[str]:
     fuentes (el manual lista el accesorio) y Copilot podría sacarlo de la
     ficha. Quedan en los informes de calidad, nunca acá. La nota libre solo
     acompaña si queda algún motivo del producto; el conteo de cajas, nunca."""
-    partes = [c for c in observaciones.get("chips", []) if not c.endswith("(CCA)")]
+    detalles = observaciones.get("detalles") or {}
+    producto = [c for c in observaciones.get("chips", []) if not c.endswith("(CCA)")]
+    partes = [f"{c}: {detalles[c]}" if detalles.get(c) else c for c in producto]
     if partes and observaciones.get("texto"):
         partes.append(observaciones["texto"])
     if not partes:

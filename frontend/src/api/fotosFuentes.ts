@@ -47,9 +47,16 @@ export interface Observaciones {
    * del envío para los informes; nunca llega a Copilot. */
   cajas_revisadas?: number
   cajas_con_observacion?: number
+  /** Una línea corta por motivo (2026-10-02); las revisiones anteriores solo traen `texto`. */
+  detalles?: Partial<Record<ChipObservacion, string>>
 }
 
-export interface Cajas { cajas_revisadas: string; cajas_con_observacion: string }
+/** Lo opcional de una observación: cajas y detalle por motivo. */
+export interface Cajas {
+  cajas_revisadas: string
+  cajas_con_observacion: string
+  detalles?: Partial<Record<ChipObservacion, string>>
+}
 
 /** "1 de 3 cajas revisadas" (o "3 cajas revisadas"); vacío sin datos -- igual que el servidor. */
 export const textoCajas = (o: Observaciones) =>
@@ -292,8 +299,9 @@ export const resolverCodigosIndependiente = (codigos: string[]) =>
 export const verEstado = (p: CapturaParams, modelo: string) =>
   apiRequest<EstadoCaptura>(base(p, modelo), { query: query(p) })
 
-export const agregarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string) =>
-  apiRequest<EstadoTrasAgregar>(`${base(p, modelo)}/${tipo}`, { method: 'POST', body: foto, query: { ...query(p), categoria } })
+/** `motivo` (solo OBS): el motivo de observación del que es evidencia la foto. */
+export const agregarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string, motivo?: ChipObservacion) =>
+  apiRequest<EstadoTrasAgregar>(`${base(p, modelo)}/${tipo}`, { method: 'POST', body: foto, query: { ...query(p), categoria, motivo } })
 
 /** Fase 2 (escáner en vivo): versión con corrección de perspectiva/contraste
  * de una foto YA subida -- `indice` es el `indice_agregado` que devolvió
