@@ -1,8 +1,7 @@
 // Cola de subida de las fotos que se toman DESDE la hoja del visor (QC-A):
 // "Llegó" sale de la PRIMERA foto del grupo ALLI (Producto) de la captura de
-// este packing (ver `foto_llegada` en foto_fuentes_service.py), así que la
-// cámara de la hoja siempre sube a ALLI -- las siguientes fotos del mismo
-// modelo son la evidencia de la observación.
+// este packing (ver `foto_llegada` en foto_fuentes_service.py). La evidencia de
+// la observación va a OBS, su propia carpeta (2026-10-02; antes iba a ALLI).
 //
 // Vive a nivel de la página, no de cada hoja: la hoja puede desmontarse (p. ej.
 // con el filtro "Pendientes" sale de la lista al revisarse) y la subida no
@@ -13,11 +12,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
-import type { CapturaParams } from '../../api/fotosFuentes'
+import type { CapturaParams, TipoFuente } from '../../api/fotosFuentes'
 
 export interface FotoEnCola {
   id: string
   modelo: string
+  tipo: TipoFuente
   file: File
   url: string
   estado: 'pendiente' | 'subiendo' | 'error'
@@ -30,8 +30,8 @@ export function useSubidaEvidencia(params: CapturaParams) {
   const procesando = useRef(false)
   const subioAlgo = useRef(false)
 
-  const encolar = (modelo: string, id: string, file: File) => {
-    setCola((prev) => [...prev, { id, modelo, file, url: URL.createObjectURL(file), estado: 'pendiente' }])
+  const encolar = (modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI') => {
+    setCola((prev) => [...prev, { id, modelo, tipo, file, url: URL.createObjectURL(file), estado: 'pendiente' }])
   }
   const reintentar = (id: string) => {
     setCola((prev) => prev.map((it) => (it.id === id ? { ...it, estado: 'pendiente', error: undefined } : it)))
@@ -54,7 +54,7 @@ export function useSubidaEvidencia(params: CapturaParams) {
     setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)))
     ;(async () => {
       try {
-        await api.agregarFoto(params, item.modelo, 'ALLI', item.file)
+        await api.agregarFoto(params, item.modelo, item.tipo, item.file)
         subioAlgo.current = true
         setCola((prev) => {
           const actual = prev.find((it) => it.id === item.id)

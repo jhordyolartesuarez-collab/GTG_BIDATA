@@ -128,3 +128,26 @@ def test_api_informe_marketing_headers_y_sin_rutas_del_servidor_en_los_errores(c
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
+def test_la_evidencia_de_la_observacion_va_en_su_carpeta_y_sale_tras_el_producto(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    q = {"prefijo": "P2026", "numero": 1}
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), **q)
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("blue"), **q)  # foto vieja de "evidencia" en Producto
+    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A"
+    assert [p.parent.parent.name for p in ff.fotos_evidencia(root)] == ["ALLI"]  # sin OBS: lo viejo de Producto
+
+    ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg("red"), **q)
+    ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Observación de caja (CCA)"],
+                         texto="doble cinta", usuario="MLUIS", **q)
+
+    assert ff.estado(s, "MOD-A", modo="PACKING", **q)["OBS"]["fotos"] == 1
+    assert [p.parent.parent.name for p in ff.fotos_evidencia(root)] == ["OBS"]
+    assert "doble cinta" in (root / "OBS" / "observacion.txt").read_text(encoding="utf-8")
+    hoja = next(h for h in marketing._recolectar(s, "P2026", 1) if h.modelo == "MOD-A")
+    assert [p.parent.parent.name for p in hoja.fotos] == ["ALLI", "OBS", "ALLI"]
+    assert set(ff.resolver_fuentes_bigdata(s, "MOD-A")["archivos"]) == {"MAN", "ESPEC", "ALLI"}  # OBS nunca va a Copilot
+
+    ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="CONFORME", chips=[], texto="", usuario="MLUIS", **q)
+    assert not (root / "OBS" / "observacion.txt").exists()

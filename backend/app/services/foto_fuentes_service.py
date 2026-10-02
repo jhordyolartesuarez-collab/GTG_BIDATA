@@ -36,6 +36,11 @@ from app.core.exceptions import DomainError
 from app.services import history_db, product_service
 
 TIPOS = ("MAN", "ESPEC", "ALLI")
+#: 2026-10-02: OBS = evidencia de la observación de calidad, en su propia
+#: carpeta (antes iba mezclada en ALLI/Producto). Es un grupo de fotos más
+#: (subir, borrar, mover, miniatura) pero NO una fuente TOGroup: nunca arma
+#: PDF ni va a Copilot -- por eso `TIPOS` sigue siendo solo las tres fuentes.
+TIPOS_FOTO = TIPOS + ("OBS",)
 MODOS = ("PACKING", "INDEPENDIENTE")
 CATEGORIAS_ESPEC = (
     "PLACA", "STICKER", "CAJA", "TABLA", "GRABADO", "ACCESORIOS", "ADVERTENCIAS", "MEDIDAS",
@@ -357,7 +362,7 @@ def _resolver_captura(
 # --- Grupo MAN/ESPEC/ALLI (originales/ + PDF unido) -------------------------
 
 def _carpeta_tipo(root: Path, tipo: str) -> Path:
-    if tipo not in TIPOS:
+    if tipo not in TIPOS_FOTO:
         raise FotoFuenteError(f"Tipo desconocido '{tipo}'.")
     return root / tipo
 
@@ -373,6 +378,16 @@ def _pdf_destino(root: Path, modelo: str, tipo: str) -> Path:
 def _fotos(root: Path, tipo: str) -> list[Path]:
     carpeta = _originales(root, tipo)
     return sorted(carpeta.glob("*.jpg")) if carpeta.is_dir() else []
+
+
+def fotos_evidencia(root: Path) -> list[Path]:
+    """Fotos de evidencia de la observación, ya en la versión que se muestra:
+    las de OBS; si no hay (revisiones anteriores al 2026-10-02, cuando la
+    evidencia iba a Producto), las de ALLI salvo la 1ª, que es la "Llegó"."""
+    obs = _fotos(root, "OBS")
+    if obs:
+        return [_ruta_mostrar(root, "OBS", p) for p in obs]
+    return [_ruta_mostrar(root, "ALLI", p) for p in _fotos(root, "ALLI")[1:]]
 
 
 def _a_rgb(img: Image.Image) -> Image.Image:
@@ -590,10 +605,19 @@ def guardar_veredicto(
             raise FotoFuenteError("Una observación necesita al menos un motivo.")
         texto = (texto or "").strip()[:500]
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    ahora = datetime.now(timezone.utc).isoformat()
     _guardar_observaciones_archivo(root, {
-        "chips": list(chips), "texto": texto, "veredicto": veredicto,
-        "revisado_por": usuario, "revisado_at": datetime.now(timezone.utc).isoformat(),
+        "chips": list(chips), "texto": texto, "veredicto": veredicto, "revisado_por": usuario, "revisado_at": ahora,
     })
+    # El detalle legible junto a las fotos de evidencia, para quien abre la carpeta OBS.
+    detalle = _carpeta_tipo(root, "OBS") / "observacion.txt"
+    if veredicto == "OBSERVACION":
+        _reemplazar(detalle, (
+            f"Modelo: {modelo}\nMotivos: {', '.join(chips)}\nDetalle: {texto or '-'}\n"
+            f"Revisó: {usuario} ({ahora[:16].replace('T', ' ')} UTC)\n"
+        ).encode("utf-8"))
+    else:
+        detalle.unlink(missing_ok=True)
     return _estado_capturas(root)
 
 
@@ -1019,7 +1043,7 @@ def ruta_video(
 
 def _estado_capturas(root: Path) -> dict:
     out: dict = {"VIDEO": {"videos": len(_videos(root))}}
-    for tipo in TIPOS:
+    for tipo in TIPOS_FOTO:
         fotos_tipo = _fotos(root, tipo)
         out[tipo] = {
             "fotos": len(fotos_tipo),

@@ -10,7 +10,7 @@ collage de fotos a todo el ancho con huecos blancos finos y debajo "Nota: ...".
 El bloque se centra verticalmente, igual que Word. Quien lo recibe separa las
 hojas tal cual salen, así que cada una se entiende sola.
 
-El collage reparte las fotos del modelo (Producto, luego Especificaciones y
+El collage reparte las fotos del modelo (Producto, la evidencia de la observación (OBS), Especificaciones y
 Manual; hasta 9) en filas de hasta 3, de igual altura dentro de cada fila y
 sin deformarlas: si no caben a todo el ancho, se recorta como máximo un 20 %
 del alto de cada foto y, si aún no basta, se reduce parejo. Nada de fondos
@@ -77,7 +77,6 @@ _ALTO_SIN_FOTOS = 200
 _NEGRO = (0, 0, 0)
 _GRIS = (140, 140, 140)
 _AMBAR = (146, 64, 14)
-_ORDEN_FOTOS = ("ALLI", "ESPEC", "MAN")
 _TITULO = "PRODUCTO NUEVO & OBSERVACIONES – ÁREA DE MARKETING"
 _AREA_DE_CHIP = re.compile(r"\(([^)]+)\)\s*$")
 #: Áreas de los chips de observación (ver `foto_fuentes_service.OBSERVACIONES_CHIPS`).
@@ -146,11 +145,13 @@ def _recolectar(settings: Settings, prefijo: str, numero: int) -> list[_Hoja]:
     hojas: list[_Hoja] = []
     for t in tarjetas:
         root = base / t["modelo"]
-        fotos = [
-            r for tipo in _ORDEN_FOTOS for r in (ff._ruta_mostrar(root, tipo, p) for p in ff._fotos(root, tipo))
-            if ic._dentro_de_bigdata(settings, r)
-        ]
         obs = t["observaciones"]
+        # Producto ("Llegó") primero, enseguida la evidencia de la observación y
+        # después el resto. `fromkeys`: en revisiones viejas la evidencia ES ALLI.
+        alli = [ff._ruta_mostrar(root, "ALLI", p) for p in ff._fotos(root, "ALLI")]
+        evidencia = ff.fotos_evidencia(root) if obs.get("veredicto") == "OBSERVACION" else []
+        resto = [ff._ruta_mostrar(root, tipo, p) for tipo in ("ESPEC", "MAN") for p in ff._fotos(root, tipo)]
+        fotos = [r for r in dict.fromkeys(alli[:1] + evidencia + alli[1:] + resto) if ic._dentro_de_bigdata(settings, r)]
         # Un modelo que no es NEW solo entra si hay algo que contar de él (fotos o revisión).
         if not (t["es_new"] or fotos or obs.get("veredicto")):
             continue

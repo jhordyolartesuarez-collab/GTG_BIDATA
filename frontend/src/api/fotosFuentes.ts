@@ -2,7 +2,9 @@ import { ApiClientError, apiRequest, BASE_URL, ForbiddenError, NotAuthenticatedE
 import { emitUnauthenticated } from './authEvents'
 import { descargar } from './exports'
 
-export type TipoFuente = 'MAN' | 'ESPEC' | 'ALLI'
+/** OBS: evidencia de la observación de calidad (carpeta propia). No es una
+ * fuente TOGroup: no tiene PDF ni va a Copilot. */
+export type TipoFuente = 'MAN' | 'ESPEC' | 'ALLI' | 'OBS'
 export type Modo = 'packing' | 'independiente'
 export type CategoriaEspec =
   | 'PLACA' | 'STICKER' | 'CAJA' | 'TABLA' | 'GRABADO' | 'ACCESORIOS' | 'ADVERTENCIAS' | 'MEDIDAS'
@@ -62,6 +64,8 @@ export interface EstadoCaptura {
     clasificacion: ClasificacionEspec; categorias: (CategoriaEspec | null)[]
   }
   ALLI: { fotos: number; importado: boolean; versiones: (string | null)[] }
+  /** Opcional: un backend sin reiniciar todavía no lo manda. */
+  OBS?: { fotos: number; importado: boolean; versiones: (string | null)[] }
   /** Fase 5: de toda la captura, no solo de ESPEC. */
   observaciones: Observaciones
   medidas?: Medidas

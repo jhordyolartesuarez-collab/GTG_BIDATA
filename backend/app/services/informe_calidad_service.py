@@ -204,14 +204,9 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool) -> l
         evidencias: list[Path] = []
         total_evidencias = 0
         if obs.get("veredicto") == "OBSERVACION":
-            root = base / t["modelo"]
-            # La 1ª foto de ALLI es la "Llegó"; las demás son la evidencia.
-            alli = ff._fotos(root, "ALLI")[1:]
-            total_evidencias = len(alli)
-            evidencias = [
-                r for r in (ff._ruta_mostrar(root, "ALLI", p) for p in alli[:_MAX_EVIDENCIAS])
-                if _dentro_de_bigdata(settings, r)
-            ]
+            todas = ff.fotos_evidencia(base / t["modelo"])
+            total_evidencias = len(todas)
+            evidencias = [r for r in todas[:_MAX_EVIDENCIAS] if _dentro_de_bigdata(settings, r)]
         modelos.append(_Modelo(
             modelo=t["modelo"], sku=t["sku"] or "", descripcion=t["descripcion"] or "",
             veredicto=obs.get("veredicto"), chips=list(obs.get("chips") or []), texto=obs.get("texto") or "",

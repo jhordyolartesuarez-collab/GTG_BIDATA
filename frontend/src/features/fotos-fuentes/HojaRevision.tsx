@@ -32,7 +32,10 @@ function conObservaciones(cache: CatalogoCache, modelo: string, obs: Observacion
 }
 
 // Solo ALLI (Producto): ahí vive la foto "Llegó" (ver useSubidaEvidencia.ts).
-const GRUPO_LLEGADA: { valor: TipoFuente; etiqueta: string }[] = [{ valor: 'ALLI', etiqueta: 'Producto' }]
+// Producto (la 1ª es el "Llegó") o Evidencia de la observación, en su propia carpeta OBS.
+const GRUPOS_HOJA: { valor: TipoFuente; etiqueta: string }[] = [
+  { valor: 'ALLI', etiqueta: 'Producto' }, { valor: 'OBS', etiqueta: 'Evidencia' },
+]
 
 interface Envio { veredicto: Veredicto; chips: ChipObservacion[]; texto: string; previas: Observaciones }
 
@@ -107,7 +110,9 @@ export function HojaRevision({
   const [abierta, setAbierta] = useState(false)
   const [chips, setChips] = useState<ChipObservacion[]>(obs.chips)
   const [texto, setTexto] = useState(obs.texto)
-  const [camara, setCamara] = useState(false)
+  // Grupo con el que abre la cámara (null = cerrada); el input de respaldo sube al mismo.
+  const [camara, setCamara] = useState<TipoFuente | null>(null)
+  const grupoArchivo = useRef<TipoFuente>('ALLI')
   const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
   const archivoRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -156,14 +161,15 @@ export function HojaRevision({
     requestAnimationFrame(() => panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
   }
 
-  const abrirCamara = () => {
+  const abrirCamara = (grupo: TipoFuente) => {
+    grupoArchivo.current = grupo
     // Chequeo SÍNCRONO dentro del gesto del click (mismo motivo que en CapturaPanel).
     if (!navigator.mediaDevices?.getUserMedia) {
       setCamaraNoSoportada(true)
       archivoRef.current?.click()
       return
     }
-    setCamara(true)
+    setCamara(grupo)
   }
 
   const alternar = (chip: ChipObservacion) =>
@@ -205,7 +211,7 @@ export function HojaRevision({
         </button>
         <button
           type="button" className="btn-secondary" style={{ minHeight: '3.5rem', minWidth: '3.5rem', fontSize: '1.5rem' }}
-          aria-label="Tomar foto del producto" onClick={abrirCamara}
+          aria-label="Tomar foto del producto" onClick={() => abrirCamara('ALLI')}
         >
           📷
         </button>
@@ -221,7 +227,7 @@ export function HojaRevision({
             className="input-field w-full text-base"
           />
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-secondary" onClick={abrirCamara}>📷 Foto de evidencia</button>
+            <button type="button" className="btn-secondary" onClick={() => abrirCamara('OBS')}>📷 Foto de evidencia</button>
             <button
               type="button" className="btn-primary" disabled={chips.length === 0}
               onClick={() => revisar('OBSERVACION', chips, texto)}
@@ -259,17 +265,17 @@ export function HojaRevision({
       <input
         ref={archivoRef} type="file" accept="image/*" capture="environment" multiple hidden
         onChange={(e) => {
-          Array.from(e.target.files ?? []).forEach((file) => subida.encolar(t.modelo, Math.random().toString(36).slice(2), file))
+          Array.from(e.target.files ?? []).forEach((file) => subida.encolar(t.modelo, Math.random().toString(36).slice(2), file, grupoArchivo.current))
           e.target.value = ''
         }}
       />
       {camara && createPortal(
         // Fuera de la columna con `zoom`: si no, la cámara saldría escalada con la hoja.
         <CameraCapture<TipoFuente>
-          grupos={GRUPO_LLEGADA} grupoInicial="ALLI" escaneable={[]}
-          onCerrar={() => setCamara(false)}
-          onNoSoportado={() => { setCamara(false); setCamaraNoSoportada(true); archivoRef.current?.click() }}
-          onCaptura={({ id, file }) => subida.encolar(t.modelo, id, file)}
+          grupos={GRUPOS_HOJA} grupoInicial={camara} escaneable={[]}
+          onCerrar={() => setCamara(null)}
+          onNoSoportado={() => { setCamara(null); setCamaraNoSoportada(true); archivoRef.current?.click() }}
+          onCaptura={({ id, file, grupo }) => subida.encolar(t.modelo, id, file, grupo)}
           onCorregida={() => {}}
           estadoPorId={subida.estadoPorId(t.modelo)}
           sugerencias={sugerenciasParaChips(chips)}

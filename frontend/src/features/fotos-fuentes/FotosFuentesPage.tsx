@@ -33,7 +33,10 @@ const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
   { tipo: 'MAN', titulo: 'Manual', ayuda: 'Una foto por página, en orden. También se puede importar un PDF ya armado.' },
   { tipo: 'ESPEC', titulo: 'Especificaciones', ayuda: 'Placa, sticker, etiqueta de caja, tabla, grabado, accesorios, advertencias o medidas.' },
   { tipo: 'ALLI', titulo: 'Producto', ayuda: 'La primera foto debe ser el producto completo.' },
+  { tipo: 'OBS', titulo: 'Evidencia', ayuda: 'Fotos que muestran la observación de calidad (caja, accesorio, diferencia). Van en su propia carpeta.' },
 ]
+
+const SIN_FOTOS = { fotos: 0, importado: false, versiones: [] as (string | null)[] }
 
 // Fase 2 (escáner en vivo): solo Manual/Especificaciones son páginas o
 // placas que conviene enderezar -- Producto son fotos del objeto en sí,
@@ -378,8 +381,9 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
   params: CapturaParams; modelo: string; tipo: TipoFuente; titulo: string; ayuda: string
   estado: EstadoCaptura; onCambio: (e: EstadoCaptura) => void; onVerGrande: (url: string) => void
 }) {
-  const cantidad = estado[tipo].fotos
-  const importado = estado[tipo].importado
+  const grupo = estado[tipo] ?? SIN_FOTOS
+  const cantidad = grupo.fotos
+  const importado = grupo.importado
   const eliminar = useMutation({
     mutationFn: () => api.eliminarFoto(params, modelo, tipo, cantidad - 1),
     onSuccess: onCambio,
@@ -428,7 +432,7 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
       {!importado && cantidad > 0 && (
         <div className="flex flex-col gap-2">
           {Array.from({ length: cantidad }, (_, i) => {
-            const url = api.miniaturaUrl(params, modelo, tipo, i, estado[tipo].versiones[i])
+            const url = api.miniaturaUrl(params, modelo, tipo, i, grupo.versiones[i])
             return (
               <div key={i} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2">
                 <button type="button" onClick={() => onVerGrande(url)} aria-label="Ver foto en grande">
@@ -459,7 +463,7 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
                   className={SELECT_CLASS}
                 >
                   {GRUPOS.map((g) => (
-                    <option key={g.tipo} value={g.tipo} disabled={g.tipo !== tipo && estado[g.tipo].importado}>
+                    <option key={g.tipo} value={g.tipo} disabled={g.tipo !== tipo && Boolean(estado[g.tipo]?.importado)}>
                       {g.titulo}
                     </option>
                   ))}

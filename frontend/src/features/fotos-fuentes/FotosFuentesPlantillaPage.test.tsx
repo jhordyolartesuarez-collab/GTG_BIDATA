@@ -575,7 +575,21 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     expect(screen.queryByText(/Fotos de fuentes --/)).not.toBeInTheDocument() // nunca se abrió el modelo
   })
 
-  it('la cámara de la hoja solo ofrece el grupo Producto (ALLI), que es el que alimenta "Llegó"', async () => {
+  it('la foto de evidencia de la observación sube a su propia carpeta (OBS), no a Producto', async () => {
+    const user = await abrir()
+    vi.mocked(api.agregarFoto).mockResolvedValue({ ...estadoVacio(), indice_agregado: 0 })
+
+    await user.click(within(hoja(2)).getByRole('button', { name: '⚠ Observación' }))
+    await user.click(within(hoja(2)).getByRole('button', { name: '📷 Foto de evidencia' }))
+    const foto = new File(['x'], 'evidencia.jpg', { type: 'image/jpeg' })
+    await user.upload(hoja(2).querySelector('input[type="file"]') as HTMLInputElement, foto)
+
+    await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'OBS', foto,
+    ))
+  })
+
+  it('la cámara de la hoja ofrece solo Producto (ALLI, alimenta "Llegó") y Evidencia (OBS)', async () => {
     const user = await abrir()
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) },
@@ -585,6 +599,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
       await user.click(within(hoja(1)).getByRole('button', { name: 'Tomar foto del producto' }))
       const camara = await screen.findByRole('dialog', { name: 'Cámara' })
       within(camara).getByRole('button', { name: 'Producto' })
+      within(camara).getByRole('button', { name: 'Evidencia' })
       expect(within(camara).queryByRole('button', { name: 'Manual' })).not.toBeInTheDocument()
       expect(within(camara).queryByRole('button', { name: /Escáner/ })).not.toBeInTheDocument()
     } finally {
