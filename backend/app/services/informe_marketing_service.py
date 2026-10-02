@@ -16,23 +16,26 @@ sin deformarlas: si no caben a todo el ancho, se recorta como máximo un 20 %
 del alto de cada foto y, si aún no basta, se reduce parejo. Nada de fondos
 grises ni de fotos pequeñas flotando.
 
-Solo lectura y sin dependencias nuevas (Pillow). Memoria acotada: cada página
-se dibuja, se comprime a JPEG y se descarta antes de la siguiente, y el PDF se
-arma a mano con esos JPEG (un informe de 60 modelos no llega a decenas de MB en
-memoria). Un informe con modelos sin revisar sale marcado PARCIAL en cada
-página y en el nombre del archivo. Ninguna ruta del servidor aparece en el PDF
-ni en los errores.
+Solo lectura y sin dependencias nuevas (Pillow). Sin perder calidad
+(2026-10-02): cada foto va al PDF con su JPEG tal cual -- sin recomprimir ni
+achicar, al hacer zoom se ve igual que en la app -- y la página solo dibuja el
+texto. El PDF pesa más o menos lo que suman sus fotos y se arma a mano, una
+página a la vez. Un informe con modelos sin revisar sale marcado PARCIAL en
+cada página y en el nombre del archivo. Ninguna ruta del servidor aparece en el
+PDF ni en los errores.
 """
 from __future__ import annotations
 
 import io
+import itertools
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont
 
 from app.core.config import Settings
 from app.core.exceptions import DomainError
@@ -141,10 +144,10 @@ def _nota(obs: dict) -> str:
     return f"{detalle} - ({' / '.join(areas)})" if areas else detalle
 
 
-def _notas(obs: dict, area: Optional[str] = None) -> list[str]:
+def _notas(obs: dict, areas: tuple[str, ...] = ()) -> list[str]:
     """Una nota por motivo cuando hay detalle por motivo (2026-10-02):
-    `<detalle> [en N de M cajas revisadas] - (AREA)`; con `area`, solo las de
-    esa área. Sin detalles (revisiones anteriores), la nota única de siempre."""
+    `<detalle> [en N de M cajas revisadas] - (AREA)`; con `areas`, solo las de
+    esas áreas. Sin detalles (revisiones anteriores), la nota única de siempre."""
     detalles = obs.get("detalles") or {}
     if obs.get("veredicto") != "OBSERVACION" or not detalles:
         return [_nota(obs)]
@@ -153,14 +156,14 @@ def _notas(obs: dict, area: Optional[str] = None) -> list[str]:
     for chip in obs.get("chips") or []:
         m = _AREA_DE_CHIP.search(chip)
         sigla = m.group(1).upper() if m else ""
-        if area and sigla != area:
+        if areas and sigla not in areas:
             continue
         detalle = detalles.get(chip) or _AREA_DE_CHIP.sub("", chip).strip()
         notas.append(f"{detalle}{f' en {cajas}' if cajas else ''}{f' - ({sigla})' if sigla else ''}")
     return notas
 
 
-def _recolectar(settings: Settings, prefijo: str, numero: int, area: Optional[str] = None) -> list[_Hoja]:
+def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = ()) -> list[_Hoja]:
     tarjetas = ff.catalogo_packing(settings, prefijo, numero, solo_new=False)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
     hojas: list[_Hoja] = []
@@ -170,7 +173,7 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, area: Optional[st
         # Producto ("Llegó") primero, enseguida la evidencia de la observación y
         # después el resto. `fromkeys`: en revisiones viejas la evidencia ES ALLI.
         alli = [ff._ruta_mostrar(root, "ALLI", p) for p in ff._fotos(root, "ALLI")]
-        chips_area = [c for c in obs.get("chips") or [] if c.endswith(f"({area})")] if area else None
+        chips_area = [c for c in obs.get("chips") or [] if c.endswith(tuple(f"({a})" for a in areas))] if areas else None
         evidencia = ff.fotos_evidencia(root, chips_area) if obs.get("veredicto") == "OBSERVACION" else []
         resto = [ff._ruta_mostrar(root, tipo, p) for tipo in ("ESPEC", "MAN") for p in ff._fotos(root, tipo)]
         fotos = [r for r in dict.fromkeys(alli[:1] + evidencia + alli[1:] + resto) if ic._dentro_de_bigdata(settings, r)]
@@ -179,7 +182,7 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, area: Optional[st
             continue
         hojas.append(_Hoja(
             modelo=t["modelo"], sku=t["sku"] or "", es_new=t["es_new"],
-            veredicto=obs.get("veredicto"), notas=_notas(obs, area), fotos=fotos, areas=_areas(obs),
+            veredicto=obs.get("veredicto"), notas=_notas(obs, areas), fotos=fotos, areas=_areas(obs),
         ))
     return hojas
 
@@ -246,36 +249,40 @@ def _tamano(ruta: Path) -> Optional[tuple[int, int]]:
         return None
 
 
-def _foto_ajustada(ruta: Path, w: int, h: int) -> Optional[Image.Image]:
-    """La foto llenando `w` x `h` (recorte centrado, sin deformar). `draft` hace
-    que un JPEG grande se decodifique ya reducido: menos CPU, menos memoria."""
+def _jpeg_tal_cual(ruta: Path) -> Optional[bytes]:
+    """Los bytes de la foto para el PDF, sin recomprimir ni achicar: las guardadas
+    ya son JPEG RGB orientados (`ff._normalizar`). Otra cosa (algo copiado a
+    mano) se recodifica una sola vez, a calidad alta."""
     try:
         with Image.open(ruta) as im:
-            if im.format == "JPEG":
-                im.draft("RGB", (w, h))
-            return ImageOps.fit(ff._a_rgb(im), (w, h), method=Image.Resampling.BICUBIC)
-    except Exception:  # noqa: BLE001
+            if im.format == "JPEG" and im.mode == "RGB":
+                return ruta.read_bytes()
+            buf = io.BytesIO()
+            ff._a_rgb(im).save(buf, "JPEG", quality=95)
+            return buf.getvalue()
+    except Exception:  # noqa: BLE001 -- PIL levanta de todo con archivos rotos
         return None
 
 
-def _collage(rutas: list[Path], ancho: int, alto_max: int) -> Optional[Image.Image]:
+_Foto = tuple[Path, tuple[int, int], tuple[int, int, int, int]]  # ruta, (ancho, alto), caja (x, y, w, h)
+
+
+def _collage(rutas: list[Path], ancho: int, alto_max: int) -> tuple[list[_Foto], int]:
+    """Cada foto legible con su tamaño y su caja dentro del collage, y el alto
+    del collage (0 sin fotos). Solo geometría: las fotos las pone `_pdf`."""
     validas = [(r, t) for r in rutas[:_MAX_FOTOS * 2] if (t := _tamano(r))][:_MAX_FOTOS]
     if not validas:
-        return None
+        return [], 0
     cajas, alto = _mejor_geometria([w / h for _, (w, h) in validas], ancho, alto_max)
-    lienzo = Image.new("RGB", (ancho, alto), "white")
-    for (ruta, _), (x, y, w, h) in zip(validas, cajas):
-        foto = _foto_ajustada(ruta, w, h)
-        if foto is not None:
-            lienzo.paste(foto, (x, y))
-    return lienzo
+    return [(r, t, c) for (r, t), c in zip(validas, cajas)], alto
 
 
 # --- Página ----------------------------------------------------------------
 
 def _pagina(
-    h: _Hoja, *, numero: int, packing_id: str, indice: int, total: int, parcial: bool, area: Optional[str] = None,
-) -> Image.Image:
+    h: _Hoja, *, numero: int, packing_id: str, indice: int, total: int, parcial: bool, areas: tuple[str, ...] = (),
+) -> tuple[Image.Image, list[_Foto]]:
+    """El fondo de la hoja (el texto sobre blanco) y dónde va cada foto, en píxeles de la página."""
     img = Image.new("RGB", (ANCHO, ALTO), "white")
     d = ImageDraw.Draw(img)
     texto, grande = _calibri(_TAM_TEXTO), _calibri(_TAM_PACKING)
@@ -289,8 +296,8 @@ def _pagina(
     else:
         alto_max = min(_ALTO_COLLAGE, ALTO - 2 * _MARGEN_Y - fijo)
 
-    collage = _collage(h.fotos, _ANCHO_UTIL, alto_max)
-    alto_collage = collage.height if collage is not None else _ALTO_SIN_FOTOS
+    fotos, alto_collage = _collage(h.fotos, _ANCHO_UTIL, alto_max)
+    alto_collage = alto_collage or _ALTO_SIN_FOTOS
     if not primera:
         bloque = fijo + alto_collage
         arriba = min(max(_CENTRO_Y - bloque // 2, _MARGEN_Y), ALTO - _MARGEN_Y - bloque)
@@ -298,7 +305,7 @@ def _pagina(
 
     if primera:
         d.text((ANCHO // 2, _BASE_TITULO), _TITULO, font=texto, fill=_NEGRO, anchor="ms")
-        packing = f"Packing {numero} – observaciones {area}" if area else f"Packing {numero}"
+        packing = f"Packing {numero} – observaciones {' y '.join(areas)}" if areas else f"Packing {numero}"
         d.text((ANCHO // 2, _BASE_PACKING), packing, font=grande, fill=_NEGRO, anchor="ms")
 
     linea = f"Modelo: {h.modelo} - SKU: {h.sku or '-'}"
@@ -308,9 +315,7 @@ def _pagina(
         d.text((x, base_modelo), "PRODUCTO NUEVO", font=texto, fill=_NEGRO, anchor="ls")
 
     y_collage = base_modelo + _SEP_MODELO_COLLAGE
-    if collage is not None:
-        img.paste(collage, (_MARGEN_X, y_collage))
-    else:
+    if not fotos:
         d.text((ANCHO // 2, y_collage + alto_collage // 2), "Sin fotos de este modelo", font=texto, fill=_GRIS, anchor="mm")
 
     y_nota = y_collage + alto_collage + _SEP_COLLAGE_NOTA
@@ -322,41 +327,59 @@ def _pagina(
     d.text((ANCHO // 2, ALTO - 36), f"{packing_id} · {indice} de {total}", font=pie, fill=_GRIS, anchor="ms")
     if parcial:
         d.text((ANCHO - _MARGEN_X, 56), "INFORME PARCIAL", font=_calibri(_px(11)), fill=_AMBAR, anchor="rs")
-    return img
+    return img, [(r, t, (_MARGEN_X + x, y_collage + y, w, a)) for r, t, (x, y, w, a) in fotos]
 
 
 # --- PDF -------------------------------------------------------------------
 
-def _pdf_de_jpegs(jpegs: list[bytes], titulo: str) -> bytes:
-    """PDF mínimo: una imagen JPEG (DCTDecode) a página completa por página. Se
-    arma a mano para no tener todas las páginas descomprimidas en memoria."""
-    w_pt, h_pt = ANCHO * 72 / _DPI, ALTO * 72 / _DPI
+def _pdf(paginas: Iterable[tuple[bytes, list[tuple[bytes, tuple[int, int], tuple[int, int, int, int]]]]], titulo: str) -> bytes:
+    """PDF mínimo armado a mano, una página a la vez: el fondo (el texto) como
+    JPEG a página completa y encima cada foto con SU JPEG (DCTDecode), escalada
+    para cubrir su caja y recortada a ella -- el mismo encuadre centrado que
+    `ImageOps.fit`, pero sin recomprimir ni achicar la foto."""
+    s = 72 / _DPI  # puntos por píxel de la página
+    w_pt, h_pt = ANCHO * s, ALTO * s
     salida = io.BytesIO()
     salida.write(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
     offsets: dict[int, int] = {}
+    numeros = itertools.count(4)  # 1 catálogo, 2 páginas y 3 info se escriben al final
 
-    def objeto(num: int, cuerpo: bytes) -> None:
+    def objeto(cuerpo: bytes, num: Optional[int] = None) -> int:
+        num = next(numeros) if num is None else num
         offsets[num] = salida.tell()
         salida.write(f"{num} 0 obj\n".encode() + cuerpo + b"\nendobj\n")
+        return num
 
-    n = len(jpegs)
-    kids = " ".join(f"{4 + 3 * i} 0 R" for i in range(n))
-    objeto(1, b"<< /Type /Catalog /Pages 2 0 R >>")
-    objeto(2, f"<< /Type /Pages /Kids [{kids}] /Count {n} >>".encode())
-    objeto(3, f"<< /Title ({re.sub(r'[^A-Za-z0-9 ._-]', '', titulo)}) /Producer (GTG.BIDATA) >>".encode())
-    for i, jpg in enumerate(jpegs):
-        pagina, contenido, imagen = 4 + 3 * i, 5 + 3 * i, 6 + 3 * i
-        objeto(pagina, (
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w_pt:.2f} {h_pt:.2f}] "
-            f"/Resources << /XObject << /Im0 {imagen} 0 R >> >> /Contents {contenido} 0 R >>"
-        ).encode())
-        dibujo = f"q {w_pt:.2f} 0 0 {h_pt:.2f} 0 0 cm /Im0 Do Q".encode()
-        objeto(contenido, f"<< /Length {len(dibujo)} >>\nstream\n".encode() + dibujo + b"\nendstream")
-        objeto(imagen, (
-            f"<< /Type /XObject /Subtype /Image /Width {ANCHO} /Height {ALTO} /ColorSpace /DeviceRGB "
+    def imagen(jpg: bytes, ancho: int, alto: int) -> int:
+        return objeto((
+            f"<< /Type /XObject /Subtype /Image /Width {ancho} /Height {alto} /ColorSpace /DeviceRGB "
             f"/BitsPerComponent 8 /Filter /DCTDecode /Length {len(jpg)} >>\nstream\n"
         ).encode() + jpg + b"\nendstream")
-    total = 3 + 3 * n + 1
+
+    kids: list[int] = []
+    for fondo, fotos in paginas:
+        xobjects = [imagen(fondo, ANCHO, ALTO)]
+        dibujo = [f"q {w_pt:.2f} 0 0 {h_pt:.2f} 0 0 cm /Im0 Do Q"]
+        for jpg, (fw, fh), (x, y, w, h) in fotos:
+            n = len(xobjects)
+            xobjects.append(imagen(jpg, fw, fh))
+            k = max(w / fw, h / fh)  # cubre la caja; lo que sobra queda fuera del recorte, parejo
+            dx, dy = x + (w - fw * k) / 2, y + (h - fh * k) / 2
+            dibujo.append(
+                f"q {x * s:.2f} {h_pt - (y + h) * s:.2f} {w * s:.2f} {h * s:.2f} re W n "
+                f"{fw * k * s:.2f} 0 0 {fh * k * s:.2f} {dx * s:.2f} {h_pt - (dy + fh * k) * s:.2f} cm /Im{n} Do Q"
+            )
+        contenido = "\n".join(dibujo).encode()
+        c = objeto(f"<< /Length {len(contenido)} >>\nstream\n".encode() + contenido + b"\nendstream")
+        recursos = " ".join(f"/Im{i} {num} 0 R" for i, num in enumerate(xobjects))
+        kids.append(objeto((
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w_pt:.2f} {h_pt:.2f}] "
+            f"/Resources << /XObject << {recursos} >> >> /Contents {c} 0 R >>"
+        ).encode()))
+    objeto(b"<< /Type /Catalog /Pages 2 0 R >>", 1)
+    objeto(f"<< /Type /Pages /Kids [{' '.join(f'{k} 0 R' for k in kids)}] /Count {len(kids)} >>".encode(), 2)
+    objeto(f"<< /Title ({re.sub(r'[^A-Za-z0-9 ._-]', '', titulo)}) /Producer (GTG.BIDATA) >>".encode(), 3)
+    total = max(offsets) + 1
     xref = salida.tell()
     salida.write(f"xref\n0 {total}\n0000000000 65535 f \n".encode())
     for num in range(1, total):
@@ -366,14 +389,15 @@ def _pdf_de_jpegs(jpegs: list[bytes], titulo: str) -> bytes:
 
 
 def construir_informe(settings: Settings, prefijo: str, numero: int, area: Optional[str] = None) -> "InformeMarketing":
-    """`area` (CCA / BIDATA / ID): solo los modelos con observaciones de esa
-    área. Sin `area`, el informe completo."""
-    if area is not None:
-        area = area.strip().upper()
-        if area not in AREAS:
-            raise ff.FotoFuenteError(f"Área desconocida '{area}'.")
+    """`area`: una o varias áreas separadas por coma (CCA / BIDATA / ID, p. ej.
+    "CCA,BIDATA"): solo los modelos con observaciones de esas áreas. Sin
+    `area`, el informe completo."""
+    areas = tuple(dict.fromkeys(a.strip().upper() for a in (area or "").split(",") if a.strip()))
+    for a in areas:
+        if a not in AREAS:
+            raise ff.FotoFuenteError(f"Área desconocida '{a}'.")
     try:
-        hojas = _recolectar(settings, prefijo, numero, area)
+        hojas = _recolectar(settings, prefijo, numero, areas)
     except DomainError as exc:
         exc.mensaje = ic._sin_rutas(exc.mensaje)
         exc.args = (exc.mensaje,)
@@ -383,17 +407,19 @@ def construir_informe(settings: Settings, prefijo: str, numero: int, area: Optio
     packing_id = ff._packing_carpeta_id(prefijo, numero)
     # Parcial sobre TODO el packing: un modelo sin revisar puede terminar siendo de esta área.
     parcial = any(not h.veredicto for h in hojas)
-    if area:
-        hojas = [h for h in hojas if area in h.areas]
+    if areas:
+        hojas = [h for h in hojas if set(areas) & set(h.areas)]
         if not hojas:
-            raise ff.FotoFuenteNoEncontradaError(f"Ningún modelo de este packing tiene observaciones de {area}.")
-    jpegs: list[bytes] = []
-    for i, h in enumerate(hojas, start=1):
-        pagina = _pagina(h, numero=numero, packing_id=packing_id, indice=i, total=len(hojas), parcial=parcial, area=area)
-        buf = io.BytesIO()
-        pagina.save(buf, "JPEG", quality=85, dpi=(_DPI, _DPI))
-        jpegs.append(buf.getvalue())
-        pagina.close()  # una página a la vez en memoria
-    sufijo = f"{'_' + area if area else ''}{'_PARCIAL' if parcial else ''}"
+            raise ff.FotoFuenteNoEncontradaError(f"Ningún modelo de este packing tiene observaciones de {' ni '.join(areas)}.")
+
+    def paginas():
+        for i, h in enumerate(hojas, start=1):
+            fondo, fotos = _pagina(h, numero=numero, packing_id=packing_id, indice=i, total=len(hojas), parcial=parcial, areas=areas)
+            buf = io.BytesIO()
+            fondo.save(buf, "JPEG", quality=95, dpi=(_DPI, _DPI))
+            fondo.close()  # una página a la vez en memoria
+            yield buf.getvalue(), [(jpg, t, caja) for ruta, t, caja in fotos if (jpg := _jpeg_tal_cual(ruta))]
+
+    sufijo = f"{''.join('_' + a for a in areas)}{'_PARCIAL' if parcial else ''}"
     nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_marketing_{packing_id}{sufijo}") + ".pdf"
-    return InformeMarketing(pdf=_pdf_de_jpegs(jpegs, f"Informe marketing {packing_id}"), nombre=nombre, paginas=len(hojas), parcial=parcial)
+    return InformeMarketing(pdf=_pdf(paginas(), f"Informe marketing {packing_id}"), nombre=nombre, paginas=len(hojas), parcial=parcial)

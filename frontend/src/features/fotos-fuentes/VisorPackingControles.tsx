@@ -6,7 +6,7 @@
 // Luna, ver index.css) para reusar `.btn-secondary`/`.input-field` tal cual.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import * as api from '../../api/fotosFuentes'
-import type { AreaInforme, TarjetaCatalogo, TipoFuente, Veredicto } from '../../api/fotosFuentes'
+import type { AreaInforme, TarjetaCatalogo, Veredicto } from '../../api/fotosFuentes'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 const ICONOS = {
@@ -22,8 +22,6 @@ const ICONOS = {
   imprimir:
     'M19 8H5c-1.66 0-3 1.34-3 3v6h4v4h12v-4h4v-6c0-1.66-1.34-3-3-3zm-3 11H8v-5h8v5zm3-7c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-1-9H6v4h12V3z',
   descargar: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
-  informe:
-    'M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z',
   ajustarPagina: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm0 2v14h14V5H5z',
 } as const
 
@@ -188,10 +186,11 @@ function MenuFlotante({ abierto, onCambiar, etiqueta, icono, children }: {
 const MARCA = <span className="w-4" aria-hidden="true" />
 
 /** Menú ⋮: filtro Solo nuevos/Todos, pantalla completa (solo si el navegador
- * la soporta), imprimir (solo en celular: en pantallas anchas el botón vive
- * en la barra) y atajos. */
+ * la soporta), resumen de calidad, Excel de medidas, imprimir (solo en
+ * celular: en pantallas anchas el botón vive en la barra) y atajos. Los
+ * informes van en el menú de descarga. */
 export function MenuMas({
-  abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir, onInforme,
+  abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir,
   onExcelMedidas, onResumenCalidad,
 }: {
   /** Excel de pesos y medidas del packing (uno por packing). */
@@ -205,8 +204,6 @@ export function MenuMas({
   onAtajos: () => void
   pantallaCompleta?: { activa: boolean; onAlternar: () => void }
   onImprimir?: () => void
-  /** Informe para marketing: completo (sin área) o solo los modelos con observaciones de un área. */
-  onInforme?: (area?: AreaInforme) => void
 }) {
   const elegir = (accion: () => void) => () => { onCambiar(false); accion() }
   return (
@@ -240,18 +237,6 @@ export function MenuMas({
           {MARCA}Excel de pesos y medidas
         </button>
       )}
-      {onInforme && (
-        <>
-          <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(() => onInforme())}>
-            {MARCA}Informe completo (marketing)
-          </button>
-          {api.AREAS_INFORME.map((area) => (
-            <button key={area} type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(() => onInforme(area))}>
-              {MARCA}Informe solo {area}
-            </button>
-          ))}
-        </>
-      )}
       {onImprimir && (
         <button type="button" role="menuitem" className={`${CLASE_ITEM_MENU} sm:hidden`} onClick={elegir(onImprimir)}>
           {MARCA}Imprimir
@@ -264,26 +249,19 @@ export function MenuMas({
   )
 }
 
-const PDF_POR_TIPO: Array<[TipoFuente, string]> = [
-  ['MAN', 'Manual (MAN)'], ['ESPEC', 'Especificaciones (ESPEC)'], ['ALLI', 'Producto (ALLI)'],
+// ID es el área de marketing.
+const INFORMES: Array<[string, AreaInforme[]]> = [
+  ['Informe completo', []], ['Informe ID (marketing)', ['ID']], ['Informe CCA y BIDATA', ['CCA', 'BIDATA']],
 ]
 
-/** Menú de descarga: los PDF de fuentes ya armados del modelo `modelo` (el
- * abierto, o el de la página actual en la vista de hojas). */
-export function MenuDescargar({ abierto, onCambiar, modelo, deshabilitado, onDescargar }: {
-  abierto: boolean; onCambiar: (abierto: boolean) => void
-  modelo: string | null; deshabilitado: boolean; onDescargar: (tipo: TipoFuente) => void
+/** Menú de descarga: los tres informes del packing (las fotos van sin recomprimir). */
+export function MenuDescargar({ abierto, onCambiar, onInforme }: {
+  abierto: boolean; onCambiar: (abierto: boolean) => void; onInforme: (areas: AreaInforme[]) => void
 }) {
   return (
     <MenuFlotante abierto={abierto} onCambiar={onCambiar} etiqueta="Descargar PDF" icono="descargar">
-      <p className="px-3 py-1 text-xs text-[var(--color-text-muted)]" role="presentation">
-        {deshabilitado ? 'Este modelo aún no tiene fotos en este packing.' : `PDF de ${modelo ?? ''}`}
-      </p>
-      {PDF_POR_TIPO.map(([tipo, texto]) => (
-        <button
-          key={tipo} type="button" role="menuitem" disabled={deshabilitado} className={CLASE_ITEM_MENU}
-          onClick={() => { onCambiar(false); onDescargar(tipo) }}
-        >
+      {INFORMES.map(([texto, areas]) => (
+        <button key={texto} type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={() => { onCambiar(false); onInforme(areas) }}>
           {MARCA}{texto}
         </button>
       ))}

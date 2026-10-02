@@ -237,13 +237,6 @@ async function descargarBinario(ruta: string, query: Record<string, string> | un
   descargar({ blob: await response.blob(), fileName })
 }
 
-/** Descarga el PDF de UN grupo (MAN/ESPEC/ALLI) de este packing. */
-export const descargarPdfFuente = (prefijo: string, numero: number, modelo: string, tipo: TipoFuente) =>
-  descargarBinario(
-    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/pdf/${encodeURIComponent(modelo)}/${tipo}`,
-    undefined, `${modelo.replace(/[^A-Za-z0-9._-]+/g, '_')}_${tipo}.pdf`,
-  )
-
 /** QC-B: informe PDF de control de calidad del packing (portada, observaciones
  * con evidencia, conformes y pendientes). Con hojas pendientes el servidor lo
  * marca PARCIAL (portada, pie de cada página y nombre del archivo). `todos`:
@@ -255,15 +248,15 @@ export const descargarInformePacking = (prefijo: string, numero: number, todos: 
   )
 
 export type AreaInforme = 'CCA' | 'BIDATA' | 'ID'
-export const AREAS_INFORME: AreaInforme[] = ['CCA', 'BIDATA', 'ID']
 
-/** PDF horizontal "Producto nuevo & observaciones" para marketing: una página por
- * modelo. `area`: solo los modelos con observaciones de esa área; sin ella, completo. */
-export const descargarInformeMarketing = (prefijo: string, numero: number, area?: AreaInforme) =>
+/** PDF horizontal "Producto nuevo & observaciones": una página por modelo, con las
+ * fotos sin recomprimir. `areas`: solo los modelos con observaciones de esas áreas;
+ * sin ellas, completo. */
+export const descargarInformeMarketing = (prefijo: string, numero: number, areas: AreaInforme[] = []) =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing`,
-    area ? { area } : undefined,
-    `Informe_marketing_${prefijo}-${numero}${area ? `_${area}` : ''}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+    areas.length ? { area: areas.join(',') } : undefined,
+    `Informe_marketing_${prefijo}-${numero}${areas.map((a) => `_${a}`).join('')}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
   )
 
 /** Excel de pesos y medidas del packing (uno por packing, siempre al día). */

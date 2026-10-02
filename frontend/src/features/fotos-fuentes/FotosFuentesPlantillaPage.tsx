@@ -35,7 +35,7 @@ import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVent
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
-import { descargarExcelPesosMedidas, descargarInformeMarketing, descargarInformePacking, descargarPdfFuente, type AreaInforme, type CapturaParams, type TipoFuente } from '../../api/fotosFuentes'
+import { descargarExcelPesosMedidas, descargarInformeMarketing, descargarInformePacking, type AreaInforme, type CapturaParams } from '../../api/fotosFuentes'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
@@ -274,24 +274,14 @@ export function FotosFuentesPlantillaPage() {
     areaRef.current?.focus({ preventScroll: true })
   }
 
-  // Descargar: los PDF de fuentes del modelo abierto, o el de la página actual.
-  const modeloDescarga = modelo ?? (tarjetas[paginaActual] as { modelo: string } | undefined)?.modelo ?? null
-  const tarjetaDescarga = tarjetas.find((t) => t.modelo === modeloDescarga)
-  const descargar = async (tipo: TipoFuente) => {
-    if (!modeloDescarga) return
-    setErrorDescarga(null)
-    try {
-      await descargarPdfFuente(prefijo, Number(numero), modeloDescarga, tipo)
-    } catch (err) {
-      setErrorDescarga(err instanceof Error ? err.message : 'No se pudo descargar el PDF.')
-    }
-  }
+  // El modelo abierto, o el de la página actual (el chat lo usa para "sobre este modelo").
+  const modeloActual = modelo ?? (tarjetas[paginaActual] as { modelo: string } | undefined)?.modelo ?? null
 
-  // El informe de siempre es el de marketing (réplica de la plantilla de Word: una
-  // hoja por modelo con su collage y su nota). El resumen de calidad (portada,
-  // observaciones, conformes, pendientes) queda aparte, en "Más". Ambos van parciales
-  // si quedan hojas pendientes (lo marca el propio PDF). Armarlos dibuja las fotos,
-  // así que tardan unos segundos -- se avisa y se evita el doble clic.
+  // Los informes (réplica de la plantilla de Word: una hoja por modelo con su
+  // collage y su nota) van en el menú de descarga: completo, ID (marketing) y CCA
+  // y BIDATA. El resumen de calidad (portada, observaciones, conformes, pendientes)
+  // queda aparte, en "Más". Todos van parciales si quedan hojas pendientes (lo marca
+  // el propio PDF). Tardan unos segundos -- se avisa y se evita el doble clic.
   const armarDescarga = async (descarga: () => Promise<void>) => {
     if (generandoInforme) return
     setErrorDescarga(null)
@@ -304,7 +294,7 @@ export function FotosFuentesPlantillaPage() {
       setGenerandoInforme(false)
     }
   }
-  const sacarInforme = (area?: AreaInforme) => armarDescarga(() => descargarInformeMarketing(prefijo, Number(numero), area))
+  const sacarInforme = (areas?: AreaInforme[]) => armarDescarga(() => descargarInformeMarketing(prefijo, Number(numero), areas))
   const sacarResumenCalidad = () => armarDescarga(() => descargarInformePacking(prefijo, Number(numero), todos))
 
   const alternarPantallaCompleta = () => {
@@ -531,33 +521,24 @@ export function FotosFuentesPlantillaPage() {
             <Icono nombre="imprimir" />
           </button>
         )}
-        {totalModelos > 0 && (
-          <button
-            type="button" className="btn-secondary hidden sm:inline-block" aria-label="Informe para marketing"
-            title="Informe para marketing (PDF)" aria-busy={generandoInforme} disabled={generandoInforme}
-            onClick={() => void sacarInforme()}
-          >
-            <Icono nombre="informe" />
-          </button>
-        )}
         {prefijo && Number(numero) > 0 && (
           <ChatPacking
-            prefijo={prefijo} numero={Number(numero)} modeloActual={modeloDescarga}
+            prefijo={prefijo} numero={Number(numero)} modeloActual={modeloActual}
             onIrAModelo={(m) => (modelo ? abrirModelo(m) : irAModelo(m))}
           />
         )}
-        <MenuDescargar
-          abierto={menu === 'descargar'} onCambiar={(v) => setMenu(v ? 'descargar' : null)}
-          modelo={modeloDescarga} deshabilitado={!tarjetaDescarga || tarjetaDescarga.estado === 'rojo'}
-          onDescargar={descargar}
-        />
+        {totalModelos > 0 && (
+          <MenuDescargar
+            abierto={menu === 'descargar'} onCambiar={(v) => setMenu(v ? 'descargar' : null)}
+            onInforme={(areas) => void sacarInforme(areas)}
+          />
+        )}
         <MenuMas
           abierto={menu === 'mas'} onCambiar={(v) => setMenu(v ? 'mas' : null)}
           todos={todos} onTodos={elegirTodos} onAtajos={() => setAtajosAbiertos(true)}
           soloPendientes={soloPendientes} onSoloPendientes={elegirSoloPendientes}
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
-          onInforme={totalModelos > 0 ? (area) => void sacarInforme(area) : undefined}
           onResumenCalidad={totalModelos > 0 ? () => void sacarResumenCalidad() : undefined}
           onExcelMedidas={totalModelos > 0 ? () => {
             setErrorDescarga(null)

@@ -113,7 +113,8 @@ def informe_marketing_packing(prefijo: str, numero: int, area: str | None = None
                                settings: Settings = Depends(get_settings)):
     """PDF horizontal "Producto nuevo & observaciones" para marketing: una
     página por modelo -- ver `informe_marketing_service`. `area` (CCA /
-    BIDATA / ID) deja solo los modelos con observaciones de esa área."""
+    BIDATA / ID, o varias separadas por coma) deja solo los modelos con
+    observaciones de esas áreas."""
     inf = informe_marketing.construir_informe(settings, prefijo, numero, area=area)
     return Response(content=inf.pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{inf.nombre}"',

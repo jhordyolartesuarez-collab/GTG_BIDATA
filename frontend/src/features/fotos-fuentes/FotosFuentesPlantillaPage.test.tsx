@@ -364,34 +364,21 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     expect(screen.queryByRole('button', { name: 'Imprimir' })).not.toBeInTheDocument()
   })
 
-  it('Descargar ofrece los tres PDF del modelo de la página actual y muestra el error si el servidor no los tiene', async () => {
-    const user = await abrirVisor('ambar')
-    await user.keyboard('{ArrowRight}') // página 2 = MOD-B
+  it('Descargar ofrece solo los tres informes y muestra el error del servidor', async () => {
+    const user = await abrirVisor()
+    vi.mocked(api.descargarInformeMarketing).mockResolvedValue(undefined)
 
     await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
-    screen.getByText('PDF de MOD-B')
-    await user.click(screen.getByRole('menuitem', { name: 'Especificaciones (ESPEC)' }))
-    expect(api.descargarPdfFuente).toHaveBeenCalledWith('P2026', 1, 'MOD-B', 'ESPEC')
+    expect(screen.getAllByRole('menuitem').map((b) => b.textContent)).toEqual(
+      ['Informe completo', 'Informe ID (marketing)', 'Informe CCA y BIDATA'])
+    await user.click(screen.getByRole('menuitem', { name: 'Informe CCA y BIDATA' }))
+    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'])
 
-    vi.mocked(api.descargarPdfFuente).mockRejectedValueOnce(new Error('Este modelo no tiene fotos de ALLI para armar el PDF.'))
+    vi.mocked(api.descargarInformeMarketing).mockRejectedValueOnce(new Error('Ningún modelo de este packing tiene observaciones de ID.'))
     await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
-    await user.click(screen.getByRole('menuitem', { name: 'Producto (ALLI)' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Este modelo no tiene fotos de ALLI para armar el PDF.')
-    await user.click(screen.getByRole('button', { name: 'Cerrar aviso' }))
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-  })
-
-  it('con un modelo abierto, Descargar apunta a ese modelo; sin nada capturado en este packing queda deshabilitado', async () => {
-    const user = await abrirVisor() // estado rojo = nada capturado
-    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
-    screen.getByText('Este modelo aún no tiene fotos en este packing.')
-    expect(screen.getByRole('menuitem', { name: 'Manual (MAN)' })).toBeDisabled()
-    await user.keyboard('{Escape}')
-
-    await user.click(screen.getByRole('button', { name: /MOD-A/ }))
-    await screen.findByText('Fotos de fuentes -- MOD-A')
-    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
-    expect(screen.getByRole('menuitem', { name: 'Producto (ALLI)' })).toBeDisabled()
+    await user.click(screen.getByRole('menuitem', { name: 'Informe ID (marketing)' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ningún modelo de este packing tiene observaciones de ID.')
+    expect(api.descargarInformeMarketing).toHaveBeenLastCalledWith('P2026', 1, ['ID'])
   })
 
   it('Pantalla completa solo aparece si el navegador la soporta y pide pantalla completa del marco', async () => {
@@ -655,54 +642,35 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     }
   })
 
-  // El informe de siempre es el de marketing (réplica de la plantilla de Word); el
-  // resumen de calidad (QC-B) queda aparte, en el menú "Más".
-  it('"Informe para marketing" pide el PDF de la plantilla y avisa mientras se arma', async () => {
+  // Los informes van en Descargar; el resumen de calidad (QC-B) queda aparte, en "Más".
+  it('"Informe completo" avisa mientras se arma y no se pide dos veces', async () => {
     const user = await abrir()
     let terminar: () => void = () => {}
     vi.mocked(api.descargarInformeMarketing).mockReturnValue(new Promise<void>((resolve) => { terminar = resolve }))
 
-    await user.click(screen.getByRole('button', { name: 'Informe para marketing' }))
+    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Informe completo' }))
 
-    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, undefined)
+    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [])
     expect(api.descargarInformePacking).not.toHaveBeenCalled()
     screen.getByText(/Armando el informe/)
-    expect(screen.getByRole('button', { name: 'Informe para marketing' })).toBeDisabled() // sin doble clic
+    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Informe completo' }))
+    expect(api.descargarInformeMarketing).toHaveBeenCalledTimes(1) // sin doble clic
     await act(async () => { terminar() })
     await waitFor(() => expect(screen.queryByText(/Armando el informe/)).not.toBeInTheDocument())
   })
 
-  it('el resumen de calidad sigue disponible en "Más" y respeta "Todos"', async () => {
+  it('el resumen de calidad sigue en "Más", respeta "Todos" y los informes ya no están ahí', async () => {
     const user = await abrir()
     vi.mocked(api.descargarInformePacking).mockResolvedValue(undefined)
 
     await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+    expect(screen.queryByRole('menuitem', { name: /^Informe/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('menuitem', { name: /Resumen de calidad/ }))
 
     expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true)
     expect(api.descargarInformeMarketing).not.toHaveBeenCalled()
-  })
-
-  it('"Más" baja el informe filtrado por área', async () => {
-    const user = await abrir()
-    vi.mocked(api.descargarInformeMarketing).mockResolvedValue(undefined)
-
-    await user.click(screen.getByRole('button', { name: 'Más opciones' }))
-    await user.click(screen.getByRole('menuitem', { name: /Informe solo CCA/ }))
-
-    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, 'CCA')
-  })
-
-  it('muestra el error del servidor del informe sin más', async () => {
-    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tarjetas() })
-    vi.mocked(api.descargarInformeMarketing).mockRejectedValue(new Error('Este packing no tiene modelos para armar el informe.'))
-    const user = userEvent.setup()
-    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
-    await screen.findByLabelText('Página 1 de 3')
-
-    await user.click(screen.getByRole('button', { name: 'Informe para marketing' }))
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Este packing no tiene modelos para armar el informe.')
   })
 
   it('al revisar la última hoja pendiente avisa que terminó y ofrece sacar el informe', async () => {

@@ -72,18 +72,24 @@ def test_un_pdf_con_una_pagina_por_modelo_apaisado_y_parcial_si_falta_revisar(cf
     assert float(caja.width) > float(caja.height)  # apaisado
     assert abs(float(caja.width) - 841.9) < 0.1 and abs(float(caja.height) - 595.3) < 0.2  # A4, como la plantilla
     assert lector.pages[0].images[0].image.size == (marketing.ANCHO, marketing.ALTO)
+    # Sin perder calidad: cada foto va al PDF con su JPEG guardado, byte a byte.
+    alli = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A" / "ALLI" / "originales"
+    assert all(foto.read_bytes() in inf.pdf for foto in alli.glob("*.jpg"))
+    assert len(lector.pages[0].images) == 1 + 6  # el fondo con el texto + 5 de Producto y 1 de Especificaciones
 
 
 def test_filtro_por_area_deja_solo_los_modelos_con_observaciones_de_esa_area(cfg, tmp_path):  # noqa: F811
     s = _escenario(cfg, tmp_path)
     ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="",
                          usuario="MLUIS", prefijo="P2026", numero=1)
-    ff.guardar_veredicto(s, "PACKING", "MOD-B", veredicto="CONFORME", chips=[], texto="", usuario="MLUIS",
-                         prefijo="P2026", numero=1)
+    ff.guardar_veredicto(s, "PACKING", "MOD-B", veredicto="OBSERVACION", chips=["Cambio de descripción (BIDATA)"], texto="",
+                         usuario="MLUIS", prefijo="P2026", numero=1)
 
     inf = marketing.construir_informe(s, "P2026", 1, area="cca")
 
     assert inf.paginas == 1 and inf.nombre == "Informe_marketing_P2026-1_CCA.pdf"
+    juntos = marketing.construir_informe(s, "P2026", 1, area="CCA,BIDATA")
+    assert juntos.paginas == 2 and juntos.nombre == "Informe_marketing_P2026-1_CCA_BIDATA.pdf"
     try:
         marketing.construir_informe(s, "P2026", 1, area="ID")
         raise AssertionError("debió avisar que no hay modelos de ID")
@@ -203,9 +209,9 @@ def test_detalle_por_motivo_separa_areas_fotos_y_lo_que_llega_a_copilot(cfg, tmp
         "Etiqueta con adhesivo, antes con encastre en 3 de 3 cajas revisadas - (ID)",
         "Maletín abierto, tapa doblada en 3 de 3 cajas revisadas - (CCA)",
     ]
-    assert marketing._notas(obs, "CCA") == ["Maletín abierto, tapa doblada en 3 de 3 cajas revisadas - (CCA)"]
+    assert marketing._notas(obs, ("CCA",)) == ["Maletín abierto, tapa doblada en 3 de 3 cajas revisadas - (CCA)"]
     # Informe de CCA: solo la foto del maletín (además de Producto).
-    hoja = marketing._recolectar(s, "P2026", 1, "CCA")[0]
+    hoja = marketing._recolectar(s, "P2026", 1, ("CCA",))[0]
     assert [p.parent.parent.name for p in hoja.fotos] == ["ALLI", "OBS"] and hoja.fotos[1].name == "002.jpg"
     # Copilot: solo lo del producto, con su detalle; nada del maletín.
     assert prompt(obs) == ["Observaciones de calidad al recibir: Diferencia de Diseño (ID): Etiqueta con adhesivo, antes con encastre"]
