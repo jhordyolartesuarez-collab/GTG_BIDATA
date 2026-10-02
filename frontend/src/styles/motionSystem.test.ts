@@ -38,6 +38,13 @@ describe('sistema de movimiento -- invariantes estáticas del CSS', () => {
     expect(technicalSheetCss).not.toMatch(/blur\(/)
   })
 
+  it('material vidrio: sin blur en tarjetas, tablas ni barra lateral (batería: solo en lo que flota)', () => {
+    const bloque = (re: RegExp) => indexCss.match(re)?.[0] ?? ''
+    expect(bloque(/\.card-surface\s*\{[^}]*\}/)).not.toMatch(/backdrop-filter/)
+    expect(bloque(/\.table-shell\s*\{[^}]*\}/)).not.toMatch(/backdrop-filter/)
+    expect(bloque(/\n\.glass-surface\s*\{[^}]*\}/)).not.toMatch(/backdrop-filter/)
+  })
+
   it('card-surface centraliza el patrón repetido -- existe una única definición', () => {
     const matches = indexCss.match(/\.card-surface\s*\{/g) ?? []
     expect(matches.length).toBe(1)

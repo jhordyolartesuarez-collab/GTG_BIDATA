@@ -49,18 +49,39 @@
     'Times New Roman', serif;
   --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 
-  /* Tokens de "glassmorphism moderado" (fase UX remota 2026-08-06, sección 14
-     del encargo) -- centralizados aquí, nunca valores mágicos repetidos por
-     componente. Solo se usan en superficies de navegación/identidad (login,
-     AppShell); nunca sobre AG Grid, la ficha técnica comercial ni bloques de
-     texto denso, para no perder legibilidad/densidad. */
-  --glass-bg: rgba(255, 252, 245, 0.72);
-  --glass-border: rgba(221, 210, 184, 0.55);
-  --glass-blur: 14px;
-  --glass-shadow: 0 8px 32px rgba(42, 40, 35, 0.1);
-  --gradient-app: radial-gradient(circle at 12% 8%, #e2e9f0 0%, transparent 42%),
-    radial-gradient(circle at 88% 18%, #eae2cd 0%, transparent 45%),
-    radial-gradient(circle at 50% 100%, #e6eee9 0%, transparent 55%), var(--color-bg);
+  /* Material "vidrio" (2026-10-02): tokens que leen las clases compartidas.
+     Dónde va el blur y dónde no, y por qué: sección "Material vidrio" al
+     final del archivo. Estos valores son los de Sol; cada tema redefine su
+     fondo y el tinte de su vidrio. Nunca sobre AG Grid ni la ficha técnica. */
+  --fondo-app: radial-gradient(75% 60% at 0% 0%, #d9e4f1 0%, transparent 70%),
+    radial-gradient(65% 55% at 100% 0%, #efdfb8 0%, transparent 70%),
+    radial-gradient(75% 65% at 100% 100%, #efd6c8 0%, transparent 70%),
+    radial-gradient(65% 60% at 0% 100%, #d6e9dc 0%, transparent 70%), var(--color-bg);
+  --glass-bg: rgba(255, 252, 245, 0.58);
+  --glass-border: rgba(255, 255, 255, 0.7);
+  --glass-shadow: 0 10px 30px -12px rgba(42, 40, 35, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  /* Lo que flota sobre contenido (con blur): más opaco, para leerse sobre texto. */
+  --vidrio-flotante: rgba(255, 252, 245, 0.74);
+  /* Filo del vidrio: el borde de arriba, más claro. */
+  --vidrio-filo: rgba(255, 255, 255, 0.95);
+  --card-bg: rgba(255, 252, 245, 0.55);
+  --card-border: rgba(255, 255, 255, 0.75);
+  --card-radius: 1.25rem;
+  /* Radio de la tarjeta menos su borde de 4px (.tarjeta-fuente). */
+  --franja-radius: calc(1.25rem - 4px);
+  --btn-radius: 9999px;
+  --btn-brillo: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 60%);
+  --btn-sombra-primario: 0 6px 16px -6px rgba(28, 60, 94, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  --btn-sombra-peligro: 0 6px 16px -6px rgba(143, 47, 52, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  --btn-secondary-bg: rgba(255, 252, 245, 0.72);
+  --btn-secondary-border: rgba(42, 40, 35, 0.12);
+  --btn-secondary-shadow: 0 1px 2px rgba(42, 40, 35, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --input-bg: rgba(255, 255, 255, 0.6);
+
+  /* Escala de redondeo de Tailwind: `rounded-md/lg/xl` leen estas variables. */
+  --radius-md: 0.875rem;
+  --radius-lg: 1.125rem;
+  --radius-xl: 1.5rem;
 
   /* Retícula cartesiana muy sutil (sección "Concepto" del encargo: cuadrículas
      y ejes) -- ver `.cartesian-grid-bg` más abajo. Solo superficies de
@@ -98,6 +119,17 @@
   --color-calculated-bg: #f3eced;
 
   --color-accent-gold: #b5562e;
+
+  --fondo-app: radial-gradient(75% 60% at 0% 0%, #f2c9b0 0%, transparent 70%),
+    radial-gradient(65% 55% at 100% 0%, #ecd6b9 0%, transparent 70%),
+    radial-gradient(75% 65% at 100% 100%, #ecbfae 0%, transparent 70%),
+    radial-gradient(65% 60% at 0% 100%, #dde0c4 0%, transparent 70%), var(--color-bg);
+  --glass-bg: rgba(250, 241, 233, 0.58);
+  --glass-shadow: 0 10px 30px -12px rgba(56, 42, 32, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --vidrio-flotante: rgba(250, 241, 233, 0.76);
+  --card-bg: rgba(250, 241, 233, 0.55);
+  --btn-secondary-bg: rgba(250, 241, 233, 0.72);
+  --btn-secondary-border: rgba(56, 42, 32, 0.12);
 }
 
 /* Tema "Luna" -- antes vivía en @media (prefers-color-scheme: dark), ahora es
@@ -128,43 +160,29 @@
 
   --color-accent-gold: #c9a44f;
 
-  --glass-bg: rgba(30, 33, 36, 0.68);
-  --glass-border: rgba(52, 54, 58, 0.65);
-  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
-  --gradient-app: radial-gradient(circle at 12% 8%, #1c2a38 0%, transparent 45%),
-    radial-gradient(circle at 88% 18%, #241f16 0%, transparent 48%),
-    radial-gradient(circle at 50% 100%, #16241f 0%, transparent 55%), var(--color-bg);
+  --fondo-app: radial-gradient(70% 55% at 0% 0%, rgba(56, 92, 136, 0.5) 0%, transparent 65%),
+    radial-gradient(60% 50% at 100% 0%, rgba(88, 66, 128, 0.42) 0%, transparent 65%),
+    radial-gradient(70% 60% at 100% 100%, rgba(122, 86, 40, 0.32) 0%, transparent 65%),
+    radial-gradient(60% 55% at 0% 100%, rgba(38, 102, 90, 0.38) 0%, transparent 65%), var(--color-bg);
+  --glass-bg: rgba(30, 33, 36, 0.55);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --vidrio-flotante: rgba(32, 35, 39, 0.68);
+  --vidrio-filo: rgba(255, 255, 255, 0.18);
+  --card-bg: rgba(255, 255, 255, 0.05);
+  --card-border: rgba(255, 255, 255, 0.08);
+  --btn-brillo: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 60%);
+  --btn-sombra-primario: 0 6px 18px -8px rgba(126, 163, 199, 0.55);
+  --btn-sombra-peligro: 0 6px 18px -8px rgba(217, 138, 128, 0.5);
+  /* Texto oscuro sobre los botones claros de Luna: con blanco el contraste era 2,6:1. */
+  --btn-primario-texto: #0f1720;
+  --btn-peligro-texto: #1d0f0d;
+  --btn-secondary-bg: rgba(255, 255, 255, 0.07);
+  --btn-secondary-border: rgba(255, 255, 255, 0.13);
+  --btn-secondary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --input-bg: rgba(255, 255, 255, 0.05);
 
   --grid-line: rgba(126, 163, 199, 0.07);
-}
-
-/* Superficie translúcida moderada -- ver comentario de --glass-* arriba. */
-.glass-surface {
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-}
-
-/* Navegador sin soporte de backdrop-filter (sección 14): superficie opaca
-   normal en vez de translúcida -- nunca texto ilegible sobre un fondo con
-   gradiente sin desenfocar. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .glass-surface {
-    background: var(--color-surface);
-  }
-}
-
-/* Batería (2026-10-01): en pantallas táctiles el encabezado fijo con blur obliga
-   a la GPU a re-difuminar el fondo en cada fotograma del scroll. Mismo aspecto
-   con la superficie opaca, sin ese costo continuo. */
-@media (hover: none) and (pointer: coarse) {
-  .glass-surface {
-    background: var(--color-surface);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-  }
 }
 
 /* ==========================================================================
@@ -185,26 +203,43 @@
   --motion-duration-modal: 280ms;
 
   /* Curvas: decelerate para entradas (llega y frena), accelerate para
-     salidas (arranca y se va), standard para hover/estado. Ninguna rebota
-     -- "profesional", no decorativa. */
+     salidas (arranca y se va), standard para hover/estado. Ninguna de estas
+     rebota; la única que sí es el resorte de abajo. */
   --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --motion-ease-decelerate: cubic-bezier(0, 0, 0, 1);
   --motion-ease-accelerate: cubic-bezier(0.3, 0, 1, 1);
+  /* Resorte (material vidrio, 2026-10-02): solo al soltar un botón y al abrir
+     menús/diálogos -- se pasa un poco y vuelve, como en iOS. Respaldo para
+     navegadores sin linear(); la curva real va en el @supports de abajo. */
+  --ease-resorte: cubic-bezier(0.34, 1.56, 0.64, 1);
 
   /* Desplazamientos y escalas -- siempre pequeños, nunca "salto". */
   --motion-shift-sm: 4px;
   --motion-shift-md: 8px;
   --motion-scale-sm: 0.98;
 
-  /* Sombras de tarjeta (card-surface / interactive-card más abajo). */
-  --card-shadow-rest: 0 1px 2px rgba(42, 40, 35, 0.06);
-  --card-shadow-hover: 0 6px 20px rgba(42, 40, 35, 0.1);
+  /* Sombras de tarjeta (card-surface / interactive-card más abajo): suave y
+     difusa abajo + filo claro arriba (inset), la burbuja del material vidrio. */
+  --card-shadow-rest: 0 1px 2px rgba(42, 40, 35, 0.05), 0 8px 24px -14px rgba(42, 40, 35, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --card-shadow-hover: 0 2px 4px rgba(42, 40, 35, 0.06), 0 18px 36px -14px rgba(42, 40, 35, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+/* Resorte subamortiguado (zeta 0,55) precalculado y simplificado: pico de
+   1,126 al 33 % y quieto al 90 %. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --ease-resorte: linear(0, 0.009 1.2%, 0.033 2.5%, 0.071 3.8%, 0.131 5.2%, 0.266 8%, 0.56 13.2%, 0.68 15.5%, 0.799 18%, 0.891 20.2%, 0.967 22.5%, 1.027 24.8%, 1.071 27%, 1.103 29.5%, 1.124 33%, 1.121 37.2%, 1.103 41%, 1.019 53.8%, 0.999 58.5%, 0.988 63.2%, 0.984 71%, 0.999 90.5%, 1);
+  }
 }
 
 :root[data-theme='luna'],
 .visor-oscuro {
-  --card-shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.25);
-  --card-shadow-hover: 0 6px 20px rgba(0, 0, 0, 0.4);
+  --card-shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 28px -14px rgba(0, 0, 0, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --card-shadow-hover: 0 2px 4px rgba(0, 0, 0, 0.35), 0 18px 36px -14px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 /* Fluidez global -- transición base en TODO elemento interactivo nativo, para
@@ -287,7 +322,7 @@ textarea,
 /* Modales y vista previa de ficha técnica (el contenedor "dialog", nunca el
    documento A4 ni sus campos). */
 .modal-enter {
-  animation: modal-enter var(--motion-duration-modal) var(--motion-ease-decelerate);
+  animation: modal-enter 420ms var(--ease-resorte);
 }
 
 @keyframes overlay-enter {
@@ -331,7 +366,7 @@ textarea,
 }
 /* Popovers pequeños (selector de columnas de la grilla, menús). */
 .dropdown-enter {
-  animation: dropdown-enter var(--motion-duration-control) var(--motion-ease-decelerate);
+  animation: dropdown-enter 380ms var(--ease-resorte);
   transform-origin: top right;
 }
 
@@ -444,9 +479,11 @@ textarea,
 }
 .btn-primary {
   box-shadow: var(--btn-sombra-primario, none);
+  color: var(--btn-primario-texto, #fff);
 }
 .btn-danger {
   box-shadow: var(--btn-sombra-peligro, none);
+  color: var(--btn-peligro-texto, #fff);
 }
 .btn-primary[aria-busy='true'],
 .btn-danger[aria-busy='true'] {
@@ -505,8 +542,9 @@ textarea,
    de <table> que no quieren el acolchado de una tarjeta de contenido. */
 .table-shell {
   border-radius: var(--card-radius, 0.5rem);
-  border: 1px solid var(--card-border, var(--color-border));
-  background-color: var(--card-bg, var(--color-surface));
+  border: 1px solid var(--color-border);
+  /* Opaca a propósito: superficie para leer datos, nunca vidrio. */
+  background-color: var(--color-surface);
 }
 
 /* Ayuda: icono de cada paso y acordeón con flecha que gira y respuesta que
@@ -822,7 +860,8 @@ h1 {
    `text-[var(--color-text)]` (sin eso, dentro de `.visor-marco` el texto claro
    heredado se veía blanco sobre el fondo claro del chip activo). */
 .visor-marco {
-  background-color: #2b2d30;
+  background: radial-gradient(70% 55% at 0% 0%, #22304b 0%, transparent 65%),
+    radial-gradient(60% 55% at 100% 100%, #35243f 0%, transparent 65%), #16181d;
   color: #e9e5da;
 }
 
@@ -915,21 +954,132 @@ dialog:modal {
 }
 
 /* ==========================================================================
-   Tema "Cristal" (2026-10-02): vidrio esmerilado estilo iOS/Telegram --
-   burbujas translúcidas sobre un fondo de color suave. Como Sol/Terra/Luna,
-   solo cambia tokens y las clases compartidas de arriba; ningún componente
-   sabe que existe.
+   Material "vidrio" en TODOS los temas (2026-10-02, pedido del usuario:
+   estilo burbuja/blur de iOS 26 y Telegram, con Sol/Terra/Luna conservando
+   sus colores). Cada tema define solo su paleta, su fondo (`--fondo-app`) y
+   el tinte de su vidrio; estas reglas son las mismas para todos.
 
-   Batería y fluidez: el blur real (backdrop-filter) cuesta GPU en cada
-   fotograma en que cambia lo que hay detrás, así que va SOLO donde algo pasa
-   por detrás (barra superior, píldora y buscador del visor) o en lo que se
-   abre un momento sobre contenido quieto (menús y diálogos). Tarjetas,
-   botones, campos y barra lateral son translúcidos SIN blur: detrás solo
-   tienen el fondo de color, que desenfocado se ve igual. El fondo es una capa
-   fija pintada una vez (el scroll no la repinta) y la presión de los botones
-   solo anima transform. Sin soporte de blur o con "reducir transparencia" del
-   sistema, todo queda opaco.
+   Batería y fluidez (recetas de "Liquid Glass" para la web: blur de 12 a
+   20 px con saturate, pocas capas de vidrio por pantalla, nunca animar el
+   blur, superficies de datos opacas):
+   - Blur real (backdrop-filter) SOLO donde algo pasa por detrás: la barra
+     superior, la píldora y el buscador del visor, y lo que se abre un
+     momento sobre contenido quieto (menús, diálogos). Cuesta GPU en cada
+     fotograma en que cambia lo de atrás: nunca en tarjetas ni listas.
+   - Tarjetas, botones, campos y barra lateral: translúcidos SIN blur --
+     detrás solo tienen el fondo de color, que desenfocado se ve igual.
+   - Tablas (`.table-shell`), la grilla y la ficha técnica: opacas, son
+     superficies para leer datos.
+   - El fondo es una capa fija pintada una vez; el scroll no la repinta.
+   - Movimiento solo con transform/opacity; el resorte es una curva
+     `linear()` precalculada (--ease-resorte), sin JavaScript.
+   - Sin soporte de blur o con "reducir transparencia" del sistema: opaco.
    ========================================================================== */
+body {
+  -webkit-font-smoothing: antialiased;
+  /* La presión del botón ya responde al toque; sin el destello azul de Android. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 100lvh = alto con la barra del navegador escondida: no se redimensiona al scrollear. */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
+  pointer-events: none;
+  background: var(--fondo-app);
+}
+
+.rounded {
+  border-radius: 0.625rem;
+}
+
+/* Barra lateral y tarjeta del login: translúcidas sin blur (detrás solo hay
+   fondo). El borde de arriba más claro es el "filo" que hace leer vidrio. */
+.glass-surface {
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-top-color: var(--vidrio-filo);
+  box-shadow: var(--glass-shadow);
+}
+
+/* Barra superior flotante: el contenido pasa por detrás al hacer scroll.
+   Valores fijos en -webkit-backdrop-filter: Safari no resuelve var() ahí. */
+header.glass-surface {
+  top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
+  margin: calc(env(safe-area-inset-top, 0px) + 0.5rem) 0.5rem 0;
+  min-height: 3.5rem;
+  padding-top: 0;
+  border-radius: 1.75rem;
+  background: var(--vidrio-flotante);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+aside.glass-surface {
+  top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
+  height: calc(100vh - env(safe-area-inset-top, 0px) - 5rem);
+  margin: 0.5rem 0 0.5rem 0.5rem;
+  border-radius: 1.5rem;
+}
+
+/* Aviso de modo (solo celular) como cápsula bajo la barra flotante. */
+.aviso-modo {
+  width: fit-content;
+  margin: 0.5rem auto 0;
+  padding-inline: 0.875rem;
+  border: 0;
+  border-radius: 9999px;
+}
+
+/* Lo que flota sobre contenido: píldora y buscador del visor (`.flotante`),
+   menús, popovers y diálogos. */
+:is(.flotante, .dropdown-enter, [role='menu'], dialog, .card-surface.modal-enter) {
+  background-color: var(--vidrio-flotante);
+  border-color: var(--glass-border);
+  border-top-color: var(--vidrio-filo);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+}
+
+/* Hojas del visor redondeadas (el marco está más arriba, junto a su regla de impresión). */
+.visor-hoja {
+  border-radius: 1.5rem;
+}
+
+/* Presión: se hunde rápido al tocar y vuelve con resorte al soltar. La
+   transición del estado normal es la de soltar; la de :active, la de tocar. */
+:is(.btn-primary, .btn-secondary, .btn-danger) {
+  transition:
+    background-color var(--motion-duration-control) var(--motion-ease-standard),
+    border-color var(--motion-duration-control) var(--motion-ease-standard),
+    color var(--motion-duration-control) var(--motion-ease-standard),
+    box-shadow var(--motion-duration-control) var(--motion-ease-standard),
+    opacity var(--motion-duration-control) var(--motion-ease-standard),
+    transform 500ms var(--ease-resorte);
+}
+:is(.btn-primary, .btn-secondary, .btn-danger):active:not(:disabled) {
+  transform: scale(0.96);
+  transition-duration: 90ms;
+  transition-timing-function: var(--motion-ease-standard);
+}
+
+/* Las confirmaciones (<dialog>) entran con el mismo resorte. */
+dialog[open] {
+  animation: modal-enter 420ms var(--ease-resorte);
+}
+dialog[open]::backdrop {
+  animation: overlay-enter var(--motion-duration-modal) var(--motion-ease-standard);
+}
+
+/* Tema "Cristal": paleta fría propia y títulos sans (Sol, Terra y Luna
+   conservan su serif editorial). Selección manual, como Terra. */
 :root[data-theme='cristal'] {
   color-scheme: light;
 
@@ -954,84 +1104,26 @@ dialog:modal {
   --color-accent-gold: #b07d1f;
 
   --grid-line: transparent;
-  --gradient-app: transparent;
-  --fondo-cristal: radial-gradient(75% 60% at 0% 0%, #b8d0ff 0%, transparent 70%),
+  --fondo-app: radial-gradient(75% 60% at 0% 0%, #b8d0ff 0%, transparent 70%),
     radial-gradient(65% 55% at 100% 0%, #dcc8ff 0%, transparent 70%),
     radial-gradient(75% 65% at 100% 100%, #ffc8d8 0%, transparent 70%),
     radial-gradient(65% 60% at 0% 100%, #bfeedd 0%, transparent 70%), #eef1f8;
 
   --glass-bg: rgba(255, 255, 255, 0.58);
-  --glass-border: rgba(255, 255, 255, 0.7);
   --glass-shadow: 0 10px 30px -12px rgba(30, 41, 80, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  /* Lo que flota sobre contenido (con blur): más opaco, para leerse sobre texto. */
   --vidrio-flotante: rgba(255, 255, 255, 0.72);
-
   --card-bg: rgba(255, 255, 255, 0.5);
   --card-border: rgba(255, 255, 255, 0.78);
-  --card-radius: 1.25rem;
   --card-shadow-rest: 0 1px 2px rgba(30, 41, 80, 0.05), 0 8px 24px -14px rgba(30, 41, 80, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --card-shadow-hover: 0 2px 4px rgba(30, 41, 80, 0.06), 0 18px 36px -14px rgba(30, 41, 80, 0.28),
     inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  /* Radio de la tarjeta menos su borde de 4px (.tarjeta-fuente). */
-  --franja-radius: calc(1.25rem - 4px);
-
-  --btn-radius: 9999px;
-  --btn-brillo: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0) 60%);
   --btn-sombra-primario: 0 6px 16px -6px rgba(10, 99, 214, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.3);
   --btn-sombra-peligro: 0 6px 16px -6px rgba(198, 47, 53, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.3);
   --btn-secondary-bg: rgba(255, 255, 255, 0.72);
   --btn-secondary-border: rgba(30, 41, 80, 0.1);
   --btn-secondary-shadow: 0 1px 2px rgba(30, 41, 80, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --input-bg: rgba(255, 255, 255, 0.72);
-
-  /* Escala de redondeo de Tailwind: `rounded-md/lg/xl` leen estas variables. */
-  --radius-md: 0.875rem;
-  --radius-lg: 1.125rem;
-  --radius-xl: 1.5rem;
-
-  /* Al soltar un botón: se pasa apenas de largo y vuelve, como en iOS. */
-  --ease-resorte: cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-/* Partes oscuras (visor, cámara, chat): vidrio oscuro. Los colores siguen
-   siendo los de Luna; acá solo se reponen los tokens de material, que si no
-   heredarían el vidrio blanco de arriba. */
-:root[data-theme='cristal'] .visor-oscuro {
-  --vidrio-flotante: rgba(36, 38, 44, 0.62);
-  --glass-border: rgba(255, 255, 255, 0.12);
-  --glass-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-  --card-bg: rgba(255, 255, 255, 0.06);
-  --card-border: rgba(255, 255, 255, 0.1);
-  --card-shadow-rest: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --card-shadow-hover: 0 12px 28px -12px rgba(0, 0, 0, 0.6);
-  --btn-sombra-primario: none;
-  --btn-sombra-peligro: none;
-  --btn-secondary-bg: rgba(255, 255, 255, 0.08);
-  --btn-secondary-border: rgba(255, 255, 255, 0.14);
-  --btn-secondary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  --input-bg: rgba(255, 255, 255, 0.06);
-}
-
-:root[data-theme='cristal'] body {
-  -webkit-font-smoothing: antialiased;
-  /* La presión del botón ya responde al toque; sin el destello azul de Android. */
-  -webkit-tap-highlight-color: transparent;
-}
-
-/* Fondo de color en una capa fija propia: el scroll la mueve sin repintarla.
-   100lvh = alto con la barra del navegador escondida, así no se redimensiona. */
-:root[data-theme='cristal'] body::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: -1;
-  width: 100%;
-  height: 100vh;
-  height: 100lvh;
-  pointer-events: none;
-  background: var(--fondo-cristal);
 }
 
 :root[data-theme='cristal'] h1 {
@@ -1040,114 +1132,40 @@ dialog:modal {
   letter-spacing: -0.02em;
 }
 
-:root[data-theme='cristal'] .rounded {
-  border-radius: 0.625rem;
-}
-
-/* Barra lateral y tarjeta del login: translúcidas, sin blur (detrás solo hay fondo). */
-:root[data-theme='cristal'] .glass-surface {
-  background: var(--glass-bg);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--glass-shadow);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-/* Barra superior flotante: el contenido pasa por detrás al hacer scroll. */
-:root[data-theme='cristal'] header.glass-surface {
-  top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
-  margin: calc(env(safe-area-inset-top, 0px) + 0.5rem) 0.5rem 0;
-  min-height: 3.5rem;
-  padding-top: 0;
-  border-radius: 1.75rem;
-  background: var(--vidrio-flotante);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-}
-
-:root[data-theme='cristal'] aside.glass-surface {
-  top: calc(env(safe-area-inset-top, 0px) + 4.5rem);
-  height: calc(100vh - env(safe-area-inset-top, 0px) - 5rem);
-  margin: 0.5rem 0 0.5rem 0.5rem;
-  border-radius: 1.5rem;
-}
-
-/* Aviso de modo (solo celular) como cápsula bajo la barra flotante. */
-:root[data-theme='cristal'] .aviso-modo {
-  width: fit-content;
-  margin: 0.5rem auto 0;
-  padding-inline: 0.875rem;
-  border: 0;
-  border-radius: 9999px;
-}
-
-/* Lo que flota sobre contenido: píldora y buscador del visor (`.flotante`),
-   menús, popovers y diálogos. */
-:root[data-theme='cristal'] :is(.flotante, .dropdown-enter, [role='menu'], dialog, .card-surface.modal-enter) {
-  background-color: var(--vidrio-flotante);
-  border-color: var(--glass-border);
-  box-shadow: var(--glass-shadow);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-}
-
-/* Visor: marco oscuro con un poco de color y hojas redondeadas. */
-:root[data-theme='cristal'] .visor-marco {
-  background: radial-gradient(70% 55% at 0% 0%, #22304b 0%, transparent 65%),
-    radial-gradient(60% 55% at 100% 100%, #35243f 0%, transparent 65%), #16181d;
-}
-:root[data-theme='cristal'] .visor-hoja {
-  border-radius: 1.5rem;
-}
-
-/* Presión: se hunde rápido al tocar y vuelve con resorte al soltar. La
-   transición del estado normal es la de soltar; la de :active, la de tocar. */
-:root[data-theme='cristal'] :is(.btn-primary, .btn-secondary, .btn-danger) {
-  transition:
-    background-color var(--motion-duration-control) var(--motion-ease-standard),
-    border-color var(--motion-duration-control) var(--motion-ease-standard),
-    color var(--motion-duration-control) var(--motion-ease-standard),
-    box-shadow var(--motion-duration-control) var(--motion-ease-standard),
-    opacity var(--motion-duration-control) var(--motion-ease-standard),
-    transform 420ms var(--ease-resorte);
-}
-:root[data-theme='cristal'] :is(.btn-primary, .btn-secondary, .btn-danger):active:not(:disabled) {
-  transform: scale(0.96);
-  transition-duration: 90ms;
-  transition-timing-function: var(--motion-ease-standard);
-}
-
 @media (prefers-reduced-motion: reduce) {
-  :root[data-theme='cristal'] :is(.btn-primary, .btn-secondary, .btn-danger):active:not(:disabled) {
+  :is(.btn-primary, .btn-secondary, .btn-danger):active:not(:disabled) {
     transform: none;
   }
 }
 
+/* Al final y con `:root[data-theme]` para ganarle a cada tema (misma
+   especificidad, después en el archivo). */
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-theme='cristal'] {
-    --glass-bg: #fdfdff;
-    --vidrio-flotante: #fdfdff;
-    --card-bg: #fdfdff;
-    --btn-secondary-bg: #ffffff;
-    --input-bg: #ffffff;
+  :root,
+  :root[data-theme],
+  .visor-oscuro {
+    --glass-bg: var(--color-surface);
+    --vidrio-flotante: var(--color-surface);
+    --card-bg: var(--color-surface);
+    --btn-secondary-bg: var(--color-surface);
+    --input-bg: var(--color-surface);
   }
-  :root[data-theme='cristal'] .visor-oscuro {
-    --vidrio-flotante: #24262c;
-    --card-bg: #1e2124;
-    --btn-secondary-bg: transparent;
-    --input-bg: transparent;
-  }
-  :root[data-theme='cristal'] :is(header.glass-surface, .flotante, .dropdown-enter, [role='menu'], dialog, .card-surface.modal-enter) {
+  :is(header.glass-surface, .flotante, .dropdown-enter, [role='menu'], dialog, .card-surface.modal-enter) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root[data-theme='cristal'] {
-    --vidrio-flotante: #fdfdff;
+  :root,
+  :root[data-theme],
+  .visor-oscuro {
+    --vidrio-flotante: var(--color-surface);
   }
-  :root[data-theme='cristal'] .visor-oscuro {
-    --vidrio-flotante: #24262c;
+}
+
+@media print {
+  body::before {
+    display: none;
   }
 }

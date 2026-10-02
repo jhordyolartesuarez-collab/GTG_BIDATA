@@ -93,10 +93,7 @@ export function LoginPage() {
   }
 
   return (
-    <div
-      className="cartesian-grid-bg flex min-h-screen items-center justify-center px-4 py-10"
-      style={{ background: 'var(--gradient-app)' }}
-    >
+    <div className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="glass-surface page-enter w-full max-w-sm rounded-xl p-6 sm:p-8">
         <Logo size={40} className="mx-auto" />
         <h1 className="mt-3 text-center text-2xl font-semibold tracking-tight text-[var(--color-text)]">

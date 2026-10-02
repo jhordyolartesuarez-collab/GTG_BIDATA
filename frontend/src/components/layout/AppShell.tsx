@@ -152,10 +152,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         : 'bg-[var(--color-neutral-bg)] text-[var(--color-neutral)]'
 
   return (
-    <div
-      className="flex min-h-screen flex-col text-[var(--color-text)]"
-      style={{ background: 'var(--gradient-app)' }}
-    >
+    <div className="flex min-h-screen flex-col text-[var(--color-text)]">
       <header className="glass-surface sticky top-0 z-20 flex min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] items-center justify-between px-4 pt-[env(safe-area-inset-top,0px)]">
         <div className="flex items-center gap-3">
           <button
