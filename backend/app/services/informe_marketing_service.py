@@ -136,6 +136,8 @@ def _nota(obs: dict) -> str:
     chips = list(obs.get("chips") or [])
     areas = _areas(obs)
     detalle = (obs.get("texto") or "").strip() or ", ".join(_AREA_DE_CHIP.sub("", c).strip() for c in chips)
+    if cajas := ff.texto_cajas(obs):
+        detalle = f"{detalle} en {cajas}"
     return f"{detalle} - ({' / '.join(areas)})" if areas else detalle
 
 

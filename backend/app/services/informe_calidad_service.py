@@ -167,6 +167,7 @@ class _Modelo:
     veredicto: Optional[str]
     chips: list[str]
     texto: str
+    cajas: str
     revisado_por: str
     revisado_at: str
     referencia: Optional[Path]
@@ -209,7 +210,7 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool) -> l
             evidencias = [r for r in todas[:_MAX_EVIDENCIAS] if _dentro_de_bigdata(settings, r)]
         modelos.append(_Modelo(
             modelo=t["modelo"], sku=t["sku"] or "", descripcion=t["descripcion"] or "",
-            veredicto=obs.get("veredicto"), chips=list(obs.get("chips") or []), texto=obs.get("texto") or "",
+            veredicto=obs.get("veredicto"), chips=list(obs.get("chips") or []), texto=obs.get("texto") or "", cajas=ff.texto_cajas(obs),
             revisado_por=obs.get("revisado_por") or "", revisado_at=obs.get("revisado_at") or "",
             referencia=ff.foto_referencia(settings, t["modelo"]),
             llegada=ff.foto_llegada(settings, prefijo, numero, t["modelo"]),
@@ -310,6 +311,9 @@ def _pagina_observacion(m: _Modelo) -> Image.Image:
     y += 42
     for chip in m.chips:
         d.text((_MARGEN + 20, y), f"- {chip}", font=_fuente(32), fill=_TEXTO)
+        y += 44
+    if m.cajas:
+        d.text((_MARGEN + 20, y), f"- En {m.cajas}", font=_fuente(32), fill=_TEXTO)
         y += 44
     if m.texto:
         y += 12

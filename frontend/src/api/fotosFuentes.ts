@@ -24,9 +24,11 @@ export interface ClasificacionEspec {
  * de texto corto acompaña con detalle. */
 export type ChipObservacion =
   | 'Accesorio faltante (CCA)' | 'Caja Rota (CCA)' | 'Observación de caja (CCA)' | 'Cambio de descripción (BIDATA)' | 'Diferencia de Diseño (ID)'
+  | 'Agregar a la web (ID)'
 
 export const OBSERVACIONES_CHIPS: ChipObservacion[] = [
   'Accesorio faltante (CCA)', 'Caja Rota (CCA)', 'Observación de caja (CCA)', 'Cambio de descripción (BIDATA)', 'Diferencia de Diseño (ID)',
+  'Agregar a la web (ID)',
 ]
 
 /** QC-A: veredicto de calidad del modelo. Conjunto cerrado; ausente =
@@ -41,7 +43,19 @@ export interface Observaciones {
   revisado_por?: string
   /** UTC, ISO 8601. */
   revisado_at?: string
+  /** Solo OBSERVACION: se revisaron varias cajas y el problema estaba en algunas. Dato
+   * del envío para los informes; nunca llega a Copilot. */
+  cajas_revisadas?: number
+  cajas_con_observacion?: number
 }
+
+export interface Cajas { cajas_revisadas: string; cajas_con_observacion: string }
+
+/** "1 de 3 cajas revisadas" (o "3 cajas revisadas"); vacío sin datos -- igual que el servidor. */
+export const textoCajas = (o: Observaciones) =>
+  o.cajas_revisadas && o.cajas_con_observacion
+    ? `${o.cajas_con_observacion} de ${o.cajas_revisadas} cajas revisadas`
+    : o.cajas_revisadas ? `${o.cajas_revisadas} cajas revisadas` : ''
 
 /** Peso y medidas del modelo; `null` = no medido. Vacío `{}` si nunca se guardó. */
 export interface Medidas {
@@ -327,10 +341,10 @@ export const guardarObservaciones = (p: CapturaParams, modelo: string, chips: Ch
  * OBSERVACION exige al menos un chip (el servidor lo valida). Quién revisó y
  * cuándo lo decide el servidor, nunca se manda desde acá. */
 export const guardarVeredicto = (
-  p: CapturaParams, modelo: string, veredicto: Veredicto, chips: ChipObservacion[], texto: string,
+  p: CapturaParams, modelo: string, veredicto: Veredicto, chips: ChipObservacion[], texto: string, cajas?: Cajas,
 ) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/veredicto`, {
-    method: 'POST', query: query(p), body: { veredicto, chips, texto },
+    method: 'POST', query: query(p), body: { veredicto, chips, texto, ...cajas },
   })
 
 /** Peso y medidas de UN modelo (vacío = no medido). En packing el servidor

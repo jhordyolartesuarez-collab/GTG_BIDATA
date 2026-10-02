@@ -1274,9 +1274,15 @@ def _contar_paginas_pdf_best_effort(ruta: Path) -> Optional[int]:
 def _texto_observaciones_calidad(observaciones: dict) -> list[str]:
     """Fase 5: chips + nota de la mesa de revisión de calidad del packing,
     comprimidos en UNA sola línea para el prompt (lista vacía si no hay nada
-    marcado -- nunca se inventa una observación)."""
-    partes = [*observaciones.get("chips", [])]
-    if observaciones.get("texto"):
+    marcado -- nunca se inventa una observación).
+
+    2026-10-02: solo lo que describe el PRODUCTO (BIDATA, ID). Los motivos CCA
+    (caja, accesorio faltante en una caja) son del ENVÍO: contradirían las
+    fuentes (el manual lista el accesorio) y Copilot podría sacarlo de la
+    ficha. Quedan en los informes de calidad, nunca acá. La nota libre solo
+    acompaña si queda algún motivo del producto; el conteo de cajas, nunca."""
+    partes = [c for c in observaciones.get("chips", []) if not c.endswith("(CCA)")]
+    if partes and observaciones.get("texto"):
         partes.append(observaciones["texto"])
     if not partes:
         return []

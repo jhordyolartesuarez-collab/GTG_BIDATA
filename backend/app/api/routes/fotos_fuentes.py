@@ -189,6 +189,7 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
         veredicto=str(body.get("veredicto") or ""),
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
+        cajas_revisadas=body.get("cajas_revisadas"), cajas_con_observacion=body.get("cajas_con_observacion"),
     )
     # QC-B: si este era el último modelo pendiente del packing, avisa a los
     # administradores. Ya fuera del candado del guardado y a mejor esfuerzo

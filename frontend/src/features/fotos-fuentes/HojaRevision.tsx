@@ -37,7 +37,7 @@ const GRUPOS_HOJA: { valor: TipoFuente; etiqueta: string }[] = [
   { valor: 'ALLI', etiqueta: 'Producto' }, { valor: 'OBS', etiqueta: 'Evidencia' },
 ]
 
-interface Envio { veredicto: Veredicto; chips: ChipObservacion[]; texto: string; previas: Observaciones }
+interface Envio { veredicto: Veredicto; chips: ChipObservacion[]; texto: string; cajas?: api.Cajas; previas: Observaciones }
 
 const ESTILO_SELLO: Record<Veredicto | 'PENDIENTE', { texto: string; clase: string }> = {
   CONFORME: { texto: '✓ CONFORME', clase: 'border-[var(--color-success)] bg-[var(--color-success-bg)] text-[var(--color-success)]' },
@@ -110,6 +110,8 @@ export function HojaRevision({
   const [abierta, setAbierta] = useState(false)
   const [chips, setChips] = useState<ChipObservacion[]>(obs.chips)
   const [texto, setTexto] = useState(obs.texto)
+  const [revisadas, setRevisadas] = useState(String(obs.cajas_revisadas ?? ''))
+  const [conObs, setConObs] = useState(String(obs.cajas_con_observacion ?? ''))
   // Grupo con el que abre la cámara (null = cerrada); el input de respaldo sube al mismo.
   const [camara, setCamara] = useState<TipoFuente | null>(null)
   const grupoArchivo = useRef<TipoFuente>('ALLI')
@@ -118,7 +120,7 @@ export function HojaRevision({
   const panelRef = useRef<HTMLDivElement>(null)
 
   const guardar = useMutation({
-    mutationFn: (v: Envio) => api.guardarVeredicto(params, t.modelo, v.veredicto, v.chips, v.texto),
+    mutationFn: (v: Envio) => api.guardarVeredicto(params, t.modelo, v.veredicto, v.chips, v.texto, v.cajas),
     onSuccess: (estado: EstadoCaptura) => {
       // Lo que devuelve el servidor manda: trae el revisor de la SESIÓN y la hora UTC.
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => conObservaciones(c, t.modelo, estado.observaciones))
@@ -131,13 +133,17 @@ export function HojaRevision({
     },
   })
 
-  const revisar = (nuevo: Veredicto, chipsNuevos: ChipObservacion[], textoNuevo: string) => {
+  const revisar = (nuevo: Veredicto, chipsNuevos: ChipObservacion[], textoNuevo: string, cajas?: api.Cajas) => {
     qc.setQueriesData<CatalogoCache>(
       { queryKey: CLAVE_CATALOGO },
-      (c) => conObservaciones(c, t.modelo, { chips: chipsNuevos, texto: textoNuevo, veredicto: nuevo }),
+      (c) => conObservaciones(c, t.modelo, {
+        chips: chipsNuevos, texto: textoNuevo, veredicto: nuevo,
+        cajas_revisadas: Number(cajas?.cajas_revisadas) || undefined,
+        cajas_con_observacion: Number(cajas?.cajas_con_observacion) || undefined,
+      }),
     )
     setAbierta(false)
-    guardar.mutate({ veredicto: nuevo, chips: chipsNuevos, texto: textoNuevo, previas: obs })
+    guardar.mutate({ veredicto: nuevo, chips: chipsNuevos, texto: textoNuevo, cajas, previas: obs })
     onRevisado(t.modelo)
   }
 
@@ -156,6 +162,8 @@ export function HojaRevision({
     if (abierta) { setAbierta(false); return }
     setChips(obs.chips)
     setTexto(obs.texto)
+    setRevisadas(String(obs.cajas_revisadas ?? ''))
+    setConObs(String(obs.cajas_con_observacion ?? ''))
     setAbierta(true)
     // El panel queda debajo de los botones, a veces fuera de pantalla: se trae a la vista.
     requestAnimationFrame(() => panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
@@ -193,6 +201,7 @@ export function HojaRevision({
           <p className="text-xs">Revisó {obs.revisado_por ?? '…'}{cuando ? ` · ${cuando}` : ''}</p>
         )}
         {veredicto === 'OBSERVACION' && obs.texto && <p className="mt-1 text-sm text-[var(--color-text)]">{obs.texto}</p>}
+        {veredicto === 'OBSERVACION' && api.textoCajas(obs) && <p className="text-xs">En {api.textoCajas(obs)}</p>}
       </div>
 
       {/* Alto mínimo en línea: `.btn-*` fija `min-h-11` sin @layer y una utilidad no lo pisa; con el zoom de la hoja hace falta más para que el dedo acierte. */}
@@ -226,11 +235,28 @@ export function HojaRevision({
             maxLength={500} rows={3} placeholder="Detalle (opcional)"
             className="input-field w-full text-base"
           />
+          {/* Varias cajas del mismo modelo: en cuántas estaba el problema (solo para los informes). */}
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <label className="flex items-center gap-1">
+              Cajas revisadas
+              <input
+                type="number" inputMode="numeric" min={1} max={999} value={revisadas}
+                onChange={(e) => setRevisadas(e.target.value)} className="input-field w-20 text-base"
+              />
+            </label>
+            <label className="flex items-center gap-1">
+              Con observación
+              <input
+                type="number" inputMode="numeric" min={1} max={999} value={conObs}
+                onChange={(e) => setConObs(e.target.value)} className="input-field w-20 text-base"
+              />
+            </label>
+          </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary" onClick={() => abrirCamara('OBS')}>📷 Foto de evidencia</button>
             <button
               type="button" className="btn-primary" disabled={chips.length === 0}
-              onClick={() => revisar('OBSERVACION', chips, texto)}
+              onClick={() => revisar('OBSERVACION', chips, texto, { cajas_revisadas: revisadas, cajas_con_observacion: conObs })}
             >
               Guardar observación
             </button>

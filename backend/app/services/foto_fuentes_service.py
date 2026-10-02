@@ -50,6 +50,7 @@ CATEGORIAS_ESPEC = (
 #: solo la nota de texto corto acompaña con detalle.
 OBSERVACIONES_CHIPS = (
     "Accesorio faltante (CCA)", "Caja Rota (CCA)", "Observación de caja (CCA)", "Cambio de descripción (BIDATA)", "Diferencia de Diseño (ID)",
+    "Agregar a la web (ID)",
 )
 #: 2026-09-29: los `observaciones.json` ya guardados en BIGDATA traen los
 #: nombres anteriores. Se traducen al LEER (nunca se reescribe el archivo);
@@ -583,10 +584,33 @@ def guardar_observaciones(
     return _estado_capturas(root)
 
 
+def _cajas(valor, campo: str) -> Optional[int]:
+    if valor in (None, ""):
+        return None
+    try:
+        n = int(str(valor).strip())
+    except ValueError:
+        raise FotoFuenteError(f"{campo} tiene que ser un número entero.") from None
+    if not 0 < n <= 999:
+        raise FotoFuenteError(f"{campo} tiene que estar entre 1 y 999.")
+    return n
+
+
+def texto_cajas(obs: dict) -> str:
+    """"1 de 3 cajas revisadas" (o "3 cajas revisadas" sin el otro dato); vacío sin datos."""
+    revisadas, con_obs = obs.get("cajas_revisadas"), obs.get("cajas_con_observacion")
+    if revisadas and con_obs:
+        return f"{con_obs} de {revisadas} cajas revisadas"
+    if revisadas:
+        return f"{revisadas} cajas revisadas"
+    return ""
+
+
 @_con_candado
 def guardar_veredicto(
     settings: Settings, modo: str, modelo: str, *, veredicto: str, chips: list[str], texto: str, usuario: str,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+    cajas_revisadas=None, cajas_con_observacion=None,
 ) -> dict:
     """Veredicto de calidad de UN modelo (QC-A): CONFORME (un toque, sin
     chips ni nota) u OBSERVACION (al menos un chip de `OBSERVACIONES_CHIPS`,
@@ -594,11 +618,19 @@ def guardar_veredicto(
     (lo pone la ruta, nunca el cliente) y `revisado_at` es UTC. Se valida
     todo ANTES de resolver la captura, así un pedido inválido nunca crea la
     carpeta del modelo. Un archivo viejo sin estos campos sigue siendo
-    válido: veredicto ausente = pendiente."""
+    válido: veredicto ausente = pendiente.
+
+    `cajas_revisadas`/`cajas_con_observacion` (opcionales, solo OBSERVACION):
+    se revisaron varias cajas del modelo y el problema estaba en algunas. Es
+    dato del ENVÍO, solo para los informes -- nunca llega a Copilot."""
     if veredicto not in VEREDICTOS:
         raise FotoFuenteError(f"Veredicto desconocido: '{veredicto}'.")
+    revisadas = _cajas(cajas_revisadas, "Cajas revisadas")
+    con_obs = _cajas(cajas_con_observacion, "Cajas con observación")
+    if revisadas and con_obs and con_obs > revisadas:
+        raise FotoFuenteError("Las cajas con observación no pueden ser más que las revisadas.")
     if veredicto == "CONFORME":
-        chips, texto = [], ""
+        chips, texto, revisadas, con_obs = [], "", None, None
     else:
         chips = _chips_a_guardar(chips)
         if not chips:
@@ -606,14 +638,18 @@ def guardar_veredicto(
         texto = (texto or "").strip()[:500]
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     ahora = datetime.now(timezone.utc).isoformat()
-    _guardar_observaciones_archivo(root, {
-        "chips": list(chips), "texto": texto, "veredicto": veredicto, "revisado_por": usuario, "revisado_at": ahora,
-    })
+    datos = {"chips": list(chips), "texto": texto, "veredicto": veredicto, "revisado_por": usuario, "revisado_at": ahora}
+    if revisadas:
+        datos["cajas_revisadas"] = revisadas
+    if con_obs:
+        datos["cajas_con_observacion"] = con_obs
+    _guardar_observaciones_archivo(root, datos)
     # El detalle legible junto a las fotos de evidencia, para quien abre la carpeta OBS.
     detalle = _carpeta_tipo(root, "OBS") / "observacion.txt"
     if veredicto == "OBSERVACION":
         _reemplazar(detalle, (
             f"Modelo: {modelo}\nMotivos: {', '.join(chips)}\nDetalle: {texto or '-'}\n"
+            f"Cajas: {texto_cajas(datos) or '-'}\n"
             f"Revisó: {usuario} ({ahora[:16].replace('T', ' ')} UTC)\n"
         ).encode("utf-8"))
     else:

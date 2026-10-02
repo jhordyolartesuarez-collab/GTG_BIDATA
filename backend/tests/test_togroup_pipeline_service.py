@@ -923,13 +923,13 @@ def test_observaciones_de_calidad_solo_se_agregan_al_prompt_desde_v3(tmp_path, s
     Image.new("RGB", (300, 200), "red").save(buf, "JPEG")
     foto_fuentes_service.agregar(s, "PACKING", "MOD1", "ALLI", buf.getvalue(), prefijo="2026", numero=1)
     foto_fuentes_service.guardar_observaciones(
-        s, "PACKING", "MOD1", chips=["Accesorio faltante (CCA)"], texto="Faltó el cargador",
+        s, "PACKING", "MOD1", chips=["Cambio de descripción (BIDATA)"], texto="Es de 20V, no 18V",
         prefijo="2026", numero=1,
     )
 
     fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
     assert fuentes["observaciones_calidad"] == [
-        "Observaciones de calidad al recibir: Accesorio faltante (CCA); Faltó el cargador"
+        "Observaciones de calidad al recibir: Cambio de descripción (BIDATA); Es de 20V, no 18V"
     ]
     # Nunca mezcladas en "especificaciones" -- esta función no sabe la versión.
     assert not any("Observaciones de calidad" in e for e in fuentes["especificaciones"])

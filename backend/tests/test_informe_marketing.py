@@ -151,3 +151,31 @@ def test_la_evidencia_de_la_observacion_va_en_su_carpeta_y_sale_tras_el_producto
 
     ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="CONFORME", chips=[], texto="", usuario="MLUIS", **q)
     assert not (root / "OBS" / "observacion.txt").exists()
+
+
+def test_copilot_solo_recibe_observaciones_del_producto_nunca_las_del_envio():
+    from app.services.togroup_pipeline_service import _texto_observaciones_calidad as prompt
+
+    assert prompt({"chips": ["Caja Rota (CCA)", "Accesorio faltante (CCA)"], "texto": "falta cargador en 1 caja"}) == []
+    assert prompt({"chips": ["Caja Rota (CCA)", "Agregar a la web (ID)"], "texto": "trae base magnética",
+                   "cajas_revisadas": 3, "cajas_con_observacion": 1}) == [
+        "Observaciones de calidad al recibir: Agregar a la web (ID); trae base magnética"]
+
+
+def test_cajas_revisadas_salen_en_la_nota_y_se_validan(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    q = {"prefijo": "P2026", "numero": 1}
+    estado = ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Observación de caja (CCA)"],
+                                  texto="doble cinta", usuario="MLUIS", cajas_revisadas="3", cajas_con_observacion=1, **q)
+
+    assert marketing._nota(estado["observaciones"]) == "doble cinta en 1 de 3 cajas revisadas - (CCA)"
+    for revisadas, con_obs in (("2", "3"), ("x", None), ("0", None)):
+        try:
+            ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="",
+                                 usuario="MLUIS", cajas_revisadas=revisadas, cajas_con_observacion=con_obs, **q)
+            raise AssertionError(f"debió rechazar {revisadas}/{con_obs}")
+        except ff.FotoFuenteError:
+            pass
+    conforme = ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="CONFORME", chips=[], texto="", usuario="MLUIS",
+                                    cajas_revisadas=3, **q)
+    assert "cajas_revisadas" not in conforme["observaciones"]

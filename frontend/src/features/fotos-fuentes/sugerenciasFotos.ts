@@ -20,6 +20,10 @@ const POR_CHIP: Record<ChipObservacion, string[]> = {
     'Producto completo',
     'Caja con el nombre comercial',
   ],
+  'Agregar a la web (ID)': [
+    'Primer plano de lo que la web no muestra',
+    'Producto completo con ese detalle a la vista',
+  ],
   'Diferencia de Diseño (ID)': [
     'Producto completo, frente y lateral, en el mismo ángulo que la referencia',
     'Primer plano de la diferencia',

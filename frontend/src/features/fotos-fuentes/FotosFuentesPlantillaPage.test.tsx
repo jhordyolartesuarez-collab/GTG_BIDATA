@@ -473,7 +473,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' })) // el único toque
 
     expect(api.guardarVeredicto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'CONFORME', [], '',
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'CONFORME', [], '', undefined,
     )
     expect(sello(1)).toHaveAttribute('data-veredicto', 'CONFORME')
     screen.getByText('2 de 3 revisados')
@@ -494,10 +494,14 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await user.click(within(hoja(1)).getByRole('button', { name: 'Accesorio faltante (CCA)' })) // toque 2
     expect(guardar).toBeEnabled()
     await user.type(within(hoja(1)).getByLabelText('Detalle de la observación'), 'Falta el cable')
+    // Opcional: se revisaron 3 cajas y el problema estaba en 1.
+    await user.type(within(hoja(1)).getByLabelText('Cajas revisadas'), '3')
+    await user.type(within(hoja(1)).getByLabelText('Con observación'), '1')
     await user.click(guardar) // toque 4 (el 3 es la foto de evidencia)
 
     expect(api.guardarVeredicto).toHaveBeenCalledWith(
       { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBSERVACION', ['Accesorio faltante (CCA)'], 'Falta el cable',
+      { cajas_revisadas: '3', cajas_con_observacion: '1' },
     )
     expect(sello(1)).toHaveAttribute('data-veredicto', 'OBSERVACION')
     expect(sello(1)).toHaveTextContent('Falta el cable')
@@ -515,7 +519,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
 
     await user.click(within(hoja(1)).getByRole('button', { name: '✓ Conforme' }))
     await user.click(await screen.findByRole('button', { name: 'Marcar conforme' }))
-    expect(api.guardarVeredicto).toHaveBeenCalledWith(expect.anything(), 'MOD-A', 'CONFORME', [], '')
+    expect(api.guardarVeredicto).toHaveBeenCalledWith(expect.anything(), 'MOD-A', 'CONFORME', [], '', undefined)
   })
 
   it('si el servidor rechaza el veredicto, se restaura la hoja y se avisa arriba con el nombre del modelo', async () => {
