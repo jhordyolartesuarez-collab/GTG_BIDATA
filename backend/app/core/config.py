@@ -8,7 +8,7 @@ from typing import Optional
 
 from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid02, b64urlencode
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _PROJECT_ROOT_DEFAULT = Path(__file__).resolve().parents[3]
@@ -328,6 +328,14 @@ class Settings(BaseSettings):
     # perfiles de Chrome simultáneos de la MISMA cuenta de Copilot (ver
     # `togroup_copilot_coordinator.MAX_WORKERS`).
     COPILOT_COORDINATOR_WORKERS: int = 1
+    # --- Cerebro de IA de las fichas TOGroup ---------------------------------
+    # "copilot" (Selenium, el de siempre) o "gemini" (API REST, sin navegador).
+    # Cambiarlo exige reiniciar el backend. Nunca se mezcla dentro de un mismo
+    # item: una conversación abierta con un cerebro solo se reanuda con ese.
+    AI_BRAIN: str = "copilot"
+    GEMINI_API_KEY: Optional[SecretStr] = None
+    GEMINI_MODEL: str = "gemini-flash-latest"  # Pro no tiene cuota gratuita (429)
+    GEMINI_TIMEOUT_SECONDS: float = 480.0
     COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS: float = 5.0
     # Fase 2C: candado interproceso real (app.core.copilot_process_lock) sobre
     # la sesión/perfil de Copilot -- corto a propósito, para que un intento

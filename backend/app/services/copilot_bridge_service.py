@@ -267,9 +267,23 @@ def _liberar_candado_interproceso(worker_id: int = 0) -> None:
 
 
 def _crear_driver(settings: Settings) -> CopilotDriverPort:
+    if settings.AI_BRAIN == "gemini":
+        from app.services.gemini_api_driver import GeminiApiDriver  # import perezoso, igual que el de Selenium
+
+        return GeminiApiDriver(settings)
     from app.services.copilot_selenium_driver import SeleniumCopilotDriver  # import perezoso: ver docstring del módulo
 
     return SeleniumCopilotDriver(settings)
+
+
+def _ia_configurada(settings: Settings) -> bool:
+    if settings.AI_BRAIN == "gemini":
+        return settings.GEMINI_API_KEY is not None
+    return settings.COPILOT_CHROME_PROFILE_DIR is not None
+
+
+def _nombre_modelo_ia(settings: Settings) -> str:
+    return settings.GEMINI_MODEL if settings.AI_BRAIN == "gemini" else settings.COPILOT_MODEL_NOMBRE
 
 
 def _liberar_reserva_si_es_este_item(worker_id: int, batch_id: str, codigo_ingresado: str) -> None:
@@ -390,9 +404,9 @@ def _navegador_listo_para_tomar_item(settings: Settings, worker_id: int) -> bool
 # --------------------------------------------------------------------------
 
 def abrir_perfil(settings: Settings, worker_id: int = 0) -> None:
-    if settings.COPILOT_CHROME_PROFILE_DIR is None:
+    if not _ia_configurada(settings):
         raise TogroupCopilotNoConfiguradoError(
-            "COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."
+            "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot) o GEMINI_API_KEY (gemini); ver .env.example."
         )
     st = _estado(worker_id)
     if not st.driver_lock.acquire(blocking=False):
@@ -467,7 +481,7 @@ def estado_bridge(settings: Settings, worker_id: int = 0) -> dict[str, Any]:
     cola = cola_pendiente(settings)
     return {
         "worker_id": worker_id,
-        "configurado": settings.COPILOT_CHROME_PROFILE_DIR is not None,
+        "configurado": _ia_configurada(settings),
         "navegador_abierto": navegador_abierto,
         "sesion_aparentemente_iniciada": sesion,
         "ejecucion_activa": activo is not None,
@@ -658,9 +672,9 @@ def reintentar_manualmente_tras_revision(
 
 
 def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str, worker_id: int = 0) -> None:
-    if settings.COPILOT_CHROME_PROFILE_DIR is None:
+    if not _ia_configurada(settings):
         raise TogroupCopilotNoConfiguradoError(
-            "COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."
+            "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot) o GEMINI_API_KEY (gemini); ver .env.example."
         )
     st = _estado(worker_id)
     if st.reservado_para is not None:
@@ -980,7 +994,7 @@ def _procesar_envio_inicial(
         with history_db.session(settings.META_DB_PATH) as conn:
             history_db.update_togroup_batch_item(
                 conn, batch_id, codigo_ingresado, estado="PROCESANDO_COPILOT",
-                copilot_chat_url=chat_url, perfil_copilot=settings.COPILOT_MODEL_NOMBRE,
+                copilot_chat_url=chat_url, perfil_copilot=_nombre_modelo_ia(settings),
                 actualizado_at=_now(),
             )
         try:
@@ -1231,9 +1245,9 @@ def _aplicar_respuesta(
 def enviar_respuesta_auditoria(
     settings: Settings, batch_id: str, codigo_ingresado: str, modelo: str, respuesta: str,
 ) -> None:
-    if settings.COPILOT_CHROME_PROFILE_DIR is None:
+    if not _ia_configurada(settings):
         raise TogroupCopilotNoConfiguradoError(
-            "COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."
+            "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot) o GEMINI_API_KEY (gemini); ver .env.example."
         )
     respuesta = respuesta.strip()
     if not respuesta:
@@ -1387,9 +1401,9 @@ def enviar_correccion_manual(
     mismo motivo -- si `_conducir_reanudacion_auditoria` no logra reabrir el
     chat, su rescate ya existente deja el item en ESPERANDO_AUDITORIA con
     una pregunta coherente (no vacía) en vez de un estado inconsistente."""
-    if settings.COPILOT_CHROME_PROFILE_DIR is None:
+    if not _ia_configurada(settings):
         raise TogroupCopilotNoConfiguradoError(
-            "COPILOT_CHROME_PROFILE_DIR no está configurado (ver .env.example)."
+            "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot) o GEMINI_API_KEY (gemini); ver .env.example."
         )
     mensaje = mensaje.strip()
     if not mensaje:
