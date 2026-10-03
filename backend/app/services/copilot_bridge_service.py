@@ -1305,10 +1305,16 @@ def enviar_respuesta_auditoria(
 #: El prefijo es el marcador que reconoce la UI (`AuditoriaForm.tsx`) -- se
 #: guarda y se envía tal cual, sin quitarlo.
 AUTO_FOTOS_MARCADOR = "[AUTO-FOTOS]"
+#: Solo las fotos del EQUIPO (`<MODELO>_ALLI.pdf`/`<MODELO>_ESPEC.pdf` de BIGDATA)
+#: prevalecen -- desde 2026-10-02 pueden llegar junto a la imagen/ESPEC del portal
+#: (`_A.*`, `_ESPEC_UNIDO.pdf`), que no ganan nada. Producto distinto en las fotos
+#: = error de captura (caso TABLI2078, packing 85): vuelve al humano.
 AUTO_FOTOS_RESPUESTA = (
-    f"{AUTO_FOTOS_MARCADOR} Decide según las fotos del producto físico adjuntas (ESPEC = placa/etiqueta, "
-    "ALLI = producto): prevalecen sobre las especificaciones en texto, el manual y la descripción. Si el "
-    "dato en conflicto no se ve en las fotos, responde de nuevo únicamente con la línea AUDITORIA."
+    f"{AUTO_FOTOS_MARCADOR} Decide según las fotos que nuestro equipo tomó del producto físico al recibirlo "
+    "(adjuntos terminados en _ALLI.pdf = producto y _ESPEC.pdf = placa/etiqueta): prevalecen sobre las "
+    "especificaciones en texto, el manual, la descripción y cualquier otra imagen. Si el dato en conflicto "
+    "no se ve en esas fotos, o si muestran un producto distinto, responde de nuevo únicamente con la línea "
+    "AUDITORIA."
 )
 
 

@@ -940,6 +940,36 @@ def test_observaciones_de_calidad_solo_se_agregan_al_prompt_desde_v3(tmp_path, s
     assert "Observaciones de calidad al recibir" in pipeline.construir_prompt_determinista(s, fuentes, version="custom")
 
 
+def test_captura_del_equipo_solo_con_producto_conserva_el_manual_del_portal(tmp_path, settings):
+    """2026-10-02 (packing 88): calidad fotografió solo el producto. ALLI sale
+    de BIGDATA y el manual, que la captura no trae, sigue saliendo del portal."""
+    import io
+
+    from PIL import Image
+
+    from app.services import foto_fuentes_service
+
+    zk_rows = [["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    s = s.model_copy(update={"BIGDATA_DIR": tmp_path / "BIGDATA"})
+    zk_consulta_service.invalidate_cache()
+    (basura_ui / "MOD1_ALLI").mkdir()
+    (basura_ui / "MOD1_ALLI" / "MOD1_A.jpg").write_bytes(b"img portal")
+    (basura_ui / "MOD1_MAN").mkdir()
+    (basura_ui / "MOD1_MAN" / "MOD1_UNIDO.pdf").write_bytes(b"%PDF-1.4 manual portal")
+    buf = io.BytesIO()
+    Image.new("RGB", (300, 200), "red").save(buf, "JPEG")
+    foto_fuentes_service.agregar(s, "PACKING", "MOD1", "ALLI", buf.getvalue(), prefijo="2026", numero=88)
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+
+    assert (fuentes["imagen"]["origen"], fuentes["imagen"]["nombre_archivo"]) == ("BIGDATA", "MOD1_ALLI.pdf")
+    assert (fuentes["manual"]["origen"], fuentes["manual"]["nombre_archivo"]) == ("BASURA_UI", "MOD1_UNIDO.pdf")
+    assert (fuentes["espec"]["origen"], fuentes["espec"]["encontrada"]) == ("BASURA_UI", False)
+    assert (basura_ui / fuentes["manual"]["ruta_relativa"]).is_file()
+    assert (s.BIGDATA_DIR / fuentes["imagen"]["ruta_relativa"]).is_file()
+
+
 def test_construir_fuentes_manual_faltante(tmp_path, settings):
     zk_rows = [["MOD1", "SKU1", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
     s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
