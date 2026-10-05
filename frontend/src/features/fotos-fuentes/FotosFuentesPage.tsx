@@ -22,7 +22,7 @@ import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { useAuth } from '../auth/AuthContext'
 import { CameraCapture } from '../../components/camera/CameraCapture'
 import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerSingleton'
-import { ImagePreview } from '../../components/images/ImagePreview'
+import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
 import { useVolver } from '../../utils/useVolver'
@@ -383,7 +383,9 @@ function ObservacionesForm({ params, modelo, observaciones, onGuardado }: {
 
 function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, onVerGrande }: {
   params: CapturaParams; modelo: string; tipo: TipoFuente; titulo: string; ayuda: string
-  estado: EstadoCaptura; onCambio: (e: EstadoCaptura) => void; onVerGrande: (url: string) => void
+  estado: EstadoCaptura; onCambio: (e: EstadoCaptura) => void
+  /** Abre el visor con las fotos de este grupo, empezando en la `inicio`. */
+  onVerGrande: (items: ItemVisor[], inicio: number) => void
 }) {
   const grupo = estado[tipo] ?? SIN_FOTOS
   const cantidad = grupo.fotos
@@ -409,6 +411,14 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
       api.establecerCategoriaEspec(params, modelo, indice, valor),
     onSuccess: onCambio,
   })
+
+  // Lo que ve el visor: el archivo guardado (no la miniatura de 240 px), con la miniatura
+  // ya cacheada mientras baja y flechas para recorrer todas las fotos del grupo.
+  const itemsDelGrupo: ItemVisor[] = Array.from({ length: cantidad }, (_, i) => ({
+    src: api.fotoOriginalUrl(params, modelo, tipo, i, grupo.versiones[i]),
+    srcInicial: api.miniaturaUrl(params, modelo, tipo, i, grupo.versiones[i]),
+    nombre: `${modelo}_${tipo}_${String(i + 1).padStart(3, '0')}.jpg`,
+  }))
 
   return (
     <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-2 first:border-t-0 first:pt-0">
@@ -439,7 +449,7 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
             const url = api.miniaturaUrl(params, modelo, tipo, i, grupo.versiones[i])
             return (
               <div key={i} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2">
-                <button type="button" onClick={() => onVerGrande(url)} aria-label="Ver foto en grande">
+                <button type="button" onClick={() => onVerGrande(itemsDelGrupo, i)} aria-label="Ver foto en grande">
                   <img src={url} alt="" className="h-12 w-12 rounded object-cover" />
                 </button>
                 <div className="flex gap-1">
@@ -595,7 +605,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   const pdfRef = useRef<HTMLInputElement>(null)
   const [camaraAbierta, setCamaraAbierta] = useState(false)
   const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
-  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
+  const [vistaPrevia, setVistaPrevia] = useState<{ items: ItemVisor[]; inicio: number } | null>(null)
 
   // Fase 6: precalienta el Worker del escáner (singleton, 3.4s de carga de
   // OpenCV.js medidos) al entrar a la captura de este modelo -- antes de que
@@ -727,7 +737,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         {GRUPOS.map((g) => (
           <GrupoResumen
             key={g.tipo} params={params} modelo={modelo} tipo={g.tipo} titulo={g.titulo} ayuda={g.ayuda}
-            estado={estado} onCambio={cambiar} onVerGrande={setVistaPrevia}
+            estado={estado} onCambio={cambiar} onVerGrande={(items, inicio) => setVistaPrevia({ items, inicio })}
           />
         ))}
       </section>
@@ -825,7 +835,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         )}
       </section>
 
-      {vistaPrevia && <ImagePreview src={vistaPrevia} onCerrar={() => setVistaPrevia(null)} />}
+      {vistaPrevia && <VisorImagen items={vistaPrevia.items} inicio={vistaPrevia.inicio} onCerrar={() => setVistaPrevia(null)} />}
 
       {camaraAbierta && (
         <CameraCapture<TipoFuente>

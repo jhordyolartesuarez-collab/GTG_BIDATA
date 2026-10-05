@@ -154,7 +154,7 @@ export function FotosFuentesPlantillaPage() {
   const [avisoFin, setAvisoFin] = useState(false)
   const [pantallaCompleta, setPantallaCompleta] = useState(false)
   const [atajosAbiertos, setAtajosAbiertos] = useState(false)
-  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
+  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string; original?: string; nombre?: string } | null>(null)
   const { visible: pildoraVisible, mostrar: mostrarPildora, retener } = usePildoraVisible()
 
   const marcoRef = useRef<HTMLDivElement>(null)
@@ -644,7 +644,7 @@ export function FotosFuentesPlantillaPage() {
                         <HojaRevision
                           t={t} prefijo={prefijo} numero={numero} params={params} mostrarBadgeNew={todos}
                           altoImagen={compacto ? 'h-48' : 'h-72'} subida={subida} onAbrir={abrirModelo}
-                          onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
+                          onVerGrande={(grande, chica, original, nombre) => setVistaPrevia({ grande, chica, original, nombre })}
                           onRevisado={avanzarTrasRevisar} onError={fallaRevision}
                         />
                       </section>
@@ -672,7 +672,10 @@ export function FotosFuentesPlantillaPage() {
         </div>
       </div>
       {vistaPrevia && (
-        <ImagePreview src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} onCerrar={() => setVistaPrevia(null)} />
+        <ImagePreview
+          src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} srcOriginal={vistaPrevia.original} nombre={vistaPrevia.nombre}
+          onCerrar={() => setVistaPrevia(null)}
+        />
       )}
       {atajosAbiertos && <AtajosDialog onCerrar={() => setAtajosAbiertos(false)} />}
     </div>

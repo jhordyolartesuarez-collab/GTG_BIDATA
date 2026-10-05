@@ -122,7 +122,7 @@ export function HojaRevision({
   t: TarjetaCatalogo; prefijo: string; numero: string; params: CapturaParams
   altoImagen: string; mostrarBadgeNew: boolean; subida: SubidaEvidencia
   onAbrir: (modelo: string) => void
-  onVerGrande: (srcGrande: string, srcChica: string) => void
+  onVerGrande: (srcGrande: string, srcChica: string, srcOriginal?: string, nombre?: string) => void
   /** Ya se guardó (o se está guardando) un veredicto de ESTE modelo: la página avanza a la siguiente pendiente. */
   onRevisado: (modelo: string) => void
   onError: (modelo: string, error: unknown) => void
