@@ -1247,6 +1247,52 @@ def obtener_miniatura(
     return _miniatura_desde(ruta, _MINIATURA_LADO)
 
 
+_TIPOS_IMAGEN = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+
+def _ruta_original(ruta: Optional[Path], v: Optional[str]) -> tuple[Path, str]:
+    """(archivo, tipo MIME) de una foto SIN reducir, para verla a tamaño
+    original desde la web (2026-10-05). La ruta la resuelve siempre el
+    servicio, nunca el cliente, y solo sale por la respuesta de archivo --
+    jamás se muestra. Mismo contrato `v` que las miniaturas: si la foto cambió
+    desde que se armó el enlace, 409 en vez de servir otra bajo una URL vieja."""
+    if ruta is None or not ruta.is_file():
+        raise FotoFuenteNoEncontradaError("Sin foto disponible.")
+    tipo = _TIPOS_IMAGEN.get(ruta.suffix.lower())
+    if tipo is None:
+        raise FotoFuenteNoEncontradaError("Sin foto disponible.")
+    if v is not None and _version_foto(ruta) != v:
+        raise FotoFuenteVersionDesactualizadaError(
+            "La foto cambió desde que se generó este enlace -- pedí la versión nueva."
+        )
+    return ruta, tipo
+
+
+def ruta_foto_original(
+    settings: Settings, modo: str, modelo: str, tipo: str, indice: int, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+    v: Optional[str] = None,
+) -> tuple[Path, str]:
+    """La foto `indice` de `tipo` tal como está guardada (la corregida si el
+    escáner la generó, igual que la miniatura y el PDF): hasta `_MAX_LADO` px por
+    lado, nunca una reducción."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    fotos = _fotos(root, tipo)
+    if not 0 <= indice < len(fotos):
+        raise FotoFuenteNoEncontradaError("Foto inexistente.")
+    return _ruta_original(_ruta_mostrar(root, tipo, fotos[indice]), v)
+
+
+def ruta_llegada_original(
+    settings: Settings, prefijo: str, numero: int, modelo: str, *, v: Optional[str] = None,
+) -> tuple[Path, str]:
+    return _ruta_original(foto_llegada(settings, prefijo, numero, modelo), v)
+
+
+def ruta_referencia_original(settings: Settings, modelo: str, *, v: Optional[str] = None) -> tuple[Path, str]:
+    return _ruta_original(foto_referencia(settings, modelo), v)
+
+
 def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
     """Imagen "Referencia" (antigua) de la tarjeta de comparación de calidad.
 

@@ -4,6 +4,11 @@ Una linea por cambio, la mas reciente arriba. Detalle en el commit.
 
 | Fecha | Commit | Cambio | Desplegado | Pendiente |
 |---|---|---|---|---|
+| 2026-10-05 | 70ac3c2 | Interfaz compacta de Fotos de fuentes: captura del modelo en una tarjeta con pestanas por tipo (de ~3000 a ~1200 px en el celular), grilla y hoja del visor mas compactas | NO (falta CONSTRUIR_FRONTEND.cmd) | probar en celular real; el resto de pantallas del sistema |
+| 2026-10-05 | 0f82357 | Camara: reglas por tipo (Producto foto o video, Manual solo hojas con guia del escaner y Auto, Especificaciones recomienda etiquetas), video grabado dentro del sistema, zoom/linterna/lente del celular; la hoja del visor endereza el Manual y sube videos | NO (falta CONSTRUIR_FRONTEND.cmd; backend sin cambios en este commit) | probar en celular real: afinar UMBRALES_HOJA (nitidez), grabacion con sonido |
+| 2026-10-05 | 5d85271 | Foto a tamano original desde la web (GET .../{tipo}/{indice}/original y ?original=true; VisorImagen con zoom, 1:1, descargar, flechas) | NO (frontend: CONSTRUIR_FRONTEND.cmd; backend: reiniciar, ruta nueva) | - |
+| 2026-10-05 | f4f32e3 | Informes con TODAS las fotos: calidad sin tope de 6 + anexo fotografico (conformes/pendientes) + fotos pasadas a Producto; marketing sin tope de 9 (hojas de continuacion) | NO (backend: reiniciar) | ver con el packing 85/88 real cuanto crece el PDF |
+| 2026-10-05 | 30a74b7 | Se quita la seccion "Imagen del producto" (fondo de la imagen) de la pantalla de edicion de producto (y su e2e) | NO (frontend: CONSTRUIR_FRONTEND.cmd) | - |
 | 2026-09-30 | ae4c1dc | Rueda de Mahoraga: nueva coreografia pedida por el usuario (entra girando rapido, se frena, pausa y da una vuelta lenta; 3 s, curva por tramo) | SI (bundle index-DXyo5sry.js) | - |
 | 2026-09-30 | a269991 | Rueda de Mahoraga gira aun con prefers-reduced-motion (unica excepcion, pedido del usuario: su Windows tiene los efectos de animacion apagados) | SI (bundle index-L-6ujn2S.js) | - |
 | 2026-09-30 | 69a47ed | Rueda de Mahoraga: gira una vez (dorada, abajo a la derecha, decorativa) al completarse un guardado real (CommitPanel COMPLETED) y al recargar con "Actualizar ahora" en una version nueva; respeta prefers-reduced-motion | SI (bundle index-BmAXFd_u.js) | - |

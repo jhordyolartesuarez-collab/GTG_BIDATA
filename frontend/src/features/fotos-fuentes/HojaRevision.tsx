@@ -15,8 +15,9 @@ import * as api from '../../api/fotosFuentes'
 import type {
   CapturaParams, ChipObservacion, EstadoCaptura, Observaciones, TarjetaCatalogo, TipoFuente, Veredicto,
 } from '../../api/fotosFuentes'
-import { CameraCapture, type GrupoCamara } from '../../components/camera/CameraCapture'
+import { CameraCapture } from '../../components/camera/CameraCapture'
 import { sugerenciasParaChips } from './sugerenciasFotos'
+import { GRUPOS_CAMARA, GRUPOS_CON_ESCANER, RECOMENDACION_ETIQUETAS } from './reglasFotos'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { girarMahoraga } from '../../components/feedback/mahoraga'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
@@ -31,13 +32,9 @@ function conObservaciones(cache: CatalogoCache, modelo: string, obs: Observacion
   return cache && { ...cache, tarjetas: cache.tarjetas.map((t) => (t.modelo === modelo ? { ...t, observaciones: obs } : t)) }
 }
 
-// Producto (la 1ª es el "Llegó", ver useSubidaEvidencia.ts) o Evidencia de la observación, en su propia carpeta OBS.
-// Manual y Especificaciones también, para no tener que abrir la captura completa del
-// modelo: los tres en el desplegable de Producto, Evidencia aparte.
-const GRUPOS_HOJA: GrupoCamara<TipoFuente>[] = [
-  { valor: 'ALLI', etiqueta: 'Producto', enMenu: true }, { valor: 'MAN', etiqueta: 'Manual', enMenu: true },
-  { valor: 'ESPEC', etiqueta: 'Especificaciones', enMenu: true }, { valor: 'OBS', etiqueta: 'Evidencia' },
-]
+// Producto (la 1ª es el "Llegó", ver useSubidaEvidencia.ts), Manual y Especificaciones en el desplegable de la
+// cámara; Evidencia de la observación aparte, en su propia carpeta OBS. Las reglas de cada tipo y qué
+// se espera de cada uno están en reglasFotos.ts.
 
 // Último detalle escrito por motivo, en este dispositivo: se ofrece como sugerencia
 // para no volver a escribir lo mismo en el siguiente modelo.
@@ -122,7 +119,7 @@ export function HojaRevision({
   t: TarjetaCatalogo; prefijo: string; numero: string; params: CapturaParams
   altoImagen: string; mostrarBadgeNew: boolean; subida: SubidaEvidencia
   onAbrir: (modelo: string) => void
-  onVerGrande: (srcGrande: string, srcChica: string) => void
+  onVerGrande: (srcGrande: string, srcChica: string, srcOriginal?: string, nombre?: string) => void
   /** Ya se guardó (o se está guardando) un veredicto de ESTE modelo: la página avanza a la siguiente pendiente. */
   onRevisado: (modelo: string) => void
   onError: (modelo: string, error: unknown) => void
@@ -139,7 +136,7 @@ export function HojaRevision({
   const [revisadas, setRevisadas] = useState(String(obs.cajas_revisadas ?? ''))
   const [conObs, setConObs] = useState(String(obs.cajas_con_observacion ?? ''))
   // Grupo con el que abre la cámara (null = cerrada); el input de respaldo sube al mismo.
-  const [camara, setCamara] = useState<TipoFuente | null>(null)
+  const [camara, setCamara] = useState<{ grupo: TipoFuente; video: boolean } | null>(null)
   const grupoArchivo = useRef<TipoFuente>('ALLI')
   const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
   const archivoRef = useRef<HTMLInputElement>(null)
@@ -204,7 +201,7 @@ export function HojaRevision({
     requestAnimationFrame(() => panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
   }
 
-  const abrirCamara = (grupo: TipoFuente, motivo?: ChipObservacion) => {
+  const abrirCamara = (grupo: TipoFuente, motivo?: ChipObservacion, video = false) => {
     grupoArchivo.current = grupo
     motivoFoto.current = motivo
     // Chequeo SÍNCRONO dentro del gesto del click (mismo motivo que en CapturaPanel).
@@ -213,7 +210,7 @@ export function HojaRevision({
       archivoRef.current?.click()
       return
     }
-    setCamara(grupo)
+    setCamara({ grupo, video })
   }
 
   const alternar = (chip: ChipObservacion) =>
@@ -224,6 +221,7 @@ export function HojaRevision({
   // El conteo se refresca cuando terminan de subir las fotos (useSubidaEvidencia).
   const faltan = Math.max(0, api.MIN_FOTOS_VEREDICTO - t.fotos_packing)
   const conError = enCola.find((f) => f.estado === 'error')
+  const hayVideoEnCola = enCola.some((f) => f.video)
   const cuando = fechaCorta(obs.revisado_at)
 
   return (
@@ -233,9 +231,10 @@ export function HojaRevision({
         altoImagen={altoImagen} onAbrir={onAbrir} onVerGrande={onVerGrande} cargaInmediata
       />
 
-      <div role="status" aria-label="Veredicto de calidad" data-veredicto={veredicto ?? 'PENDIENTE'} className={`rounded-md border-2 px-3 py-2 ${sello.clase}`}>
+      <div role="status" aria-label="Veredicto de calidad" data-veredicto={veredicto ?? 'PENDIENTE'} className={`rounded-md border-2 px-3 ${veredicto ? 'py-2' : 'py-1'} ${sello.clase}`}>
         <div className="flex items-center justify-between gap-2">
-          <p className="text-base font-bold tracking-wide">{sello.texto}</p>
+          {/* Pendiente es lo normal al abrir una hoja: una línea discreta; el sello grande queda para cuando hay veredicto. */}
+          <p className={`${veredicto ? 'text-base' : 'text-xs'} font-bold tracking-wide`}>{sello.texto}</p>
           {veredicto && (
             <button type="button" className="btn-secondary visor-no-imprimir text-xs" onClick={() => void quitarRevision()}>
               {veredicto === 'OBSERVACION' ? 'Quitar observación' : 'Quitar revisión'}
@@ -255,19 +254,19 @@ export function HojaRevision({
       {/* Alto mínimo en línea: `.btn-*` fija `min-h-11` sin @layer y una utilidad no lo pisa; con el zoom de la hoja hace falta más para que el dedo acierte. */}
       <div className="visor-no-imprimir flex gap-2">
         <button
-          type="button" className="btn-primary flex-1" style={{ minHeight: '3.5rem' }}
+          type="button" className="btn-primary flex-[1.3] whitespace-nowrap px-2" style={{ minHeight: '3rem' }}
           aria-pressed={veredicto === 'CONFORME'} disabled={faltan > 0} onClick={() => void conforme()}
         >
           ✓ Sin observaciones
         </button>
         <button
-          type="button" className={`btn-secondary flex-1 ${abierta || veredicto === 'OBSERVACION' ? 'bg-[var(--color-warning-bg)]' : ''}`}
-          style={{ minHeight: '3.5rem' }} aria-expanded={abierta} onClick={abrirObservacion}
+          type="button" className={`btn-secondary flex-1 whitespace-nowrap px-2 ${abierta || veredicto === 'OBSERVACION' ? 'bg-[var(--color-warning-bg)]' : ''}`}
+          style={{ minHeight: '3rem' }} aria-expanded={abierta} onClick={abrirObservacion}
         >
           ⚠ Observación
         </button>
         <button
-          type="button" className="btn-secondary" style={{ minHeight: '3.5rem', minWidth: '3.5rem', fontSize: '1.5rem' }}
+          type="button" className="btn-secondary px-1" style={{ minHeight: '3rem', minWidth: '2.75rem', fontSize: '1.3rem' }}
           aria-label="Tomar foto del producto" onClick={() => abrirCamara('ALLI')}
         >
           📷
@@ -277,6 +276,14 @@ export function HojaRevision({
         <p className="visor-no-imprimir text-sm text-[var(--color-warning)]">
           Faltan {faltan} foto{faltan === 1 ? '' : 's'} de Producto, Manual o Especificaciones para revisar este modelo
           (mínimo {api.MIN_FOTOS_VEREDICTO}).
+        </p>
+      )}
+
+      {/* Especificaciones es opcional, pero conviene tener la etiqueta del producto: se recomienda mientras no haya ninguna. */}
+      {t.espec === 0 && !enCola.some((f) => f.tipo === 'ESPEC') && (
+        <p className="visor-no-imprimir flex flex-wrap items-center gap-2 text-sm text-[var(--color-text-muted)]">
+          <span>{RECOMENDACION_ETIQUETAS}</span>
+          <button type="button" className="btn-secondary text-xs" onClick={() => abrirCamara('ESPEC')}>📷 Etiquetas</button>
         </p>
       )}
 
@@ -369,7 +376,11 @@ export function HojaRevision({
               <button type="button" className="btn-secondary" onClick={() => subida.descartar(conError.id)}>Descartar</button>
             </>
           ) : (
-            <span className="text-[var(--color-text-muted)]">Subiendo {enCola.length} foto{enCola.length === 1 ? '' : 's'}…</span>
+            <span className="text-[var(--color-text-muted)]">
+              {hayVideoEnCola
+                ? `Subiendo ${enCola.length} archivo${enCola.length === 1 ? '' : 's'} (los videos tardan más)…`
+                : `Subiendo ${enCola.length} foto${enCola.length === 1 ? '' : 's'}…`}
+            </span>
           )}
         </div>
       )}
@@ -392,11 +403,12 @@ export function HojaRevision({
       {camara && createPortal(
         // Fuera de la columna con `zoom`: si no, la cámara saldría escalada con la hoja.
         <CameraCapture<TipoFuente>
-          grupos={GRUPOS_HOJA} grupoInicial={camara} escaneable={[]}
+          grupos={GRUPOS_CAMARA} grupoInicial={camara.grupo} escaneable={GRUPOS_CON_ESCANER} empezarEnVideo={camara.video}
           onCerrar={() => setCamara(null)}
           onNoSoportado={() => { setCamara(null); setCamaraNoSoportada(true); archivoRef.current?.click() }}
-          onCaptura={({ id, file, grupo }) => subida.encolar(t.modelo, id, file, grupo, grupo === 'OBS' ? motivoFoto.current : undefined)}
-          onCorregida={() => {}}
+          onCaptura={({ id, file, grupo, esperaCorregida }) => subida.encolar(t.modelo, id, file, grupo, grupo === 'OBS' ? motivoFoto.current : undefined, esperaCorregida)}
+          onCorregida={subida.adjuntarCorregida}
+          onVideo={({ id, blob }) => subida.encolarVideo(t.modelo, id, blob)}
           estadoPorId={subida.estadoPorId(t.modelo)}
           onReordenar={(id, pasos) => { subida.reordenar(id, pasos).catch((e) => onError(t.modelo, e)) }}
           sugerencias={sugerenciasParaChips(chips)}

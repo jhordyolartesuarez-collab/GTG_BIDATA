@@ -1230,3 +1230,61 @@ def test_chat_del_packing_guarda_quien_escribe_y_se_sondea_desde_el_ultimo_id(cl
         assert client.get("/api/fotos-fuentes/packing/P2026/85/chat").json()["data"]["mensajes"] == []
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
+
+
+# --- Foto a tamaño original desde la web (2026-10-05) ----------------------
+
+def test_foto_original_por_api_sirve_el_archivo_guardado_sin_reducir(client, cfg):
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    grande = io.BytesIO()
+    Image.new("RGB", (1800, 1200), "green").save(grande, "JPEG")
+    ff.agregar(cfg, "PACKING", "AB-70", "MAN", grande.getvalue(), prefijo="2026", numero=1)
+    v = ff._estado_capturas(cfg.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-70")["MAN"]["versiones"][0]
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        base = "/api/fotos-fuentes/PACKING/AB-70/MAN/0"
+        ok = client.get(f"{base}/original?prefijo=2026&numero=1")
+        assert ok.status_code == 200
+        assert ok.headers["content-type"] == "image/jpeg"
+        assert ok.headers["cache-control"] == "private, no-store"  # sin `v`: nunca cacheada
+        assert ok.headers["x-content-type-options"] == "nosniff"
+        assert Image.open(io.BytesIO(ok.content)).size == (1800, 1200)  # NO la miniatura de 240 px
+
+        versionada = client.get(f"{base}/original?prefijo=2026&numero=1&v={v}")
+        assert versionada.status_code == 200
+        assert versionada.headers["cache-control"] == "private, max-age=31536000, immutable"
+
+        for url, esperado in (
+            (f"{base}/original?prefijo=2026&numero=1&v=1", 409),                          # versión vieja
+            ("/api/fotos-fuentes/PACKING/AB-70/MAN/5/original?prefijo=2026&numero=1", 404),  # índice fuera de rango
+            ("/api/fotos-fuentes/PACKING/AB-70/XYZ/0/original?prefijo=2026&numero=1", 400),  # grupo desconocido
+        ):
+            r = client.get(url)
+            assert r.status_code == esperado, url
+            assert str(cfg.BIGDATA_DIR) not in r.text and "BIGDATA" not in r.text
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
+def test_foto_original_usa_la_corregida_si_existe_y_llegada_original_es_la_primera_de_producto(cfg):
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-71", "ALLI", _jpg("red"), prefijo="2026", numero=1)
+    ff.agregar(s, "PACKING", "AB-71", "ALLI", _jpg("green"), prefijo="2026", numero=1)
+    ff.guardar_corregida(s, "PACKING", "AB-71", "ALLI", 1, _jpg("blue"), prefijo="2026", numero=1)
+
+    ruta0, tipo0 = ff.ruta_foto_original(s, "PACKING", "AB-71", "ALLI", 0, prefijo="2026", numero=1)
+    ruta1, _ = ff.ruta_foto_original(s, "PACKING", "AB-71", "ALLI", 1, prefijo="2026", numero=1)
+    llegada, _ = ff.ruta_llegada_original(s, "P2026", 1, "AB-71")
+
+    assert tipo0 == "image/jpeg" and ruta0.parent.name == "originales"
+    assert ruta1.parent.name == "corregidas"  # la que se ve en el PDF y la miniatura
+    assert llegada == ruta0                    # "Llegó" = la 1ª de Producto
+    with pytest.raises(ff.FotoFuenteNoEncontradaError):
+        ff.ruta_llegada_original(s, "P2026", 1, "AB-NO-EXISTE")
+    with pytest.raises(ff.FotoFuenteError):
+        ff.ruta_foto_original(s, "PACKING", "../X", "ALLI", 0, prefijo="2026", numero=1)

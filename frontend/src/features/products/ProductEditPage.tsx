@@ -20,7 +20,6 @@ import { CalculatedTag, StatusBadge, toneForFtWeb, toneForVigente } from '../../
 import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
 import { DryRunPanel } from '../../components/audit/DryRunPanel'
 import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from '../../components/technical-sheet/TechnicalSheetPreview'
-import { ImageBackgroundComparator } from '../../components/images/ImageBackgroundComparator'
 import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
 import type { Product } from '../../types/api'
 
@@ -551,10 +550,6 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
             </div>
           ))}
         </div>
-      </Section>
-
-      <Section title="Imagen del producto">
-        <ImageBackgroundComparator sku={String(producto.sku)} lNegocio={producto.l_negocio ?? undefined} />
       </Section>
 
       <Section title="Estado calculado (solo lectura)">

@@ -154,7 +154,7 @@ export function FotosFuentesPlantillaPage() {
   const [avisoFin, setAvisoFin] = useState(false)
   const [pantallaCompleta, setPantallaCompleta] = useState(false)
   const [atajosAbiertos, setAtajosAbiertos] = useState(false)
-  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
+  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string; original?: string; nombre?: string } | null>(null)
   const { visible: pildoraVisible, mostrar: mostrarPildora, retener } = usePildoraVisible()
 
   const marcoRef = useRef<HTMLDivElement>(null)
@@ -459,7 +459,7 @@ export function FotosFuentesPlantillaPage() {
 
   return (
     <div ref={marcoRef} className="visor-marco fixed inset-0 flex flex-col">
-      <header className="visor-oscuro visor-no-imprimir flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[var(--color-text)]">
+      <header className="visor-oscuro visor-no-imprimir flex items-center gap-1 border-b sm:gap-2 border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[var(--color-text)]">
         <button type="button" className="btn-secondary" aria-label="Cerrar" onClick={() => window.close()}>
           <Icono nombre="atras" />
         </button>
@@ -478,7 +478,8 @@ export function FotosFuentesPlantillaPage() {
             : totalModelos > 0 && (
               <p className="truncate text-xs text-[var(--color-text-muted)]">
                 <span className="font-medium text-[var(--color-text)]">{revisados} de {totalModelos} revisados</span>
-                {' · '}{resumen.listos} listos · {resumen.parciales} parciales · {resumen.sinFuentes} sin fuentes
+                {/* En el celular solo el avance (lo que se decide): el desglose por color queda para pantallas anchas. */}
+                <span className="hidden sm:inline">{' · '}{resumen.listos} listos · {resumen.parciales} parciales · {resumen.sinFuentes} sin fuentes</span>
               </p>
             )}
         </div>
@@ -644,7 +645,7 @@ export function FotosFuentesPlantillaPage() {
                         <HojaRevision
                           t={t} prefijo={prefijo} numero={numero} params={params} mostrarBadgeNew={todos}
                           altoImagen={compacto ? 'h-48' : 'h-72'} subida={subida} onAbrir={abrirModelo}
-                          onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
+                          onVerGrande={(grande, chica, original, nombre) => setVistaPrevia({ grande, chica, original, nombre })}
                           onRevisado={avanzarTrasRevisar} onError={fallaRevision}
                         />
                       </section>
@@ -672,7 +673,10 @@ export function FotosFuentesPlantillaPage() {
         </div>
       </div>
       {vistaPrevia && (
-        <ImagePreview src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} onCerrar={() => setVistaPrevia(null)} />
+        <ImagePreview
+          src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} srcOriginal={vistaPrevia.original} nombre={vistaPrevia.nombre}
+          onCerrar={() => setVistaPrevia(null)}
+        />
       )}
       {atajosAbiertos && <AtajosDialog onCerrar={() => setAtajosAbiertos(false)} />}
     </div>

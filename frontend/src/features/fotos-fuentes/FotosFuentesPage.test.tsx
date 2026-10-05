@@ -12,7 +12,7 @@
 // activo). El estado vive en la URL (`useSearchParams`), así que estas
 // pruebas necesitan un `MemoryRouter` (antes no).
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -36,8 +36,16 @@ vi.mock('../../components/camera/CameraCapture', () => ({
   CameraCapture: (props: {
     onCaptura: (f: { id: string; file: File; grupo: string; esperaCorregida: boolean }) => void
     onCorregida: (id: string, corregida: File) => void
+    onVideo?: (v: { id: string; blob: Blob; segundos: number; sinAudio: boolean; grupo: string }) => void
+    empezarEnVideo?: boolean
   }) => (
-    <div>
+    <div data-testid="camara" data-en-video={String(Boolean(props.empezarEnVideo))}>
+      <button
+        type="button"
+        onClick={() => props.onVideo?.({ id: 'video-camara', blob: new Blob([new Uint8Array([9, 9])], { type: 'video/mp4' }), segundos: 5, sinAudio: false, grupo: 'ALLI' })}
+      >
+        grabar y detener
+      </button>
       <button
         type="button"
         onClick={() => props.onCaptura({
@@ -173,27 +181,35 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await waitFor(() => expect(screen.queryByText(/Hay fotos con error/)).not.toBeInTheDocument())
   })
 
-  it('un video grabado sube solo y, si falla, se reintenta con el mismo archivo', async () => {
-    const user = userEvent.setup()
+  async function abrirCaptura(user: ReturnType<typeof userEvent.setup>) {
     vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-3', tomado: false } satisfies CandadoEstado)
     vi.mocked(api.tomarCandado).mockResolvedValue(
       { modelo: 'MOD-3', tomado: true, mio: true, device_id: 'este', tomado_at: '2026-09-22T10:00:00' } satisfies CandadoEstado,
     )
     vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
     vi.mocked(api.videoUrl).mockReturnValue('/video/0')
-    vi.mocked(api.agregarVideo)
-      .mockRejectedValueOnce(new Error('falló la red'))
-      .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
-
-    const { container } = renderPage()
+    const pagina = renderPage()
     await user.click(screen.getByRole('tab', { name: 'Independiente' }))
     await user.type(screen.getByPlaceholderText('Modelo o SKU'), '55555')
     await user.click(screen.getByRole('button', { name: 'Identificar' }))
     await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-3' }))
-    await screen.findByRole('button', { name: '🎥 Grabar video' })
+    return pagina
+  }
 
-    const input = container.querySelector('input[type="file"][accept="video/*"][capture]')
+  it('un navegador que no puede grabar dentro del sistema ofrece elegir un video (sin la cámara nativa) y lo reintenta si falla', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.agregarVideo)
+      .mockRejectedValueOnce(new Error('falló la red'))
+      .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
+
+    const { container } = await abrirCaptura(user)
+    await screen.findByRole('button', { name: '📁 Elegir video' })
+    expect(screen.queryByRole('button', { name: '🎥 Grabar video' })).not.toBeInTheDocument()
+
+    // Sin `capture`: nunca abre la cámara nativa del teléfono.
+    const input = container.querySelector('input[type="file"][accept="video/*"]')
     if (!input) throw new Error('No se encontró el input de video')
+    expect(input).not.toHaveAttribute('capture')
     const video = new File([new Uint8Array([1, 2, 3])], 'v.mp4', { type: 'video/mp4' })
     await user.upload(input as HTMLInputElement, video)
 
@@ -201,6 +217,28 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await waitFor(() => expect(api.agregarVideo).toHaveBeenCalledTimes(2))
     expect(api.agregarVideo).toHaveBeenLastCalledWith({ modo: 'independiente' }, 'MOD-3', video)
     await screen.findByText('1 video(s)')
+  })
+
+  it('"Grabar video" abre la cámara de la app directo en video y el video grabado sube solo (con reintento)', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('MediaRecorder', class {})
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn() }, configurable: true })
+    vi.mocked(api.agregarVideo)
+      .mockRejectedValueOnce(new Error('falló la red'))
+      .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
+
+    await abrirCaptura(user)
+    await user.click(await screen.findByRole('button', { name: '🎥 Grabar video' }))
+    expect(screen.getByTestId('camara')).toHaveAttribute('data-en-video', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'grabar y detener' }))
+    await user.click(await screen.findByRole('button', { name: 'Reintentar' }))
+    await waitFor(() => expect(api.agregarVideo).toHaveBeenCalledTimes(2))
+    const blob = vi.mocked(api.agregarVideo).mock.calls[1][2] as Blob
+    expect(blob.size).toBe(2)
+    await screen.findByText('1 video(s)')
+    vi.unstubAllGlobals()
+    Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true })
   })
 })
 
@@ -330,5 +368,122 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     // El formulario de prefijo/número ya no aparece -- el espacio ya está confirmado.
     expect(screen.queryByLabelText('Prefijo (ej. P2026)')).not.toBeInTheDocument()
     screen.getByText('Packing P2026-1')
+  })
+})
+
+describe('FotosFuentesPage -- captura del modelo compacta (pestañas por tipo)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    localStorage.clear()
+    vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-9', tomado: false } satisfies CandadoEstado)
+    vi.mocked(api.tomarCandado).mockResolvedValue(
+      { modelo: 'MOD-9', tomado: true, mio: true, device_id: 'este', tomado_at: '2026-09-22T10:00:00' } satisfies CandadoEstado,
+    )
+    vi.mocked(api.miniaturaUrl).mockImplementation((_p, _m, tipo, i) => `/mini/${tipo}/${i}`)
+    vi.mocked(api.fotoOriginalUrl).mockImplementation((_p, _m, tipo, i) => `/original/${tipo}/${i}`)
+  })
+
+  function estadoConFotos(): EstadoCaptura {
+    const e = estadoVacio()
+    return {
+      ...e,
+      MAN: { fotos: 1, importado: false, versiones: ['1'] },
+      ALLI: { fotos: 2, importado: false, versiones: ['1', '2'] },
+      ESPEC: { ...e.ESPEC, fotos: 1, versiones: ['1'], categorias: [null] },
+    }
+  }
+
+  async function abrirCaptura(user: ReturnType<typeof userEvent.setup>) {
+    vi.mocked(api.verEstado).mockResolvedValue(estadoConFotos())
+    renderPage()
+    await user.click(screen.getByRole('tab', { name: 'Independiente' }))
+    await user.type(screen.getByPlaceholderText('Modelo o SKU'), '99999')
+    await user.click(screen.getByRole('button', { name: 'Identificar' }))
+    await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-9' }))
+    await screen.findByRole('tab', { name: 'Producto' })
+  }
+
+  it('abre en Producto (lo que más se fotografía), con su regla a la vista y una pestaña por tipo con su cantidad', async () => {
+    const user = userEvent.setup()
+    await abrirCaptura(user)
+
+    expect(screen.getByRole('tab', { name: 'Producto' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Producto en buen estado, sin observaciones. Foto o video.')).toBeInTheDocument()
+    expect(screen.getByText('2 foto(s)')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Ver foto \d en grande$/ })).toHaveLength(2)
+
+    await user.click(screen.getByRole('tab', { name: 'Manual' }))
+    expect(screen.getByText('Solo hojas legibles, una por una y en orden.')).toBeInTheDocument()
+    expect(screen.getByText('1 foto(s)')).toBeInTheDocument()
+    // "Importar PDF de manual" solo tiene sentido en Manual.
+    expect(screen.getByRole('button', { name: 'Importar PDF de manual' })).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Producto' }))
+    expect(screen.queryByRole('button', { name: 'Importar PDF de manual' })).not.toBeInTheDocument()
+  })
+
+  it('Especificaciones es opcional: la pestaña lo dice y trae "sin placa ni etiqueta" plegado', async () => {
+    const user = userEvent.setup()
+    await abrirCaptura(user)
+
+    await user.click(screen.getByRole('tab', { name: 'Especificaciones' }))
+
+    expect(screen.getByText('Opcional. Recomendado: fotos de las etiquetas del producto.')).toBeInTheDocument()
+    expect(screen.getByText('Sin placa ni etiqueta visible')).toBeInTheDocument()
+  })
+
+  it('las acciones raras de cada foto van en su menú ⋯: pasar a otro tipo', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.moverAGrupo).mockResolvedValue(estadoConFotos())
+    await abrirCaptura(user)
+
+    await user.click(screen.getByRole('button', { name: 'Opciones de la foto 2' }))
+    const menu = screen.getByRole('menu', { name: 'Opciones de la foto 2' })
+    expect(within(menu).getByRole('menuitem', { name: '↓ Mover después' })).toBeDisabled() // es la última
+    await user.click(within(menu).getByRole('menuitem', { name: 'Pasar a Manual' }))
+
+    await waitFor(() => expect(api.moverAGrupo).toHaveBeenCalledWith({ modo: 'independiente' }, 'MOD-9', 'ALLI', 1, 'MAN'))
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('"Quitar esta foto" pide confirmar y quita ESA foto (no solo la última)', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.eliminarFoto).mockResolvedValue(estadoConFotos())
+    await abrirCaptura(user)
+
+    await user.click(screen.getByRole('button', { name: 'Opciones de la foto 1' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Quitar esta foto' }))
+    expect(api.eliminarFoto).not.toHaveBeenCalled() // antes hay que confirmar
+    await user.click(await screen.findByRole('button', { name: 'Quitar' }))
+
+    await waitFor(() => expect(api.eliminarFoto).toHaveBeenCalledWith({ modo: 'independiente' }, 'MOD-9', 'ALLI', 0))
+  })
+
+  it('"Deshacer última" quita la última foto del tipo activo', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.eliminarFoto).mockResolvedValue(estadoConFotos())
+    await abrirCaptura(user)
+
+    await user.click(screen.getByRole('button', { name: 'Deshacer última' }))
+
+    await waitFor(() => expect(api.eliminarFoto).toHaveBeenCalledWith({ modo: 'independiente' }, 'MOD-9', 'ALLI', 1))
+  })
+
+  it('tocar una miniatura abre el visor a tamaño original, con flechas entre las fotos del tipo', async () => {
+    const user = userEvent.setup()
+    // Las imágenes precargadas (`new Image()`) terminan de cargar al instante.
+    vi.stubGlobal('Image', class {
+      onload: (() => void) | null = null
+      set src(_: string) { queueMicrotask(() => this.onload?.()) }
+    })
+    await abrirCaptura(user)
+
+    await user.click(screen.getByRole('button', { name: 'Ver foto 2 en grande' }))
+
+    const visor = await screen.findByRole('dialog', { name: 'Vista previa de la foto' })
+    expect(within(visor).getByText('2 de 2')).toBeInTheDocument()
+    // Primero la miniatura que ya estaba en pantalla; en cuanto baja, el archivo guardado (no una reducción).
+    await waitFor(() => expect(visor.querySelector('img')?.getAttribute('src')).toBe('/original/ALLI/1'))
+    vi.unstubAllGlobals()
+    expect(within(visor).getByRole('link', { name: 'Descargar foto' })).toHaveAttribute('download', 'MOD-9_ALLI_002.jpg')
   })
 })
