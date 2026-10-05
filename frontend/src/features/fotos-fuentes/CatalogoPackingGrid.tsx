@@ -102,10 +102,12 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
             </span>
           )}
         </p>
-        {t.descripcion && <p className="line-clamp-2 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
-        {t.sku && <p className="text-xs text-[var(--color-text-muted)]">SKU {t.sku}</p>}
-        {t.excel_row === null && <p className="text-xs text-[var(--color-warning)]">Sin fila en ZK</p>}
-        <p className="text-xs text-[var(--color-text-muted)]">MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</p>
+        {t.descripcion && <p className="line-clamp-1 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
+        <div className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-text-muted)]">
+          {t.sku && <span>SKU {t.sku}</span>}
+          <span>MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</span>
+          {t.excel_row === null && <span className="text-[var(--color-warning)]">Sin fila en ZK</span>}
+        </div>
         {t.observaciones.chips.length > 0 && (
           <div className="flex flex-wrap gap-1 pt-1">
             {t.observaciones.chips.map((chip) => (
@@ -212,22 +214,24 @@ export function CatalogoPackingGrid({
     <div className="flex flex-col gap-3">
       {catalogo.isLoading && <LoadingBlock label="Buscando modelos…" />}
       {catalogo.data && tarjetas.length > 0 && (
-        <input
-          type="search"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar por SKU, modelo o descripción…"
-          aria-label="Buscar en el catálogo"
-          className="input-field w-full text-base sm:max-w-xs"
-        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar por SKU, modelo o descripción…"
+            aria-label="Buscar en el catálogo"
+            className="input-field w-full text-base sm:max-w-xs"
+          />
+          {mostrarResumen && (
+            <p className="text-sm text-[var(--color-text-muted)]">
+              {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
+            </p>
+          )}
+        </div>
       )}
       {catalogo.error && (
         <CatalogoErrorBlock error={catalogo.error} sinNew={sinNew} todos={todos} onRetry={() => catalogo.refetch()} onVerTodos={onVerTodos} />
-      )}
-      {mostrarResumen && catalogo.data && tarjetas.length > 0 && (
-        <p className="text-sm text-[var(--color-text-muted)]">
-          {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
-        </p>
       )}
       {catalogo.data && (
         tarjetas.length === 0 ? (

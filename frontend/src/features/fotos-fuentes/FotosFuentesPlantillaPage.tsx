@@ -459,7 +459,7 @@ export function FotosFuentesPlantillaPage() {
 
   return (
     <div ref={marcoRef} className="visor-marco fixed inset-0 flex flex-col">
-      <header className="visor-oscuro visor-no-imprimir flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[var(--color-text)]">
+      <header className="visor-oscuro visor-no-imprimir flex items-center gap-1 border-b sm:gap-2 border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-1 text-[var(--color-text)]">
         <button type="button" className="btn-secondary" aria-label="Cerrar" onClick={() => window.close()}>
           <Icono nombre="atras" />
         </button>
@@ -478,7 +478,8 @@ export function FotosFuentesPlantillaPage() {
             : totalModelos > 0 && (
               <p className="truncate text-xs text-[var(--color-text-muted)]">
                 <span className="font-medium text-[var(--color-text)]">{revisados} de {totalModelos} revisados</span>
-                {' · '}{resumen.listos} listos · {resumen.parciales} parciales · {resumen.sinFuentes} sin fuentes
+                {/* En el celular solo el avance (lo que se decide): el desglose por color queda para pantallas anchas. */}
+                <span className="hidden sm:inline">{' · '}{resumen.listos} listos · {resumen.parciales} parciales · {resumen.sinFuentes} sin fuentes</span>
               </p>
             )}
         </div>

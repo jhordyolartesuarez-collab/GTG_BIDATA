@@ -31,11 +31,13 @@ import { ObservacionChips } from './ObservacionChips'
 import { GRUPOS_CAMARA } from './reglasFotos'
 import { grabacionSoportada } from '../../components/camera/useGrabadorVideo'
 
-const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
-  { tipo: 'MAN', titulo: 'Manual', ayuda: 'Una foto por página, en orden. También se puede importar un PDF ya armado.' },
-  { tipo: 'ESPEC', titulo: 'Especificaciones', ayuda: 'Placa, sticker, etiqueta de caja, tabla, grabado, accesorios, advertencias o medidas.' },
-  { tipo: 'ALLI', titulo: 'Producto', ayuda: 'La primera foto debe ser el producto completo.' },
-  { tipo: 'OBS', titulo: 'Evidencia', ayuda: 'Fotos que muestran la observación de calidad (caja, accesorio, diferencia). Van en su propia carpeta.' },
+// Producto primero: es lo que más se fotografía. Las reglas de cada tipo (lo que se ve bajo las pestañas
+// y en la cámara) están en reglasFotos.ts; `ayuda` es solo el respaldo.
+const GRUPOS: { tipo: TipoFuente; titulo: string; /** Para las pestañas del celular. */ corto: string; ayuda: string }[] = [
+  { tipo: 'ALLI', titulo: 'Producto', corto: 'Producto', ayuda: 'La primera foto debe ser el producto completo.' },
+  { tipo: 'MAN', titulo: 'Manual', corto: 'Manual', ayuda: 'Una foto por página, en orden. También se puede importar un PDF ya armado.' },
+  { tipo: 'ESPEC', titulo: 'Especificaciones', corto: 'Espec.', ayuda: 'Placa, sticker, etiqueta de caja, tabla, grabado, accesorios, advertencias o medidas.' },
+  { tipo: 'OBS', titulo: 'Evidencia', corto: 'Evidencia', ayuda: 'Fotos que muestran la observación de calidad (caja, accesorio, diferencia). Van en su propia carpeta.' },
 ]
 
 const SIN_FOTOS = { fotos: 0, importado: false, versiones: [] as (string | null)[] }
@@ -122,29 +124,26 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 
   return (
     <section className="flex flex-col gap-3">
-      <div className="card-surface flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
-          <div className="flex flex-wrap gap-2">
-            {/* Fase 7: la plantilla es la MISMA grilla, en su propia ventana
-             * (más espacio) -- se abre con el packing y el filtro actual.
-             * 2026-10-02: ventana del navegador aparte (no pestaña), a pantalla
-             * completa, para seguir usando el sistema en la otra. En el celular
-             * el navegador la abre igual como pestaña. */}
-            <button
-              type="button" className="btn-secondary"
-              onClick={() => window.open(
-                `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
-                '_blank',
-                `popup,left=0,top=0,width=${window.screen.availWidth},height=${window.screen.availHeight}`,
-              )}
-            >
-              Abrir en ventana propia
-            </button>
-            <button type="button" className="btn-secondary" onClick={onCambiar}>Cambiar packing</button>
-          </div>
-        </div>
+      {/* Una sola fila: qué packing es, el filtro y las dos acciones (la ventana propia solo se ofrece en
+       * pantallas anchas: en el celular el navegador la abriría como una pestaña más). */}
+      <div className="card-surface flex flex-wrap items-center gap-2 p-2">
+        <p className="mr-auto text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
         <FiltroSoloNuevosTabs todos={todos} onChange={elegirTodos} />
+        {/* Fase 7: la plantilla es la MISMA grilla, en su propia ventana
+         * (más espacio) -- se abre con el packing y el filtro actual.
+         * 2026-10-02: ventana del navegador aparte (no pestaña), a pantalla
+         * completa, para seguir usando el sistema en la otra. */}
+        <button
+          type="button" className="btn-secondary hidden sm:inline-flex sm:items-center"
+          onClick={() => window.open(
+            `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
+            '_blank',
+            `popup,left=0,top=0,width=${window.screen.availWidth},height=${window.screen.availHeight}`,
+          )}
+        >
+          Abrir en ventana propia
+        </button>
+        <button type="button" className="btn-secondary" aria-label="Cambiar packing" onClick={onCambiar}>Cambiar</button>
       </div>
       <CatalogoPackingGrid
         prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}
@@ -383,17 +382,22 @@ function ObservacionesForm({ params, modelo, observaciones, onGuardado }: {
   )
 }
 
-function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, onVerGrande }: {
-  params: CapturaParams; modelo: string; tipo: TipoFuente; titulo: string; ayuda: string
+/** Las fotos de UN tipo (la pestaña activa) como miniaturas en cuadrícula: tocar una la abre a
+ * tamaño original con flechas entre todas; el "⋯" de cada una trae lo que se hace de vez en cuando
+ * (mover, pasar a otro tipo, categoría, quitar) para no llenar la pantalla de controles. */
+function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: {
+  params: CapturaParams; modelo: string; tipo: TipoFuente
   estado: EstadoCaptura; onCambio: (e: EstadoCaptura) => void
   /** Abre el visor con las fotos de este grupo, empezando en la `inicio`. */
   onVerGrande: (items: ItemVisor[], inicio: number) => void
 }) {
+  const confirm = useConfirm()
   const grupo = estado[tipo] ?? SIN_FOTOS
   const cantidad = grupo.fotos
   const importado = grupo.importado
+  const [menu, setMenu] = useState<number | null>(null)
   const eliminar = useMutation({
-    mutationFn: () => api.eliminarFoto(params, modelo, tipo, cantidad - 1),
+    mutationFn: (indice: number) => api.eliminarFoto(params, modelo, tipo, indice),
     onSuccess: onCambio,
   })
   const mover = useMutation({
@@ -421,83 +425,95 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
     srcInicial: api.miniaturaUrl(params, modelo, tipo, i, grupo.versiones[i]),
     nombre: `${modelo}_${tipo}_${String(i + 1).padStart(3, '0')}.jpg`,
   }))
+  const cerrarYHacer = (accion: () => void) => { setMenu(null); accion() }
 
   return (
-    <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-2 first:border-t-0 first:pt-0">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-sm font-medium">{titulo}</p>
-          <p className="text-xs text-[var(--color-text-muted)]">{ayuda}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-sm">{importado ? 'PDF importado' : `${cantidad} foto(s)`}</span>
-          {cantidad > 0 && !importado && (
+    <div className="flex flex-col gap-2">
+      {importado ? (
+        <p className="text-sm">PDF importado (las páginas no se ven como fotos).</p>
+      ) : cantidad === 0 ? (
+        <p className="rounded-md border border-dashed border-[var(--color-border)] p-3 text-center text-sm text-[var(--color-text-muted)]">
+          Todavía no hay fotos aquí. Usa 📷 para tomar la primera.
+        </p>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs text-[var(--color-text-muted)]">{cantidad} foto(s)</span>
             <button
-              type="button" className="btn-secondary" disabled={eliminar.isPending}
-              onClick={() => eliminar.mutate()}
+              type="button" className="text-xs underline disabled:opacity-40" disabled={eliminar.isPending}
+              onClick={() => eliminar.mutate(cantidad - 1)}
             >
               Deshacer última
             </button>
-          )}
-        </div>
-      </div>
-      {/* Miniaturas de lo ya subido, como en un chat -- un PDF importado no
-       * tiene fotos "originales" que miniaturizar, solo el PDF en sí. El
-       * orden acá es el orden del PDF -- la primera de Producto es la que
-       * el resto de la app trata como "producto completo". */}
-      {!importado && cantidad > 0 && (
-        <div className="flex flex-col gap-2">
-          {Array.from({ length: cantidad }, (_, i) => {
-            const url = api.miniaturaUrl(params, modelo, tipo, i, grupo.versiones[i])
-            return (
-              <div key={i} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2">
-                <button type="button" onClick={() => onVerGrande(itemsDelGrupo, i)} aria-label="Ver foto en grande">
-                  <img src={url} alt="" className="h-12 w-12 rounded object-cover" />
-                </button>
-                <div className="flex gap-1">
-                  <button
-                    type="button" className="btn-secondary px-1.5 py-0.5 text-xs" aria-label="Mover antes"
-                    disabled={i === 0 || mover.isPending}
-                    onClick={() => mover.mutate({ indice: i, hacia: 'arriba' })}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button" className="btn-secondary px-1.5 py-0.5 text-xs" aria-label="Mover después"
-                    disabled={i === cantidad - 1 || mover.isPending}
-                    onClick={() => mover.mutate({ indice: i, hacia: 'abajo' })}
-                  >
-                    ↓
-                  </button>
-                </div>
-                <select
-                  value={tipo} disabled={moverAGrupo.isPending} aria-label="Cambiar de grupo"
-                  onChange={(e) => {
-                    const destino = e.target.value as TipoFuente
-                    if (destino !== tipo) moverAGrupo.mutate({ indice: i, destino })
-                  }}
-                  className={SELECT_CLASS}
+          </div>
+          <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+            {Array.from({ length: cantidad }, (_, i) => (
+              <li key={i} className="relative">
+                <button
+                  type="button" onClick={() => onVerGrande(itemsDelGrupo, i)} aria-label={`Ver foto ${i + 1} en grande`}
+                  className="block aspect-square w-full overflow-hidden rounded-md border border-[var(--color-border)]"
                 >
-                  {GRUPOS.map((g) => (
-                    <option key={g.tipo} value={g.tipo} disabled={g.tipo !== tipo && Boolean(estado[g.tipo]?.importado)}>
-                      {g.titulo}
-                    </option>
-                  ))}
-                </select>
-                {tipo === 'ESPEC' && (
-                  <select
-                    value={estado.ESPEC.categorias[i] ?? ''} disabled={categoria.isPending} aria-label="Categoría"
-                    onChange={(e) => categoria.mutate({ indice: i, valor: e.target.value as CategoriaEspec | '' })}
-                    className={SELECT_CLASS}
-                  >
-                    <option value="">Sin categoría</option>
-                    {CATEGORIAS_ESPEC.map((c) => <option key={c} value={c}>{c}</option>)}
-                  </select>
+                  <img src={itemsDelGrupo[i].srcInicial} alt="" className="h-full w-full object-cover" />
+                </button>
+                {/* En Producto la primera es la del producto completo: se marca para que se vea. */}
+                <span className="pointer-events-none absolute bottom-1 left-1 whitespace-nowrap rounded bg-black/65 px-1 text-xs text-white">
+                  {tipo === 'ALLI' && i === 0 ? '★ completo' : i + 1}
+                </span>
+                <button
+                  type="button" aria-label={`Opciones de la foto ${i + 1}`} aria-haspopup="menu" aria-expanded={menu === i}
+                  className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white"
+                  onClick={() => setMenu(menu === i ? null : i)}
+                >
+                  ⋯
+                </button>
+                {menu === i && (
+                  <>
+                    {/* Tocar fuera cierra el menú. */}
+                    <button type="button" aria-label="Cerrar opciones" tabIndex={-1} className="fixed inset-0 z-10 cursor-default" onClick={() => setMenu(null)} />
+                    <div
+                      role="menu" aria-label={`Opciones de la foto ${i + 1}`} style={{ transformOrigin: 'top right' }}
+                      className="dropdown-enter absolute right-0 top-9 z-20 flex w-56 flex-col rounded-md border border-[var(--color-border)] p-1 text-sm"
+                    >
+                      <button type="button" role="menuitem" className="min-h-10 rounded px-3 text-left hover:bg-[var(--color-neutral-bg)] disabled:opacity-40" disabled={i === 0} onClick={() => cerrarYHacer(() => mover.mutate({ indice: i, hacia: 'arriba' }))}>↑ Mover antes</button>
+                      <button type="button" role="menuitem" className="min-h-10 rounded px-3 text-left hover:bg-[var(--color-neutral-bg)] disabled:opacity-40" disabled={i === cantidad - 1} onClick={() => cerrarYHacer(() => mover.mutate({ indice: i, hacia: 'abajo' }))}>↓ Mover después</button>
+                      {GRUPOS.filter((g) => g.tipo !== tipo).map((g) => (
+                        <button
+                          key={g.tipo} type="button" role="menuitem" disabled={Boolean(estado[g.tipo]?.importado)}
+                          className="min-h-10 rounded px-3 text-left hover:bg-[var(--color-neutral-bg)] disabled:opacity-40"
+                          onClick={() => cerrarYHacer(() => moverAGrupo.mutate({ indice: i, destino: g.tipo }))}
+                        >
+                          Pasar a {g.titulo}
+                        </button>
+                      ))}
+                      {tipo === 'ESPEC' && (
+                        <label className="flex flex-col gap-1 px-3 py-1 text-xs">
+                          Categoría
+                          <select
+                            value={estado.ESPEC.categorias[i] ?? ''} disabled={categoria.isPending} aria-label="Categoría"
+                            onChange={(e) => cerrarYHacer(() => categoria.mutate({ indice: i, valor: e.target.value as CategoriaEspec | '' }))}
+                            className={SELECT_CLASS}
+                          >
+                            <option value="">Sin categoría</option>
+                            {CATEGORIAS_ESPEC.map((c) => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                        </label>
+                      )}
+                      <button
+                        type="button" role="menuitem" className="min-h-10 rounded px-3 text-left text-[var(--color-danger)] hover:bg-[var(--color-neutral-bg)]"
+                        onClick={async () => {
+                          setMenu(null)
+                          if (await confirm(`¿Quitar la foto ${i + 1}?`, { tono: 'danger', textoConfirmar: 'Quitar' })) eliminar.mutate(i)
+                        }}
+                      >
+                        Quitar esta foto
+                      </button>
+                    </div>
+                  </>
                 )}
-              </div>
-            )
-          })}
-        </div>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       {eliminar.error && <ErrorBanner error={eliminar.error} />}
       {mover.error && <ErrorBanner error={mover.error} />}
@@ -531,48 +547,51 @@ function VideosResumen({ params, modelo, estado, onCambio, onGrabar, subiendo }:
   }, [subir.isPending])
 
   return (
-    <section className="card-surface flex flex-col gap-2">
+    <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-sm font-medium">Videos</p>
-          <p className="text-xs text-[var(--color-text-muted)]">Del producto en buen estado: cómo funciona, un ruido, una pieza suelta. Se graban aquí mismo.</p>
-        </div>
-        <span className="text-sm">{cantidad} video(s)</span>
-      </div>
-      {soportada ? (
-        <button type="button" className="btn-secondary self-start" disabled={subiendo} onClick={onGrabar}>
-          {subiendo ? 'Subiendo video…' : '🎥 Grabar video'}
-        </button>
-      ) : (
-        <>
-          <p className="text-sm text-[var(--color-text-muted)]">Este navegador no puede grabar dentro del sistema: elige un video ya grabado.</p>
-          <input
-            ref={inputRef} type="file" accept="video/*" hidden
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) subir.mutate(f) }}
-          />
-          <button type="button" className="btn-secondary self-start" disabled={subir.isPending} onClick={() => inputRef.current?.click()}>
-            {subir.isPending ? 'Subiendo video…' : '📁 Elegir video'}
+        <span className="text-sm" title="Del producto en buen estado: cómo funciona, un ruido, una pieza suelta. Se graban aquí mismo.">
+          {cantidad} video(s)
+        </span>
+        {soportada ? (
+          <button type="button" className="btn-secondary" disabled={subiendo} onClick={onGrabar}>
+            {subiendo ? 'Subiendo video…' : '🎥 Grabar video'}
           </button>
-        </>
+        ) : (
+          <>
+            <input
+              ref={inputRef} type="file" accept="video/*" hidden
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) subir.mutate(f) }}
+            />
+            <button type="button" className="btn-secondary" disabled={subir.isPending} onClick={() => inputRef.current?.click()}>
+              {subir.isPending ? 'Subiendo video…' : '📁 Elegir video'}
+            </button>
+          </>
+        )}
+      </div>
+      {!soportada && (
+        <p className="text-xs text-[var(--color-text-muted)]">Este navegador no puede grabar dentro del sistema: elige un video ya grabado.</p>
       )}
       {subir.error && subir.variables && (
         <ErrorBanner error={subir.error} onRetry={() => subir.mutate(subir.variables!)} />
       )}
-      {Array.from({ length: cantidad }, (_, i) => (
-        <div key={i} className="flex flex-col gap-1 rounded-md border border-[var(--color-border)] p-2">
-          <video src={api.videoUrl(params, modelo, i)} controls playsInline preload="metadata" className="max-h-64 w-full rounded bg-black" />
-          <button
-            type="button" className="btn-secondary self-start" disabled={eliminar.isPending}
-            onClick={async () => {
-              if (await confirm('¿Borrar este video?', { tono: 'danger', textoConfirmar: 'Borrar' })) eliminar.mutate(i)
-            }}
-          >
-            Borrar video
-          </button>
-        </div>
-      ))}
+      <div className="grid grid-cols-2 gap-2">
+        {Array.from({ length: cantidad }, (_, i) => (
+          <div key={i} className="relative">
+            <video src={api.videoUrl(params, modelo, i)} controls playsInline preload="metadata" className="aspect-video w-full rounded bg-black" />
+            <button
+              type="button" aria-label={`Borrar el video ${i + 1}`} disabled={eliminar.isPending}
+              className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white"
+              onClick={async () => {
+                if (await confirm('¿Borrar este video?', { tono: 'danger', textoConfirmar: 'Borrar' })) eliminar.mutate(i)
+              }}
+            >
+              🗑
+            </button>
+          </div>
+        ))}
+      </div>
       {eliminar.error && <ErrorBanner error={eliminar.error} />}
-    </section>
+    </div>
   )
 }
 
@@ -607,7 +626,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   const estadoQuery = useQuery({ queryKey, queryFn: () => api.verEstado(params, modelo) })
   const cambiar = (nuevo: EstadoCaptura) => qc.setQueryData(queryKey, nuevo)
 
-  const [grupoActivo, setGrupoActivo] = useState<TipoFuente>('MAN')
+  const [grupoActivo, setGrupoActivo] = useState<TipoFuente>('ALLI')
   // Fase 4: el servidor es la bandeja -- esta cola es solo el tramo entre
   // "el archivo ya existe en el cliente" y "el servidor confirmó que lo
   // recibió", nunca un lugar donde una foto se queda esperando "Subir".
@@ -746,13 +765,15 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
 
   const subiendoN = cola.filter((it) => it.estado !== 'error').length
 
+  const videos = estado.VIDEO?.videos ?? 0
+  const conteoDe = (tipo: TipoFuente) => {
+    const g = estado[tipo] ?? SIN_FOTOS
+    return g.importado ? 'PDF' : `${g.fotos}${tipo === 'ALLI' && videos > 0 ? ` +${videos}🎥` : ''}`
+  }
+  const reglaActiva = GRUPOS_CAMARA.find((g) => g.valor === grupoActivo)?.regla ?? GRUPOS.find((g) => g.tipo === grupoActivo)?.ayuda
+
   return (
     <div className="flex flex-col gap-3">
-      <section className="card-surface flex flex-col gap-2">
-        <p className="text-sm font-medium">Observaciones de calidad al recibir</p>
-        <ObservacionesForm params={params} modelo={modelo} observaciones={estado.observaciones} onGuardado={cambiar} />
-      </section>
-
       {estado.existe_en_bd && (
         <div className="card-surface card-surface--warning">
           <p className="text-sm">
@@ -761,41 +782,37 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         </div>
       )}
 
-      <section className="card-surface flex flex-col gap-1">
-        {GRUPOS.map((g) => (
-          <GrupoResumen
-            key={g.tipo} params={params} modelo={modelo} tipo={g.tipo} titulo={g.titulo} ayuda={g.ayuda}
-            estado={estado} onCambio={cambiar} onVerGrande={(items, inicio) => setVistaPrevia({ items, inicio })}
-          />
-        ))}
-      </section>
+      {/* Las observaciones de calidad, plegadas en una sola línea (se abren solas si ya hay motivos marcados). */}
+      <details className="card-surface p-3" {...(estado.observaciones.chips.length > 0 ? { open: true } : {})}>
+        <summary className="cursor-pointer text-sm font-medium">
+          Observaciones de calidad al recibir
+          {estado.observaciones.chips.length > 0 && (
+            <span className="ml-2 rounded-full bg-[var(--color-warning-bg)] px-2 py-0.5 text-xs text-[var(--color-warning)]">
+              {estado.observaciones.chips.length}
+            </span>
+          )}
+        </summary>
+        <div className="mt-2">
+          <ObservacionesForm params={params} modelo={modelo} observaciones={estado.observaciones} onGuardado={cambiar} />
+        </div>
+      </details>
 
-      <VideosResumen
-        params={params} modelo={modelo} estado={estado} onCambio={cambiar}
-        subiendo={cola.some((it) => it.video)}
-        onGrabar={() => { setCamaraEnVideo(true); setGrupoActivo('ALLI'); setCamaraAbierta(true) }}
-      />
-
-      <section className="card-surface flex flex-col gap-2">
-        <p className="text-sm font-medium">Especificaciones -- sin fuente física</p>
-        <NotaEspecForm params={params} modelo={modelo} clasificacion={estado.ESPEC.clasificacion} onGuardado={cambiar} />
-      </section>
-
-      <section className="card-surface flex flex-col gap-3">
-        <p className="text-sm font-medium">Agregar fotos</p>
-        {/* El grupo activo decide a dónde va cada foto que entra (cámara o
-         * galería) -- ya no se elige por foto en una bandeja aparte. */}
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Grupo activo">
+      <section className="card-surface flex flex-col gap-3 p-3">
+        {/* La pestaña activa decide a qué tipo va cada foto que entra (cámara o galería) y qué se ve abajo. */}
+        <div className="grid grid-cols-4 gap-1" role="tablist" aria-label="Tipo de foto">
           {GRUPOS.map((g) => (
             <button
-              key={g.tipo} type="button" role="tab" aria-selected={grupoActivo === g.tipo}
-              className={`btn-secondary ${grupoActivo === g.tipo ? 'bg-[var(--color-info-bg)]' : ''}`}
+              key={g.tipo} type="button" role="tab" aria-selected={grupoActivo === g.tipo} aria-label={g.titulo}
+              style={{ paddingInline: '0.25rem' }} // inline: `.btn-secondary` no está en una capa y pisa el px-* de Tailwind
+              className={`btn-secondary flex min-w-0 flex-col items-center justify-center py-1 leading-tight ${grupoActivo === g.tipo ? 'bg-[var(--color-info-bg)]' : ''}`}
               onClick={() => setGrupoActivo(g.tipo)}
             >
-              {g.titulo}
+              <span aria-hidden="true" className="max-w-full truncate text-xs sm:text-sm"><span className="sm:hidden">{g.corto}</span><span className="hidden sm:inline">{g.titulo}</span></span>
+              <span aria-hidden="true" className="text-xs text-[var(--color-text-muted)]">{conteoDe(g.tipo)}</span>
             </button>
           ))}
         </div>
+        <p className="text-xs text-[var(--color-text-muted)]">{reglaActiva}</p>
 
         {/* Fallback si `getUserMedia` no está disponible o el permiso se
          * niega -- la cámara integrada (CameraCapture) avisa por `onNoSoportado`. */}
@@ -813,7 +830,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         />
         <div className="flex flex-wrap gap-2">
           <button
-            type="button" className="btn-secondary"
+            type="button" className="btn-primary"
             onClick={() => {
               // Chequeo SÍNCRONO, dentro del mismo gesto de este click: si
               // `getUserMedia` ni siquiera existe, el `.click()` nativo tiene
@@ -832,9 +849,11 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
             📷 Tomar fotos
           </button>
           <button type="button" className="btn-secondary" onClick={() => galeriaRef.current?.click()}>🖼️ Elegir de galería</button>
-          <button type="button" className="btn-secondary" disabled={importar.isPending} onClick={() => pdfRef.current?.click()}>
-            {importar.isPending ? 'Importando…' : 'Importar PDF de manual'}
-          </button>
+          {grupoActivo === 'MAN' && (
+            <button type="button" className="btn-secondary" disabled={importar.isPending} onClick={() => pdfRef.current?.click()}>
+              {importar.isPending ? 'Importando…' : 'Importar PDF de manual'}
+            </button>
+          )}
         </div>
         {camaraNoSoportada && (
           <p className="text-sm text-[var(--color-text-muted)]">
@@ -851,8 +870,8 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
             {cola.map((it) => (
               <div key={it.id} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2">
                 {it.video
-                  ? <span className="flex h-12 w-12 items-center justify-center rounded bg-[var(--color-neutral-bg)]" aria-hidden="true">🎥</span>
-                  : <img src={it.url} alt="" className="h-12 w-12 rounded object-cover" />}
+                  ? <span className="flex h-10 w-10 items-center justify-center rounded bg-[var(--color-neutral-bg)]" aria-hidden="true">🎥</span>
+                  : <img src={it.url} alt="" className="h-10 w-10 rounded object-cover" />}
                 <span className="text-sm">{it.video ? 'Video' : GRUPOS.find((g) => g.tipo === it.grupo)?.titulo}</span>
                 {it.estado === 'error' ? (
                   <>
@@ -867,6 +886,29 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
               </div>
             ))}
           </div>
+        )}
+
+        <FotosDelGrupo
+          key={grupoActivo} params={params} modelo={modelo} tipo={grupoActivo} estado={estado} onCambio={cambiar}
+          onVerGrande={(items, inicio) => setVistaPrevia({ items, inicio })}
+        />
+
+        {grupoActivo === 'ALLI' && (
+          <VideosResumen
+            params={params} modelo={modelo} estado={estado} onCambio={cambiar}
+            subiendo={cola.some((it) => it.video)}
+            onGrabar={() => { setCamaraEnVideo(true); setCamaraAbierta(true) }}
+          />
+        )}
+
+        {/* Especificaciones es opcional: sin placa ni etiqueta se marca aquí, con una nota corta para Copilot. */}
+        {grupoActivo === 'ESPEC' && (
+          <details className="border-t border-[var(--color-border)] pt-2" {...(estado.ESPEC.clasificacion.sin_placa || estado.ESPEC.clasificacion.nota ? { open: true } : {})}>
+            <summary className="cursor-pointer text-sm font-medium">Sin placa ni etiqueta visible</summary>
+            <div className="mt-2">
+              <NotaEspecForm params={params} modelo={modelo} clasificacion={estado.ESPEC.clasificacion} onGuardado={cambiar} />
+            </div>
+          </details>
         )}
       </section>
 
@@ -978,9 +1020,11 @@ export function FotosFuentesPage() {
   return (
     <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
       <h1 className="page-title">Fotos de fuentes</h1>
-      <p className="text-sm text-[var(--color-text-muted)]">
-        Sube fotos del producto para el catálogo, por packing o por Modelo/SKU directo.
-      </p>
+      {!grillaAncha && (
+        <p className="text-sm text-[var(--color-text-muted)]">
+          Sube fotos del producto para el catálogo, por packing o por Modelo/SKU directo.
+        </p>
+      )}
       <div className="flex gap-2" role="tablist">
         <button
           type="button" role="tab" aria-selected={modo === 'packing'}

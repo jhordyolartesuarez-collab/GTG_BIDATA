@@ -231,9 +231,10 @@ export function HojaRevision({
         altoImagen={altoImagen} onAbrir={onAbrir} onVerGrande={onVerGrande} cargaInmediata
       />
 
-      <div role="status" aria-label="Veredicto de calidad" data-veredicto={veredicto ?? 'PENDIENTE'} className={`rounded-md border-2 px-3 py-2 ${sello.clase}`}>
+      <div role="status" aria-label="Veredicto de calidad" data-veredicto={veredicto ?? 'PENDIENTE'} className={`rounded-md border-2 px-3 ${veredicto ? 'py-2' : 'py-1'} ${sello.clase}`}>
         <div className="flex items-center justify-between gap-2">
-          <p className="text-base font-bold tracking-wide">{sello.texto}</p>
+          {/* Pendiente es lo normal al abrir una hoja: una línea discreta; el sello grande queda para cuando hay veredicto. */}
+          <p className={`${veredicto ? 'text-base' : 'text-xs'} font-bold tracking-wide`}>{sello.texto}</p>
           {veredicto && (
             <button type="button" className="btn-secondary visor-no-imprimir text-xs" onClick={() => void quitarRevision()}>
               {veredicto === 'OBSERVACION' ? 'Quitar observación' : 'Quitar revisión'}
@@ -253,19 +254,19 @@ export function HojaRevision({
       {/* Alto mínimo en línea: `.btn-*` fija `min-h-11` sin @layer y una utilidad no lo pisa; con el zoom de la hoja hace falta más para que el dedo acierte. */}
       <div className="visor-no-imprimir flex gap-2">
         <button
-          type="button" className="btn-primary flex-1" style={{ minHeight: '3.5rem' }}
+          type="button" className="btn-primary flex-[1.3] whitespace-nowrap px-2" style={{ minHeight: '3rem' }}
           aria-pressed={veredicto === 'CONFORME'} disabled={faltan > 0} onClick={() => void conforme()}
         >
           ✓ Sin observaciones
         </button>
         <button
-          type="button" className={`btn-secondary flex-1 ${abierta || veredicto === 'OBSERVACION' ? 'bg-[var(--color-warning-bg)]' : ''}`}
-          style={{ minHeight: '3.5rem' }} aria-expanded={abierta} onClick={abrirObservacion}
+          type="button" className={`btn-secondary flex-1 whitespace-nowrap px-2 ${abierta || veredicto === 'OBSERVACION' ? 'bg-[var(--color-warning-bg)]' : ''}`}
+          style={{ minHeight: '3rem' }} aria-expanded={abierta} onClick={abrirObservacion}
         >
           ⚠ Observación
         </button>
         <button
-          type="button" className="btn-secondary" style={{ minHeight: '3.5rem', minWidth: '3.5rem', fontSize: '1.5rem' }}
+          type="button" className="btn-secondary px-1" style={{ minHeight: '3rem', minWidth: '2.75rem', fontSize: '1.3rem' }}
           aria-label="Tomar foto del producto" onClick={() => abrirCamara('ALLI')}
         >
           📷

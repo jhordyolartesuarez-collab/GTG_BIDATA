@@ -217,13 +217,9 @@ export function VisorImagen({ items, inicio = 0, onCerrar }: { items: ItemVisor[
   return (
     <div
       ref={contenedorRef} role="dialog" aria-modal="true" aria-label="Vista previa de la foto"
-      className="fixed inset-0 z-50 flex select-none flex-col bg-black/95 text-white"
+      className="fixed inset-0 z-50 flex select-none flex-col bg-black text-white"
     >
-      <div className="flex items-center gap-1 p-2">
-        <p className="min-w-0 flex-1 truncate text-sm" aria-live="polite">
-          {hayVarias && <span>{indice + 1} de {items.length}</span>}
-          {porcentaje && <span className="ml-2 text-white/70">{enOriginal ? '100 % · tamaño original' : porcentaje}</span>}
-        </p>
+      <div className="flex items-center justify-end gap-1 p-2">
         <button type="button" className={boton} aria-label="Alejar" onClick={() => acercar(1 / PASO_ZOOM)}>−</button>
         <button type="button" className={boton} aria-label="Acercar" onClick={() => acercar(PASO_ZOOM)}>+</button>
         <button type="button" className={boton} aria-label="Ajustar a la pantalla" onClick={ajustar}>
@@ -266,9 +262,12 @@ export function VisorImagen({ items, inicio = 0, onCerrar }: { items: ItemVisor[
         )}
       </div>
 
-      <p className="p-1 text-center text-xs text-white/70">
+      {/* Dónde estoy (foto N de M), a cuánto está (100 % = tamaño original) y qué tan grande es el archivo. */}
+      <p className="flex flex-wrap items-center justify-center gap-x-3 p-1 text-xs text-white/80" aria-live="polite">
+        {hayVarias && <span className="font-medium text-white">{indice + 1} de {items.length}</span>}
+        {porcentaje && <span>{enOriginal ? '100 % · tamaño original' : porcentaje}</span>}
         {nat.w > 0 && <span>{nat.w} × {nat.h} px</span>}
-        {pista && <span className="ml-2">· Pellizca o usa la rueda para acercar · doble toque = tamaño original{hayVarias ? ' · desliza para cambiar de foto' : ''}</span>}
+        {pista && <span className="text-white/60">Pellizca o usa la rueda para acercar · doble toque = tamaño original{hayVarias ? ' · desliza para cambiar de foto' : ''}</span>}
       </p>
     </div>
   )
