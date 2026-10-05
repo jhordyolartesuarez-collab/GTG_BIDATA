@@ -7,8 +7,12 @@
 // con el filtro "Pendientes" sale de la lista al revisarse) y la subida no
 // debe perderse ni quedarse sin poder mostrar su error. Misma política que la
 // cola de CapturaPanel: de a UNA, en orden, y si una falla se PAUSA ahí hasta
-// que el usuario reintente o descarte (el orden importa para el PDF). Sin
-// corrección de perspectiva: ALLI son fotos del objeto, no páginas.
+// que el usuario reintente o descarte (el orden importa para el PDF).
+//
+// 2026-10-05: la cola también lleva (a) la versión con perspectiva corregida de las páginas
+// del Manual y las etiquetas (`esperaCorregida`/`adjuntarCorregida`, igual que la cola de
+// CapturaPanel) y (b) los VIDEOS grabados en la cámara de la app: van al mismo orden y a la
+// misma pausa ante un error, con su Reintentar/Descartar.
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
@@ -20,23 +24,55 @@ export interface FotoEnCola {
   tipo: TipoFuente
   /** Solo OBS: de qué motivo es evidencia. */
   motivo?: ChipObservacion
-  file: File
+  file: Blob
   url: string
+  /** Un video (grupo Producto): sube a `VIDEO/`, no a las fotos. */
+  video?: boolean
+  /** La versión con perspectiva corregida (Manual / Especificaciones). */
+  corregida?: File
+  /** Hubo un cuadrilátero al disparar: una `corregida` viene en camino, así que se espera
+   * un poco antes de subir ESTA foto (las demás no esperan nada). */
+  esperaCorregida?: boolean
   estado: 'pendiente' | 'subiendo' | 'error'
   error?: unknown
 }
+
+//: Tope de espera por la corregida de UNA foto antes de subir el original solo -- el cálculo
+//: tarda milisegundos, así que casi siempre ya llegó; si no, se sube sin corrección.
+const TOPE_ESPERA_CORREGIDA_MS = 3000
 
 export function useSubidaEvidencia(params: CapturaParams) {
   const qc = useQueryClient()
   const [cola, setCola] = useState<FotoEnCola[]>([])
   const procesando = useRef(false)
   const subioAlgo = useRef(false)
+  // Espejo de `cola` para que la espera de la corregida lea lo más reciente sin volver a disparar el efecto.
+  const colaRef = useRef<FotoEnCola[]>([])
+  useEffect(() => { colaRef.current = cola }, [cola])
   // Posición en el servidor de cada foto ya subida en esta sesión (para reordenar desde la cámara).
   const indices = useRef(new Map<string, { modelo: string; tipo: TipoFuente; indice: number }>())
   const reordenando = useRef<Promise<unknown>>(Promise.resolve())
 
-  const encolar = (modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI', motivo?: ChipObservacion) => {
-    setCola((prev) => [...prev, { id, modelo, tipo, motivo, file, url: URL.createObjectURL(file), estado: 'pendiente' }])
+  const encolar = (
+    modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI', motivo?: ChipObservacion, esperaCorregida = false,
+  ) => {
+    setCola((prev) => [...prev, { id, modelo, tipo, motivo, file, url: URL.createObjectURL(file), esperaCorregida, estado: 'pendiente' }])
+  }
+  /** Un video grabado en la cámara de la app (siempre de Producto). */
+  const encolarVideo = (modelo: string, id: string, video: Blob) => {
+    setCola((prev) => [...prev, { id, modelo, tipo: 'ALLI', file: video, url: URL.createObjectURL(video), video: true, estado: 'pendiente' }])
+  }
+  const adjuntarCorregida = (id: string, corregida: File) => {
+    setCola((prev) => prev.map((it) => (it.id === id ? { ...it, corregida } : it)))
+  }
+  const esperarCorregida = async (id: string): Promise<File | undefined> => {
+    const limite = Date.now() + TOPE_ESPERA_CORREGIDA_MS
+    while (Date.now() < limite) {
+      const actual = colaRef.current.find((it) => it.id === id)?.corregida
+      if (actual) return actual
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return colaRef.current.find((it) => it.id === id)?.corregida
   }
   const reintentar = (id: string) => {
     setCola((prev) => prev.map((it) => (it.id === id ? { ...it, estado: 'pendiente', error: undefined } : it)))
@@ -59,10 +95,17 @@ export function useSubidaEvidencia(params: CapturaParams) {
     setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)))
     ;(async () => {
       try {
-        const r = await (item.motivo
-          ? api.agregarFoto(params, item.modelo, item.tipo, item.file, undefined, item.motivo)
-          : api.agregarFoto(params, item.modelo, item.tipo, item.file))
-        indices.current.set(item.id, { modelo: item.modelo, tipo: item.tipo, indice: r.indice_agregado })
+        if (item.video) {
+          await api.agregarVideo(params, item.modelo, item.file)
+        } else {
+          const corregida = item.esperaCorregida && !item.corregida ? await esperarCorregida(item.id) : item.corregida
+          const r = await (item.motivo
+            ? api.agregarFoto(params, item.modelo, item.tipo, item.file as File, undefined, item.motivo)
+            : api.agregarFoto(params, item.modelo, item.tipo, item.file as File))
+          // Original y corregida salen juntas, con el índice recién devuelto.
+          if (corregida) await api.guardarCorregida(params, item.modelo, item.tipo, r.indice_agregado, corregida)
+          indices.current.set(item.id, { modelo: item.modelo, tipo: item.tipo, indice: r.indice_agregado })
+        }
         subioAlgo.current = true
         setCola((prev) => {
           const actual = prev.find((it) => it.id === item.id)
@@ -124,7 +167,7 @@ export function useSubidaEvidencia(params: CapturaParams) {
     return tarea
   }
 
-  return { cola, encolar, reintentar, descartar, estadoPorId, reordenar }
+  return { cola, encolar, encolarVideo, adjuntarCorregida, reintentar, descartar, estadoPorId, reordenar }
 }
 
 export type SubidaEvidencia = ReturnType<typeof useSubidaEvidencia>

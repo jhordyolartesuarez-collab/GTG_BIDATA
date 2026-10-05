@@ -36,8 +36,16 @@ vi.mock('../../components/camera/CameraCapture', () => ({
   CameraCapture: (props: {
     onCaptura: (f: { id: string; file: File; grupo: string; esperaCorregida: boolean }) => void
     onCorregida: (id: string, corregida: File) => void
+    onVideo?: (v: { id: string; blob: Blob; segundos: number; sinAudio: boolean; grupo: string }) => void
+    empezarEnVideo?: boolean
   }) => (
-    <div>
+    <div data-testid="camara" data-en-video={String(Boolean(props.empezarEnVideo))}>
+      <button
+        type="button"
+        onClick={() => props.onVideo?.({ id: 'video-camara', blob: new Blob([new Uint8Array([9, 9])], { type: 'video/mp4' }), segundos: 5, sinAudio: false, grupo: 'ALLI' })}
+      >
+        grabar y detener
+      </button>
       <button
         type="button"
         onClick={() => props.onCaptura({
@@ -173,27 +181,35 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await waitFor(() => expect(screen.queryByText(/Hay fotos con error/)).not.toBeInTheDocument())
   })
 
-  it('un video grabado sube solo y, si falla, se reintenta con el mismo archivo', async () => {
-    const user = userEvent.setup()
+  async function abrirCaptura(user: ReturnType<typeof userEvent.setup>) {
     vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-3', tomado: false } satisfies CandadoEstado)
     vi.mocked(api.tomarCandado).mockResolvedValue(
       { modelo: 'MOD-3', tomado: true, mio: true, device_id: 'este', tomado_at: '2026-09-22T10:00:00' } satisfies CandadoEstado,
     )
     vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
     vi.mocked(api.videoUrl).mockReturnValue('/video/0')
-    vi.mocked(api.agregarVideo)
-      .mockRejectedValueOnce(new Error('falló la red'))
-      .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
-
-    const { container } = renderPage()
+    const pagina = renderPage()
     await user.click(screen.getByRole('tab', { name: 'Independiente' }))
     await user.type(screen.getByPlaceholderText('Modelo o SKU'), '55555')
     await user.click(screen.getByRole('button', { name: 'Identificar' }))
     await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-3' }))
-    await screen.findByRole('button', { name: '🎥 Grabar video' })
+    return pagina
+  }
 
-    const input = container.querySelector('input[type="file"][accept="video/*"][capture]')
+  it('un navegador que no puede grabar dentro del sistema ofrece elegir un video (sin la cámara nativa) y lo reintenta si falla', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.agregarVideo)
+      .mockRejectedValueOnce(new Error('falló la red'))
+      .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
+
+    const { container } = await abrirCaptura(user)
+    await screen.findByRole('button', { name: '📁 Elegir video' })
+    expect(screen.queryByRole('button', { name: '🎥 Grabar video' })).not.toBeInTheDocument()
+
+    // Sin `capture`: nunca abre la cámara nativa del teléfono.
+    const input = container.querySelector('input[type="file"][accept="video/*"]')
     if (!input) throw new Error('No se encontró el input de video')
+    expect(input).not.toHaveAttribute('capture')
     const video = new File([new Uint8Array([1, 2, 3])], 'v.mp4', { type: 'video/mp4' })
     await user.upload(input as HTMLInputElement, video)
 
@@ -201,6 +217,28 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await waitFor(() => expect(api.agregarVideo).toHaveBeenCalledTimes(2))
     expect(api.agregarVideo).toHaveBeenLastCalledWith({ modo: 'independiente' }, 'MOD-3', video)
     await screen.findByText('1 video(s)')
+  })
+
+  it('"Grabar video" abre la cámara de la app directo en video y el video grabado sube solo (con reintento)', async () => {
+    const user = userEvent.setup()
+    vi.stubGlobal('MediaRecorder', class {})
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: vi.fn() }, configurable: true })
+    vi.mocked(api.agregarVideo)
+      .mockRejectedValueOnce(new Error('falló la red'))
+      .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
+
+    await abrirCaptura(user)
+    await user.click(await screen.findByRole('button', { name: '🎥 Grabar video' }))
+    expect(screen.getByTestId('camara')).toHaveAttribute('data-en-video', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'grabar y detener' }))
+    await user.click(await screen.findByRole('button', { name: 'Reintentar' }))
+    await waitFor(() => expect(api.agregarVideo).toHaveBeenCalledTimes(2))
+    const blob = vi.mocked(api.agregarVideo).mock.calls[1][2] as Blob
+    expect(blob.size).toBe(2)
+    await screen.findByText('1 video(s)')
+    vi.unstubAllGlobals()
+    Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true })
   })
 })
 

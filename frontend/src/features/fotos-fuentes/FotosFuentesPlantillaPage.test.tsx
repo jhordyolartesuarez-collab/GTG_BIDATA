@@ -630,13 +630,35 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
 
       await user.click(within(camara).getByRole('button', { name: 'Producto' }))
       const menu = within(camara).getByRole('menu', { name: 'Tipo de foto' })
-      expect(within(menu).getByRole('menuitemradio', { name: 'Producto' })).toBeChecked()
-      within(menu).getByRole('menuitemradio', { name: 'Especificaciones' })
-      await user.click(within(menu).getByRole('menuitemradio', { name: 'Manual' }))
+      // Cada opción trae su regla debajo del nombre (qué se espera de ese tipo de foto).
+      expect(within(menu).getByRole('menuitemradio', { name: /^Producto/ })).toBeChecked()
+      within(menu).getByText('Producto en buen estado, sin observaciones. Foto o video.')
+      within(menu).getByRole('menuitemradio', { name: /^Especificaciones/ })
+      await user.click(within(menu).getByRole('menuitemradio', { name: /^Manual/ }))
       // El botón pasa a mostrar el elegido y el desplegable se cierra.
       within(camara).getByRole('button', { name: 'Manual' })
       expect(within(camara).queryByRole('menu')).not.toBeInTheDocument()
       expect(within(camara).queryByRole('button', { name: /Escáner/ })).not.toBeInTheDocument()
+    } finally {
+      Reflect.deleteProperty(navigator, 'mediaDevices')
+    }
+  })
+
+  it('mientras un modelo no tenga fotos de Especificaciones, la hoja recomienda la etiqueta del producto y abre la cámara en ese tipo', async () => {
+    const user = await abrir()
+    // Un modelo que ya tiene Especificaciones no la muestra (el fixture de `abrir` no trae ninguna).
+    expect(within(hoja(1)).getByText('Recomendado: foto de la etiqueta del producto (Especificaciones).')).toBeInTheDocument()
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) },
+    })
+    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined)
+    try {
+      await user.click(within(hoja(1)).getByRole('button', { name: '📷 Etiquetas' }))
+      const camara = await screen.findByRole('dialog', { name: 'Cámara' })
+      // Abrió en Especificaciones: la regla del tipo ya está a la vista.
+      within(camara).getByText(/Opcional\. Recomendado: fotos de las etiquetas del producto\./)
+      within(camara).getByRole('button', { name: /^Especificaciones/ })
     } finally {
       Reflect.deleteProperty(navigator, 'mediaDevices')
     }

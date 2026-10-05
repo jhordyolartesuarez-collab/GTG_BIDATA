@@ -28,6 +28,8 @@ import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid
 import { useVolver } from '../../utils/useVolver'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { ObservacionChips } from './ObservacionChips'
+import { GRUPOS_CAMARA } from './reglasFotos'
+import { grabacionSoportada } from '../../components/camera/useGrabadorVideo'
 
 const GRUPOS: { tipo: TipoFuente; titulo: string; ayuda: string }[] = [
   { tipo: 'MAN', titulo: 'Manual', ayuda: 'Una foto por página, en orden. También se puede importar un PDF ya armado.' },
@@ -505,16 +507,22 @@ function GrupoResumen({ params, modelo, tipo, titulo, ayuda, estado, onCambio, o
   )
 }
 
-/** Videos del modelo: se graban con la cámara nativa del celular (`capture`) y
- * suben crudos, uno a la vez. Si la subida falla, el archivo queda para reintentar. */
-function VideosResumen({ params, modelo, estado, onCambio }: {
+/** Videos del modelo: se graban DENTRO del sistema, con la cámara de la app (nunca con la cámara
+ * nativa del teléfono, que saca al usuario de la aplicación). Los graba `CameraCapture`, que los
+ * entrega a la cola de subida de `CapturaPanel`; acá solo se ven y se borran. Solo si el
+ * navegador no puede grabar (muy viejo) se ofrece elegir un video ya hecho. */
+function VideosResumen({ params, modelo, estado, onCambio, onGrabar, subiendo }: {
   params: CapturaParams; modelo: string; estado: EstadoCaptura; onCambio: (e: EstadoCaptura) => void
+  onGrabar: () => void
+  /** Hay un video subiendo ahora (de la cola de CapturaPanel). */
+  subiendo: boolean
 }) {
   const confirm = useConfirm()
   const inputRef = useRef<HTMLInputElement>(null)
   const cantidad = estado.VIDEO?.videos ?? 0
   const subir = useMutation({ mutationFn: (f: File) => api.agregarVideo(params, modelo, f), onSuccess: onCambio })
   const eliminar = useMutation({ mutationFn: (i: number) => api.eliminarVideo(params, modelo, i), onSuccess: onCambio })
+  const soportada = grabacionSoportada() && Boolean(navigator.mediaDevices?.getUserMedia)
   useEffect(() => {
     if (!subir.isPending) return
     const avisar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
@@ -527,17 +535,26 @@ function VideosResumen({ params, modelo, estado, onCambio }: {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-sm font-medium">Videos</p>
-          <p className="text-xs text-[var(--color-text-muted)]">Para mostrar lo que una foto no explica (un ruido, una pieza suelta, cómo funciona).</p>
+          <p className="text-xs text-[var(--color-text-muted)]">Del producto en buen estado: cómo funciona, un ruido, una pieza suelta. Se graban aquí mismo.</p>
         </div>
         <span className="text-sm">{cantidad} video(s)</span>
       </div>
-      <input
-        ref={inputRef} type="file" accept="video/*" capture="environment" hidden
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) subir.mutate(f) }}
-      />
-      <button type="button" className="btn-secondary self-start" disabled={subir.isPending} onClick={() => inputRef.current?.click()}>
-        {subir.isPending ? 'Subiendo video…' : '🎥 Grabar video'}
-      </button>
+      {soportada ? (
+        <button type="button" className="btn-secondary self-start" disabled={subiendo} onClick={onGrabar}>
+          {subiendo ? 'Subiendo video…' : '🎥 Grabar video'}
+        </button>
+      ) : (
+        <>
+          <p className="text-sm text-[var(--color-text-muted)]">Este navegador no puede grabar dentro del sistema: elige un video ya grabado.</p>
+          <input
+            ref={inputRef} type="file" accept="video/*" hidden
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) subir.mutate(f) }}
+          />
+          <button type="button" className="btn-secondary self-start" disabled={subir.isPending} onClick={() => inputRef.current?.click()}>
+            {subir.isPending ? 'Subiendo video…' : '📁 Elegir video'}
+          </button>
+        </>
+      )}
       {subir.error && subir.variables && (
         <ErrorBanner error={subir.error} onRetry={() => subir.mutate(subir.variables!)} />
       )}
@@ -563,9 +580,11 @@ type EstadoCola = 'pendiente' | 'subiendo' | 'error'
 
 interface ColaItem {
   id: string
-  file: File
+  file: Blob
   url: string
   grupo: TipoFuente
+  /** Un video grabado en la cámara de la app: sube a `VIDEO/`. */
+  video?: boolean
   corregida?: File
   /** La cámara detectó un cuadrilátero vigente al disparar -- una
    * `corregida` para este `id` viene en camino (async), así que subirlo
@@ -604,6 +623,8 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   const galeriaRef = useRef<HTMLInputElement>(null)
   const pdfRef = useRef<HTMLInputElement>(null)
   const [camaraAbierta, setCamaraAbierta] = useState(false)
+  // Se abrió desde "Grabar video": la cámara arranca directo en la grabadora.
+  const [camaraEnVideo, setCamaraEnVideo] = useState(false)
   const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
   const [vistaPrevia, setVistaPrevia] = useState<{ items: ItemVisor[]; inicio: number } | null>(null)
 
@@ -617,6 +638,9 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
 
   const encolar = (id: string, file: File, grupo: TipoFuente, esperaCorregida = false) => {
     setCola((prev) => [...prev, { id, file, url: URL.createObjectURL(file), grupo, esperaCorregida, estado: 'pendiente' }])
+  }
+  const encolarVideo = (id: string, video: Blob) => {
+    setCola((prev) => [...prev, { id, file: video, url: URL.createObjectURL(video), grupo: 'ALLI', video: true, esperaCorregida: false, estado: 'pendiente' }])
   }
   const encolarArchivos = (files: FileList | null) => {
     if (!files) return
@@ -663,14 +687,18 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         // Original y corregida salen JUNTOS, uno detrás del otro, con el
         // índice recién devuelto -- nunca un mapa id->índice aparte que se
         // desalinee si mientras tanto se reordena/borra/mueve de grupo.
-        const corregida = item.esperaCorregida && !item.corregida
-          ? await esperarCorregida(item.id)
-          : item.corregida
-        const nuevo = await api.agregarFoto(params, modelo, item.grupo, item.file)
-        cambiar(nuevo)
-        if (corregida) {
-          const conCorreccion = await api.guardarCorregida(params, modelo, item.grupo, nuevo.indice_agregado, corregida)
-          cambiar(conCorreccion)
+        if (item.video) {
+          cambiar(await api.agregarVideo(params, modelo, item.file))
+        } else {
+          const corregida = item.esperaCorregida && !item.corregida
+            ? await esperarCorregida(item.id)
+            : item.corregida
+          const nuevo = await api.agregarFoto(params, modelo, item.grupo, item.file)
+          cambiar(nuevo)
+          if (corregida) {
+            const conCorreccion = await api.guardarCorregida(params, modelo, item.grupo, nuevo.indice_agregado, corregida)
+            cambiar(conCorreccion)
+          }
         }
         setCola((prev) => {
           const actual = prev.find((it) => it.id === item.id)
@@ -742,7 +770,11 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         ))}
       </section>
 
-      <VideosResumen params={params} modelo={modelo} estado={estado} onCambio={cambiar} />
+      <VideosResumen
+        params={params} modelo={modelo} estado={estado} onCambio={cambiar}
+        subiendo={cola.some((it) => it.video)}
+        onGrabar={() => { setCamaraEnVideo(true); setGrupoActivo('ALLI'); setCamaraAbierta(true) }}
+      />
 
       <section className="card-surface flex flex-col gap-2">
         <p className="text-sm font-medium">Especificaciones -- sin fuente física</p>
@@ -793,6 +825,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
                 camaraNativaRef.current?.click()
                 return
               }
+              setCamaraEnVideo(false)
               setCamaraAbierta(true)
             }}
           >
@@ -817,8 +850,10 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
             </p>
             {cola.map((it) => (
               <div key={it.id} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2">
-                <img src={it.url} alt="" className="h-12 w-12 rounded object-cover" />
-                <span className="text-sm">{GRUPOS.find((g) => g.tipo === it.grupo)?.titulo}</span>
+                {it.video
+                  ? <span className="flex h-12 w-12 items-center justify-center rounded bg-[var(--color-neutral-bg)]" aria-hidden="true">🎥</span>
+                  : <img src={it.url} alt="" className="h-12 w-12 rounded object-cover" />}
+                <span className="text-sm">{it.video ? 'Video' : GRUPOS.find((g) => g.tipo === it.grupo)?.titulo}</span>
                 {it.estado === 'error' ? (
                   <>
                     <ErrorBanner error={it.error} onRetry={() => reintentar(it.id)} />
@@ -839,9 +874,11 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
 
       {camaraAbierta && (
         <CameraCapture<TipoFuente>
-          grupos={GRUPOS.map((g) => ({ valor: g.tipo, etiqueta: g.titulo, enMenu: g.tipo !== 'OBS' }))}
+          grupos={GRUPOS_CAMARA}
           grupoInicial={grupoActivo}
           escaneable={GRUPOS_ESCANEABLES}
+          empezarEnVideo={camaraEnVideo}
+          onVideo={({ id, blob }) => encolarVideo(id, blob)}
           onCerrar={() => setCamaraAbierta(false)}
           onNoSoportado={() => {
             setCamaraAbierta(false)
