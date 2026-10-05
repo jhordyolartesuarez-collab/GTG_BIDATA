@@ -156,6 +156,15 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Fotos de fuentes -- reglas por tipo, camara propia, original en la web, informes completos (2026-10-05):
+COMMITEADO en la rama `claude/vibrant-thompson-tbsyw7` (`f4f32e3`, `5d85271`, `0f82357`, `70ac3c2`, mas `30a74b7` que
+quita la seccion "Imagen del producto" de la edicion de producto), SIN DESPLEGAR.** Manual solo con hoja entera y
+legible (escaner guiado, `evaluarHoja`/`UMBRALES_HOJA`), Producto con foto o video grabado DENTRO de la app (nada de
+`<input capture>`), Especificaciones recomienda la etiqueta, zoom/linterna/lente donde el celular los ofrezca, foto a
+tamano original (`.../original`), informes de calidad y marketing sin descartar ninguna foto, captura del modelo en
+pestanas. Requiere reconstruir el frontend y REINICIAR el backend (rutas `/original` e informes). Pendiente de prueba
+en celular real (afinar nitidez); detalle en docs/CAPTURA_FUENTES_EQUIPO.md, Fase 8.
+
 **Plan mega UX/UI (2026-09-24/25): COMMITEADO.** Diseno de interfaz +
 facilidad de uso, planificado en la sesion orquestadora bd-mejorada-f4,
 ejecutado tanda por tanda con aprobacion explicita de cada una antes de

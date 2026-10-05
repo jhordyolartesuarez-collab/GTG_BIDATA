@@ -347,6 +347,57 @@ proceso de "vista rapida en PDF de Google -> fotos por WhatsApp con
   (b) sugerencias de observacion comparando la foto de referencia con la de
   llegada.
 
+### Fase 8 (2026-10-05): reglas por tipo de foto, camara propia, original en la web e informes completos
+
+Pedido del usuario (Jhordy), cuatro frentes + interfaz mas compacta:
+
+- **Reglas de cada tipo** (`features/fotos-fuentes/reglasFotos.ts`, una sola fuente para la camara de la hoja
+  y la de la captura): *Producto* = buen estado, sin observaciones, **foto o video** (lo que muestra un defecto
+  va en Evidencia); *Manual* = **solo hojas legibles**; *Especificaciones* = opcional, **se recomienda la
+  etiqueta del producto** (la hoja del visor lo dice mientras el modelo no tenga ninguna, con un boton que abre
+  la camara en ese tipo). La regla se ve sobre la imagen en vivo (con ⓘ para el detalle) y bajo cada opcion del
+  desplegable de tipos.
+- **Manual con escaner guiado** (`evaluarHoja.ts` + `deteccionHoja.ts`): el disparador **espera** a que el
+  escaner vea la hoja entera (4 esquinas a 1,5 % del borde o mas), llenando >= 80 % de lo que cabe, de frente
+  (lados opuestos dentro de 1,3x), quieta y enfocada (varianza del laplaciano >= 120 y >= 45 % del mejor valor
+  reciente). La guia dice que corregir ("Se corta la hoja", "Acerca el celular", "Gira el celular a vertical",
+  "Ponte de frente", "Mantén firme", "Enfoca"). **Auto** (por defecto) dispara solo tras ~0,6 s de hoja lista y
+  una sola vez por hoja (hay que dejar de verla lista para que dispare otra). Si en 8 s no logra una hoja lista
+  ofrece "No detecta mi hoja: fotografiar sin guia" (portada oscura, papel casi sin texto: nunca deja sin
+  salida); si OpenCV no carga, tampoco bloquea. Todos los umbrales estan juntos en `UMBRALES_HOJA`.
+  El escaner es "mas potente": ademas de bordes (Canny) busca la hoja como mayor mancha clara u oscura (Otsu) y
+  acepta contornos de 5-6 vertices por su rectangulo minimo; la hoja enderezada ademas queda con el papel parejo
+  (se divide por el fondo cerrado/suavizado, solo si la imagen es mayormente clara) y sin borde de mesa.
+  Probado con **OpenCV real** (`deteccionHoja.test.ts`, escenas sinteticas) y en **Chromium con camara
+  simulada** (video MJPEG de una hoja): las 6 situaciones (buena / cortada / chica / borrosa / inclinada /
+  vacia) dan el aviso correcto, y la buena dispara una vez y sube original + corregida. Umbrales de nitidez
+  calibrados con texto sintetico: **falta afinarlos con un celular real**.
+- **Video dentro del sistema** (`useGrabadorVideo.ts`): MediaRecorder sobre el flujo de la camara de la app (MP4
+  donde el navegador pueda, si no WebM; con sonido si hay microfono; tope 2 min ~ 37 MB). Ya no se usa
+  `<input capture>` (camara nativa). Si el navegador no puede grabar se ofrece elegir un video ya hecho (sin
+  `capture`). La hoja del visor y la captura del modelo suben el video por su cola (mismo orden y mismo
+  Reintentar/Descartar que las fotos).
+- **Camara del celular sin salir de la app** (`useCamara.ts`): zoom (slider y pellizco), linterna y cambio de
+  lente, **solo donde el celular los ofrezca** (`getCapabilities`; en iPhone casi nunca hay zoom ni linterna).
+  Enfoque continuo si el celular lo permite.
+- **Foto a tamano original desde la web**: `GET /api/fotos-fuentes/{modo}/{modelo}/{tipo}/{indice}/original`
+  (y `?original=true` en Llego / Referencia) sirven el archivo guardado (hasta 2000 px por lado) con el mismo
+  contrato `?v=` que las miniaturas. `VisorImagen` (zoom con pellizco/rueda, arrastre, doble toque = 1:1,
+  medidas en px, descargar, flechas entre las fotos del tipo). Antes la vista "grande" de las fotos tomadas era
+  la miniatura de 240 px.
+- **Informes con TODAS las fotos**: el de calidad ya no corta la evidencia en 6 (hojas de continuacion), incluye
+  las fotos pasadas a Producto cuando ya habia evidencia en OBS (el caso real que se perdia) y agrega un
+  **anexo fotografico** con Producto y Especificaciones de los modelos conformes y pendientes (del Manual solo se
+  cuentan las paginas: su PDF es aparte). El de marketing ya no tiene tope de 9 fotos por modelo (hojas "hoja 2
+  de 3"); el Manual solo rellena huecos de la primera hoja.
+- **Interfaz compacta**: la captura del modelo pasa de ~3000 px a ~1200 px en el celular (una tarjeta con
+  pestanas por tipo, fotos como miniaturas, acciones en una fila, menu ⋯ por foto, observaciones y "sin placa"
+  plegados); grilla del packing y hoja del visor mas compactas. Pendiente: el resto de pantallas del sistema.
+- Se quito la seccion "Imagen del producto" (fondo de la imagen) de la pantalla de edicion de producto.
+
+Pendiente de prueba real: camara de un celular real (nitidez, zoom, linterna, lente, grabacion con sonido) y un
+packing real con el informe completo (el PDF crece: una hoja de anexo por modelo con fotos).
+
 ## Pendiente de verificar
 
 Nada de esto se probo todavia contra Copilot real con 3 PDF adjuntos.
