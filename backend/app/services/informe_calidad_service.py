@@ -11,9 +11,15 @@ ver `foto_fuentes_service.guardar_veredicto`):
      hoja suelta de un informe parcial nunca debe pasar por completa).
   2. Cada modelo CON OBSERVACIÓN, una página: SKU, modelo, descripción,
      foto de referencia vs llegó, motivos + nota, quién y cuándo, y las fotos
-     de evidencia (las del grupo ALLI posteriores a la primera, que es la
-     "Llegó").
+     de evidencia (las de OBS; en revisiones viejas, las de ALLI posteriores a
+     la primera, que es la "Llegó"). Lo que no cabe en esa página sigue en
+     hojas de continuación.
   3. Tabla compacta de los conformes y lista de los pendientes.
+  4. Anexo fotográfico (2026-10-05): TODAS las fotos de cada modelo, con o sin
+     observación (Producto, evidencia y Especificaciones; del Manual solo se
+     cuenta cuántas páginas hay, su PDF es aparte). Antes la evidencia se
+     topaba en 6 y los modelos conformes no llevaban ninguna foto, así que
+     fotos reales tomadas por el equipo quedaban fuera del informe.
 
 Solo lectura: nunca escribe nada (ni siquiera arma PDF pendientes de fuentes
 como hace `_asegurar_pdf`); lee catálogo, observaciones.json y fotos ya
@@ -175,6 +181,9 @@ class _Modelo:
     llegada: Optional[Path]
     evidencias: list[Path] = field(default_factory=list)
     evidencias_total: int = 0
+    #: Fotos que la hoja principal no muestra (Producto, Especificaciones), con su etiqueta.
+    otras: list[tuple[str, Path]] = field(default_factory=list)  # ("Producto 3", ruta)
+    manual_paginas: int = 0
 
 
 @dataclass
@@ -202,13 +211,30 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool) -> l
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
     modelos: list[_Modelo] = []
     for t in tarjetas:
+        root = base / t["modelo"]
         obs = t["observaciones"]
+        con_observacion = obs.get("veredicto") == "OBSERVACION"
         evidencias: list[Path] = []
         total_evidencias = 0
-        if obs.get("veredicto") == "OBSERVACION":
-            todas = ff.fotos_evidencia(base / t["modelo"])
-            total_evidencias = len(todas)
-            evidencias = [r for r in todas[:_MAX_EVIDENCIAS] if _dentro_de_bigdata(settings, r)]
+        if con_observacion:
+            todas_ev = ff.fotos_evidencia(root)
+            total_evidencias = len(todas_ev)
+            evidencias = [r for r in todas_ev if _dentro_de_bigdata(settings, r)]
+        # Lo que la hoja principal no muestra: con observación, el "Llegó" ya está
+        # arriba y la evidencia va en su sección, así que de Producto solo quedan las
+        # demás (en revisiones viejas ya son la evidencia: no se repiten); sin
+        # observación, todo Producto.
+        alli = [ff._ruta_mostrar(root, "ALLI", p) for p in ff._fotos(root, "ALLI")]
+        ya_en_evidencia = set(evidencias)
+        producto = [
+            (f"Producto {i}", r) for i, r in enumerate(alli, start=1)
+            if r not in ya_en_evidencia and not (con_observacion and i == 1)
+        ]
+        espec = [
+            (f"Especificaciones {i}", ff._ruta_mostrar(root, "ESPEC", p))
+            for i, p in enumerate(ff._fotos(root, "ESPEC"), start=1)
+        ]
+        otras = producto + espec
         modelos.append(_Modelo(
             modelo=t["modelo"], sku=t["sku"] or "", descripcion=t["descripcion"] or "",
             veredicto=obs.get("veredicto"), chips=list(obs.get("chips") or []), texto=obs.get("texto") or "", cajas=ff.texto_cajas(obs), detalles=dict(obs.get("detalles") or {}),
@@ -216,6 +242,8 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool) -> l
             referencia=ff.foto_referencia(settings, t["modelo"]),
             llegada=ff.foto_llegada(settings, prefijo, numero, t["modelo"]),
             evidencias=evidencias, evidencias_total=total_evidencias,
+            otras=[(etiqueta, r) for etiqueta, r in otras if _dentro_de_bigdata(settings, r)],
+            manual_paginas=len(ff._fotos(root, "MAN")),
         ))
     return modelos
 
@@ -285,7 +313,9 @@ def _pegar_foto(img: Image.Image, d: ImageDraw.ImageDraw, ruta: Optional[Path], 
     img.paste(foto, (x + (w - foto.width) // 2, y + (h - foto.height) // 2))
 
 
-def _pagina_observacion(m: _Modelo) -> Image.Image:
+def _pagina_observacion(m: _Modelo) -> tuple[Image.Image, int]:
+    """La hoja del modelo y cuántas fotos de evidencia dibujó (las demás van a las
+    hojas de continuación: nunca se pierden)."""
     img, d = _hoja()
     y = _MARGEN
     d.text((_MARGEN, y), m.modelo, font=_fuente(50, True), fill=_TEXTO)
@@ -334,7 +364,7 @@ def _pagina_observacion(m: _Modelo) -> Image.Image:
     y += 46
     if not m.evidencias:
         d.text((_MARGEN + 20, y), "Sin fotos de evidencia.", font=_fuente(28), fill=_MUTED)
-        return img
+        return img, 0
     # Lo que queda de página hasta el pie decide cuántas filas caben (2 con
     # margen de sobra; con motivos y nota largos, 1 o ninguna) -- nunca se
     # dibuja sobre el pie. Lo que no entra se cuenta en la nota de abajo.
@@ -342,7 +372,7 @@ def _pagina_observacion(m: _Modelo) -> Image.Image:
     filas = min(2, (len(m.evidencias) + 2) // 3)
     while filas > 0 and (libre - (filas - 1) * 24) // filas < 120:
         filas -= 1
-    mostradas = m.evidencias[: filas * 3]
+    mostradas = m.evidencias[: min(filas * 3, _MAX_EVIDENCIAS)]
     if filas:
         ancho_ev = (_ANCHO_UTIL - 2 * 24) // 3
         alto_ev = min(250, (libre - (filas - 1) * 24) // filas)
@@ -350,10 +380,54 @@ def _pagina_observacion(m: _Modelo) -> Image.Image:
             fila, col = divmod(i, 3)
             _pegar_foto(img, d, ruta, _MARGEN + col * (ancho_ev + 24), y + fila * (alto_ev + 24), ancho_ev, alto_ev)
         y += filas * (alto_ev + 24)
-    resto = m.evidencias_total - len(mostradas)
+    resto = len(m.evidencias) - len(mostradas)
     if resto > 0:
-        d.text((_MARGEN, min(y, ALTO - 90 - 44)), f"y {resto} foto(s) más en la captura del modelo.", font=_fuente(26), fill=_MUTED)
-    return img
+        d.text((_MARGEN, min(y, ALTO - 90 - 44)), f"y {resto} foto(s) más en las hojas siguientes.", font=_fuente(26), fill=_MUTED)
+    return img, len(mostradas)
+
+
+def _paginas_galeria(m: _Modelo, fotos: list[tuple[str, Path]]) -> list[Image.Image]:
+    """Hojas con las fotos de `fotos` (etiqueta ya numerada, ruta), 3 por fila y 3
+    filas por hoja, repartidas parejo (10 fotos = 5 + 5, no 9 + 1). Cada foto lleva
+    su etiqueta debajo. Sin fotos, ninguna hoja."""
+    if not fotos:
+        return []
+    por_hoja = 9
+    hojas = -(-len(fotos) // por_hoja)
+    por_pagina = -(-len(fotos) // hojas)
+    estado, color = {
+        "OBSERVACION": ("OBSERVACIÓN", _AMBAR), "CONFORME": ("SIN OBSERVACIONES", _VERDE),
+    }.get(m.veredicto or "", ("PENDIENTE DE REVISIÓN", _MUTED))
+    ancho_foto = (_ANCHO_UTIL - 2 * 24) // 3
+    alto_foto, alto_etiqueta = 340, 40
+    paginas: list[Image.Image] = []
+    for n in range(hojas):
+        trozo = fotos[n * por_pagina:(n + 1) * por_pagina]
+        img, d = _hoja()
+        y = _MARGEN
+        d.text((_MARGEN, y), m.modelo, font=_fuente(50, True), fill=_TEXTO)
+        d.text((ANCHO - _MARGEN - d.textlength(estado, font=_fuente(28, True)), y + 14), estado, font=_fuente(28, True), fill=color)
+        y += 72
+        if m.sku:
+            d.text((_MARGEN, y), f"SKU {m.sku}", font=_fuente(30), fill=_MUTED)
+            y += 42
+        for texto in _envolver(d, m.descripcion, _fuente(28), _ANCHO_UTIL)[:2]:
+            d.text((_MARGEN, y), texto, font=_fuente(28), fill=_TEXTO)
+            y += 38
+        titulo = f"Fotos del modelo ({len(fotos)})" + (f" · hoja {n + 1} de {hojas}" if hojas > 1 else "")
+        if m.manual_paginas and n == 0:
+            titulo += f" · Manual: {m.manual_paginas} pág. (PDF aparte)"
+        y += 14
+        d.text((_MARGEN, y), titulo, font=_fuente(28, True), fill=_MUTED)
+        y += 52
+        for i, (etiqueta, ruta) in enumerate(trozo):
+            fila, col = divmod(i, 3)
+            x = _MARGEN + col * (ancho_foto + 24)
+            yf = y + fila * (alto_foto + alto_etiqueta + 24)
+            _pegar_foto(img, d, ruta, x, yf, ancho_foto, alto_foto)
+            d.text((x + 4, yf + alto_foto + 8), etiqueta, font=_fuente(24), fill=_MUTED)
+        paginas.append(img)
+    return paginas
 
 
 def _paginas_tabla(titulo: str, filas: list[list[str]], columnas: list[tuple[str, int]], vacio: str) -> list[Image.Image]:
@@ -405,7 +479,15 @@ def construir_paginas(settings: Settings, prefijo: str, numero: int, *, todos: b
     alcance = "todos los modelos del packing" if todos else "solo los modelos NEW del packing"
 
     paginas = [_portada(resumen, packing_id, alcance)]
-    paginas += [_pagina_observacion(m) for m in modelos if m.veredicto == "OBSERVACION"]
+    # Cada observación con su hoja y, si sobran fotos (evidencia que no cupo,
+    # Producto, Especificaciones), sus hojas de continuación.
+    for m in modelos:
+        if m.veredicto != "OBSERVACION":
+            continue
+        hoja, mostradas = _pagina_observacion(m)
+        paginas.append(hoja)
+        sobrantes = [(f"Evidencia {i}", r) for i, r in enumerate(m.evidencias[mostradas:], start=mostradas + 1)]
+        paginas += _paginas_galeria(m, sobrantes + m.otras)
     columnas_ok = [("Modelo", 180), ("SKU", 160), ("Descripción", 470), ("Revisó", 270)]
     filas_ok = [
         [m.modelo, m.sku, m.descripcion, " · ".join(x for x in (m.revisado_por, _fecha_local(m.revisado_at)[:10]) if x)]
@@ -417,6 +499,11 @@ def construir_paginas(settings: Settings, prefijo: str, numero: int, *, todos: b
         f"Pendientes de revisión ({resumen.pendientes})", filas_pend,
         [("Modelo", 200), ("SKU", 180), ("Descripción", 700)], "Ninguno: todos los modelos están revisados.",
     )
+    # Anexo fotográfico: las fotos de los modelos sin observación (conformes y
+    # pendientes), que antes no salían en ninguna parte del informe.
+    for m in modelos:
+        if m.veredicto != "OBSERVACION":
+            paginas += _paginas_galeria(m, m.otras)
 
     # Pie de TODAS las páginas: packing, "PARCIAL" si corresponde y "n de N".
     total = len(paginas)
@@ -424,10 +511,12 @@ def construir_paginas(settings: Settings, prefijo: str, numero: int, *, todos: b
         d = ImageDraw.Draw(img)
         d.line([_MARGEN, ALTO - 90, ANCHO - _MARGEN, ALTO - 90], fill=_LINEA)
         d.text((_MARGEN, ALTO - 70), f"Packing {packing_id} · Informe de control de calidad", font=_fuente(22), fill=_MUTED)
-        if resumen.parcial:
-            d.text((ANCHO / 2 - 40, ALTO - 72), "PARCIAL", font=_fuente(26, True), fill=_AMBAR)
         texto = f"Página {i} de {total}"
-        d.text((ANCHO - _MARGEN - d.textlength(texto, font=_fuente(22)), ALTO - 70), texto, font=_fuente(22), fill=_MUTED)
+        x_pagina = ANCHO - _MARGEN - d.textlength(texto, font=_fuente(22))
+        d.text((x_pagina, ALTO - 70), texto, font=_fuente(22), fill=_MUTED)
+        if resumen.parcial:
+            # Pegado al número de página: en el centro pisaba el texto de la izquierda.
+            d.text((x_pagina - 40 - d.textlength("PARCIAL", font=_fuente(26, True)), ALTO - 72), "PARCIAL", font=_fuente(26, True), fill=_AMBAR)
     return paginas, resumen, packing_id
 
 

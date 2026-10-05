@@ -197,3 +197,76 @@ def test_api_informe_headers_401_y_el_ultimo_veredicto_dispara_el_aviso(client, 
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
+# --- 2026-10-05: el informe incluye TODAS las fotos, con o sin observación -------
+
+def _etiquetas_de_galeria(s, modelo):
+    m = next(x for x in informe._recolectar(s, "P2026", 1, False) if x.modelo == modelo)
+    return m, [e for e, _ in m.otras]
+
+
+def test_fotos_pasadas_a_producto_tras_la_evidencia_salen_en_el_informe(cfg, tmp_path):  # noqa: F811
+    """El caso real de Jhordy: la evidencia está en OBS, pero otras fotos se
+    guardaron en Producto. Antes el informe solo tomaba OBS y esas se perdían."""
+    s = _escenario(cfg, tmp_path)
+    q = dict(prefijo="P2026", numero=1)
+    for color in ("green", "red", "blue"):  # Producto: la 1ª es "Llegó", las otras 2 son extra
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(color), **q)
+    ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg("red"), **q)
+    _revisar(s, "MOD-A", "OBSERVACION", ["Caja Rota (CCA)"])
+
+    m, etiquetas = _etiquetas_de_galeria(s, "MOD-A")
+
+    assert len(m.evidencias) == 1
+    assert etiquetas == ["Producto 2", "Producto 3"]  # el "Llegó" (Producto 1) ya va arriba
+    paginas, _, _ = informe.construir_paginas(s, "P2026", 1)
+    assert len(paginas) == 1 + 1 + 1 + 1 + 1  # portada + observación + galería + conformes + pendientes
+
+
+def test_mas_de_seis_evidencias_siguen_en_hojas_de_continuacion(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    q = dict(prefijo="P2026", numero=1)
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), **q)
+    for i in range(11):
+        ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg("red" if i % 2 else "blue"), **q)
+    _revisar(s, "MOD-A", "OBSERVACION", ["Caja Rota (CCA)"])
+
+    m, _ = _etiquetas_de_galeria(s, "MOD-A")
+    assert len(m.evidencias) == 11 and m.evidencias_total == 11  # ya no se corta en 6
+
+    paginas, _, _ = informe.construir_paginas(s, "P2026", 1)
+    # 6 en la hoja principal + 5 en una hoja de continuación.
+    assert len(paginas) == 1 + 1 + 1 + 1 + 1
+    assert _paginas_pdf(informe.construir_informe(s, "P2026", 1).pdf) == len(paginas)
+
+
+def test_modelos_conformes_y_pendientes_llevan_sus_fotos_en_el_anexo(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    q = dict(prefijo="P2026", numero=1)
+    for color in ("green", "red", "blue"):
+        ff.agregar(s, "PACKING", "MOD-B", "ALLI", _jpg(color), **q)
+    ff.agregar(s, "PACKING", "MOD-B", "ESPEC", _jpg("red"), **q)
+    ff.agregar(s, "PACKING", "MOD-C", "ALLI", _jpg("green"), **q)  # pendiente
+    _revisar(s, "MOD-B", "CONFORME")
+
+    _, etiquetas_b = _etiquetas_de_galeria(s, "MOD-B")
+    _, etiquetas_c = _etiquetas_de_galeria(s, "MOD-C")
+
+    assert etiquetas_b == ["Producto 1", "Producto 2", "Producto 3", "Especificaciones 1"]  # sin observación: TODO Producto
+    assert etiquetas_c == ["Producto 1"]
+    paginas, _, _ = informe.construir_paginas(s, "P2026", 1)
+    assert len(paginas) == 1 + 1 + 1 + 2  # portada + conformes + pendientes + una hoja de anexo por modelo con fotos
+
+
+def test_el_manual_solo_se_cuenta_y_no_llena_el_informe(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    q = dict(prefijo="P2026", numero=1)
+    ff.agregar(s, "PACKING", "MOD-B", "ALLI", _jpg("green"), **q)
+    for _ in range(12):
+        ff.agregar(s, "PACKING", "MOD-B", "MAN", _jpg("red"), **q)
+
+    m, etiquetas = _etiquetas_de_galeria(s, "MOD-B")
+
+    assert m.manual_paginas == 12
+    assert etiquetas == ["Producto 1"]  # las 12 páginas del manual no entran como fotos

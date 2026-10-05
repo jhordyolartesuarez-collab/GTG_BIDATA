@@ -219,3 +219,39 @@ def test_detalle_por_motivo_separa_areas_fotos_y_lo_que_llega_a_copilot(cfg, tmp
     assert "- Observación de caja (CCA): Maletín abierto, tapa doblada" in txt
     with pytest.raises(ff.FotoFuenteError):
         ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), motivo=diseno, **q)  # el motivo es solo para evidencia
+
+
+# --- 2026-10-05: ninguna foto se descarta --------------------------------------
+
+def test_mas_de_nueve_fotos_siguen_en_hojas_de_continuacion_del_mismo_modelo(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    q = {"prefijo": "P2026", "numero": 1}
+    for i in range(7):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green" if i % 2 else "red"), **q)
+    for _ in range(5):
+        ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg("blue"), **q)
+    ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="", usuario="MLUIS", **q)
+
+    inf = marketing.construir_informe(s, "P2026", 1)
+
+    assert inf.paginas == 3  # MOD-A: 12 fotos = 6 + 6 en dos hojas; MOD-B, una
+    lector = PdfReader(io.BytesIO(inf.pdf))
+    assert len(lector.pages) == 3
+    assert len(lector.pages[0].images) == 1 + 6 and len(lector.pages[1].images) == 1 + 6
+    hojas = [h for h in marketing._dividir(next(x for x in marketing._recolectar(s, "P2026", 1) if x.modelo == "MOD-A"))]
+    assert [(h.parte, h.partes) for h in hojas] == [(1, 2), (2, 2)]
+    assert sum(len(h.fotos) for h in hojas) == 12  # ni una menos
+
+
+def test_el_manual_solo_rellena_los_huecos_de_la_primera_hoja(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    q = {"prefijo": "P2026", "numero": 1}
+    for _ in range(3):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green"), **q)
+    for _ in range(30):
+        ff.agregar(s, "PACKING", "MOD-A", "MAN", _jpg("red"), **q)
+
+    hoja = next(h for h in marketing._recolectar(s, "P2026", 1) if h.modelo == "MOD-A")
+
+    assert len(hoja.fotos) == marketing._MAX_FOTOS  # 3 de Producto + 6 páginas de manual, nunca las 30
+    assert len(marketing._dividir(hoja)) == 1
