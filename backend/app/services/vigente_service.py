@@ -28,6 +28,7 @@ corrigió (contienda de E/S bajo solicitudes concurrentes con caché fría).
 """
 from __future__ import annotations
 
+import functools
 import threading
 import time
 from dataclasses import dataclass
@@ -36,6 +37,7 @@ from typing import Literal, Optional
 
 import openpyxl
 
+from app.core import cache_renovacion
 from app.core.config import Settings
 from app.core.exceptions import ExcelFileNotFoundError, ExcelReadError, SheetNotFoundError
 from app.core.logging import get_logger
@@ -66,7 +68,11 @@ _cache_by_path: dict[str, ZKCache] = {}
 _cache_lock = threading.Lock()
 
 
+@functools.lru_cache(maxsize=32)
 def _cache_key(path: Path) -> str:
+    # Memorizada (Fase 2 de rendimiento): en Windows, resolve() de una ruta
+    # UNC abre el archivo por SMB en CADA consulta; la ruta configurada no
+    # cambia durante la vida del proceso.
     return str(path.resolve())
 
 
@@ -134,7 +140,7 @@ def _load_zk(path: Path) -> tuple[dict[str, str], dict[str, int], int]:
         wb.close()
 
 
-def get_zk_cache(settings: Settings, force_reload: bool = False) -> ZKCache:
+def get_zk_cache(settings: Settings, force_reload: bool = False, *, copia_local: bool = False) -> ZKCache:
     """Etapa 6: corregido el "double-checked locking" para que la RECARGA
     también quede serializada, no solo la sustitución del diccionario.
 
@@ -156,6 +162,12 @@ def get_zk_cache(settings: Settings, force_reload: bool = False) -> ZKCache:
     key = _cache_key(settings.ZK_PATH)
     existing = _cache_by_path.get(key)
     if existing is not None and not force_reload and _cache_is_valid(existing, settings.EXCEL_CACHE_TTL_SECONDS):
+        # Fase 2 de rendimiento: renovar ANTES de que venza (ver cache_renovacion).
+        # Nunca devuelve una caché vencida: la regla de VIGENTE no cambia.
+        if cache_renovacion.conviene_renovar(existing.loaded_at, settings.EXCEL_CACHE_TTL_SECONDS):
+            cache_renovacion.renovar_en_segundo_plano(
+                f"zk_vigente:{key}", lambda: get_zk_cache(settings, force_reload=True, copia_local=True),
+            )
         return existing
 
     with _cache_lock:
@@ -165,7 +177,8 @@ def get_zk_cache(settings: Settings, force_reload: bool = False) -> ZKCache:
 
         t0 = time.perf_counter()
         mtime, size = _file_signature(settings.ZK_PATH)
-        index_codigo, duplicados, total = _load_zk(settings.ZK_PATH)
+        with cache_renovacion.copia_local(settings.ZK_PATH, (mtime, size), activa=copia_local) as ruta:
+            index_codigo, duplicados, total = _load_zk(ruta)
         t1 = time.perf_counter()
 
         cache = ZKCache(

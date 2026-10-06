@@ -42,6 +42,7 @@ docstring de `vigente_service.get_zk_cache` para el problema real que resolvió)
 """
 from __future__ import annotations
 
+import functools
 import threading
 import time
 from dataclasses import dataclass
@@ -50,6 +51,7 @@ from typing import Any, Optional
 
 import openpyxl
 
+from app.core import cache_renovacion
 from app.core.config import Settings
 from app.core.exceptions import ExcelFileNotFoundError, ExcelReadError, SheetNotFoundError
 from app.core.logging import get_logger
@@ -170,7 +172,11 @@ _cache_by_path: dict[str, ZKConsultaCache] = {}
 _cache_lock = threading.Lock()
 
 
+@functools.lru_cache(maxsize=32)
 def _cache_key(path: Path) -> str:
+    # Memorizada (Fase 2 de rendimiento): en Windows, resolve() de una ruta
+    # UNC abre el archivo por SMB en CADA consulta; la ruta configurada no
+    # cambia durante la vida del proceso.
     return str(path.resolve())
 
 
@@ -282,7 +288,9 @@ def _load(path: Path) -> tuple[dict, dict, dict, dict, dict, int, int, list[ZKFi
     return total_zk, sistemas, dup_t, dup_s, colisiones, n_t, n_s, filas_total_zk, filas_sistemas
 
 
-def get_consulta_cache(settings: Settings, force_reload: bool = False) -> ZKConsultaCache:
+def get_consulta_cache(
+    settings: Settings, force_reload: bool = False, *, copia_local: bool = False,
+) -> ZKConsultaCache:
     """Caché por RUTA resuelta (nunca un slot global) + double-checked locking:
     solo la primera hebra que detecta la caché vencida recarga; las demás
     esperan y reciben la caché ya fresca. Mismo patrón exacto que
@@ -290,6 +298,11 @@ def get_consulta_cache(settings: Settings, force_reload: bool = False) -> ZKCons
     key = _cache_key(settings.ZK_PATH)
     existing = _cache_by_path.get(key)
     if existing is not None and not force_reload and _cache_is_valid(existing, settings.EXCEL_CACHE_TTL_SECONDS):
+        # Fase 2 de rendimiento: renovar ANTES de que venza (ver cache_renovacion).
+        if cache_renovacion.conviene_renovar(existing.loaded_at, settings.EXCEL_CACHE_TTL_SECONDS):
+            cache_renovacion.renovar_en_segundo_plano(
+                f"zk_consulta:{key}", lambda: get_consulta_cache(settings, force_reload=True, copia_local=True),
+            )
         return existing
 
     with _cache_lock:
@@ -299,9 +312,10 @@ def get_consulta_cache(settings: Settings, force_reload: bool = False) -> ZKCons
 
         t0 = time.perf_counter()
         mtime, size = _file_signature(settings.ZK_PATH)
-        total_zk, sistemas, dup_t, dup_s, colisiones, n_t, n_s, filas_total_zk_todas, filas_sistemas_todas = _load(
-            settings.ZK_PATH
-        )
+        with cache_renovacion.copia_local(settings.ZK_PATH, (mtime, size), activa=copia_local) as ruta:
+            total_zk, sistemas, dup_t, dup_s, colisiones, n_t, n_s, filas_total_zk_todas, filas_sistemas_todas = _load(
+                ruta
+            )
         por_codigo_t, por_sku_t = _agrupar_filas(filas_total_zk_todas, _TOTAL_ZK_SKU_HEADER)
         por_codigo_s, por_sku_s = _agrupar_filas(filas_sistemas_todas, _SISTEMAS_SKU_HEADER)
         elapsed = (time.perf_counter() - t0) * 1000

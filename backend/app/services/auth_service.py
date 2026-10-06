@@ -165,7 +165,7 @@ def create_session(conn: sqlite3.Connection, *, username: str, expire_minutes: i
 
 def get_session_user(conn: sqlite3.Connection, token: str, *, pepper: str) -> Optional[sqlite3.Row]:
     row = conn.execute(
-        "SELECT s.token_hash, s.username, s.expires_at, u.role, u.active "
+        "SELECT s.token_hash, s.username, s.expires_at, s.last_access_at, u.role, u.active "
         "FROM sessions s JOIN users u ON u.username = s.username WHERE s.token_hash = ?",
         (_hash_token(token, pepper),),
     ).fetchone()
@@ -272,6 +272,24 @@ def resolve_session(settings: Settings, token: Optional[str]) -> Optional[sqlite
         return None
     with history_db.session(settings.META_DB_PATH) as conn:
         row = get_session_user(conn, token, pepper=settings.SESSION_SECRET)
-        if row is not None:
-            touch_session(conn, token, pepper=settings.SESSION_SECRET)
+        if row is not None and _toca_registrar_acceso(row["last_access_at"]):
+            # Fase 2 de rendimiento: `last_access_at` es informativo (la
+            # caducidad la decide `expires_at`, fijo desde el login), así que
+            # se anota como mucho una vez por minuto y SIN esperar detrás de
+            # otra escritura -- antes cada petición escribía y esperaba.
+            history_db.escribir_sin_esperar(
+                conn, "UPDATE sessions SET last_access_at = ? WHERE token_hash = ?",
+                (datetime.now().isoformat(), _hash_token(token, settings.SESSION_SECRET)),
+            )
         return row
+
+
+#: Cada cuánto, como mucho, se anota el último acceso de una sesión.
+INTERVALO_REGISTRO_ACCESO = timedelta(seconds=60)
+
+
+def _toca_registrar_acceso(ultimo: Optional[str]) -> bool:
+    try:
+        return ultimo is None or datetime.now() - datetime.fromisoformat(ultimo) >= INTERVALO_REGISTRO_ACCESO
+    except ValueError:
+        return True

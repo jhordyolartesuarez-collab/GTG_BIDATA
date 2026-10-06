@@ -20,6 +20,7 @@ from app.api.routes import (
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
+from app.core.compresion_json import CompresionJSONMiddleware
 from app.core.config import ConfigurationError, get_settings
 from app.core.exceptions import DomainError
 from app.core.logging import configure_logging, get_logger
@@ -163,8 +164,11 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 install_security_headers(app)
 
-# Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md): el medidor de tiempos al
-# final para que quede por FUERA de todo lo anterior: mide la petición completa.
+# Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md). gzip solo para JSON de
+# /api (ver el módulo: nunca video/imágenes/PDF/SSE ni rutas con tokens), y el
+# medidor de tiempos al final para que quede por FUERA de todo lo anterior:
+# mide la petición completa y cuenta los bytes que de verdad viajan.
+app.add_middleware(CompresionJSONMiddleware)
 try:
     _timing_log_dir = get_settings().LOG_DIR if get_settings().REQUEST_TIMING_LOG else None
 except ConfigurationError:

@@ -64,9 +64,28 @@ def listar(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     `referencia` ya no está en el estado que las generó. La fila sigue en
     `notifications` para auditoría/historial -- `operations`/
     `togroup_batch_items` son la fuente de verdad real, esto solo decide qué
-    se lista/cuenta acá."""
-    filas = conn.execute("SELECT * FROM notifications ORDER BY creado_at DESC").fetchall()
+    se lista/cuenta acá.
+
+    Solo las `MAX_LISTADO` más recientes (Fase 2 de rendimiento,
+    docs/RENDIMIENTO_FASE2.md): la campana sondea cada 15 s y devolvía la
+    tabla ENTERA en cada vuelta -- 441 KB con 2.000 filas --, que crece
+    para siempre. Las anteriores siguen guardadas (auditoría), solo no viajan.
+    Excepción: las de tipos con estado externo (una conciliación o una
+    auditoría todavía pendientes) se incluyen SIEMPRE, por viejas que sean, y
+    después las filtra `_resuelta` como siempre -- un estado incierto nunca
+    desaparece de la campana por antigüedad."""
+    marcadores = ",".join("?" * len(_TIPOS_CON_ESTADO_EXTERNO))
+    filas = conn.execute(
+        "SELECT * FROM notifications WHERE id IN "
+        "(SELECT id FROM notifications ORDER BY creado_at DESC LIMIT ?) "
+        f"OR tipo IN ({marcadores}) ORDER BY creado_at DESC",
+        (MAX_LISTADO, *sorted(_TIPOS_CON_ESTADO_EXTERNO)),
+    ).fetchall()
     return [f for f in filas if not _resuelta(conn, f)]
+
+
+#: Notificaciones que devuelve `listar` como máximo (las más recientes).
+MAX_LISTADO = 200
 
 
 def _resuelta(conn: sqlite3.Connection, fila: sqlite3.Row) -> bool:

@@ -1211,8 +1211,40 @@ _MINIATURA_GRANDE_LADO = 1600
 
 
 def _miniatura_desde(ruta: Path, lado: int) -> bytes:
-    img = _a_rgb(Image.open(ruta))
-    img.thumbnail((lado, lado))
+    """Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md): las miniaturas
+    chicas (grilla y catálogo, hasta 400 px) se guardan en memoria por
+    (archivo, fecha de modificación, tamaño, lado) -- abrir un packing pide
+    decenas de golpe y cada dispositivo del equipo vuelve a pedir las mismas.
+    Un archivo que cambia (corregida, reemplazo) cambia su firma, así que
+    nunca se sirve una miniatura vieja."""
+    if lado > _MINIATURA_CATALOGO_LADO:
+        return _generar_miniatura(ruta, lado)
+    st = ruta.stat()
+    return _miniatura_en_memoria(str(ruta), st.st_mtime_ns, st.st_size, lado)
+
+
+@functools.lru_cache(maxsize=256)  # ~256 x 15-40 KB: unos pocos MB como mucho
+def _miniatura_en_memoria(ruta: str, _mtime_ns: int, _tamano: int, lado: int) -> bytes:
+    return _generar_miniatura(Path(ruta), lado)
+
+
+def _generar_miniatura(ruta: Path, lado: int) -> bytes:
+    img = Image.open(ruta)
+    if img.format == "JPEG":
+        # `thumbnail()` sobre la foto TODAVÍA SIN CARGAR deja que el
+        # decodificador JPEG la lea ya reducida (draft 1/2, 1/4, 1/8) en vez de
+        # descomprimirla entera para tirar casi todo; Pillow conserva la misma
+        # geometría y tamaño final. Antes `_a_rgb` la cargaba completa primero y
+        # anulaba ese atajo. JPEG no tiene transparencia: `_a_rgb` después da
+        # el mismo resultado. reducing_gap=1.5: medido, diferencia media de
+        # 0,1/255 contra la receta anterior y ~35 % más rápido que el 2.0 por
+        # defecto (1.0 ya se nota: 7,7/255).
+        img.thumbnail((lado, lado), reducing_gap=1.5)
+        img = _a_rgb(img)
+    else:
+        # PNG/paleta: primero componer sobre blanco (ver `_a_rgb`), luego reducir.
+        img = _a_rgb(img)
+        img.thumbnail((lado, lado))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=80)
     return out.getvalue()

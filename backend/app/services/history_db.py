@@ -15,8 +15,12 @@ memoria (`:memory:`) sin tocar el archivo real `data/bd_mejorada_meta.sqlite3`.
 """
 from __future__ import annotations
 
+import functools
+import inspect
 import json
+import os
 import sqlite3
+import zlib
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -746,18 +750,46 @@ def connect(db_path: Path) -> sqlite3.Connection:
     # caso medido de 47s) hace que un escritor concurrente legítimo ESPERE su
     # turno en vez de fallar -- no oculta el problema, lo resuelve
     # correctamente para el volumen de uso real de un solo administrador.
-    conn.execute("PRAGMA busy_timeout = 60000")
-    conn.executescript(SCHEMA)
-    _ensure_togroup_recovery_columns(conn)
+    conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
+    # Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md): el esquema completo
+    # (~60 sentencias) + columnas se ejecutaban en CADA apertura -- y cada
+    # petición autenticada abre 2 o 3 --, ~15 veces más caro que abrir la
+    # base. Ahora solo corren si la huella guardada en `PRAGMA user_version`
+    # no coincide con la del código: base nueva (0), base de otra versión del
+    # código o restaurada de un respaldo. Es idempotente, así que repetirlo
+    # nunca daña nada.
+    if str(db_path) == ":memory:" or conn.execute("PRAGMA user_version").fetchone()[0] != huella_esquema():
+        conn.executescript(SCHEMA)
+        _ensure_togroup_recovery_columns(conn)
+        conn.commit()
+        if str(db_path) != ":memory:":
+            conn.execute(f"PRAGMA user_version = {huella_esquema()}")
     # Migraciones de DATOS: una sola vez cada una, registradas en
-    # `schema_migrations`. Van aquí, junto al esquema, porque este es el único
-    # punto por el que pasan TODAS las aperturas de la base (aplicación,
-    # scripts y pruebas) -- así no hace falta un arranque especial ni un
-    # comando manual que alguien pueda olvidar. El coste es un SELECT sobre
-    # una tabla de una fila.
+    # `schema_migrations`, y comprobadas en CADA apertura (sin huella: no
+    # dependen del esquema). Van aquí porque este es el único punto por el que
+    # pasan TODAS las aperturas de la base (aplicación, scripts y pruebas) --
+    # así no hace falta un arranque especial ni un comando manual que alguien
+    # pueda olvidar. Sin pendientes, el coste es un SELECT sobre una tabla de
+    # una fila y no escribe nada.
     aplicar_migraciones_pendientes(conn)
     conn.commit()
     return conn
+
+
+@functools.lru_cache(maxsize=1)
+def huella_esquema() -> int:
+    """Huella del esquema que este código espera: el texto de SCHEMA, las
+    columnas agregadas a mano y el código de la función que las agrega.
+    Cualquier cambio en ellos cambia la huella y fuerza una pasada completa
+    en la siguiente apertura. Si el código fuente no se puede leer,
+    una huella aleatoria por proceso (pasada completa una vez por proceso:
+    el comportamiento seguro de antes)."""
+    partes = [SCHEMA, repr(_TOGROUP_BATCHES_NUEVAS_COLUMNAS), repr(_TOGROUP_BATCH_ITEMS_NUEVAS_COLUMNAS)]
+    try:
+        partes.append(inspect.getsource(_ensure_togroup_recovery_columns))
+    except (OSError, TypeError):
+        partes.append(os.urandom(16).hex())
+    return (zlib.crc32("\n".join(partes).encode("utf-8")) & 0x7FFFFFFF) or 1
 
 
 #: Columnas de recuperación de huérfanos (corte 1.1) que una base creada
@@ -862,6 +894,41 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
     for nombre in ("usuario", "rol"):
         if nombre not in existentes_push:
             conn.execute(f"ALTER TABLE web_push_subscriptions ADD COLUMN {nombre} TEXT")
+
+
+#: Espera normal ante un candado de escritura (ver `connect`).
+_BUSY_TIMEOUT_MS = 60000
+#: Espera máxima de una escritura "de cortesía" (ver `escribir_sin_esperar`).
+_ESPERA_CORTESIA_MS = 50
+
+
+def escribir_sin_esperar(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> bool:
+    """Escritura de mejor esfuerzo para datos que NO deciden nada (la hora de
+    último acceso de una sesión o de un dispositivo). Fase 2 de rendimiento,
+    docs/RENDIMIENTO_FASE2.md.
+
+    Medido: con `busy_timeout` de 60 s, una escritura así esperaba detrás de
+    cualquier transacción larga -- el guardado seguro mantiene una abierta
+    durante todo su recorrido --, y como CADA petición autenticada hacía una,
+    un guardado frenaba a todos los usuarios a la vez (2,8 s de espera en una
+    petición mínima con una escritura de 3 s abierta). Aquí se espera como
+    mucho 50 ms; si la base está ocupada, se omite esta vez y se reintenta en
+    la próxima petición. Confirma de inmediato (commit) para no dejar el
+    candado de escritura tomado. Solo debe llamarse SIN otras escrituras
+    pendientes en `conn` (si la base está ocupada se hace rollback). Devuelve
+    True si escribió; un error que no sea "base ocupada" se propaga."""
+    conn.execute(f"PRAGMA busy_timeout = {_ESPERA_CORTESIA_MS}")
+    try:
+        conn.execute(sql, params)
+        conn.commit()
+        return True
+    except sqlite3.OperationalError as exc:
+        conn.rollback()
+        if "locked" not in str(exc) and "busy" not in str(exc):
+            raise
+        return False
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
 
 
 @contextmanager
