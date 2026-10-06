@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -168,7 +168,7 @@ describe('AppShell -- menú filtrado por rol (Tanda A: CONTROL_CALIDAD)', () => 
     expect(screen.queryByText('Avanzado')).not.toBeInTheDocument()
   })
 
-  it('CONTROL_CALIDAD no ve el banner de producción/prueba (pastilla "Solo lectura") y no dispara las llamadas admin-only (status, drafts, notifications, reconciliación) -- bug productivo Tanda 1 (2026-09-24)', async () => {
+  it('CONTROL_CALIDAD no ve el banner de producción/prueba (pastilla "Solo lectura") y no dispara las llamadas admin-only (status, drafts, reconciliación) -- bug productivo Tanda 1 (2026-09-24); las notificaciones SÍ (Fase 4: cada persona recibe las suyas)', async () => {
     vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
     vi.mocked(authApi.me).mockResolvedValue({ username: 'calidad', role: 'CONTROL_CALIDAD' })
     // Limpia el conteo de llamadas de pruebas ANTERIORES en este mismo archivo
@@ -187,7 +187,9 @@ describe('AppShell -- menú filtrado por rol (Tanda A: CONTROL_CALIDAD)', () => 
     expect(screen.getAllByText('SOLO LECTURA').length).toBeGreaterThanOrEqual(1)
     expect(statusApi.technicalStatus).not.toHaveBeenCalled()
     expect(draftsApi.listarBorradores).not.toHaveBeenCalled()
-    expect(notificacionesSpy).not.toHaveBeenCalled()
+    // Fase 4 (2026-10-06): `/api/notifications` ya no es admin-only -- devuelve
+    // a cada persona sus menciones y los casos que esperan su decisión.
+    await waitFor(() => expect(notificacionesSpy).toHaveBeenCalled())
     expect(reconciliacionSpy).not.toHaveBeenCalled()
 
     reconciliacionSpy.mockRestore()

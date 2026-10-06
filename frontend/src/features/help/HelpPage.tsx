@@ -46,6 +46,22 @@ const ITEMS_CALIDAD: HelpItem[] = [
     answer: 'Vuelve a tocar "Sin observaciones" u "Observación" (o a guardar las medidas): el último dato guardado es el que cuenta. Marcar sin observaciones una hoja con observación borra los motivos y la nota, y te pregunta antes. Si la revisión fue por error (por ejemplo, de prueba), "Quitar observación" junto al sello la borra y el modelo vuelve a pendiente.',
   },
   {
+    question: '¿Cómo abro un caso de una observación?',
+    answer: 'En la hoja del modelo con "Observación", toca "📋 Abrir caso": se abre el caso en su propia ventana con los datos de la observación y sus fotos. Si el modelo ya tiene un caso abierto, el botón muestra su número y estado y lo abre. Todos los casos están en "Casos" del menú; "Me toca" muestra los que esperan una decisión tuya.',
+  },
+  {
+    question: '¿Quién decide en un caso?',
+    answer: 'EVENTURA tiene la decisión final: toma el caso en revisión, aprueba o rechaza los movimientos entre ATE CENTRAL y CANGALLO, decide la solución en la misma sede, da el visto bueno final y cierra. JSERNA registra la solución aplicada y el número de Orden de Trabajo (o marca que el caso no lleva OT) y envía el informe. Todo el equipo puede comentar, mencionar con @USUARIO, agregar fotos, completar código, cantidad y motivo, y solicitar un movimiento. Cada paso queda en la actividad del caso con quién y cuándo.',
+  },
+  {
+    question: '¿Cómo menciono a alguien en un caso?',
+    answer: 'En el comentario escribe @ y las primeras letras (por ejemplo @JSE): elige a la persona de la lista. Le llega un aviso en la campana 🔔 (y al celular si activó los avisos) con el enlace directo al caso y tu comentario.',
+  },
+  {
+    question: '¿Veo los cambios de otros sin recargar?',
+    answer: 'Sí: comentarios, fotos, decisiones y datos aparecen solos mientras tienes el caso abierto, y verás "X está escribiendo…". Si se corta internet aparece un aviso amarillo y la pantalla se reconecta sola al volver la red, sin repetir nada. Si al guardar te dice que otra persona cambió el caso, revisa lo nuevo (si cambió lo mismo que tú, se muestra su valor y el tuyo) y vuelve a confirmar: nada se pisa sin que lo veas.',
+  },
+  {
     question: '¿Cómo busco un producto?',
     answer: 'En "Buscar productos" escribe un Modelo o un SKU: la aplicación detecta sola cuál es y muestra los resultados mientras escribes. Con las flechas ↑/↓ eliges uno y con Enter abres su ficha.',
   },

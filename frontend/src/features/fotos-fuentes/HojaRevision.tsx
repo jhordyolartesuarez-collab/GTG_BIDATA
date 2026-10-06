@@ -23,6 +23,7 @@ import { girarMahoraga } from '../../components/feedback/mahoraga'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
 import { ObservacionChips } from './ObservacionChips'
 import type { SubidaEvidencia } from './useSubidaEvidencia'
+import { BotonCasoObservacion } from '../casos/BotonCasoObservacion'
 
 // Misma clave (por prefijo) que usan `useResumenCatalogo`/`CatalogoPackingGrid`.
 const CLAVE_CATALOGO = ['fotos-fuentes-catalogo-packing']
@@ -250,6 +251,9 @@ export function HojaRevision({
         ))}
         {veredicto === 'OBSERVACION' && api.textoCajas(obs) && <p className="text-xs">En {api.textoCajas(obs)}</p>}
       </div>
+
+      {/* Fase 4: una observación puede volverse un caso (o ya tiene uno abierto). */}
+      <BotonCasoObservacion t={t} prefijo={params.prefijo ?? prefijo} numero={params.numero ?? Number(numero)} />
 
       {/* Alto mínimo en línea: `.btn-*` fija `min-h-11` sin @layer y una utilidad no lo pisa; con el zoom de la hoja hace falta más para que el dedo acierte. */}
       <div className="visor-no-imprimir flex gap-2">

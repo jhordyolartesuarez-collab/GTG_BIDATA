@@ -1,20 +1,31 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NotificationBell } from './NotificationBell'
 import * as notificationsApi from '../../api/notifications'
 import type { NotificationList } from '../../api/notifications'
+import * as fotosFuentesApi from '../../api/fotosFuentes'
+import * as push from '../../utils/pushSuscripcion'
 
 vi.mock('../../api/notifications')
+vi.mock('../../api/fotosFuentes', async (original) => ({
+  ...(await original<typeof import('../../api/fotosFuentes')>()),
+  obtenerClavePush: vi.fn(),
+  registrarPushChat: vi.fn(),
+}))
+vi.mock('../../utils/pushSuscripcion', async (original) => ({
+  ...(await original<typeof import('../../utils/pushSuscripcion')>()),
+  suscribirPush: vi.fn(),
+}))
 
-function renderBell() {
+function renderBell(esAdministrador = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <NotificationBell />
+        <NotificationBell esAdministrador={esAdministrador} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -96,5 +107,30 @@ describe('NotificationBell', () => {
     const boton = await screen.findByRole('button', { name: 'Activar notificaciones en este dispositivo' })
     expect(boton).not.toHaveClass('button-loading')
     expect(boton).not.toBeDisabled()
+  })
+
+  it('calidad (Fase 4) activa los avisos por la suscripción de Fotos de fuentes, no por la de administración', async () => {
+    vi.mocked(fotosFuentesApi.obtenerClavePush).mockResolvedValue({ public_key: 'clave' })
+    vi.mocked(fotosFuentesApi.registrarPushChat).mockResolvedValue({ ok: true })
+    vi.mocked(push.suscribirPush).mockResolvedValue({ endpoint: 'https://push.example/x' })
+    renderBell(false)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Notificaciones' }))
+    await user.click(await screen.findByRole('button', { name: 'Activar notificaciones en este dispositivo' }))
+    await waitFor(() => expect(fotosFuentesApi.registrarPushChat).toHaveBeenCalledWith({ endpoint: 'https://push.example/x' }))
+    expect(push.suscribirPush).toHaveBeenCalledWith('clave')
+    expect(notificationsApi.obtenerClavePublicaVapid).not.toHaveBeenCalled()
+    expect(notificationsApi.guardarSuscripcionPush).not.toHaveBeenCalled()
+  })
+
+  it('si el navegador no deja activar los avisos, lo dice en palabras simples', async () => {
+    vi.mocked(fotosFuentesApi.obtenerClavePush).mockResolvedValue({ public_key: 'clave' })
+    vi.mocked(push.suscribirPush).mockRejectedValue(new DOMException('Registration failed - push service error', 'AbortError'))
+    renderBell(false)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Notificaciones' }))
+    await user.click(await screen.findByRole('button', { name: 'Activar notificaciones en este dispositivo' }))
+    expect(await screen.findByText(/No se pudieron activar los avisos en este dispositivo/)).toBeInTheDocument()
+    expect(screen.queryByText(/push service error/)).not.toBeInTheDocument()
   })
 })
