@@ -74,6 +74,7 @@ el archivo completo.
 - [[AUTHENTICATION]] -- autenticacion de administrador
 - [[ADMIN_MANAGEMENT]] -- gestion del administrador
 - [[DEVICE_AUTHORIZATION]] -- autorizacion de dispositivos
+- [[USUARIO_EVENTURA]] -- usuario EVENTURA: rol CONTROL_CALIDAD + permiso funcional AUTORIDAD_CASOS, contrasena temporal obligatoria de cambiar
 
 ## Frontend, grilla y ficha tecnica
 - [[FRONTEND_ARCHITECTURE]] -- arquitectura del frontend

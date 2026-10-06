@@ -156,6 +156,14 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Usuario EVENTURA, Fase 3 (2026-10-06): COMMITEADO, SIN DESPLEGAR.** Rol `CONTROL_CALIDAD` (mismos permisos que
+MLUIS/QJOSEPH/JSERNA) + permiso funcional `AUTORIDAD_CASOS` (tabla `permisos_funcionales`, catalogo cerrado en
+`permisos_service.PERMISOS`; no es rol administrativo; la Fase 4 lo exige con `deps.require_permiso`). `123456` incumple
+el minimo de 8: se crea con contrasena TEMPORAL segura (`CREAR_USUARIO_EVENTURA.cmd`, se muestra una sola vez) y
+`users.debe_cambiar_password` hace que el BACKEND responda 403 `CAMBIO_DE_CONTRASENA_REQUERIDO` a todo salvo
+/me, /change-password y /logout (`deps.require_sesion` vs `require_authenticated_user`). El usuario no existe en la
+base real hasta correr el .cmd en la PC servidora; su dispositivo lo aprueba JOLARTE. Detalle: docs/USUARIO_EVENTURA.md.
+
 **Rendimiento, Fase 2 (2026-10-06): COMMITEADO en `claude/vibrant-thompson-tbsyw7`, SIN DESPLEGAR.** Causas medidas
 en el backend, no en Funnel (que no se toco): cada peticion autenticada escribia en SQLite y esperaba detras de la
 transaccion larga del guardado seguro (2,85 s -> 7 ms con una escritura de 3 s abierta); las cachés de XLSM/ZK se
