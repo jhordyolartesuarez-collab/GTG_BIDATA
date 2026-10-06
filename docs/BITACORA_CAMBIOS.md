@@ -4,6 +4,7 @@ Una linea por cambio, la mas reciente arriba. Detalle en el commit.
 
 | Fecha | Commit | Cambio | Desplegado | Pendiente |
 |---|---|---|---|---|
+| 2026-10-06 | c90f0f1 | Corrige la compactacion de Fotos de fuentes: "Abrir en ventana propia" volvio a mostrarse en el celular (se habia ocultado con hidden sm:inline-flex; ahi es la hoja por modelo con el chat del packing y los avisos). Prueba nueva que lo fija | NO (requiere reconstruir el frontend) | probar en celular real |
 | 2026-10-05 | 70ac3c2 | Interfaz compacta de Fotos de fuentes: captura del modelo en una tarjeta con pestanas por tipo (de ~3000 a ~1200 px en el celular), grilla y hoja del visor mas compactas | NO (falta CONSTRUIR_FRONTEND.cmd) | probar en celular real; el resto de pantallas del sistema |
 | 2026-10-05 | 0f82357 | Camara: reglas por tipo (Producto foto o video, Manual solo hojas con guia del escaner y Auto, Especificaciones recomienda etiquetas), video grabado dentro del sistema, zoom/linterna/lente del celular; la hoja del visor endereza el Manual y sube videos | NO (falta CONSTRUIR_FRONTEND.cmd; backend sin cambios en este commit) | probar en celular real: afinar UMBRALES_HOJA (nitidez), grabacion con sonido |
 | 2026-10-05 | 5d85271 | Foto a tamano original desde la web (GET .../{tipo}/{indice}/original y ?original=true; VisorImagen con zoom, 1:1, descargar, flechas) | NO (frontend: CONSTRUIR_FRONTEND.cmd; backend: reiniciar, ruta nueva) | - |
