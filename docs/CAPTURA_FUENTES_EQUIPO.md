@@ -398,6 +398,38 @@ Pedido del usuario (Jhordy), cuatro frentes + interfaz mas compacta:
 Pendiente de prueba real: camara de un celular real (nitidez, zoom, linterna, lente, grabacion con sonido) y un
 packing real con el informe completo (el PDF crece: una hoja de anexo por modelo con fotos).
 
+### Fase 9 (2026-10-07): vista previa editable de los informes
+
+Pedido: "antes de descargar cualquier informe tiene que haber una vista previa y
+poder editar los títulos o textos si se desea y luego si el usuario gusta se
+descarga con los cambios aplicados en la vista previa, sea para marketing,
+completo y CCA".
+
+- Los tres informes del botón de descarga (completo, ID/marketing, CCA y BIDATA)
+  ya no se bajan directo: abren `VistaPreviaInforme` (ventana a pantalla completa).
+- **Misma maqueta que el PDF**: `informe_marketing_service._maquetar` calcula dónde
+  va cada texto y cada foto; el PDF lo dibuja (`_dibujar`) y la vista previa lo
+  recibe por `POST /api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing/vista-previa`
+  y lo pinta en SVG (fotos con la miniatura de siempre, `?grande=true` = 400 px).
+  Sin edición, el PDF sale **idéntico byte a byte** al de antes (verificado con los
+  tres informes y hojas de continuación).
+- **Editable**: título y subtítulo de la portada; por modelo, encabezado
+  ("Modelo: X - SKU: N"), etiqueta ("PRODUCTO NUEVO"; vacía = sin etiqueta) y notas
+  (una por línea). Aplica a todas las hojas del modelo. **No editable**: el pie
+  (packing y número de hoja) y la marca INFORME PARCIAL.
+- La descarga con cambios es `POST .../informe-marketing` con `{"textos": {...}}`;
+  sin cambios se usa el GET de siempre. `leer_textos` valida tipo y largo (título
+  150, etiqueta 60, nota 600, hasta 10 notas) y quita saltos/caracteres de control.
+- Lo editado **nunca se guarda en el servidor** ni cambia `observaciones.json`: solo
+  viaja en el PDF. En el equipo se recuerda en `localStorage` por packing y tipo de
+  informe hasta "Restaurar textos originales".
+- Si las notas no entran en la hoja (más de 5 líneas) la vista previa lo avisa.
+- La fuente de la vista previa es Calibri si el equipo la tiene (Windows); en un
+  celular sin Calibri el ancho de las letras puede variar un poco respecto del PDF.
+- Pruebas: `tests/test_informe_marketing.py` (validación, misma maqueta que el PDF,
+  lo editado no toca lo guardado, API), `VistaPreviaInforme.test.tsx` y el flujo en
+  navegador real (escritorio y celular, 22/22).
+
 ## Pendiente de verificar
 
 Nada de esto se probo todavia contra Copilot real con 3 PDF adjuntos.

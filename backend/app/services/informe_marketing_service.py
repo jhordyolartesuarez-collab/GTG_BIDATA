@@ -22,6 +22,13 @@ continuación del mismo modelo ("hoja 2 de 3", con la misma nota), repartidas
 parejo. Las páginas del Manual (escaneos de papel, hasta 40) solo rellenan los
 huecos libres de la primera hoja, nunca crean hojas nuevas.
 
+Vista previa editable (2026-10-07): antes de descargar, la interfaz muestra
+cada hoja tal cual saldrá (`vista_previa`, misma maqueta que el PDF: `_maquetar`)
+y deja cambiar el título y el subtítulo de la portada y, por modelo, el
+encabezado, la etiqueta "PRODUCTO NUEVO" y las notas (`TextosInforme`). Esos
+cambios solo viven en el PDF que se descarga: nunca tocan las observaciones
+guardadas. El pie de página y la marca INFORME PARCIAL no se editan.
+
 Solo lectura y sin dependencias nuevas (Pillow). Sin perder calidad
 (2026-10-02): cada foto va al PDF con su JPEG tal cual -- sin recomprimir ni
 achicar, al hacer zoom se ve igual que en la app -- y la página solo dibuja el
@@ -36,10 +43,10 @@ import io
 import itertools
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -114,6 +121,23 @@ class _Hoja:
     areas: list[str]
     parte: int = 1   # hoja de continuación (1 = la primera del modelo)
     partes: int = 1
+    # Textos editados en la vista previa (None = el de siempre). Se aplican a
+    # todas las hojas del modelo.
+    encabezado: Optional[str] = None
+    etiqueta: Optional[str] = None
+    notas_editadas: Optional[list[str]] = None  # líneas completas, con su "Nota: "
+
+    @property
+    def encabezado_original(self) -> str:
+        return f"Modelo: {self.modelo} - SKU: {self.sku or '-'}"
+
+    @property
+    def etiqueta_original(self) -> str:
+        return "PRODUCTO NUEVO" if self.es_new else ""
+
+    @property
+    def notas_originales(self) -> list[str]:
+        return [f"Nota: {n}" for n in self.notas]
 
 
 @dataclass
@@ -266,6 +290,17 @@ def _mejor_geometria(razones: list[float], ancho: int, alto_max: int) -> tuple[l
 
 
 def _tamano(ruta: Path) -> Optional[tuple[int, int]]:
+    """Ancho y alto de la foto. En memoria por (archivo, fecha, tamaño): la vista
+    previa vuelve a maquetar todas las hojas con cada texto que se edita."""
+    try:
+        st = ruta.stat()
+    except OSError:
+        return None
+    return _tamano_en_memoria(str(ruta), st.st_mtime_ns, st.st_size)
+
+
+@lru_cache(maxsize=4096)
+def _tamano_en_memoria(ruta: str, _mtime_ns: int, _bytes: int) -> Optional[tuple[int, int]]:
     try:
         with Image.open(ruta) as im:
             return im.size if im.size[0] > 0 and im.size[1] > 0 else None
@@ -303,17 +338,44 @@ def _collage(rutas: list[Path], ancho: int, alto_max: int) -> tuple[list[_Foto],
 
 # --- Página ----------------------------------------------------------------
 
-def _pagina(
-    h: _Hoja, *, numero: int, packing_id: str, indice: int, total: int, parcial: bool, areas: tuple[str, ...] = (),
-) -> tuple[Image.Image, list[_Foto]]:
-    """El fondo de la hoja (el texto sobre blanco) y dónde va cada foto, en píxeles de la página."""
-    img = Image.new("RGB", (ANCHO, ALTO), "white")
-    d = ImageDraw.Draw(img)
+_MEDIR = ImageDraw.Draw(Image.new("RGB", (1, 1)))  # solo para medir texto
+
+
+@dataclass
+class _Texto:
+    clave: str  # titulo, subtitulo, encabezado, etiqueta, hoja, nota, sin_fotos, pie, parcial
+    texto: str
+    x: float
+    y: float
+    anchor: str  # como en Pillow: "ms", "ls", "rs", "mm"
+    tam: int
+    color: tuple[int, int, int]
+    nota: Optional[int] = None  # de qué nota (0..n) es esta línea
+
+
+@dataclass
+class _Maqueta:
+    """Todo lo que lleva una hoja y dónde: lo dibuja `_dibujar` para el PDF y lo
+    devuelve `vista_previa` para la interfaz, así nunca difieren."""
+    textos: list[_Texto]
+    fotos: list[_Foto]
+    notas_recortadas: bool
+
+
+def _maquetar(
+    h: _Hoja, *, numero: int, packing_id: str, indice: int, total: int, parcial: bool,
+    portada: tuple[str, str],
+) -> _Maqueta:
     texto, grande = _calibri(_TAM_TEXTO), _calibri(_TAM_PACKING)
     primera = indice == 1
+    textos: list[_Texto] = []
 
-    lineas_nota = [linea for nota in h.notas for linea in ic._envolver(d, f"Nota: {nota}", texto, _ANCHO_UTIL)][:5]
-    fijo = _ASCENSO + _SEP_MODELO_COLLAGE + _SEP_COLLAGE_NOTA + (len(lineas_nota) - 1) * _INTERLINEA + _DESCENSO
+    notas = h.notas_editadas if h.notas_editadas is not None else h.notas_originales
+    lineas_nota = [(j, linea) for j, nota in enumerate(notas) if nota.strip()
+                   for linea in ic._envolver(_MEDIR, nota, texto, _ANCHO_UTIL)]
+    recortadas = len(lineas_nota) > 5
+    lineas_nota = lineas_nota[:5]
+    fijo = _ASCENSO + _SEP_MODELO_COLLAGE + _SEP_COLLAGE_NOTA + (max(len(lineas_nota), 1) - 1) * _INTERLINEA + _DESCENSO
     if primera:
         base_modelo = _BASE_MODELO_PORTADA
         alto_max = min(_ALTO_COLLAGE_PORTADA, ALTO - _MARGEN_Y - base_modelo - fijo + _ASCENSO)
@@ -328,33 +390,111 @@ def _pagina(
         base_modelo = arriba + _ASCENSO
 
     if primera:
-        d.text((ANCHO // 2, _BASE_TITULO), _TITULO, font=texto, fill=_NEGRO, anchor="ms")
-        packing = f"Packing {numero} – observaciones {' y '.join(areas)}" if areas else f"Packing {numero}"
-        d.text((ANCHO // 2, _BASE_PACKING), packing, font=grande, fill=_NEGRO, anchor="ms")
+        textos.append(_Texto("titulo", portada[0], ANCHO // 2, _BASE_TITULO, "ms", _TAM_TEXTO, _NEGRO))
+        textos.append(_Texto("subtitulo", portada[1], ANCHO // 2, _BASE_PACKING, "ms", _TAM_PACKING, _NEGRO))
 
-    linea = f"Modelo: {h.modelo} - SKU: {h.sku or '-'}"
-    d.text((_MARGEN_X, base_modelo), linea, font=texto, fill=_NEGRO, anchor="ls")
-    x = _MARGEN_X + d.textlength(linea, font=texto) + _SEP_PRODUCTO_NUEVO
-    if h.es_new:
-        d.text((x, base_modelo), "PRODUCTO NUEVO", font=texto, fill=_NEGRO, anchor="ls")
-        x += d.textlength("PRODUCTO NUEVO", font=texto) + _SEP_PRODUCTO_NUEVO
+    linea = h.encabezado if h.encabezado is not None else h.encabezado_original
+    textos.append(_Texto("encabezado", linea, _MARGEN_X, base_modelo, "ls", _TAM_TEXTO, _NEGRO))
+    x = _MARGEN_X + (_MEDIR.textlength(linea, font=texto) + _SEP_PRODUCTO_NUEVO if linea else 0)
+    etiqueta = h.etiqueta if h.etiqueta is not None else h.etiqueta_original
+    if etiqueta:
+        textos.append(_Texto("etiqueta", etiqueta, x, base_modelo, "ls", _TAM_TEXTO, _NEGRO))
+        x += _MEDIR.textlength(etiqueta, font=texto) + _SEP_PRODUCTO_NUEVO
     if h.partes > 1:
-        d.text((x, base_modelo), f"(hoja {h.parte} de {h.partes})", font=texto, fill=_GRIS, anchor="ls")
+        textos.append(_Texto("hoja", f"(hoja {h.parte} de {h.partes})", x, base_modelo, "ls", _TAM_TEXTO, _GRIS))
 
     y_collage = base_modelo + _SEP_MODELO_COLLAGE
     if not fotos:
-        d.text((ANCHO // 2, y_collage + alto_collage // 2), "Sin fotos de este modelo", font=texto, fill=_GRIS, anchor="mm")
+        textos.append(_Texto("sin_fotos", "Sin fotos de este modelo", ANCHO // 2, y_collage + alto_collage // 2,
+                             "mm", _TAM_TEXTO, _GRIS))
 
     y_nota = y_collage + alto_collage + _SEP_COLLAGE_NOTA
-    for i, texto_linea in enumerate(lineas_nota):
-        d.text((_MARGEN_X, y_nota + i * _INTERLINEA), texto_linea, font=texto, fill=_NEGRO, anchor="ls")
+    for i, (j, texto_linea) in enumerate(lineas_nota):
+        textos.append(_Texto("nota", texto_linea, _MARGEN_X, y_nota + i * _INTERLINEA, "ls", _TAM_TEXTO, _NEGRO, nota=j))
 
-    # Discreto: de qué packing es la hoja suelta y, si falta revisar, que es parcial.
-    pie = _calibri(_px(10))
-    d.text((ANCHO // 2, ALTO - 36), f"{packing_id} · {indice} de {total}", font=pie, fill=_GRIS, anchor="ms")
+    # Discreto: de qué packing es la hoja suelta y, si falta revisar, que es parcial. No se editan.
+    textos.append(_Texto("pie", f"{packing_id} · {indice} de {total}", ANCHO // 2, ALTO - 36, "ms", _px(10), _GRIS))
     if parcial:
-        d.text((ANCHO - _MARGEN_X, 56), "INFORME PARCIAL", font=_calibri(_px(11)), fill=_AMBAR, anchor="rs")
-    return img, [(r, t, (_MARGEN_X + x, y_collage + y, w, a)) for r, t, (x, y, w, a) in fotos]
+        textos.append(_Texto("parcial", "INFORME PARCIAL", ANCHO - _MARGEN_X, 56, "rs", _px(11), _AMBAR))
+    return _Maqueta(
+        textos=textos,
+        fotos=[(r, t, (_MARGEN_X + x, y_collage + y, w, a)) for r, t, (x, y, w, a) in fotos],
+        notas_recortadas=recortadas,
+    )
+
+
+def _dibujar(m: _Maqueta) -> Image.Image:
+    """El fondo de la hoja: el texto sobre blanco (las fotos las pone `_pdf`)."""
+    img = Image.new("RGB", (ANCHO, ALTO), "white")
+    d = ImageDraw.Draw(img)
+    for t in m.textos:
+        d.text((t.x, t.y), t.texto, font=_calibri(t.tam), fill=t.color, anchor=t.anchor)
+    return img
+
+
+# --- Textos editados en la vista previa ---------------------------------------
+
+_MAX_TITULO = 150
+_MAX_ETIQUETA = 60
+_MAX_NOTA = 600
+_MAX_NOTAS = 10
+_MAX_MODELOS = 1000
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+@dataclass(frozen=True)
+class TextosInforme:
+    """Lo que la persona cambió en la vista previa. `None` = el texto de siempre."""
+    titulo: Optional[str] = None
+    subtitulo: Optional[str] = None
+    modelos: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+def _linea(valor: Any, maximo: int, nombre: str) -> Optional[str]:
+    if valor is None:
+        return None
+    if not isinstance(valor, str):
+        raise ff.FotoFuenteError(f"El texto de «{nombre}» no es válido.")
+    limpio = " ".join(_CONTROL.sub(" ", valor).split())
+    if len(limpio) > maximo:
+        raise ff.FotoFuenteError(f"El texto de «{nombre}» es demasiado largo (máximo {maximo} caracteres).")
+    return limpio
+
+
+def leer_textos(datos: Any) -> TextosInforme:
+    """Valida lo que llega de la interfaz. Un modelo que no está en el informe
+    se ignora; un campo ausente o `null` deja el texto de siempre; vacío lo quita."""
+    if datos is None:
+        return TextosInforme()
+    if not isinstance(datos, dict):
+        raise ff.FotoFuenteError("Los textos del informe no son válidos.")
+    modelos_in = datos.get("modelos")
+    modelos_in = {} if modelos_in is None else modelos_in
+    if not isinstance(modelos_in, dict) or len(modelos_in) > _MAX_MODELOS:
+        raise ff.FotoFuenteError("Los textos del informe no son válidos.")
+    modelos: dict[str, dict[str, Any]] = {}
+    for modelo, campos in modelos_in.items():
+        if not isinstance(modelo, str) or len(modelo) > 80 or not isinstance(campos, dict):
+            raise ff.FotoFuenteError("Los textos del informe no son válidos.")
+        notas = campos.get("notas")
+        if notas is not None:
+            if not isinstance(notas, list) or len(notas) > _MAX_NOTAS:
+                raise ff.FotoFuenteError(f"Las notas de {modelo} no son válidas (máximo {_MAX_NOTAS}).")
+            notas = [_linea(n, _MAX_NOTA, f"nota de {modelo}") or "" for n in notas]
+        modelos[modelo] = {
+            "encabezado": _linea(campos.get("encabezado"), _MAX_TITULO, f"encabezado de {modelo}"),
+            "etiqueta": _linea(campos.get("etiqueta"), _MAX_ETIQUETA, f"etiqueta de {modelo}"),
+            "notas": notas,
+        }
+    return TextosInforme(
+        titulo=_linea(datos.get("titulo"), _MAX_TITULO, "título"),
+        subtitulo=_linea(datos.get("subtitulo"), _MAX_TITULO, "subtítulo"),
+        modelos=modelos,
+    )
+
+
+def _portada_original(numero: int, areas: tuple[str, ...]) -> tuple[str, str]:
+    return _TITULO, (f"Packing {numero} – observaciones {' y '.join(areas)}" if areas else f"Packing {numero}")
 
 
 # --- PDF -------------------------------------------------------------------
@@ -415,10 +555,20 @@ def _pdf(paginas: Iterable[tuple[bytes, list[tuple[bytes, tuple[int, int], tuple
     return salida.getvalue()
 
 
-def construir_informe(settings: Settings, prefijo: str, numero: int, area: Optional[str] = None) -> "InformeMarketing":
-    """`area`: una o varias áreas separadas por coma (CCA / BIDATA / ID, p. ej.
-    "CCA,BIDATA"): solo los modelos con observaciones de esas áreas. Sin
-    `area`, el informe completo."""
+@dataclass
+class _Preparado:
+    hojas: list[_Hoja]
+    packing_id: str
+    parcial: bool
+    areas: tuple[str, ...]
+    portada: tuple[str, str]
+    portada_original: tuple[str, str]
+    nombre: str
+
+
+def _preparar(
+    settings: Settings, prefijo: str, numero: int, area: Optional[str], textos: Optional[TextosInforme],
+) -> _Preparado:
     areas = tuple(dict.fromkeys(a.strip().upper() for a in (area or "").split(",") if a.strip()))
     for a in areas:
         if a not in AREAS:
@@ -439,16 +589,110 @@ def construir_informe(settings: Settings, prefijo: str, numero: int, area: Optio
         if not hojas:
             raise ff.FotoFuenteNoEncontradaError(f"Ningún modelo de este packing tiene observaciones de {' ni '.join(areas)}.")
 
-    hojas = [parte for h in hojas for parte in _dividir(h)]
+    textos = textos or TextosInforme()
+    for h in hojas:
+        editado = textos.modelos.get(h.modelo)
+        if editado:
+            h.encabezado, h.etiqueta, h.notas_editadas = editado["encabezado"], editado["etiqueta"], editado["notas"]
+    original = _portada_original(numero, areas)
+    portada = (
+        textos.titulo if textos.titulo is not None else original[0],
+        textos.subtitulo if textos.subtitulo is not None else original[1],
+    )
+    sufijo = f"{''.join('_' + a for a in areas)}{'_PARCIAL' if parcial else ''}"
+    nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_marketing_{packing_id}{sufijo}") + ".pdf"
+    return _Preparado(
+        hojas=[parte for h in hojas for parte in _dividir(h)], packing_id=packing_id, parcial=parcial,
+        areas=areas, portada=portada, portada_original=original, nombre=nombre,
+    )
+
+
+def _maquetas(p: _Preparado, numero: int) -> Iterable[tuple[_Hoja, _Maqueta]]:
+    for i, h in enumerate(p.hojas, start=1):
+        yield h, _maquetar(h, numero=numero, packing_id=p.packing_id, indice=i, total=len(p.hojas),
+                           parcial=p.parcial, portada=p.portada)
+
+
+def construir_informe(
+    settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
+    textos: Optional[TextosInforme] = None,
+) -> "InformeMarketing":
+    """`area`: una o varias áreas separadas por coma (CCA / BIDATA / ID, p. ej.
+    "CCA,BIDATA"): solo los modelos con observaciones de esas áreas. Sin
+    `area`, el informe completo. `textos`: lo editado en la vista previa."""
+    p = _preparar(settings, prefijo, numero, area, textos)
 
     def paginas():
-        for i, h in enumerate(hojas, start=1):
-            fondo, fotos = _pagina(h, numero=numero, packing_id=packing_id, indice=i, total=len(hojas), parcial=parcial, areas=areas)
+        for _h, m in _maquetas(p, numero):
+            fondo = _dibujar(m)
             buf = io.BytesIO()
             fondo.save(buf, "JPEG", quality=95, dpi=(_DPI, _DPI))
             fondo.close()  # una página a la vez en memoria
-            yield buf.getvalue(), [(jpg, t, caja) for ruta, t, caja in fotos if (jpg := _jpeg_tal_cual(ruta))]
+            yield buf.getvalue(), [(jpg, t, caja) for ruta, t, caja in m.fotos if (jpg := _jpeg_tal_cual(ruta))]
 
-    sufijo = f"{''.join('_' + a for a in areas)}{'_PARCIAL' if parcial else ''}"
-    nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_marketing_{packing_id}{sufijo}") + ".pdf"
-    return InformeMarketing(pdf=_pdf(paginas(), f"Informe marketing {packing_id}"), nombre=nombre, paginas=len(hojas), parcial=parcial)
+    return InformeMarketing(
+        pdf=_pdf(paginas(), f"Informe marketing {p.packing_id}"), nombre=p.nombre, paginas=len(p.hojas), parcial=p.parcial,
+    )
+
+
+_TIPOS_FOTO = ("ALLI", "OBS", "ESPEC", "MAN")
+
+
+def _referencias(root: Path) -> dict[Path, dict]:
+    """Ruta que se muestra -> {tipo, indice, v}: lo que la interfaz necesita para
+    pedir la miniatura de siempre (`/{modo}/{modelo}/{tipo}/{indice}/miniatura`),
+    nunca una ruta del servidor."""
+    refs: dict[Path, dict] = {}
+    for tipo in _TIPOS_FOTO:
+        for i, original in enumerate(ff._fotos(root, tipo)):
+            ruta = ff._ruta_mostrar(root, tipo, original)
+            refs.setdefault(ruta, {"tipo": tipo, "indice": i, "v": ff._version_foto(ruta)})
+    return refs
+
+
+def _color(c: tuple[int, int, int]) -> str:
+    return "#{:02x}{:02x}{:02x}".format(*c)
+
+
+def vista_previa(
+    settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
+    textos: Optional[TextosInforme] = None,
+) -> dict:
+    """Cada hoja tal cual saldrá en el PDF (misma maqueta), con los textos
+    editables y sus valores originales. Sin rutas: las fotos van como
+    (tipo, índice, versión) del modelo, para la miniatura de siempre."""
+    p = _preparar(settings, prefijo, numero, area, textos)
+    base = settings.BIGDATA_DIR / "PACKING" / p.packing_id
+    refs: dict[str, dict[Path, dict]] = {}
+    paginas, modelos = [], {}
+    for indice, (h, m) in enumerate(_maquetas(p, numero), start=1):
+        if h.modelo not in refs:
+            refs[h.modelo] = _referencias(base / h.modelo)
+        fotos = []
+        for ruta, _t, (x, y, w, alto) in m.fotos:
+            ref = refs[h.modelo].get(ruta)
+            if ref:
+                fotos.append({**ref, "x": x, "y": y, "w": w, "h": alto})
+        paginas.append({
+            "indice": indice, "modelo": h.modelo, "parte": h.parte, "partes": h.partes,
+            "notas_recortadas": m.notas_recortadas,
+            "textos": [{"clave": t.clave, "texto": t.texto, "x": round(t.x, 1), "y": round(t.y, 1),
+                        "anchor": t.anchor, "tam": t.tam, "color": _color(t.color), "nota": t.nota} for t in m.textos],
+            "fotos": fotos,
+        })
+        modelos.setdefault(h.modelo, {
+            "modelo": h.modelo, "sku": h.sku,
+            "encabezado": h.encabezado if h.encabezado is not None else h.encabezado_original,
+            "encabezado_original": h.encabezado_original,
+            "etiqueta": h.etiqueta if h.etiqueta is not None else h.etiqueta_original,
+            "etiqueta_original": h.etiqueta_original,
+            "notas": h.notas_editadas if h.notas_editadas is not None else h.notas_originales,
+            "notas_originales": h.notas_originales,
+        })
+    return {
+        "ancho": ANCHO, "alto": ALTO, "parcial": p.parcial, "nombre": p.nombre, "areas": list(p.areas),
+        "portada": {"titulo": p.portada[0], "titulo_original": p.portada_original[0],
+                    "subtitulo": p.portada[1], "subtitulo_original": p.portada_original[1]},
+        "modelos": list(modelos.values()),
+        "paginas": paginas,
+    }
