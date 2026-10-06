@@ -147,7 +147,8 @@ def presencia(caso_id: int, body: PresenciaRequest, user=Depends(require_calidad
 
 
 @router.post("/{caso_id}/evidencias", dependencies=[_rate])
-async def subir_evidencia(caso_id: int, request: Request, x_cliente_id: Optional[str] = Header(None),
+async def subir_evidencia(caso_id: int, request: Request, cliente_id: Optional[str] = None,
+                          x_cliente_id: Optional[str] = Header(None),
                           user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Imagen cruda en el cuerpo (como las fotos de fuentes: el backend no
     tiene python-multipart). Tope 25 MB; se valida que sea una imagen."""
@@ -160,7 +161,7 @@ async def subir_evidencia(caso_id: int, request: Request, x_cliente_id: Optional
         if len(datos) > _MAX_BYTES:
             raise casos_service.CasoError("La foto pasa de 25 MB.")
     resultado = await run_in_threadpool(
-        casos_service.agregar_evidencia, settings, user, caso_id, bytes(datos), cliente_id=x_cliente_id,
+        casos_service.agregar_evidencia, settings, user, caso_id, bytes(datos), cliente_id=cliente_id or x_cliente_id,
     )
     return success_response(resultado)
 

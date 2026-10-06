@@ -517,6 +517,10 @@ def test_api_evidencia_cruda_y_su_miniatura(api):
                             headers={"Content-Type": "image/jpeg", "X-Cliente-Id": "foto-api-0001"})
     assert r.status_code == 200
     evid = r.json()["data"]["id"]
+    # La interfaz manda el id del envío por query: un reintento no duplica la foto.
+    r = api("QJOSEPH").post(f"/api/casos/{caso['id']}/evidencias?cliente_id=foto-api-0001", content=_jpeg(),
+                            headers={"Content-Type": "image/jpeg"})
+    assert r.status_code == 200 and r.json()["data"] == {"id": evid, "repetida": True}
     mini = api("MLUIS").get(f"/api/casos/{caso['id']}/evidencias/{evid}/miniatura")
     assert mini.status_code == 200 and mini.headers["content-type"] == "image/jpeg"
     r = api("MLUIS").post(f"/api/casos/{caso['id']}/evidencias", content=b"<svg/>", headers={"Content-Type": "image/svg+xml"})
