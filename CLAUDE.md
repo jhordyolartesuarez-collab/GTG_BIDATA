@@ -156,6 +156,18 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Casos de Fotos de fuentes, Fase 4 (2026-10-06): COMMITEADO (`53cb77f` backend, `6d47a23`, `cca6a51` frontend), SIN
+DESPLEGAR.** Un caso nace SOLO de una observacion (veredicto OBSERVACION, boton "Abrir caso" de la hoja); uno abierto
+por modelo y packing. Estados y decisiones: fuente unica `ACCIONES`/`CAMPOS` en `casos_service.py`; la interfaz solo
+pinta lo que el servidor devuelve en `acciones`/`campos_editables` y el servidor revalida permiso funcional
+(`AUTORIDAD_CASOS` = EVENTURA, `INFORMES_OT` = JSERNA; JOLARTE administrador NO tiene la autoridad final), estado,
+datos y `version` (409 `CASO_CAMBIO_ENTRE_TANTO`). OT opcional por caso y manual (sin integracion: no hay API).
+Auditoria en `caso_eventos` (nunca se edita ni borra); idempotencia por `(usuario, cliente_id)`. Tiempo real: SSE
+`/api/casos/stream` con `id:`/`Last-Event-ID`, contador en memoria + respaldo en base cada 10 s, sin sondeo; la
+campana (`/api/notifications`, ahora por `destinatario`) tambien para CONTROL_CALIDAD. Requiere
+`OTORGAR_PERMISOS_CASOS.cmd`, reconstruir el frontend y reiniciar el backend. Sin probar todavia a traves de Funnel ni
+en celulares reales. Detalle: docs/CASOS_FOTOS_FUENTES.md.
+
 **Usuario EVENTURA, Fase 3 (2026-10-06): COMMITEADO, SIN DESPLEGAR.** Rol `CONTROL_CALIDAD` (mismos permisos que
 MLUIS/QJOSEPH/JSERNA) + permiso funcional `AUTORIDAD_CASOS` (tabla `permisos_funcionales`, catalogo cerrado en
 `permisos_service.PERMISOS`; no es rol administrativo; la Fase 4 lo exige con `deps.require_permiso`). `123456` incumple
