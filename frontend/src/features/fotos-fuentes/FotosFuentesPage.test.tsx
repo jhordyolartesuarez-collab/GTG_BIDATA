@@ -369,6 +369,23 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     expect(screen.queryByLabelText('Prefijo (ej. P2026)')).not.toBeInTheDocument()
     screen.getByText('Packing P2026-1')
   })
+
+  it('"Abrir en ventana propia" se ofrece también en el celular (sin clases que lo oculten) y abre la hoja del packing', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: [] })
+    const abrir = vi.spyOn(window, 'open').mockReturnValue(null)
+
+    renderPage('/fotos-fuentes?modo=packing&prefijo=P2026&numero=1')
+
+    const boton = await screen.findByRole('button', { name: 'Abrir en ventana propia' })
+    // jsdom no evalúa Tailwind: se comprueba que ninguna clase lo esconda en pantallas angostas.
+    expect(boton.className).not.toMatch(/(^|\s)(hidden|max-sm:hidden)(\s|$)/)
+    await user.click(boton)
+
+    expect(abrir).toHaveBeenCalledTimes(1)
+    expect(abrir.mock.calls[0][0]).toBe('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+    abrir.mockRestore()
+  })
 })
 
 describe('FotosFuentesPage -- captura del modelo compacta (pestañas por tipo)', () => {

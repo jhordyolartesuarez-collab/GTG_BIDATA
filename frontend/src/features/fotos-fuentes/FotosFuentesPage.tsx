@@ -124,8 +124,8 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 
   return (
     <section className="flex flex-col gap-3">
-      {/* Una sola fila: qué packing es, el filtro y las dos acciones (la ventana propia solo se ofrece en
-       * pantallas anchas: en el celular el navegador la abriría como una pestaña más). */}
+      {/* Una sola fila: qué packing es, el filtro y las dos acciones. "Abrir en ventana propia" se ofrece
+       * también en el celular: ahí es la hoja por modelo con el chat del packing y los avisos. */}
       <div className="card-surface flex flex-wrap items-center gap-2 p-2">
         <p className="mr-auto text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
         <FiltroSoloNuevosTabs todos={todos} onChange={elegirTodos} />
@@ -134,7 +134,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
          * 2026-10-02: ventana del navegador aparte (no pestaña), a pantalla
          * completa, para seguir usando el sistema en la otra. */}
         <button
-          type="button" className="btn-secondary hidden sm:inline-flex sm:items-center"
+          type="button" className="btn-secondary inline-flex items-center"
           onClick={() => window.open(
             `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
             '_blank',
