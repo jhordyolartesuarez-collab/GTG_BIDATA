@@ -65,25 +65,48 @@ def _hash_token(token: str, pepper: str) -> str:
 # users
 # --------------------------------------------------------------------------
 
-def create_user(conn: sqlite3.Connection, *, username: str, password: str, role: str = "ADMINISTRADOR") -> None:
+def create_user(
+    conn: sqlite3.Connection, *, username: str, password: str, role: str = "ADMINISTRADOR",
+    debe_cambiar_password: bool = False,
+) -> None:
+    """`debe_cambiar_password`: contraseña TEMPORAL (Fase 3, 2026-10-06) -- el
+    usuario no alcanza ningún endpoint salvo /me y /change-password hasta
+    cambiarla (ver deps.require_authenticated_user)."""
     if get_user(conn, username) is not None:
         raise AuthError(f"El usuario '{username}' ya existe.")
     password_hash, salt = hash_password(password)
     conn.execute(
-        "INSERT INTO users (username, password_hash, password_salt, role, active, created_at, last_login_at) "
-        "VALUES (?, ?, ?, ?, 1, ?, NULL)",
-        (username, password_hash, salt, role, datetime.now().isoformat()),
+        "INSERT INTO users (username, password_hash, password_salt, role, active, created_at, last_login_at, "
+        "debe_cambiar_password) VALUES (?, ?, ?, ?, 1, ?, NULL, ?)",
+        (username, password_hash, salt, role, datetime.now().isoformat(), int(debe_cambiar_password)),
     )
 
 
-def set_password(conn: sqlite3.Connection, username: str, new_password: str) -> None:
+def set_password(conn: sqlite3.Connection, username: str, new_password: str, *, temporal: bool = False) -> None:
+    """Cambia la contraseña. Con `temporal=False` (lo normal) también quita la
+    obligación de cambiarla; con `temporal=True` la deja puesta."""
     password_hash, salt = hash_password(new_password)
     cur = conn.execute(
-        "UPDATE users SET password_hash = ?, password_salt = ? WHERE username = ?",
-        (password_hash, salt, username),
+        "UPDATE users SET password_hash = ?, password_salt = ?, debe_cambiar_password = ? WHERE username = ?",
+        (password_hash, salt, int(temporal), username),
     )
     if cur.rowcount == 0:
         raise AuthError(f"El usuario '{username}' no existe.")
+
+
+#: Sin caracteres que se confunden al dictarla o leerla (0/O, 1/l/I).
+_ALFABETO_TEMPORAL = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+
+
+def generar_password_temporal() -> str:
+    """Contraseña temporal segura (Fase 3): 12 caracteres aleatorios de
+    `secrets` en 3 grupos de 4 ("Kq7m-Tz4p-Wx9a", 14 con guiones), siempre con
+    mayúscula, minúscula y dígito. Supera el mínimo de 8 de
+    `ChangePasswordRequest` y solo sirve hasta el primer ingreso."""
+    while True:
+        cuerpo = "".join(secrets.choice(_ALFABETO_TEMPORAL) for _ in range(12))
+        if any(c.isupper() for c in cuerpo) and any(c.islower() for c in cuerpo) and any(c.isdigit() for c in cuerpo):
+            return "-".join(cuerpo[i:i + 4] for i in range(0, 12, 4))
 
 
 def get_user(conn: sqlite3.Connection, username: str) -> Optional[sqlite3.Row]:
@@ -165,7 +188,8 @@ def create_session(conn: sqlite3.Connection, *, username: str, expire_minutes: i
 
 def get_session_user(conn: sqlite3.Connection, token: str, *, pepper: str) -> Optional[sqlite3.Row]:
     row = conn.execute(
-        "SELECT s.token_hash, s.username, s.expires_at, s.last_access_at, u.role, u.active "
+        "SELECT s.token_hash, s.username, s.expires_at, s.last_access_at, u.role, u.active, "
+        "u.debe_cambiar_password "
         "FROM sessions s JOIN users u ON u.username = s.username WHERE s.token_hash = ?",
         (_hash_token(token, pepper),),
     ).fetchone()
@@ -190,6 +214,15 @@ def delete_session(conn: sqlite3.Connection, token: str, *, pepper: str) -> bool
     return cur.rowcount > 0
 
 
+def cerrar_otras_sesiones(conn: sqlite3.Connection, username: str, token_actual: Optional[str], *, pepper: str) -> int:
+    """Al cambiar la contraseña, ninguna OTRA sesión abierta con la anterior
+    sigue sirviendo (la que hizo el cambio se conserva). Fase 3, 2026-10-06."""
+    actual = _hash_token(token_actual, pepper) if token_actual else ""
+    return conn.execute(
+        "DELETE FROM sessions WHERE username = ? AND token_hash != ?", (username, actual),
+    ).rowcount
+
+
 def delete_expired_sessions(conn: sqlite3.Connection) -> int:
     return conn.execute("DELETE FROM sessions WHERE expires_at < ?", (datetime.now().isoformat(),)).rowcount
 
@@ -204,6 +237,7 @@ class LoginResult:
     username: str
     role: str
     expires_minutes: int
+    debe_cambiar_password: bool = False
 
 
 def login(settings: Settings, *, username: str, password: str, ip: Optional[str]) -> LoginResult:
@@ -251,6 +285,7 @@ def login(settings: Settings, *, username: str, password: str, ip: Optional[str]
                 )
                 result = LoginResult(
                     token=token, username=username, role=user["role"], expires_minutes=settings.SESSION_EXPIRE_MINUTES,
+                    debe_cambiar_password=bool(user["debe_cambiar_password"]),
                 )
 
     if outcome_error is not None:

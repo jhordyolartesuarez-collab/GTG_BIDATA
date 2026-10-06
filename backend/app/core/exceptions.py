@@ -127,6 +127,14 @@ class AuthorizationError(DomainError):
     status_code = 403
 
 
+class PasswordChangeRequiredError(DomainError):
+    """Sesión válida con contraseña TEMPORAL (Fase 3, 2026-10-06): no alcanza
+    ningún endpoint salvo /api/auth/me, /api/auth/change-password y
+    /api/auth/logout hasta cambiarla. El frontend lleva a /cuenta/contrasena."""
+    codigo = "CAMBIO_DE_CONTRASENA_REQUERIDO"
+    status_code = 403
+
+
 class DeviceOperationError(DomainError):
     """Operación inválida sobre un dispositivo: no existe, ya estaba resuelta,
     código de recuperación inválido o caducado. Es un error del USUARIO (400),

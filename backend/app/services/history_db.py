@@ -153,6 +153,20 @@ CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_username_ts ON login_attempts(username, timestamp);
 
+-- Permisos funcionales (Fase 3, 2026-10-06): autoridades DENTRO de una función,
+-- independientes del rol. El rol sigue decidiendo qué pantallas y endpoints
+-- alcanza cada usuario; un permiso funcional solo habilita decisiones dentro
+-- de esa función. Catálogo cerrado en permisos_service.PERMISOS. Primero:
+-- AUTORIDAD_CASOS (EVENTURA: decisión final en los casos de Fotos de fuentes).
+CREATE TABLE IF NOT EXISTS permisos_funcionales (
+    username TEXT NOT NULL,
+    permiso TEXT NOT NULL,
+    otorgado_at TEXT NOT NULL,
+    otorgado_por TEXT NOT NULL,
+    PRIMARY KEY (username, permiso),
+    FOREIGN KEY (username) REFERENCES users(username)
+);
+
 -- Autorización de dispositivos (fase 2026-08-13, ver docs/DEVICE_AUTHORIZATION.md).
 -- Credenciales correctas NO bastan: un dispositivo desconocido queda
 -- PENDIENTE hasta que el administrador lo apruebe desde su celular principal.
@@ -894,6 +908,12 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
     for nombre in ("usuario", "rol"):
         if nombre not in existentes_push:
             conn.execute(f"ALTER TABLE web_push_subscriptions ADD COLUMN {nombre} TEXT")
+
+    # 2026-10-06 (Fase 3, usuario EVENTURA): contraseña TEMPORAL que obliga a
+    # cambiarla antes de usar el sistema (ver deps.require_authenticated_user).
+    existentes_users = {fila["name"] for fila in conn.execute("PRAGMA table_info(users)")}
+    if "debe_cambiar_password" not in existentes_users:
+        conn.execute("ALTER TABLE users ADD COLUMN debe_cambiar_password INTEGER NOT NULL DEFAULT 0")
 
 
 #: Espera normal ante un candado de escritura (ver `connect`).
