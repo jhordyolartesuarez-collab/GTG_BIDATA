@@ -156,6 +156,16 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Rendimiento, Fase 2 (2026-10-06): COMMITEADO en `claude/vibrant-thompson-tbsyw7`, SIN DESPLEGAR.** Causas medidas
+en el backend, no en Funnel (que no se toco): cada peticion autenticada escribia en SQLite y esperaba detras de la
+transaccion larga del guardado seguro (2,85 s -> 7 ms con una escritura de 3 s abierta); las cachés de XLSM/ZK se
+recargaban enteras dentro de una peticion cada 30 min (peor espera 6 s -> 57 ms, ahora renovacion anticipada al 75 %
+del TTL desde una copia local y nunca con un guardado en curso); el esquema SQLite se re-ejecutaba en cada apertura
+(huella en `PRAGMA user_version`); campana sin limite y JSON sin comprimir (441 -> 44 KB y 209 -> 11 KB). Herramientas:
+`Server-Timing`, `logs/tiempos_peticiones.log` + `backend/scripts/resumir_tiempos.py`, boton "Medir mi conexion" en
+Ayuda, `scripts/medir_red.py`, `MEDIR_RENDIMIENTO_GTG.cmd`. Requiere reconstruir el frontend y REINICIAR el backend.
+Pendiente: medir Funnel desde los celulares del equipo. Detalle en docs/RENDIMIENTO_FASE2.md.
+
 **Fotos de fuentes -- reglas por tipo, camara propia, original en la web, informes completos (2026-10-05):
 COMMITEADO en la rama `claude/vibrant-thompson-tbsyw7` (`f4f32e3`, `5d85271`, `0f82357`, `70ac3c2`, mas `30a74b7` que
 quita la seccion "Imagen del producto" de la edicion de producto), SIN DESPLEGAR.** Manual solo con hoja entera y

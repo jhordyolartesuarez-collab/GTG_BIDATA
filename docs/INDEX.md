@@ -84,6 +84,7 @@ el archivo completo.
 - [[SEARCH_EDIT_WORKSPACE]] -- workspace de busqueda y edicion
 - [[DASHBOARD_PENDING_FILTERS]] -- filtros de pendientes
 - [[DASHBOARD_REMOTE_OPTIMIZATION]] -- optimizacion del dashboard remoto
+- [[RENDIMIENTO_FASE2]] -- rendimiento 2026-10-06: causas medidas, antes/despues, herramientas de medicion (Server-Timing, log de tiempos, Medir mi conexion)
 - [[EXCEL_LIKE_EDITING_PLAN]] -- plan de edicion tipo Excel
 - [[EXCEL_GRID_ADVANCED_INTERACTIONS]] -- interacciones avanzadas de la grilla
 - [[EXCEL_GRID_USER_GUIDE]] -- guia de la grilla
