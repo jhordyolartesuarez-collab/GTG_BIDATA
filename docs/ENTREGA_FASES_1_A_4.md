@@ -160,7 +160,7 @@ Decisiones de los casos (el servidor las valida; 403 si no corresponde):
 |---|---|
 | Backend, pruebas nuevas: `test_request_timing.py`, `test_rendimiento_fase2.py`, `test_usuario_eventura.py`, `test_casos.py` (115) | todas en verde |
 | Backend, suite completa (Fase 3) | 2.398 OK, 197 fallan = exactamente las 197 de la línea base (0 nuevas) |
-| Backend, suite completa (Fase 4) | ver §7.1 |
+| Backend, suite completa (Fase 4) | 2.515 OK, 197 fallan = las mismas 197 de la línea base (0 nuevas); ver §7.1 |
 | Frontend (vitest), suite completa | 82 archivos, 775 pruebas en verde; typecheck y lint sin errores |
 | E2E EVENTURA (Fase 3), escritorio y celular | 16/16: dispositivo pendiente y aprobación, cambio obligatorio de contraseña, rechazo de 123456, bloqueo del backend con contraseña temporal, permisos |
 | E2E casos (Fase 4), cinco sesiones a la vez en celular y escritorio | 57/57, dos corridas limpias seguidas (detalle en [[CASOS_FOTOS_FUENTES]] §10) |
@@ -180,8 +180,11 @@ celular sin scroll horizontal y escritorio.
 
 ### 7.1 Suite completa de backend tras la Fase 4
 
-En curso al momento de este commit (la suite completa tarda ~20-40 min en
-este entorno). El resultado se agrega aquí en el commit siguiente.
+**2.515 OK, 197 fallan, 44 omitidas (22 min 31 s).** Las 197 que fallan son
+**exactamente** las mismas 197 de la línea base tomada antes de cualquier
+cambio (comparadas una por una por nombre): 0 fallas nuevas. Las 195
+pruebas OK de más respecto de la línea base (2.320) son las nuevas de las
+Fases 2-4.
 
 ## 8. Riesgos y pendientes
 
