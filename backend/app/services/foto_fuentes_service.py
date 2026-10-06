@@ -1253,7 +1253,7 @@ def _generar_miniatura(ruta: Path, lado: int) -> bytes:
 def obtener_miniatura(
     settings: Settings, modo: str, modelo: str, tipo: str, indice: int, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
-    v: Optional[str] = None,
+    v: Optional[str] = None, grande: bool = False,
 ) -> bytes:
     """`indice` en el mismo orden que `agregar`/`eliminar` (sorted por
     nombre). Nunca expone la ruta del servidor: solo pasa por
@@ -1276,7 +1276,7 @@ def obtener_miniatura(
         raise FotoFuenteVersionDesactualizadaError(
             "Esta foto cambió (se reordenó, se corrigió o se borró otra antes) -- pedí la versión nueva."
         )
-    return _miniatura_desde(ruta, _MINIATURA_LADO)
+    return _miniatura_desde(ruta, _MINIATURA_CATALOGO_LADO if grande else _MINIATURA_LADO)
 
 
 _TIPOS_IMAGEN = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}

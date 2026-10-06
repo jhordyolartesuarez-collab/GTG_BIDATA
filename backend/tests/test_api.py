@@ -469,6 +469,11 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/casos/{caso_id}/comentarios",
         "/api/casos/{caso_id}/evidencias",
         "/api/casos/{caso_id}/presencia",
+        # 2026-10-07: vista previa editable de los informes del packing. NO
+        # escriben nada: devuelven la maqueta o el PDF con los textos editados
+        # (POST solo porque los textos van en el cuerpo).
+        "/api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing/vista-previa",
+        "/api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (

@@ -11,6 +11,7 @@ import { FotosFuentesPlantillaPage } from './FotosFuentesPlantillaPage'
 import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as api from '../../api/fotosFuentes'
 import type { EstadoCaptura } from '../../api/fotosFuentes'
+import { vistaFalsa } from './vistaPreviaFalsa'
 
 // Igual que un automock (las funciones pasan a vi.fn()), pero conserva las
 // constantes: OBSERVACIONES_CHIPS es un array y el automock lo vaciaría.
@@ -50,6 +51,7 @@ function renderPlantilla(ruta: string) {
 describe('FotosFuentesPlantillaPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.removeItem('fotos-fuentes:informe-textos:P2026-1:completo')
   })
 
   it('sin prefijo/número en la URL, avisa en vez de romper', () => {
@@ -364,21 +366,30 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     expect(screen.queryByRole('button', { name: 'Imprimir' })).not.toBeInTheDocument()
   })
 
-  it('Descargar ofrece solo los tres informes y muestra el error del servidor', async () => {
+  it('Descargar ofrece los tres informes: cada uno abre primero la vista previa y se baja desde ahí', async () => {
     const user = await abrirVisor()
+    vi.mocked(api.vistaPreviaInforme).mockImplementation(async (_p, _n, areas) => vistaFalsa(areas))
     vi.mocked(api.descargarInformeMarketing).mockResolvedValue(undefined)
 
     await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
     expect(screen.getAllByRole('menuitem').map((b) => b.textContent)).toEqual(
       ['Informe completo', 'Informe ID (marketing)', 'Informe CCA y BIDATA'])
     await user.click(screen.getByRole('menuitem', { name: 'Informe CCA y BIDATA' }))
-    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'])
+    const dialogo = await screen.findByRole('dialog', { name: 'Vista previa: Informe CCA y BIDATA' })
+    await within(dialogo).findByRole('img', { name: 'Hoja 1 de 2: MOD-A' })
+    expect(api.vistaPreviaInforme).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], {}, expect.anything())
+    expect(api.descargarInformeMarketing).not.toHaveBeenCalled() // nada se baja sin ver la vista previa
+    await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar este PDF' }))
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA']))
+    await user.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
+    expect(screen.queryByRole('dialog', { name: /Vista previa/ })).not.toBeInTheDocument()
 
-    vi.mocked(api.descargarInformeMarketing).mockRejectedValueOnce(new Error('Ningún modelo de este packing tiene observaciones de ID.'))
+    vi.mocked(api.vistaPreviaInforme).mockRejectedValueOnce(new Error('Ningún modelo de este packing tiene observaciones de ID.'))
     await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
     await user.click(screen.getByRole('menuitem', { name: 'Informe ID (marketing)' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ningún modelo de este packing tiene observaciones de ID.')
-    expect(api.descargarInformeMarketing).toHaveBeenLastCalledWith('P2026', 1, ['ID'])
+    const otro = await screen.findByRole('dialog', { name: 'Vista previa: Informe ID (marketing)' })
+    expect(await within(otro).findByRole('alert')).toHaveTextContent('Ningún modelo de este packing tiene observaciones de ID.')
+    expect(api.vistaPreviaInforme).toHaveBeenLastCalledWith('P2026', 1, ['ID'], {}, expect.anything())
   })
 
   it('Pantalla completa solo aparece si el navegador la soporta y pide pantalla completa del marco', async () => {
@@ -665,22 +676,23 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
   })
 
   // Los informes van en Descargar; el resumen de calidad (QC-B) queda aparte, en "Más".
-  it('"Informe completo" avisa mientras se arma y no se pide dos veces', async () => {
+  it('"Informe completo": la vista previa avisa mientras se arma el PDF y no se pide dos veces', async () => {
     const user = await abrir()
     let terminar: () => void = () => {}
+    vi.mocked(api.vistaPreviaInforme).mockImplementation(async (_p, _n, areas) => vistaFalsa(areas))
     vi.mocked(api.descargarInformeMarketing).mockReturnValue(new Promise<void>((resolve) => { terminar = resolve }))
 
     await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
     await user.click(screen.getByRole('menuitem', { name: 'Informe completo' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Vista previa: Informe completo' })
+    await user.click(await within(dialogo).findByRole('button', { name: '⬇ Descargar este PDF' }))
 
     expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [])
     expect(api.descargarInformePacking).not.toHaveBeenCalled()
-    screen.getByText(/Armando el informe/)
-    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
-    await user.click(screen.getByRole('menuitem', { name: 'Informe completo' }))
-    expect(api.descargarInformeMarketing).toHaveBeenCalledTimes(1) // sin doble clic
+    expect(within(dialogo).getByRole('button', { name: 'Armando el PDF…' })).toBeDisabled() // sin doble clic
     await act(async () => { terminar() })
-    await waitFor(() => expect(screen.queryByText(/Armando el informe/)).not.toBeInTheDocument())
+    expect(await within(dialogo).findByRole('button', { name: 'Descargado ✓ · Descargar otra vez' })).toBeInTheDocument()
+    expect(api.descargarInformeMarketing).toHaveBeenCalledTimes(1)
   })
 
   it('el resumen de calidad sigue en "Más", respeta "Todos" y los informes ya no están ahí', async () => {
@@ -707,8 +719,10 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
 
     screen.getByText('3 de 3 revisados')
     screen.getByText(/No quedan hojas pendientes/)
+    vi.mocked(api.vistaPreviaInforme).mockImplementation(async (_p, _n, areas) => vistaFalsa(areas))
     await user.click(screen.getByRole('button', { name: 'Sacar informe' }))
-    expect(api.descargarInformeMarketing).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('dialog', { name: 'Vista previa: Informe completo' })).toBeInTheDocument()
+    expect(api.descargarInformeMarketing).not.toHaveBeenCalled()
   })
 
   it('sin más de dos fotos de fuentes no deja revisar y dice cuántas faltan', async () => {

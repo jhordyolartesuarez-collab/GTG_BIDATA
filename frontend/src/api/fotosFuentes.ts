@@ -222,12 +222,16 @@ export const fotoLlegadaUrl = (
  * `descargar` de exports.ts. El nombre de archivo lo arma el servidor (ya
  * saneado) -- acá solo se toma de Content-Disposition si es seguro, si no se
  * usa `nombreAlterno`. */
-async function descargarBinario(ruta: string, query: Record<string, string> | undefined, nombreAlterno: string): Promise<void> {
+async function descargarBinario(
+  ruta: string, query: Record<string, string> | undefined, nombreAlterno: string, cuerpo?: unknown,
+): Promise<void> {
   const url = new URL(ruta, BASE_URL)
   for (const [clave, valor] of Object.entries(query ?? {})) url.searchParams.set(clave, valor)
   let response: Response
   try {
-    response = await fetch(url.toString(), { credentials: 'include' })
+    response = await fetch(url.toString(), cuerpo === undefined
+      ? { credentials: 'include' }
+      : { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
   } catch {
     throw new ApiClientError(0, 'SIN_CONEXION', 'No se pudo conectar con el backend. Verifica que esté en ejecución.')
   }
@@ -262,15 +266,80 @@ export const descargarInformePacking = (prefijo: string, numero: number, todos: 
 
 export type AreaInforme = 'CCA' | 'BIDATA' | 'ID'
 
+/** Lo editado en la vista previa del informe (2026-10-07). Ausente = el texto de
+ * siempre; vacío = se quita. Solo va en el PDF: nunca cambia lo guardado. */
+export interface TextosInforme {
+  titulo?: string
+  subtitulo?: string
+  modelos?: Record<string, { encabezado?: string; etiqueta?: string; notas?: string[] }>
+}
+
 /** PDF horizontal "Producto nuevo & observaciones": una página por modelo, con las
  * fotos sin recomprimir. `areas`: solo los modelos con observaciones de esas áreas;
- * sin ellas, completo. */
-export const descargarInformeMarketing = (prefijo: string, numero: number, areas: AreaInforme[] = []) =>
+ * sin ellas, completo. `textos`: lo editado en la vista previa. */
+export const descargarInformeMarketing = (prefijo: string, numero: number, areas: AreaInforme[] = [], textos?: TextosInforme) =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing`,
     areas.length ? { area: areas.join(',') } : undefined,
     `Informe_marketing_${prefijo}-${numero}${areas.map((a) => `_${a}`).join('')}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+    textos === undefined ? undefined : { textos },
   )
+
+/** Un texto de la hoja, en píxeles de la página (A4 apaisado a 150 ppp). `anchor`
+ * como en el PDF: "ms" centrado sobre la línea base, "ls" a la izquierda, "rs" a la
+ * derecha, "mm" centrado en el medio. */
+export interface TextoHoja {
+  clave: 'titulo' | 'subtitulo' | 'encabezado' | 'etiqueta' | 'hoja' | 'nota' | 'sin_fotos' | 'pie' | 'parcial'
+  texto: string
+  x: number
+  y: number
+  anchor: 'ms' | 'ls' | 'rs' | 'mm'
+  tam: number
+  color: string
+  nota: number | null
+}
+
+export interface FotoHoja { tipo: TipoFuente; indice: number; v: string | null; x: number; y: number; w: number; h: number }
+
+export interface HojaInforme {
+  indice: number
+  modelo: string
+  parte: number
+  partes: number
+  notas_recortadas: boolean
+  textos: TextoHoja[]
+  fotos: FotoHoja[]
+}
+
+export interface ModeloInforme {
+  modelo: string
+  sku: string
+  encabezado: string
+  encabezado_original: string
+  etiqueta: string
+  etiqueta_original: string
+  notas: string[]
+  notas_originales: string[]
+}
+
+export interface VistaPreviaInforme {
+  ancho: number
+  alto: number
+  parcial: boolean
+  nombre: string
+  areas: AreaInforme[]
+  portada: { titulo: string; titulo_original: string; subtitulo: string; subtitulo_original: string }
+  modelos: ModeloInforme[]
+  paginas: HojaInforme[]
+}
+
+/** Cada hoja tal cual saldrá en el PDF (misma maqueta del servidor), con los textos editados. */
+export const vistaPreviaInforme = (
+  prefijo: string, numero: number, areas: AreaInforme[], textos: TextosInforme, signal?: AbortSignal,
+) =>
+  apiRequest<VistaPreviaInforme>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing/vista-previa`, {
+    method: 'POST', query: areas.length ? { area: areas.join(',') } : undefined, body: { textos }, signal,
+  })
 
 /** Excel de pesos y medidas del packing (uno por packing, siempre al día). */
 export const descargarExcelPesosMedidas = (prefijo: string, numero: number) =>
@@ -386,11 +455,12 @@ export const videoUrl = (p: CapturaParams, modelo: string, indice: number) => {
  * manda la cookie de sesión solo en una petición del mismo origen). */
 /** `v`: Fase 6 -- pasar `estado[tipo].versiones[indice]`. Con `v`, la URL
  * queda `immutable` (cacheable un año); sin él, `no-store` como siempre. */
-export const miniaturaUrl = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, v?: string | null) => {
+export const miniaturaUrl = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, v?: string | null, grande = false) => {
   const url = new URL(`${base(p, modelo)}/${tipo}/${indice}/miniatura`, BASE_URL)
   if (p.prefijo) url.searchParams.set('prefijo', p.prefijo)
   if (p.numero !== undefined) url.searchParams.set('numero', String(p.numero))
   if (v) url.searchParams.set('v', v)
+  if (grande) url.searchParams.set('grande', 'true') // 400 px (vista previa del informe)
   return url.toString()
 }
 

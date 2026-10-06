@@ -16,6 +16,36 @@ Datos que se usan:
 | Rama con el trabajo nuevo | `claude/vibrant-thompson-tbsyw7` |
 | Punto de restauración (como estaba antes de las Fases 1-4) | commit `3583079` (= lo que hoy tiene `master` en GitHub) |
 
+## Forma corta (desde 2026-10-07): `ACTUALIZAR_DESDE_GITHUB.cmd`
+
+"Pasar los archivos" a la PC **no es copiarlos a mano**: Git los baja de
+GitHub a la carpeta del proyecto. El archivo `ACTUALIZAR_DESDE_GITHUB.cmd`
+hace todo el despliegue de un doble clic:
+
+1. revisa que no haya archivos modificados a mano (si los hay, se detiene sin
+   tocar nada y los muestra);
+2. muestra qué hay de nuevo y pide escribir `SI`;
+3. detiene el sistema, deja una rama de respaldo `respaldo-<commit>` y copia
+   la base auxiliar a `%USERPROFILE%\respaldo_gtg`;
+4. trae lo nuevo solo si avanza en línea recta (`git merge --ff-only`: nunca
+   mezcla, reescribe ni borra);
+5. instala dependencias solo si cambiaron, construye el frontend y arranca;
+6. si el build falla, vuelve sola a la versión anterior y la arranca.
+
+**La primera vez** el archivo todavía no está en la PC: hay que bajarlo con
+un único comando, desde la carpeta del proyecto (con el sistema detenido):
+
+```cmd
+cd /d "CARPETA_PROYECTO"
+DETENER_GTG_BIDATA_REMOTO.cmd
+git switch master
+git pull origin master
+```
+
+Desde ahí, cada actualización es doble clic en `ACTUALIZAR_DESDE_GITHUB.cmd`.
+Lo que sigue (Pasos 0-16) es el mismo proceso explicado a mano, por si algo
+se detiene y hay que mirar de cerca.
+
 ## Paso 0. Encontrar las rutas de TU PC (no adivinarlas)
 
 Hacen falta dos rutas: la **carpeta del proyecto** (la que tiene
