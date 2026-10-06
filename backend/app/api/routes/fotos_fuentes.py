@@ -66,18 +66,24 @@ _FOTO_CATALOGO_HEADERS_INMUTABLE = {"Cache-Control": "private, max-age=31536000,
 
 
 @router.get("/catalogo/{modelo}/referencia", dependencies=[_rate_catalogo])
-def foto_referencia(modelo: str, grande: bool = False, v: str | None = None, _=Depends(require_calidad_o_admin),
-                     settings: Settings = Depends(get_settings)):
-    contenido = fotos.obtener_foto_referencia(settings, modelo, grande=grande, v=v)
+def foto_referencia(modelo: str, grande: bool = False, original: bool = False, v: str | None = None,
+                     _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
+    if original:  # el archivo tal cual, para verla a tamaño original (2026-10-05)
+        ruta, tipo = fotos.ruta_referencia_original(settings, modelo, v=v)
+        return FileResponse(ruta, media_type=tipo, headers=headers)
+    contenido = fotos.obtener_foto_referencia(settings, modelo, grande=grande, v=v)
     return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
 @router.get("/packing/{prefijo}/{numero}/catalogo/{modelo}/llegada", dependencies=[_rate_catalogo])
-def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, v: str | None = None,
-                  _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
-    contenido = fotos.obtener_foto_llegada(settings, prefijo, numero, modelo, grande=grande, v=v)
+def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, original: bool = False,
+                  v: str | None = None, _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
+    if original:  # el archivo tal cual, para verla a tamaño original (2026-10-05)
+        ruta, tipo = fotos.ruta_llegada_original(settings, prefijo, numero, modelo, v=v)
+        return FileResponse(ruta, media_type=tipo, headers=headers)
+    contenido = fotos.obtener_foto_llegada(settings, prefijo, numero, modelo, grande=grande, v=v)
     return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
@@ -361,6 +367,21 @@ def miniatura(modo: str, modelo: str, tipo: str, indice: int, v: str | None = No
     )
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else {"Cache-Control": "no-store"}
     return Response(content=contenido, media_type="image/jpeg", headers=headers)
+
+
+@router.get("/{modo}/{modelo}/{tipo}/{indice}/original", dependencies=[_rate])
+def foto_original(modo: str, modelo: str, tipo: str, indice: int, v: str | None = None, prefijo: str | None = None,
+                  numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                  settings: Settings = Depends(get_settings)):
+    """La foto guardada, sin reducir: es lo que abre el visor a tamaño original
+    (la miniatura es de 240 px, demasiado chica para revisar un manual o una
+    etiqueta). Mismo contrato `v` que `miniatura`; el archivo sale por la
+    respuesta de archivo (atiende Range), nunca se muestra su ruta."""
+    ruta, mime = fotos.ruta_foto_original(
+        settings, _modo(modo), modelo, tipo, indice, prefijo=prefijo, numero=numero, device_id=device_id, v=v,
+    )
+    headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else {"Cache-Control": "private, no-store"}
+    return FileResponse(ruta, media_type=mime, headers={**headers, "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/{modo}/{modelo}/{tipo}/{indice}/corregida", dependencies=[_rate])

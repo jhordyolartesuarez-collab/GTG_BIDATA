@@ -27,13 +27,27 @@
 // CSP de la app bloquea a propósito fuera de ese worker). Este componente ya
 // no importa nada de `cv` -- le manda `ImageData` al worker por
 // `postMessage` (con transfer del buffer) y recibe el resultado por mensaje.
+//
+// 2026-10-05, reglas por tipo de foto (pedido del usuario):
+//  - Cada grupo declara su regla (`regla`, `consejos`), que se ve sobre la imagen y en el
+//    desplegable de tipos, para que quien fotografía sepa qué se espera de cada uno.
+//  - Manual (`exigeHoja`): solo se aceptan hojas. El disparador espera a que el escáner
+//    vea la hoja ENTERA, llenando la pantalla, de frente, quieta y enfocada
+//    (`evaluarHoja`), y la guía dice qué corregir; con "Auto" dispara solo al estar lista.
+//  - Producto (`video`): foto o video, grabado AQUÍ (`useGrabadorVideo`), no con la cámara
+//    nativa del teléfono.
+//  - La cámara del celular se aprovecha sin salir de la app: zoom (también con pellizco),
+//    linterna y cambio de lente (`useCamara`), donde el celular lo permita.
 import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useVentanaApaisadaBaja } from '../technical-sheet/useVentanaApaisadaBaja'
 import { escalarPuntosDeteccion, type Punto } from './documentScanner'
+import { evaluarHoja, type ResultadoHoja } from './evaluarHoja'
 import {
   obtenerEstadoWorkerEscaner, obtenerWorkerEscaner, suscribirseEstadoWorkerEscaner,
 } from './scannerWorkerSingleton'
+import { useCamara } from './useCamara'
+import { MAX_VIDEO_SEGUNDOS, useGrabadorVideo } from './useGrabadorVideo'
 
 // Tipos del protocolo del worker, duplicados a propósito (no importados de
 // scannerWorker.ts): ese archivo vive en su propio tsconfig (lib WebWorker,
@@ -43,7 +57,7 @@ import {
 type MensajeWorkerSaliente =
   | { tipo: 'listo'; tieneMat: boolean }
   | { tipo: 'error-carga' }
-  | { tipo: 'contorno'; puntos: Punto[] | null }
+  | { tipo: 'contorno'; puntos: Punto[] | null; nitidez: number | null }
   | { tipo: 'corregida'; id: string; imageData: ImageData }
   | { tipo: 'error'; id: string }
 
@@ -54,6 +68,14 @@ export interface GrupoCamara<T extends string> {
    * en un solo botón, para que la barra quepa en una fila en el celular). El
    * botón muestra el activo, o el primero del desplegable si el activo es otro. */
   enMenu?: boolean
+  /** La regla de este tipo de foto, en una línea: se ve sobre la imagen y en el desplegable. */
+  regla?: string
+  /** El detalle de la regla: qué fotografiar y cómo (se abre con "ⓘ"). */
+  consejos?: string[]
+  /** Solo se aceptan hojas: el disparador espera a que el escáner vea una hoja entera y legible. */
+  exigeHoja?: boolean
+  /** Además de foto, admite video (grabado dentro de la app). */
+  video?: boolean
 }
 
 type EstadoToma = 'pendiente' | 'subiendo' | 'error'
@@ -62,6 +84,8 @@ interface Toma {
   id: string
   url: string
   grupo: string
+  /** Un video (la miniatura es un recuadro con su duración, no una imagen). */
+  video?: { segundos: number }
 }
 
 interface CameraCaptureProps<T extends string> {
@@ -81,8 +105,13 @@ interface CameraCaptureProps<T extends string> {
   /** La versión con perspectiva corregida de un disparo ya entregado por
    * `onCaptura` -- llega unos milisegundos después (el cálculo es async). */
   onCorregida: (id: string, corregida: File) => void
+  /** Un video grabado (solo en grupos con `video`), apenas se detiene la grabación. Sin esto no
+   * se ofrece grabar. */
+  onVideo?: (video: { id: string; blob: Blob; segundos: number; sinAudio: boolean; grupo: T }) => void
+  /** Abrir directo en la grabadora de video (si el grupo inicial la admite). */
+  empezarEnVideo?: boolean
   /** Estado de subida de cada `id` ya entregado (dueño: el padre, misma
-   * cola). Un id ausente se pinta como ya resuelto (subido con éxito). */
+   * cola; fotos y videos). Un id ausente se pinta como ya resuelto (subido con éxito). */
   estadoPorId: Record<string, EstadoToma>
   /** Ya no recibe nada -- solo cierra la cámara (nada que "confirmar", todo
    * lo disparado ya se entregó por `onCaptura`). */
@@ -110,15 +139,29 @@ const INTERVALO_DETECCION_MS = 125
 //: Un cuadrilátero detectado hace más de esto se considera obsoleto (el
 //: usuario movió la cámara) -- ni se dibuja ni se usa para corregir.
 const QUAD_VIGENCIA_MS = 400
+//: Ancho del cuadro que se le manda al detector: el de la guía de hoja es mayor porque la
+//: nitidez de un texto chico no se mide bien a 320 px.
+const ANCHO_DETECCION = 320
+const ANCHO_DETECCION_GUIA = 480
 //: Las sugerencias se ven al abrir y se pliegan solas para no tapar la imagen.
 const SUGERENCIAS_VISIBLES_MS = 5000
 const MANTENER_PRESIONADO_MS = 450
+//: Mediciones seguidas con la hoja lista antes de disparar solo (~0,6 s a 8 fps) y pausa entre disparos.
+const LISTAS_PARA_AUTO = 5
+const PAUSA_AUTO_MS = 1500
+//: Si la guía no logra ver una hoja lista en este tiempo, se ofrece fotografiar sin ella.
+const ESPERA_ANTES_DE_LIBRE_MS = 8000
+//: Cada cuánto se aplica el zoom mientras se pellizca (cada aplicación es una llamada al celular).
+const ZOOM_PELLIZCO_CADA_MS = 80
+
+const formatoTiempo = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 export function CameraCapture<T extends string>({
-  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, estadoPorId, onCerrar, onNoSoportado, sugerencias = [], referenciaUrl, onReordenar,
+  grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, onVideo, empezarEnVideo = false, estadoPorId, onCerrar, onNoSoportado,
+  sugerencias = [], referenciaUrl, onReordenar,
 }: CameraCaptureProps<T>) {
   const [sugerenciasAbiertas, setSugerenciasAbiertas] = useState(true)
-  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null)
+  const [vistaPrevia, setVistaPrevia] = useState<{ url: string; video: boolean } | null>(null)
   const [arrastrando, setArrastrando] = useState<string | null>(null)
   const arrastreRef = useRef<{ id: string; grupo: string; inicial: number } | null>(null)
   const presionRef = useRef<{ x: number; y: number; timer: number } | null>(null)
@@ -127,10 +170,8 @@ export function CameraCapture<T extends string>({
   const [referenciaFalla, setReferenciaFalla] = useState(false)
   const conReferencia = Boolean(referenciaUrl) && !referenciaFalla
   const containerRef = useRef<HTMLDivElement>(null)
-  const videoRef = useRef<HTMLVideoElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const deteccionCanvasRef = useRef<HTMLCanvasElement | null>(null)
-  const streamRef = useRef<MediaStream | null>(null)
   const workerRef = useRef<Worker | null>(null)
   // Evita mandar una detección nueva mientras la anterior no volvió -- el
   // worker procesa de a una, así que apilar ticks solo generaría cola.
@@ -138,7 +179,7 @@ export function CameraCapture<T extends string>({
   // Tamaño del frame reducido de la ÚLTIMA detección mandada -- para escalar
   // los puntos que devuelve el worker a coordenadas reales del video (fijo
   // en la práctica una vez abierta la cámara, pero se recalcula por tick).
-  const detTamRef = useRef({ ancho: 320, alto: 0 })
+  const detTamRef = useRef({ ancho: ANCHO_DETECCION, alto: Math.round((ANCHO_DETECCION * 4) / 3) })
   // Una corrección de perspectiva pendiente por foto (`id`) -- el worker
   // procesa los mensajes en orden pero varias pueden estar en vuelo si el
   // usuario dispara rápido.
@@ -149,19 +190,43 @@ export function CameraCapture<T extends string>({
   const [menuAbierto, setMenuAbierto] = useState(false)
   const delMenu = grupos.filter((g) => g.enMenu)
   const activoDelMenu = delMenu.find((g) => g.valor === grupoActivo)
+  const grupoObj = grupos.find((g) => g.valor === grupoActivo)
   // Solo para pintar la tira -- la subida en sí la maneja el padre (`estadoPorId`).
   const [tomas, setTomas] = useState<Toma[]>([])
   const [destello, setDestello] = useState(false)
   const [cvListo, setCvListo] = useState(() => obtenerEstadoWorkerEscaner() === 'listo')
-  const [cvError, setCvError] = useState(() => obtenerEstadoWorkerEscaner() === 'error')
+  const [cvErrorCarga, setCvError] = useState(() => obtenerEstadoWorkerEscaner() === 'error')
+  // Sin Web Workers el escáner no puede correr: cuenta como un escáner que no cargó (la cámara
+  // sigue funcionando, sin guía ni corrección).
+  const cvError = cvErrorCarga || typeof Worker === 'undefined'
   // Fase 6: apagar el escáner a mano (batería/CPU, o cuando el cuadrilátero
   // molesta más de lo que ayuda) sin tener que cambiar de grupo.
   const [escanerActivado, setEscanerActivado] = useState(true)
   // Fase 6: estado visible del último tick de detección -- antes solo se
-  // veía el cuadrilátero (o nada) sobre el video, sin ningún texto.
-  const [detectado, setDetectado] = useState(false)
+  // veía el cuadrilátero (o nada) sin ningún texto.
+  const [hoja, setHoja] = useState<ResultadoHoja | null>(null)
+  const hojaRef = useRef<ResultadoHoja | null>(null)
   const apaisadaBaja = useVentanaApaisadaBaja()
-  const escaneando = escaneable.includes(grupoActivo) && escanerActivado
+  const [consejosAbiertos, setConsejosAbiertos] = useState(false)
+  const [modo, setModo] = useState<'foto' | 'video'>(empezarEnVideo && grupos.find((g) => g.valor === grupoInicial)?.video ? 'video' : 'foto')
+  const [auto, setAuto] = useState(true)
+  const [progresoAuto, setProgresoAuto] = useState(0)
+  const [libre, setLibre] = useState(false)
+  const [ofrecerLibre, setOfrecerLibre] = useState(false)
+
+  const camara = useCamara(onNoSoportado)
+  const { videoRef } = camara
+  const grabador = useGrabadorVideo(camara.obtenerFlujo)
+
+  const exigeHoja = Boolean(grupoObj?.exigeHoja)
+  const conVideo = Boolean(onVideo && grupoObj?.video && grabador.soportada)
+  const enModoVideo = conVideo && modo === 'video'
+  const escaneando = (escaneable.includes(grupoActivo) || exigeHoja) && escanerActivado && !enModoVideo
+  const guiando = exigeHoja && escaneando && cvListo && !cvError
+  // La regla del Manual: solo hojas. El disparador espera a la hoja lista -- también mientras
+  // carga el escáner -- salvo que el escáner no se pueda cargar o se haya optado por "sin guía".
+  const reglaDeHoja = exigeHoja && escaneando && !cvError && !libre
+  const esperaHoja = reglaDeHoja && !(cvListo && hoja?.estado === 'lista')
 
   useFocusTrap(containerRef, onCerrar)
 
@@ -170,49 +235,23 @@ export function CameraCapture<T extends string>({
     return () => window.clearTimeout(id)
   }, [])
 
+  // Al cambiar de tipo de foto cada uno empieza de cero: sin "sin guía", sin video si no lo admite.
+  const elegirGrupo = (valor: T) => {
+    if (grabador.grabando) return
+    setGrupoActivo(valor)
+    setMenuAbierto(false)
+    setLibre(false)
+    setOfrecerLibre(false)
+    setConsejosAbiertos(false)
+    if (!grupos.find((g) => g.valor === valor)?.video) setModo('foto')
+  }
+
   // Mientras se arrastra una miniatura, el dedo no debe desplazar la tira ni la página.
   useEffect(() => {
     const el = containerRef.current
     const bloquear = (e: TouchEvent) => { if (arrastreRef.current && e.cancelable) e.preventDefault() }
     el?.addEventListener('touchmove', bloquear, { passive: false })
     return () => el?.removeEventListener('touchmove', bloquear)
-  }, [])
-
-  useEffect(() => {
-    let cancelado = false
-    async function abrir() {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        onNoSoportado()
-        return
-      }
-      try {
-        // Sin restricciones, getUserMedia suele entregar 640x480 -- por eso se pide
-        // alto. 1080p alcanza: el servidor guarda como máximo 2000px por lado, así que
-        // un stream 4K solo gastaba batería (cámara, GPU, codificación y subida).
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
-          audio: false,
-        })
-        if (cancelado) {
-          stream.getTracks().forEach((t) => t.stop())
-          return
-        }
-        streamRef.current = stream
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream
-          videoRef.current.play().catch(() => undefined)
-        }
-      } catch {
-        if (!cancelado) onNoSoportado()
-      }
-    }
-    abrir()
-    return () => {
-      cancelado = true
-      streamRef.current?.getTracks().forEach((t) => t.stop())
-      streamRef.current = null
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const dibujarOverlay = () => {
@@ -226,13 +265,25 @@ export function CameraCapture<T extends string>({
     ctx.clearRect(0, 0, overlay.width, overlay.height)
     const q = quadRef.current
     if (!q || Date.now() - q.ts > QUAD_VIGENCIA_MS) return
-    ctx.strokeStyle = '#22c55e'
+    // Verde con la hoja lista; ámbar mientras falte algo (con guía) o siempre en el escáner sin guía.
+    const lista = hojaRef.current?.estado === 'lista' || !hojaRef.current
+    ctx.strokeStyle = lista ? '#22c55e' : '#f59e0b'
     ctx.lineWidth = Math.max(3, overlay.width * 0.006)
     ctx.beginPath()
     q.puntos.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)))
     ctx.closePath()
     ctx.stroke()
   }
+
+  // Disparo automático: el handler de mensajes del worker vive en un efecto de una sola vez, así
+  // que llama a `disparar` por una referencia siempre al día.
+  const dispararRef = useRef<() => void>(() => undefined)
+  const guiaRef = useRef({ guiando: false, auto: true, libre: false })
+  const listasRef = useRef(0)
+  const puedeAutoRef = useRef(true)
+  const bloqueoAutoRef = useRef(0)
+  const anteriorRef = useRef<Punto[] | null>(null)
+  const picoRef = useRef<number | null>(null)
 
   // Fase 6: el Worker es un singleton de módulo (ver scannerWorkerSingleton.ts
   // -- medido: 3.4s de carga+compilación de OpenCV.js, no se paga de nuevo en
@@ -242,7 +293,8 @@ export function CameraCapture<T extends string>({
   // estado de carga se sigue por separado (`obtenerEstadoWorkerEscaner`),
   // porque el worker puede haber terminado de cargar ANTES de esta apertura.
   useEffect(() => {
-    if (escaneable.length === 0) return
+    if (escaneable.length === 0 && !grupos.some((g) => g.exigeHoja)) return
+    if (typeof Worker === 'undefined') return
     const worker = obtenerWorkerEscaner()
     workerRef.current = worker
     const handler = (e: MessageEvent<MensajeWorkerSaliente>) => {
@@ -251,18 +303,42 @@ export function CameraCapture<T extends string>({
         detectandoRef.current = false
         const video = videoRef.current
         const { ancho, alto } = detTamRef.current
-        setDetectado(Boolean(msg.puntos))
         quadRef.current = video && msg.puntos
           ? {
-              puntos: escalarPuntosDeteccion(
-                msg.puntos,
-                { ancho, alto },
-                { ancho: video.videoWidth, alto: video.videoHeight },
-              ),
+              puntos: escalarPuntosDeteccion(msg.puntos, { ancho, alto }, { ancho: video.videoWidth, alto: video.videoHeight }),
               ts: Date.now(),
             }
           : null
+        const evaluacion = evaluarHoja(
+          { puntos: msg.puntos, cuadro: { ancho, alto }, nitidez: msg.nitidez, pico: picoRef.current },
+          anteriorRef.current,
+        )
+        anteriorRef.current = msg.puntos
+        // El mejor enfoque de los últimos segundos (decae de a poco para no quedar atado a un valor viejo).
+        if (msg.puntos && msg.nitidez !== null) picoRef.current = Math.max(msg.nitidez, (picoRef.current ?? 0) * 0.97)
+        else if (!msg.puntos) picoRef.current = null
+        if (hojaRef.current?.estado !== evaluacion.estado || hojaRef.current?.mensaje !== evaluacion.mensaje) setHoja(evaluacion)
+        hojaRef.current = evaluacion
         dibujarOverlay()
+
+        const g = guiaRef.current
+        if (g.guiando && !g.libre) {
+          if (evaluacion.estado === 'lista') {
+            listasRef.current += 1
+            setProgresoAuto(g.auto ? Math.min(1, listasRef.current / LISTAS_PARA_AUTO) : 0)
+            if (g.auto && listasRef.current >= LISTAS_PARA_AUTO && puedeAutoRef.current && Date.now() > bloqueoAutoRef.current) {
+              puedeAutoRef.current = false // hasta que la hoja deje de estar lista (otra página, o se movió)
+              bloqueoAutoRef.current = Date.now() + PAUSA_AUTO_MS
+              listasRef.current = 0
+              setProgresoAuto(0)
+              dispararRef.current()
+            }
+          } else {
+            listasRef.current = 0
+            puedeAutoRef.current = true
+            setProgresoAuto(0)
+          }
+        }
         return
       }
       if (msg.tipo === 'corregida') {
@@ -288,17 +364,21 @@ export function CameraCapture<T extends string>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  useEffect(() => {
+    guiaRef.current = { guiando, auto, libre }
+  }, [guiando, auto, libre])
+
   const detectarTick = () => {
     const video = videoRef.current
     const worker = workerRef.current
     if (!video || !worker || video.videoWidth === 0 || detectandoRef.current) return
     if (!deteccionCanvasRef.current) deteccionCanvasRef.current = document.createElement('canvas')
     const detCanvas = deteccionCanvasRef.current
-    const anchoDet = 320
+    const anchoDet = exigeHoja ? ANCHO_DETECCION_GUIA : ANCHO_DETECCION
     const altoDet = Math.round((video.videoHeight / video.videoWidth) * anchoDet)
     detCanvas.width = anchoDet
     detCanvas.height = altoDet
-    const ctx = detCanvas.getContext('2d')
+    const ctx = detCanvas.getContext('2d', { willReadFrequently: true })
     ctx?.drawImage(video, 0, 0, anchoDet, altoDet)
     const imageData = ctx?.getImageData(0, 0, anchoDet, altoDet)
     if (!imageData) return
@@ -318,7 +398,13 @@ export function CameraCapture<T extends string>({
         intervaloRef.current = null
       }
       quadRef.current = null
-      setDetectado(false)
+      hojaRef.current = null
+      anteriorRef.current = null
+      picoRef.current = null
+      listasRef.current = 0
+      puedeAutoRef.current = true
+      setHoja(null)
+      setProgresoAuto(0)
       dibujarOverlay()
     }
     if (!escaneando || !cvListo) {
@@ -335,7 +421,18 @@ export function CameraCapture<T extends string>({
       document.removeEventListener('visibilitychange', onVisibilidad)
       detener()
     }
-  }, [escaneando, cvListo])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [escaneando, cvListo, exigeHoja])
+
+  // Si en un rato la guía no logra ver una hoja lista, se ofrece fotografiar sin ella: una
+  // portada oscura o un papel casi sin texto pueden no pasar nunca, y no se puede dejar al
+  // usuario sin salida.
+  const hojaLista = hoja?.estado === 'lista'
+  useEffect(() => {
+    if (!reglaDeHoja || hojaLista) return
+    const id = window.setTimeout(() => setOfrecerLibre(true), ESPERA_ANTES_DE_LIBRE_MS)
+    return () => { window.clearTimeout(id); setOfrecerLibre(false) }
+  }, [reglaDeHoja, hojaLista])
 
   const disparar = () => {
     const video = videoRef.current
@@ -388,13 +485,65 @@ export function CameraCapture<T extends string>({
     setTimeout(() => setDestello(false), 120)
   }
 
-  const cerrar = () => {
+  useEffect(() => {
+    dispararRef.current = disparar
+  })
+
+  // --- Video: se graba aquí mismo, con el flujo de la cámara de la app ---------------------
+
+  const terminarVideo = async () => {
+    const v = await grabador.detener()
+    if (!v || !onVideo) return
+    const id = nuevoId()
+    setTomas((prev) => [...prev, { id, url: URL.createObjectURL(v.blob), grupo: grupoActivo, video: { segundos: v.segundos } }])
+    onVideo({ id, blob: v.blob, segundos: v.segundos, sinAudio: v.sinAudio, grupo: grupoActivo })
+    navigator.vibrate?.(30)
+  }
+
+  const alTocarObturador = () => {
+    if (enModoVideo) {
+      if (grabador.grabando) void terminarVideo()
+      else void grabador.iniciar()
+      return
+    }
+    disparar()
+  }
+
+  const cerrar = async () => {
+    if (grabador.grabando) await terminarVideo() // lo grabado hasta ahora no se pierde
     tomas.forEach((t) => URL.revokeObjectURL(t.url))
     onCerrar()
   }
 
+  // --- Zoom con dos dedos sobre la imagen -------------------------------------------------
+
+  const punterosVideo = useRef(new Map<number, { x: number; y: number }>())
+  const pellizcoRef = useRef<{ distancia: number; zoom: number; ultimo: number } | null>(null)
+  const alBajarVideo = (e: React.PointerEvent) => {
+    punterosVideo.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (punterosVideo.current.size === 2 && camara.rangoZoom) {
+      const [a, b] = [...punterosVideo.current.values()]
+      pellizcoRef.current = { distancia: Math.hypot(a.x - b.x, a.y - b.y) || 1, zoom: camara.zoom, ultimo: 0 }
+    }
+  }
+  const alMoverVideo = (e: React.PointerEvent) => {
+    if (!punterosVideo.current.has(e.pointerId)) return
+    punterosVideo.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const p = pellizcoRef.current
+    if (!p || punterosVideo.current.size !== 2 || Date.now() - p.ultimo < ZOOM_PELLIZCO_CADA_MS) return
+    const [a, b] = [...punterosVideo.current.values()]
+    p.ultimo = Date.now()
+    void camara.setZoom(p.zoom * (Math.hypot(a.x - b.x, a.y - b.y) / p.distancia))
+  }
+  const alSoltarVideo = (e: React.PointerEvent) => {
+    punterosVideo.current.delete(e.pointerId)
+    pellizcoRef.current = null
+  }
+
+  // --- Piezas de la pantalla ---------------------------------------------------------------
+
   const barraSuperior = (
-    <div className="flex flex-wrap items-center justify-between gap-2 p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 p-2">
       <div className="flex flex-wrap items-center gap-2">
         {conReferencia && (
           <button
@@ -408,7 +557,7 @@ export function CameraCapture<T extends string>({
         {delMenu.length > 0 && (
           <div className="relative">
             <button
-              type="button" aria-haspopup="menu" aria-expanded={menuAbierto}
+              type="button" aria-haspopup="menu" aria-expanded={menuAbierto} disabled={grabador.grabando}
               className={`btn-secondary ${activoDelMenu ? 'bg-[var(--color-info-bg)]' : ''}`}
               onClick={() => setMenuAbierto((v) => !v)}
             >
@@ -423,16 +572,19 @@ export function CameraCapture<T extends string>({
                 />
                 <div
                   role="menu" aria-label="Tipo de foto" style={{ transformOrigin: 'top left' }}
-                  className="dropdown-enter absolute left-0 top-full z-20 mt-1 flex min-w-48 flex-col rounded-md border border-[var(--color-border)] p-1"
+                  className="dropdown-enter absolute left-0 top-full z-20 mt-1 flex w-72 max-w-[calc(100vw-1rem)] flex-col rounded-md border border-[var(--color-border)] p-1"
                 >
                   {delMenu.map((g) => (
                     <button
                       key={g.valor} type="button" role="menuitemradio" aria-checked={g.valor === grupoActivo}
-                      className="flex min-h-11 items-center gap-2 rounded px-3 text-left text-sm hover:bg-[var(--color-neutral-bg)]"
-                      onClick={() => { setGrupoActivo(g.valor); setMenuAbierto(false) }}
+                      className="flex min-h-11 items-start gap-2 rounded px-3 py-2 text-left text-sm hover:bg-[var(--color-neutral-bg)]"
+                      onClick={() => elegirGrupo(g.valor)}
                     >
-                      <span className="w-4" aria-hidden="true">{g.valor === grupoActivo ? '✓' : ''}</span>
-                      {g.etiqueta}
+                      <span className="w-4 shrink-0" aria-hidden="true">{g.valor === grupoActivo ? '✓' : ''}</span>
+                      <span className="flex flex-col">
+                        <span className="font-medium">{g.etiqueta}</span>
+                        {g.regla && <span className="text-xs text-[var(--color-text-muted)]">{g.regla}</span>}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -442,17 +594,17 @@ export function CameraCapture<T extends string>({
         )}
         {grupos.filter((g) => !g.enMenu).map((g) => (
           <button
-            key={g.valor} type="button"
+            key={g.valor} type="button" disabled={grabador.grabando}
             className={`btn-secondary ${g.valor === grupoActivo ? 'bg-[var(--color-info-bg)]' : ''}`}
-            onClick={() => setGrupoActivo(g.valor)}
+            onClick={() => elegirGrupo(g.valor)}
           >
             {g.etiqueta}
           </button>
         ))}
-        {/* Fase 6: apagar el escáner a mano sin cambiar de grupo -- útil
-         * cuando el cuadrilátero se equivoca seguido o solo se quiere ir
-         * rápido con fotos planas. */}
-        {escaneable.length > 0 && (
+        {/* Fase 6: apagar el escáner a mano sin cambiar de grupo -- útil cuando el
+         * cuadrilátero se equivoca seguido o solo se quiere ir rápido con fotos planas.
+         * En el Manual, además, "Auto" dispara solo cuando la hoja está lista. */}
+        {escaneable.includes(grupoActivo) && !exigeHoja && !enModoVideo && (
           <button
             type="button"
             className={`btn-secondary ${escanerActivado ? 'bg-[var(--color-info-bg)]' : ''}`}
@@ -462,39 +614,96 @@ export function CameraCapture<T extends string>({
             Escáner {escanerActivado ? 'ON' : 'OFF'}
           </button>
         )}
+        {guiando && (
+          <button
+            type="button" className={`btn-secondary ${auto ? 'bg-[var(--color-info-bg)]' : ''}`}
+            onClick={() => setAuto((v) => !v)} aria-pressed={auto} title="Dispara solo cuando la hoja está lista"
+          >
+            Auto {auto ? 'ON' : 'OFF'}
+          </button>
+        )}
       </div>
-      <button type="button" className="btn-secondary" onClick={cerrar} aria-label="Cerrar cámara">✕</button>
+      <button type="button" className="btn-secondary" onClick={() => void cerrar()} aria-label="Cerrar cámara">✕</button>
     </div>
   )
 
-  const estadoEscaner = escaneando && (
-    <div className="px-3 pb-1" role="status">
-      {!cvListo && !cvError && <span className="text-xs text-white/70">Cargando escáner…</span>}
-      {cvError && (
-        <span className="text-xs text-[var(--color-warning)]">
-          No se pudo cargar el escáner -- podés seguir fotografiando sin corrección automática.
-        </span>
-      )}
-      {cvListo && !cvError && (
-        <span className={`text-xs ${detectado ? 'text-[var(--color-success)]' : 'text-white/70'}`}>
-          {detectado ? 'Documento detectado' : 'Buscando documento…'}
-        </span>
-      )}
-    </div>
-  )
+  // Lo que se le dice al usuario sobre la imagen: la guía de la hoja (Manual), la regla del
+  // tipo de foto, o el estado del escáner.
+  const mensajeGuia = guiando && !libre
+    ? { texto: hoja?.mensaje ?? 'Busca la hoja: ponla sobre una superficie lisa y de otro color.', tono: hoja?.estado === 'lista' ? 'ok' : 'aviso' as const }
+    : null
+  const textoRegla = libre && exigeHoja
+    ? 'Sin guía: asegúrate de que la hoja se lea completa.'
+    : exigeHoja && escaneando && !cvListo && !cvError
+      ? 'Cargando el escáner de hojas…'
+      : exigeHoja && cvError
+        ? 'No se pudo cargar el escáner: fotografía la hoja entera y legible.'
+        : grupoObj?.regla
+  const tieneConsejos = Boolean(grupoObj?.consejos?.length)
 
   const zonaVideo = (
-    <div className="relative flex-1 overflow-hidden">
+    <div
+      className={`relative flex-1 overflow-hidden ${guiando && !libre && hoja?.estado === 'lista' ? 'ring-4 ring-inset ring-[#22c55e]' : ''}`}
+      style={{ touchAction: 'none' }}
+      onPointerDown={alBajarVideo} onPointerMove={alMoverVideo} onPointerUp={alSoltarVideo} onPointerCancel={alSoltarVideo}
+    >
       {/* iOS: sin playsInline+muted+autoPlay, Safari abre el reproductor a
        * pantalla completa o directamente no arranca la vista previa. */}
       <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-cover" aria-hidden="true" />
+
+      {/* Arriba: una sola franja con lo que hay que saber ahora (grabando, guía de la hoja o regla). */}
+      <div className="absolute left-2 right-2 top-2 flex flex-col items-start gap-1">
+        {grabador.grabando ? (
+          <p className="flex items-center gap-2 rounded bg-black/70 px-2 py-1 text-sm text-white" role="timer" aria-label="Grabando">
+            <span className="h-3 w-3 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
+            {formatoTiempo(grabador.segundos)} / {formatoTiempo(MAX_VIDEO_SEGUNDOS)}
+            {grabador.sinAudio && <span className="text-[var(--color-warning)]">· sin sonido</span>}
+          </p>
+        ) : (
+          <>
+            {mensajeGuia && (
+              <p
+                role="status"
+                className={`rounded px-2 py-1 text-sm font-medium text-white ${mensajeGuia.tono === 'ok' ? 'bg-[#15803d]/90' : 'bg-black/70'}`}
+              >
+                {mensajeGuia.tono === 'ok' ? '' : '● '}{mensajeGuia.texto}
+              </p>
+            )}
+            {textoRegla && !enModoVideo && (
+              <button
+                type="button" onClick={() => tieneConsejos && setConsejosAbiertos((v) => !v)}
+                aria-expanded={tieneConsejos ? consejosAbiertos : undefined}
+                className="max-w-full rounded bg-black/60 px-2 py-1 text-left text-xs text-white/90"
+              >
+                {textoRegla}{tieneConsejos && <span className="ml-1 font-semibold">{consejosAbiertos ? '▴' : 'ⓘ'}</span>}
+              </button>
+            )}
+            {enModoVideo && (
+              <p className="rounded bg-black/60 px-2 py-1 text-xs text-white/90">
+                Video de hasta {formatoTiempo(MAX_VIDEO_SEGUNDOS)}: muestra el producto completo y en buen estado. Toca el círculo para empezar y para terminar.
+              </p>
+            )}
+            {consejosAbiertos && tieneConsejos && (
+              <ul className="list-disc rounded bg-black/70 py-1 pl-6 pr-2 text-xs text-white">
+                {grupoObj!.consejos!.map((c) => <li key={c}>{c}</li>)}
+              </ul>
+            )}
+          </>
+        )}
+        {ofrecerLibre && !libre && (
+          <button type="button" className="btn-secondary text-xs" onClick={() => { setLibre(true); setOfrecerLibre(false) }}>
+            No detecta mi hoja: fotografiar sin guía
+          </button>
+        )}
+      </div>
+
       {sugerencias.length > 0 && (
         // Dentro de la zona de video: nunca tapa el disparador (que está en
         // los controles) y en apaisado sigue a la derecha de la columna.
         <details
           open={sugerenciasAbiertas} onToggle={(e) => setSugerenciasAbiertas(e.currentTarget.open)}
-          className="absolute left-2 top-2 max-h-[45%] w-[min(22rem,calc(100%-1rem))] overflow-y-auto rounded bg-black/60 p-2 text-sm text-white"
+          className="absolute bottom-2 left-2 max-h-[40%] w-[min(22rem,calc(100%-4.5rem))] overflow-y-auto rounded bg-black/60 p-2 text-sm text-white"
         >
           <summary className="cursor-pointer select-none font-medium">Fotos sugeridas</summary>
           <ul className="mt-1 list-disc pl-5">
@@ -503,20 +712,59 @@ export function CameraCapture<T extends string>({
         </details>
       )}
       {conReferencia && referenciaGrande && (
-        // Arriba a la derecha (las sugerencias van a la izquierda); tocarla la oculta.
+        // Arriba a la derecha; tocarla la oculta.
         <button
           type="button" aria-label="Ocultar foto de referencia" onClick={() => setReferenciaGrande(false)}
-          className="absolute right-2 top-2 w-[min(45%,20rem)] overflow-hidden rounded border-2 border-[var(--color-accent-gold)] bg-white shadow-lg"
+          className="absolute right-2 top-12 w-[min(45%,20rem)] overflow-hidden rounded border-2 border-[var(--color-accent-gold)] bg-white shadow-lg"
         >
           <img src={referenciaUrl} alt="Foto de referencia" className="max-h-[50vh] w-full object-contain" />
         </button>
+      )}
+
+      {/* Lo que el celular sepa hacer: linterna, otro lente y zoom -- solo si lo ofrece. */}
+      <div className="absolute bottom-2 right-2 flex flex-col items-end gap-2">
+        {camara.tieneLinterna && (
+          <button
+            type="button" aria-label={camara.linterna ? 'Apagar linterna' : 'Encender linterna'} aria-pressed={camara.linterna}
+            className={`btn-secondary h-11 w-11 rounded-full px-0 text-lg ${camara.linterna ? 'bg-[var(--color-accent-gold)]' : 'bg-black/60'}`}
+            onClick={() => void camara.alternarLinterna()}
+          >
+            🔦
+          </button>
+        )}
+        {camara.hayVariasCamaras && !grabador.grabando && (
+          <button
+            type="button" aria-label="Cambiar de cámara" title={camara.nombreCamara}
+            className="btn-secondary h-11 w-11 rounded-full bg-black/60 px-0 text-lg"
+            onClick={() => void camara.cambiarCamara()}
+          >
+            🔄
+          </button>
+        )}
+        {camara.rangoZoom && (
+          <label className="flex items-center gap-2 rounded-full bg-black/60 px-3 py-1 text-xs text-white">
+            <span aria-hidden="true">🔍</span>
+            <input
+              type="range" aria-label="Zoom" className="w-24"
+              min={camara.rangoZoom.min} max={camara.rangoZoom.max} step={camara.rangoZoom.step} value={camara.zoom}
+              onChange={(e) => void camara.setZoom(Number(e.target.value))}
+            />
+            <span className="w-8 text-right tabular-nums">{camara.zoom.toFixed(1)}×</span>
+          </label>
+        )}
+      </div>
+
+      {progresoAuto > 0 && (
+        <div className="absolute inset-x-0 bottom-0 h-1 bg-black/40" aria-hidden="true">
+          <div className="h-full bg-[#22c55e] transition-[width]" style={{ width: `${progresoAuto * 100}%` }} />
+        </div>
       )}
       {destello && <div className="absolute inset-0 bg-white" aria-hidden="true" />}
     </div>
   )
 
   // Solo se reordena entre fotos YA subidas del mismo grupo: las demás todavía no tienen lugar en el servidor.
-  const subidasDelGrupo = (grupo: string) => tomas.filter((t) => t.grupo === grupo && !estadoPorId[t.id]).map((t) => t.id)
+  const subidasDelGrupo = (grupo: string) => tomas.filter((t) => t.grupo === grupo && !t.video && !estadoPorId[t.id]).map((t) => t.id)
 
   const soltar = () => {
     if (presionRef.current) window.clearTimeout(presionRef.current.timer)
@@ -544,21 +792,21 @@ export function CameraCapture<T extends string>({
 
   // Tocar una miniatura la abre en grande; mantenerla presionada y arrastrar la cambia de lugar.
   const tiraTomas = tomas.length > 0 && (
-    <div className="flex gap-2 overflow-x-auto p-3 pt-0">
+    <div className="flex gap-2 overflow-x-auto px-2 pb-1">
       {tomas.map((t, i) => {
         const estado = estadoPorId[t.id]
         return (
           <button
-            key={t.id} type="button" data-toma={t.id} aria-label={`Ver foto ${i + 1}`}
+            key={t.id} type="button" data-toma={t.id} aria-label={t.video ? `Ver video ${formatoTiempo(t.video.segundos)}` : `Ver foto ${i + 1}`}
             className={`relative shrink-0 select-none rounded ${arrastrando === t.id ? 'scale-110 ring-2 ring-[var(--color-accent-gold)]' : ''}`}
             onContextMenu={(e) => e.preventDefault()}
             onClick={() => {
               if (recienArrastroRef.current) { recienArrastroRef.current = false; return }
-              setVistaPrevia(t.url)
+              setVistaPrevia({ url: t.url, video: Boolean(t.video) })
             }}
             onPointerDown={(e) => {
               recienArrastroRef.current = false
-              if (!onReordenar || estado) return
+              if (!onReordenar || estado || t.video) return
               const timer = window.setTimeout(() => {
                 arrastreRef.current = { id: t.id, grupo: t.grupo, inicial: subidasDelGrupo(t.grupo).indexOf(t.id) }
                 recienArrastroRef.current = true
@@ -575,7 +823,13 @@ export function CameraCapture<T extends string>({
             onPointerUp={soltar}
             onPointerCancel={soltar}
           >
-            <img src={t.url} alt="" draggable={false} className="pointer-events-none h-14 w-14 rounded object-cover" style={{ WebkitTouchCallout: 'none' }} />
+            {t.video ? (
+              <span className="flex h-12 w-12 flex-col items-center justify-center rounded bg-white/15 text-xs text-white">
+                <span aria-hidden="true">🎥</span>{formatoTiempo(t.video.segundos)}
+              </span>
+            ) : (
+              <img src={t.url} alt="" draggable={false} className="pointer-events-none h-12 w-12 rounded object-cover" style={{ WebkitTouchCallout: 'none' }} />
+            )}
             {estado === 'error' && (
               <span className="absolute -right-1 -top-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-danger)] text-xs text-white" aria-label="Error al subir">!</span>
             )}
@@ -588,13 +842,34 @@ export function CameraCapture<T extends string>({
     </div>
   )
 
+  const textoObturador = enModoVideo
+    ? (grabador.grabando ? 'Detener grabación' : 'Grabar video')
+    : 'Tomar foto'
+  const obturadorBloqueado = !enModoVideo && esperaHoja
   const controles = (
-    <div className="flex items-center justify-center gap-4 p-3">
+    <div className="flex items-center justify-center gap-3 px-2 pb-2 pt-1">
+      {conVideo && (
+        <div role="radiogroup" aria-label="Foto o video" className="flex overflow-hidden rounded-full border border-white/40 text-sm">
+          {(['foto', 'video'] as const).map((m) => (
+            <button
+              key={m} type="button" role="radio" aria-checked={modo === m} disabled={grabador.grabando}
+              className={`min-h-11 px-3 ${modo === m ? 'bg-white text-black' : 'text-white'}`}
+              onClick={() => setModo(m)}
+            >
+              {m === 'foto' ? '📷 Foto' : '🎥 Video'}
+            </button>
+          ))}
+        </div>
+      )}
       <button
-        type="button" onClick={disparar} aria-label="Tomar foto"
-        className="h-16 w-16 shrink-0 rounded-full border-4 border-white bg-white/20"
-      />
-      <button type="button" className="btn-secondary" onClick={cerrar}>Listo</button>
+        type="button" onClick={alTocarObturador} aria-label={textoObturador} disabled={obturadorBloqueado}
+        className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-white ${
+          enModoVideo ? 'bg-red-600/80' : obturadorBloqueado ? 'bg-white/5 opacity-50' : hojaLista && guiando ? 'bg-[#22c55e]/70' : 'bg-white/20'
+        }`}
+      >
+        {grabador.grabando && <span className="h-6 w-6 rounded-sm bg-white" aria-hidden="true" />}
+      </button>
+      <button type="button" className="btn-secondary" onClick={() => void cerrar()}>Listo</button>
     </div>
   )
 
@@ -613,14 +888,15 @@ export function CameraCapture<T extends string>({
           type="button" aria-label="Cerrar vista previa" onClick={() => setVistaPrevia(null)}
           className="absolute inset-0 z-10 flex items-center justify-center bg-black/90 p-2"
         >
-          <img src={vistaPrevia} alt="Vista previa de la foto" className="max-h-full max-w-full object-contain" />
+          {vistaPrevia.video
+            ? <video src={vistaPrevia.url} controls autoPlay playsInline className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />
+            : <img src={vistaPrevia.url} alt="Vista previa de la foto" className="max-h-full max-w-full object-contain" />}
         </button>
       )}
       {apaisadaBaja ? (
         <>
           <div className="flex w-64 shrink-0 flex-col overflow-y-auto">
             {barraSuperior}
-            {estadoEscaner}
             <div className="flex-1" />
             {tiraTomas}
             {controles}
@@ -630,9 +906,8 @@ export function CameraCapture<T extends string>({
       ) : (
         <>
           {barraSuperior}
-          {estadoEscaner}
           {zonaVideo}
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1">
             {tiraTomas}
             {controles}
           </div>

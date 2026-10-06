@@ -39,7 +39,7 @@ const FRANJA_POR_ESTADO: Record<TarjetaCatalogo['estado'], { texto: string; clas
 export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande, altoImagen = 'h-32', cargaInmediata = false }: {
   t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
   onAbrir: (modelo: string) => void
-  onVerGrande: (srcGrande: string, srcChica: string) => void
+  onVerGrande: (srcGrande: string, srcChica: string, srcOriginal?: string, nombre?: string) => void
   /** Clase de alto de las dos fotos -- la hoja del visor en ventana propia
    * (FotosFuentesPlantillaPage) las agranda; la grilla normal usa el valor
    * por defecto. */
@@ -59,7 +59,10 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
         {t.tiene_referencia && (
           <button
             type="button" className="flex flex-col gap-1"
-            onClick={() => onVerGrande(api.fotoReferenciaUrl(t.modelo, true, t.referencia_v), referenciaChica)}
+            onClick={() => onVerGrande(
+              api.fotoReferenciaUrl(t.modelo, true, t.referencia_v), referenciaChica,
+              api.fotoReferenciaUrl(t.modelo, false, t.referencia_v, true), `${t.modelo}_referencia`,
+            )}
           >
             <span className="text-xs text-[var(--color-text-muted)]">Referencia</span>
             <img
@@ -71,7 +74,10 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
         )}
         <button
           type="button" className="flex flex-col gap-1" disabled={!t.tiene_llegada}
-          onClick={() => onVerGrande(api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, t.llegada_v), llegadaChica)}
+          onClick={() => onVerGrande(
+            api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, t.llegada_v), llegadaChica,
+            api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_v, true), `${t.modelo}_llego.jpg`,
+          )}
         >
           <span className="text-xs text-[var(--color-text-muted)]">Llegó</span>
           {t.tiene_llegada ? (
@@ -96,10 +102,12 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
             </span>
           )}
         </p>
-        {t.descripcion && <p className="line-clamp-2 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
-        {t.sku && <p className="text-xs text-[var(--color-text-muted)]">SKU {t.sku}</p>}
-        {t.excel_row === null && <p className="text-xs text-[var(--color-warning)]">Sin fila en ZK</p>}
-        <p className="text-xs text-[var(--color-text-muted)]">MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</p>
+        {t.descripcion && <p className="line-clamp-1 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
+        <div className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-text-muted)]">
+          {t.sku && <span>SKU {t.sku}</span>}
+          <span>MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</span>
+          {t.excel_row === null && <span className="text-[var(--color-warning)]">Sin fila en ZK</span>}
+        </div>
         {t.observaciones.chips.length > 0 && (
           <div className="flex flex-wrap gap-1 pt-1">
             {t.observaciones.chips.map((chip) => (
@@ -185,7 +193,7 @@ export function CatalogoPackingGrid({
    * acá (mismo `useResumenCatalogo`, misma queryKey -- sin pedido doble). */
   mostrarResumen?: boolean
 }) {
-  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string } | null>(null)
+  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string; original?: string; nombre?: string } | null>(null)
   const [busqueda, setBusqueda] = useState('')
   const catalogo = useQuery({
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
@@ -206,22 +214,24 @@ export function CatalogoPackingGrid({
     <div className="flex flex-col gap-3">
       {catalogo.isLoading && <LoadingBlock label="Buscando modelos…" />}
       {catalogo.data && tarjetas.length > 0 && (
-        <input
-          type="search"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar por SKU, modelo o descripción…"
-          aria-label="Buscar en el catálogo"
-          className="input-field w-full text-base sm:max-w-xs"
-        />
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <input
+            type="search"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar por SKU, modelo o descripción…"
+            aria-label="Buscar en el catálogo"
+            className="input-field w-full text-base sm:max-w-xs"
+          />
+          {mostrarResumen && (
+            <p className="text-sm text-[var(--color-text-muted)]">
+              {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
+            </p>
+          )}
+        </div>
       )}
       {catalogo.error && (
         <CatalogoErrorBlock error={catalogo.error} sinNew={sinNew} todos={todos} onRetry={() => catalogo.refetch()} onVerTodos={onVerTodos} />
-      )}
-      {mostrarResumen && catalogo.data && tarjetas.length > 0 && (
-        <p className="text-sm text-[var(--color-text-muted)]">
-          {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
-        </p>
       )}
       {catalogo.data && (
         tarjetas.length === 0 ? (
@@ -236,14 +246,17 @@ export function CatalogoPackingGrid({
               <TarjetaComparacion
                 key={t.modelo} t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
                 onAbrir={onAbrir}
-                onVerGrande={(grande, chica) => setVistaPrevia({ grande, chica })}
+                onVerGrande={(grande, chica, original, nombre) => setVistaPrevia({ grande, chica, original, nombre })}
               />
             ))}
           </div>
         )
       )}
       {vistaPrevia && (
-        <ImagePreview src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} onCerrar={() => setVistaPrevia(null)} />
+        <ImagePreview
+          src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} srcOriginal={vistaPrevia.original} nombre={vistaPrevia.nombre}
+          onCerrar={() => setVistaPrevia(null)}
+        />
       )}
     </div>
   )

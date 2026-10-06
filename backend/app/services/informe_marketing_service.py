@@ -11,10 +11,16 @@ El bloque se centra verticalmente, igual que Word. Quien lo recibe separa las
 hojas tal cual salen, así que cada una se entiende sola.
 
 El collage reparte las fotos del modelo (Producto, la evidencia de la observación (OBS), Especificaciones y
-Manual; hasta 9) en filas de hasta 3, de igual altura dentro de cada fila y
+Manual; hasta 9 por hoja) en filas de hasta 3, de igual altura dentro de cada fila y
 sin deformarlas: si no caben a todo el ancho, se recorta como máximo un 20 %
 del alto de cada foto y, si aún no basta, se reduce parejo. Nada de fondos
 grises ni de fotos pequeñas flotando.
+
+Ninguna foto se descarta (2026-10-05): si un modelo tiene más de 9 fotos de
+Producto / evidencia / Especificaciones, las sobrantes siguen en hojas de
+continuación del mismo modelo ("hoja 2 de 3", con la misma nota), repartidas
+parejo. Las páginas del Manual (escaneos de papel, hasta 40) solo rellenan los
+huecos libres de la primera hoja, nunca crean hojas nuevas.
 
 Solo lectura y sin dependencias nuevas (Pillow). Sin perder calidad
 (2026-10-02): cada foto va al PDF con su JPEG tal cual -- sin recomprimir ni
@@ -30,7 +36,7 @@ import io
 import itertools
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -106,6 +112,8 @@ class _Hoja:
     notas: list[str]
     fotos: list[Path]
     areas: list[str]
+    parte: int = 1   # hoja de continuación (1 = la primera del modelo)
+    partes: int = 1
 
 
 @dataclass
@@ -175,8 +183,11 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str,
         alli = [ff._ruta_mostrar(root, "ALLI", p) for p in ff._fotos(root, "ALLI")]
         chips_area = [c for c in obs.get("chips") or [] if c.endswith(tuple(f"({a})" for a in areas))] if areas else None
         evidencia = ff.fotos_evidencia(root, chips_area) if obs.get("veredicto") == "OBSERVACION" else []
-        resto = [ff._ruta_mostrar(root, tipo, p) for tipo in ("ESPEC", "MAN") for p in ff._fotos(root, tipo)]
-        fotos = [r for r in dict.fromkeys(alli[:1] + evidencia + alli[1:] + resto) if ic._dentro_de_bigdata(settings, r)]
+        espec = [ff._ruta_mostrar(root, "ESPEC", p) for p in ff._fotos(root, "ESPEC")]
+        manual = [ff._ruta_mostrar(root, "MAN", p) for p in ff._fotos(root, "MAN")]
+        fotos = [r for r in dict.fromkeys(alli[:1] + evidencia + alli[1:] + espec) if ic._dentro_de_bigdata(settings, r)]
+        # El Manual solo rellena los huecos de la primera hoja (ver el docstring).
+        fotos += [r for r in manual if ic._dentro_de_bigdata(settings, r)][: max(0, _MAX_FOTOS - len(fotos))]
         # Un modelo que no es NEW solo entra si hay algo que contar de él (fotos o revisión).
         if not (t["es_new"] or fotos or obs.get("veredicto")):
             continue
@@ -188,6 +199,19 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str,
 
 
 # --- Collage ---------------------------------------------------------------
+
+def _dividir(h: _Hoja) -> list[_Hoja]:
+    """Una hoja por cada `_MAX_FOTOS` fotos, repartidas parejo (10 = 5 + 5, no
+    9 + 1); cada una con la misma nota para que se entienda sola."""
+    hojas = max(1, -(-len(h.fotos) // _MAX_FOTOS))
+    if hojas == 1:
+        return [h]
+    por_hoja = -(-len(h.fotos) // hojas)
+    return [
+        replace(h, fotos=h.fotos[i * por_hoja:(i + 1) * por_hoja], parte=i + 1, partes=hojas)
+        for i in range(hojas)
+    ]
+
 
 def _filas(n: int, por_fila: int) -> list[int]:
     """Cuántas fotos por fila, lo más parejo posible (8 de a 3 -> 3,3,2; 4 de a 3 -> 2,2)."""
@@ -310,9 +334,12 @@ def _pagina(
 
     linea = f"Modelo: {h.modelo} - SKU: {h.sku or '-'}"
     d.text((_MARGEN_X, base_modelo), linea, font=texto, fill=_NEGRO, anchor="ls")
+    x = _MARGEN_X + d.textlength(linea, font=texto) + _SEP_PRODUCTO_NUEVO
     if h.es_new:
-        x = _MARGEN_X + d.textlength(linea, font=texto) + _SEP_PRODUCTO_NUEVO
         d.text((x, base_modelo), "PRODUCTO NUEVO", font=texto, fill=_NEGRO, anchor="ls")
+        x += d.textlength("PRODUCTO NUEVO", font=texto) + _SEP_PRODUCTO_NUEVO
+    if h.partes > 1:
+        d.text((x, base_modelo), f"(hoja {h.parte} de {h.partes})", font=texto, fill=_GRIS, anchor="ls")
 
     y_collage = base_modelo + _SEP_MODELO_COLLAGE
     if not fotos:
@@ -411,6 +438,8 @@ def construir_informe(settings: Settings, prefijo: str, numero: int, area: Optio
         hojas = [h for h in hojas if set(areas) & set(h.areas)]
         if not hojas:
             raise ff.FotoFuenteNoEncontradaError(f"Ningún modelo de este packing tiene observaciones de {' ni '.join(areas)}.")
+
+    hojas = [parte for h in hojas for parte in _dividir(h)]
 
     def paginas():
         for i, h in enumerate(hojas, start=1):
