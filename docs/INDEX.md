@@ -125,6 +125,8 @@ el archivo completo.
 - [[PLAN_PRUEBAS]] -- plan de pruebas (grande: leer por rangos)
 
 ## Arquitectura e historial
+- [[ENTREGA_FASES_1_A_4]] -- entrega 2026-10-06: diagnostico, lentitud (antes/despues), EVENTURA, casos, matriz de permisos, pruebas, commits, rollback
+- [[GUIA_ACTUALIZAR_PC]] -- paso a paso para llevar la rama a la PC servidora (respaldo, merge, build, usuarios, verificacion, volver atras)
 - [[ARQUITECTURA_PROPUESTA]] -- arquitectura propuesta
 - [[HISTORIAL_TECNICO_2026]] -- historial fase por fase (grande: leer por rangos)
 - [[INFORME_PARA_ORQUESTADOR]] -- informe completo del proyecto
