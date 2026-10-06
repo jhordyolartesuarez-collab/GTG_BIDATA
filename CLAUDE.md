@@ -156,6 +156,15 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Vista previa editable de informes (`fcbd006`) + actualizador de un clic (`7996118`) (2026-10-07): COMMITEADO, SIN DESPLEGAR.** Los tres
+informes del boton de descarga del visor abren `VistaPreviaInforme`: misma maqueta que el PDF
+(`informe_marketing_service._maquetar`/`_dibujar`), titulo/subtitulo y por modelo encabezado/etiqueta/notas
+editables (`leer_textos`), `POST .../informe-marketing/vista-previa` y `POST .../informe-marketing` con `{textos}`.
+Sin edicion, PDF identico byte a byte. Lo editado nunca se guarda en el servidor ni toca `observaciones.json`; pie y
+INFORME PARCIAL no se editan. `ACTUALIZAR_DESDE_GITHUB.cmd`: despliegue de un doble clic, solo `git merge --ff-only`,
+rama `respaldo-<commit>` + copia de la base auxiliar, vuelta automatica a la version anterior si el build falla.
+Detalle: docs/CAPTURA_FUENTES_EQUIPO.md (Fase 9) y docs/GUIA_ACTUALIZAR_PC.md.
+
 **Casos de Fotos de fuentes, Fase 4 (2026-10-06): COMMITEADO (`53cb77f` backend, `6d47a23`, `cca6a51` frontend), SIN
 DESPLEGAR.** Un caso nace SOLO de una observacion (veredicto OBSERVACION, boton "Abrir caso" de la hoja); uno abierto
 por modelo y packing. Estados y decisiones: fuente unica `ACCIONES`/`CAMPOS` en `casos_service.py`; la interfaz solo
