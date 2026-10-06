@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { MedirConexion } from './MedirConexion'
 
 interface HelpItem {
   question: string
@@ -205,6 +206,7 @@ export function HelpPage() {
       <Preguntas titulo="Fotos, veredictos e informes" items={ITEMS_CALIDAD} filtro={filtro} />
       {!esCalidad && <Preguntas titulo="Edición de productos y administración" items={ITEMS} filtro={filtro} />}
       {filtro && !hayResultados && <p className="text-sm text-[var(--color-text-muted)]">No hay resultados para "{texto.trim()}".</p>}
+      {!filtro && <MedirConexion />}
     </div>
   )
 }

@@ -23,6 +23,7 @@ from app.api.routes import validation as validation_routes
 from app.core.config import ConfigurationError, get_settings
 from app.core.exceptions import DomainError
 from app.core.logging import configure_logging, get_logger
+from app.core.request_timing import RequestTimingMiddleware
 from app.services import copilot_bridge_service, togroup_copilot_coordinator, togroup_pipeline_service
 from app.core.response import error_response
 from app.core.security_headers import install_security_headers
@@ -161,6 +162,14 @@ except ConfigurationError:
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 install_security_headers(app)
+
+# Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md): el medidor de tiempos al
+# final para que quede por FUERA de todo lo anterior: mide la petición completa.
+try:
+    _timing_log_dir = get_settings().LOG_DIR if get_settings().REQUEST_TIMING_LOG else None
+except ConfigurationError:
+    _timing_log_dir = None
+app.add_middleware(RequestTimingMiddleware, log_dir=_timing_log_dir)
 
 
 @app.exception_handler(DomainError)
