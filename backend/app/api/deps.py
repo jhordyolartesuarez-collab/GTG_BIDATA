@@ -16,8 +16,10 @@ from typing import Any
 from fastapi import Depends, Request
 
 from app.core.config import Settings, get_settings
-from app.core.exceptions import AuthorizationError, DeviceNotAuthorizedError, NotAuthenticatedError
-from app.services import auth_service, device_service, history_db
+from app.core.exceptions import (
+    AuthorizationError, DeviceNotAuthorizedError, NotAuthenticatedError, PasswordChangeRequiredError,
+)
+from app.services import auth_service, device_service, history_db, permisos_service
 
 _BYPASS_USER: dict[str, Any] = {"username": "sistema", "role": "ADMINISTRADOR"}
 
@@ -65,9 +67,33 @@ def verify_device(
         )
 
 
-def require_authenticated_user(user=Depends(get_current_user), _device=Depends(verify_device)):
+def require_sesion(user=Depends(get_current_user), _device=Depends(verify_device)):
+    """Sesión y dispositivo válidos, AUNQUE la contraseña sea temporal. Solo
+    para lo que una persona con contraseña temporal sí debe poder hacer: ver
+    su cuenta (/me) y cambiarla (/change-password)."""
     if user is None:
         raise NotAuthenticatedError("Se requiere iniciar sesión para acceder a este recurso.")
+    return user
+
+
+def debe_cambiar_password(user) -> bool:
+    """Un `dict` sin la clave (usuarios simulados de las pruebas, usuario de
+    `AUTH_ENABLED=false`) no tiene obligación. Una fila REAL de sesión sin la
+    columna falla cerrado (IndexError -> error), nunca deja pasar en silencio:
+    si alguien quita la columna del SELECT de `get_session_user`, se nota."""
+    if isinstance(user, dict):
+        return bool(user.get("debe_cambiar_password"))
+    return bool(user["debe_cambiar_password"])
+
+
+def require_authenticated_user(user=Depends(require_sesion)):
+    """Base de TODO lo demás (require_admin, require_calidad_o_admin, ...).
+    Fase 3 (2026-10-06): con contraseña temporal, 403 hasta cambiarla -- la
+    barrera vive aquí, en el servidor, no solo en el frontend."""
+    if debe_cambiar_password(user):
+        raise PasswordChangeRequiredError(
+            "Tu contraseña es temporal. Cámbiala para continuar usando el sistema."
+        )
     return user
 
 
@@ -91,6 +117,26 @@ def require_calidad_o_admin(user=Depends(require_authenticated_user)):
             "Se requiere rol ADMINISTRADOR o CONTROL_CALIDAD para acceder a este recurso."
         )
     return user
+
+
+def require_permiso(permiso: str):
+    """Permiso funcional (ver permisos_service): autoridad DENTRO de una
+    función que el rol ya alcanza. Se usa SUMADO a la dependencia de rol de
+    la ruta, nunca en su lugar. Con `AUTH_ENABLED=false` (depuración local)
+    no se exige, igual que el resto de este módulo."""
+    if permiso not in permisos_service.PERMISOS:
+        raise ValueError(f"Permiso desconocido '{permiso}'.")  # error de programación, falla al importar
+
+    def _dependencia(user=Depends(require_authenticated_user), settings: Settings = Depends(get_settings)):
+        if not settings.AUTH_ENABLED:
+            return user
+        with history_db.session(settings.META_DB_PATH) as conn:
+            permitido = permisos_service.tiene(conn, user["username"], permiso)
+        if not permitido:
+            raise AuthorizationError("Esta decisión requiere la autoridad final de los casos de Fotos de fuentes.")
+        return user
+
+    return _dependencia
 
 
 def get_current_device_id(

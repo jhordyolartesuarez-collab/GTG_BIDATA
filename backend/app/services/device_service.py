@@ -141,14 +141,25 @@ def caducar_vencidos(conn: sqlite3.Connection) -> int:
     El dispositivo PRINCIPAL nunca vence: `expira_at` es NULL para él.
     """
     ahora = _ahora()
+    limite_pendiente = (datetime.now() - timedelta(hours=24)).isoformat()
+    # Fase 2 de rendimiento: esto corre en CADA petición. Un UPDATE pide el
+    # candado de escritura aunque no cambie ninguna fila (y espera detrás de
+    # cualquier escritura larga); el SELECT previo no. Casi siempre no hay
+    # nada vencido y no se escribe nada.
+    hay_vencidos = conn.execute(
+        "SELECT 1 FROM devices WHERE (estado = ? AND expira_at IS NOT NULL AND expira_at < ?) "
+        "OR (estado = ? AND solicitado_at < ?) LIMIT 1",
+        (ESTADO_APROBADO, ahora, ESTADO_PENDIENTE, limite_pendiente),
+    ).fetchone()
+    if hay_vencidos is None:
+        return 0
     n = conn.execute(
         "UPDATE devices SET estado = ? WHERE estado = ? AND expira_at IS NOT NULL AND expira_at < ?",
         (ESTADO_VENCIDO, ESTADO_APROBADO, ahora),
     ).rowcount
     n += conn.execute(
         "UPDATE devices SET estado = ? WHERE estado = ? AND solicitado_at < ?",
-        (ESTADO_VENCIDO, ESTADO_PENDIENTE,
-         (datetime.now() - timedelta(hours=24)).isoformat()),
+        (ESTADO_VENCIDO, ESTADO_PENDIENTE, limite_pendiente),
     ).rowcount
     return n
 
@@ -223,13 +234,29 @@ def verificar_sesion(conn: sqlite3.Connection, token: Optional[str], *, settings
     sesión ya emitida seguiría funcionando hasta caducar aunque el dispositivo
     se hubiera revocado.
     """
-    caducar_vencidos(conn)
+    vencidos = caducar_vencidos(conn)
     fila = get_by_token(conn, token, pepper=settings.SESSION_SECRET)
     if fila is None or fila["estado"] != ESTADO_APROBADO:
         return False
-    conn.execute("UPDATE devices SET ultimo_acceso_at = ? WHERE device_id = ?",
-                 (_ahora(), fila["device_id"]))
+    if _toca_registrar_acceso(fila["ultimo_acceso_at"]):
+        sql = "UPDATE devices SET ultimo_acceso_at = ? WHERE device_id = ?"
+        if vencidos:  # ya hay escrituras pendientes en esta transacción: escritura normal
+            conn.execute(sql, (_ahora(), fila["device_id"]))
+        else:
+            # Fase 2 de rendimiento: informativo, una vez por minuto y sin esperar.
+            history_db.escribir_sin_esperar(conn, sql, (_ahora(), fila["device_id"]))
     return True
+
+
+#: Cada cuánto, como mucho, se anota `ultimo_acceso_at` en `verificar_sesion`.
+INTERVALO_REGISTRO_ACCESO = timedelta(seconds=60)
+
+
+def _toca_registrar_acceso(ultimo: Optional[str]) -> bool:
+    try:
+        return ultimo is None or datetime.now() - datetime.fromisoformat(ultimo) >= INTERVALO_REGISTRO_ACCESO
+    except ValueError:
+        return True
 
 
 # --------------------------------------------------------------------------

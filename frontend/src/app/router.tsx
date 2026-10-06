@@ -42,6 +42,14 @@ const PackingRevisionCompletaPage = lazy(() =>
   import('../features/products/PackingRevisionCompletaPage').then((m) => ({ default: m.PackingRevisionCompletaPage })),
 )
 
+// Casos de Fotos de fuentes (Fase 4): diferidos, solo los abre quien trata casos.
+const CasosListaPage = lazy(() => import('../features/casos/CasosListaPage').then((m) => ({ default: m.CasosListaPage })))
+const CasosListaVentanaPage = lazy(() =>
+  import('../features/casos/CasosListaPage').then((m) => ({ default: m.CasosListaVentanaPage })),
+)
+const CasoDetallePage = lazy(() => import('../features/casos/CasoDetallePage').then((m) => ({ default: m.CasoDetallePage })))
+const CasoVentanaPage = lazy(() => import('../features/casos/CasoDetallePage').then((m) => ({ default: m.CasoVentanaPage })))
+
 function LazyPage({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<LoadingBlock label="Cargando…" />}>{children}</Suspense>
 }
@@ -265,6 +273,50 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRouteSinShell>
         <FotosFuentesPlantillaPage />
+      </ProtectedRouteSinShell>
+    ),
+  },
+  {
+    // Casos de Fotos de fuentes (Fase 4, docs/CASOS_FOTOS_FUENTES.md). Cada
+    // decisión la valida el backend (rol + permiso funcional + estado); estas
+    // rutas solo evitan una pantalla vacía. `/ventana`: misma pantalla en
+    // ventana propia, sin menú, igual de protegida por sesión.
+    path: '/fotos-fuentes/casos',
+    element: (
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
+        <LazyPage>
+          <CasosListaPage />
+        </LazyPage>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/fotos-fuentes/casos/ventana',
+    element: (
+      <ProtectedRouteSinShell>
+        <LazyPage>
+          <CasosListaVentanaPage />
+        </LazyPage>
+      </ProtectedRouteSinShell>
+    ),
+  },
+  {
+    path: '/fotos-fuentes/casos/:id',
+    element: (
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
+        <LazyPage>
+          <CasoDetallePage />
+        </LazyPage>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/fotos-fuentes/casos/:id/ventana',
+    element: (
+      <ProtectedRouteSinShell>
+        <LazyPage>
+          <CasoVentanaPage />
+        </LazyPage>
       </ProtectedRouteSinShell>
     ),
   },

@@ -15,8 +15,12 @@ memoria (`:memory:`) sin tocar el archivo real `data/bd_mejorada_meta.sqlite3`.
 """
 from __future__ import annotations
 
+import functools
+import inspect
 import json
+import os
 import sqlite3
+import zlib
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -148,6 +152,20 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username);
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_username_ts ON login_attempts(username, timestamp);
+
+-- Permisos funcionales (Fase 3, 2026-10-06): autoridades DENTRO de una función,
+-- independientes del rol. El rol sigue decidiendo qué pantallas y endpoints
+-- alcanza cada usuario; un permiso funcional solo habilita decisiones dentro
+-- de esa función. Catálogo cerrado en permisos_service.PERMISOS. Primero:
+-- AUTORIDAD_CASOS (EVENTURA: decisión final en los casos de Fotos de fuentes).
+CREATE TABLE IF NOT EXISTS permisos_funcionales (
+    username TEXT NOT NULL,
+    permiso TEXT NOT NULL,
+    otorgado_at TEXT NOT NULL,
+    otorgado_por TEXT NOT NULL,
+    PRIMARY KEY (username, permiso),
+    FOREIGN KEY (username) REFERENCES users(username)
+);
 
 -- Autorización de dispositivos (fase 2026-08-13, ver docs/DEVICE_AUTHORIZATION.md).
 -- Credenciales correctas NO bastan: un dispositivo desconocido queda
@@ -614,6 +632,85 @@ CREATE TABLE IF NOT EXISTS bigdata_captura_locks (
     captura_ts TEXT NOT NULL,
     tomado_at TEXT NOT NULL
 );
+
+-- Casos de Fotos de fuentes (Fase 4, 2026-10-06; docs/CASOS_FOTOS_FUENTES.md).
+-- Un caso nace de una OBSERVACIÓN del visor de un packing (packing + modelo) y
+-- concentra datos, evidencias, comentarios y decisiones. Nunca toca el XLSM,
+-- el ZK ni BD_PRODUCTOS: es trabajo de calidad, solo en esta base y en BIGDATA.
+-- `version` sube con cada cambio: una edición basada en una versión vieja se
+-- rechaza (409) en vez de pisar lo que otro usuario acaba de hacer.
+CREATE TABLE IF NOT EXISTS casos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    packing_id TEXT NOT NULL,          -- "P2026-88", mismo formato que BIGDATA/PACKING
+    prefijo TEXT NOT NULL,
+    numero INTEGER NOT NULL,
+    modelo TEXT NOT NULL,
+    sku TEXT,
+    codigo TEXT,
+    descripcion TEXT,
+    cantidad INTEGER,
+    sede_actual TEXT,
+    sede_destino TEXT,
+    motivo TEXT,
+    observacion TEXT,
+    solucion_propuesta TEXT,
+    solucion_aplicada TEXT,
+    ot_numero TEXT,
+    sin_ot INTEGER,                    -- 1 = este caso no lleva Orden de Trabajo; NULL = sin definir
+    responsable TEXT,
+    prioridad TEXT NOT NULL DEFAULT 'NORMAL',
+    estado TEXT NOT NULL,
+    observacion_origen_json TEXT,      -- copia de observaciones.json al crear el caso
+    creado_por TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    visto_bueno_por TEXT,
+    visto_bueno_at TEXT,
+    cerrado_por TEXT,
+    cerrado_at TEXT,
+    version INTEGER NOT NULL DEFAULT 1
+);
+-- Un solo caso ABIERTO por observación: dos personas que lo crean a la vez
+-- reciben el mismo caso (la base lo garantiza, no solo el código).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_casos_abierto_por_observacion
+    ON casos(packing_id, modelo) WHERE estado != 'CERRADO';
+CREATE INDEX IF NOT EXISTS idx_casos_estado ON casos(estado);
+
+-- Auditoría + historial + fuente del tiempo real (SSE) de los casos: una fila
+-- por acción importante, nunca se edita ni se borra. `cliente_id` (lo genera
+-- el navegador por envío) hace idempotente un reintento tras perder la red:
+-- el mismo envío dos veces deja UNA sola fila.
+CREATE TABLE IF NOT EXISTS caso_eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    caso_id INTEGER NOT NULL,
+    tipo TEXT NOT NULL,                -- CREADO | COMENTARIO | DECISION | DATOS | EVIDENCIA
+    accion TEXT,
+    usuario TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    estado_anterior TEXT,
+    estado_nuevo TEXT,
+    comentario TEXT,
+    cambios_json TEXT,                 -- {"campo": [antes, despues]}
+    menciones_json TEXT,               -- ["MLUIS", ...]
+    cliente_id TEXT,
+    FOREIGN KEY (caso_id) REFERENCES casos(id)
+);
+CREATE INDEX IF NOT EXISTS idx_caso_eventos_caso ON caso_eventos(caso_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_caso_eventos_cliente
+    ON caso_eventos(usuario, cliente_id) WHERE cliente_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS caso_evidencias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    caso_id INTEGER NOT NULL,
+    evento_id INTEGER,
+    archivo TEXT NOT NULL,             -- nombre generado por el servidor, nunca el del usuario
+    bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    subido_por TEXT NOT NULL,
+    subido_at TEXT NOT NULL,
+    FOREIGN KEY (caso_id) REFERENCES casos(id)
+);
+CREATE INDEX IF NOT EXISTS idx_caso_evidencias_caso ON caso_evidencias(caso_id, id);
 """
 
 
@@ -746,18 +843,46 @@ def connect(db_path: Path) -> sqlite3.Connection:
     # caso medido de 47s) hace que un escritor concurrente legítimo ESPERE su
     # turno en vez de fallar -- no oculta el problema, lo resuelve
     # correctamente para el volumen de uso real de un solo administrador.
-    conn.execute("PRAGMA busy_timeout = 60000")
-    conn.executescript(SCHEMA)
-    _ensure_togroup_recovery_columns(conn)
+    conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
+    # Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md): el esquema completo
+    # (~60 sentencias) + columnas se ejecutaban en CADA apertura -- y cada
+    # petición autenticada abre 2 o 3 --, ~15 veces más caro que abrir la
+    # base. Ahora solo corren si la huella guardada en `PRAGMA user_version`
+    # no coincide con la del código: base nueva (0), base de otra versión del
+    # código o restaurada de un respaldo. Es idempotente, así que repetirlo
+    # nunca daña nada.
+    if str(db_path) == ":memory:" or conn.execute("PRAGMA user_version").fetchone()[0] != huella_esquema():
+        conn.executescript(SCHEMA)
+        _ensure_togroup_recovery_columns(conn)
+        conn.commit()
+        if str(db_path) != ":memory:":
+            conn.execute(f"PRAGMA user_version = {huella_esquema()}")
     # Migraciones de DATOS: una sola vez cada una, registradas en
-    # `schema_migrations`. Van aquí, junto al esquema, porque este es el único
-    # punto por el que pasan TODAS las aperturas de la base (aplicación,
-    # scripts y pruebas) -- así no hace falta un arranque especial ni un
-    # comando manual que alguien pueda olvidar. El coste es un SELECT sobre
-    # una tabla de una fila.
+    # `schema_migrations`, y comprobadas en CADA apertura (sin huella: no
+    # dependen del esquema). Van aquí porque este es el único punto por el que
+    # pasan TODAS las aperturas de la base (aplicación, scripts y pruebas) --
+    # así no hace falta un arranque especial ni un comando manual que alguien
+    # pueda olvidar. Sin pendientes, el coste es un SELECT sobre una tabla de
+    # una fila y no escribe nada.
     aplicar_migraciones_pendientes(conn)
     conn.commit()
     return conn
+
+
+@functools.lru_cache(maxsize=1)
+def huella_esquema() -> int:
+    """Huella del esquema que este código espera: el texto de SCHEMA, las
+    columnas agregadas a mano y el código de la función que las agrega.
+    Cualquier cambio en ellos cambia la huella y fuerza una pasada completa
+    en la siguiente apertura. Si el código fuente no se puede leer,
+    una huella aleatoria por proceso (pasada completa una vez por proceso:
+    el comportamiento seguro de antes)."""
+    partes = [SCHEMA, repr(_TOGROUP_BATCHES_NUEVAS_COLUMNAS), repr(_TOGROUP_BATCH_ITEMS_NUEVAS_COLUMNAS)]
+    try:
+        partes.append(inspect.getsource(_ensure_togroup_recovery_columns))
+    except (OSError, TypeError):
+        partes.append(os.urandom(16).hex())
+    return (zlib.crc32("\n".join(partes).encode("utf-8")) & 0x7FFFFFFF) or 1
 
 
 #: Columnas de recuperación de huérfanos (corte 1.1) que una base creada
@@ -862,6 +987,54 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
     for nombre in ("usuario", "rol"):
         if nombre not in existentes_push:
             conn.execute(f"ALTER TABLE web_push_subscriptions ADD COLUMN {nombre} TEXT")
+
+    # 2026-10-06 (Fase 3, usuario EVENTURA): contraseña TEMPORAL que obliga a
+    # cambiarla antes de usar el sistema (ver deps.require_authenticated_user).
+    existentes_users = {fila["name"] for fila in conn.execute("PRAGMA table_info(users)")}
+    if "debe_cambiar_password" not in existentes_users:
+        conn.execute("ALTER TABLE users ADD COLUMN debe_cambiar_password INTEGER NOT NULL DEFAULT 0")
+
+    # 2026-10-06 (Fase 4, casos): notificaciones con DESTINATARIO (menciones y
+    # "te toca"). NULL = la notificación global de administración de siempre.
+    existentes_notif = {fila["name"] for fila in conn.execute("PRAGMA table_info(notifications)")}
+    if "destinatario" not in existentes_notif:
+        conn.execute("ALTER TABLE notifications ADD COLUMN destinatario TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_notifications_destinatario ON notifications(destinatario, leido_at)")
+
+
+#: Espera normal ante un candado de escritura (ver `connect`).
+_BUSY_TIMEOUT_MS = 60000
+#: Espera máxima de una escritura "de cortesía" (ver `escribir_sin_esperar`).
+_ESPERA_CORTESIA_MS = 50
+
+
+def escribir_sin_esperar(conn: sqlite3.Connection, sql: str, params: tuple = ()) -> bool:
+    """Escritura de mejor esfuerzo para datos que NO deciden nada (la hora de
+    último acceso de una sesión o de un dispositivo). Fase 2 de rendimiento,
+    docs/RENDIMIENTO_FASE2.md.
+
+    Medido: con `busy_timeout` de 60 s, una escritura así esperaba detrás de
+    cualquier transacción larga -- el guardado seguro mantiene una abierta
+    durante todo su recorrido --, y como CADA petición autenticada hacía una,
+    un guardado frenaba a todos los usuarios a la vez (2,8 s de espera en una
+    petición mínima con una escritura de 3 s abierta). Aquí se espera como
+    mucho 50 ms; si la base está ocupada, se omite esta vez y se reintenta en
+    la próxima petición. Confirma de inmediato (commit) para no dejar el
+    candado de escritura tomado. Solo debe llamarse SIN otras escrituras
+    pendientes en `conn` (si la base está ocupada se hace rollback). Devuelve
+    True si escribió; un error que no sea "base ocupada" se propaga."""
+    conn.execute(f"PRAGMA busy_timeout = {_ESPERA_CORTESIA_MS}")
+    try:
+        conn.execute(sql, params)
+        conn.commit()
+        return True
+    except sqlite3.OperationalError as exc:
+        conn.rollback()
+        if "locked" not in str(exc) and "busy" not in str(exc):
+            raise
+        return False
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {_BUSY_TIMEOUT_MS}")
 
 
 @contextmanager

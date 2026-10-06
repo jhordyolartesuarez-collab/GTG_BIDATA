@@ -15,6 +15,11 @@ class LoginRequest(BaseModel):
 class UserPublic(BaseModel):
     username: str
     role: str
+    #: Contraseña temporal: el frontend lleva a /cuenta/contrasena y el backend
+    #: rechaza todo lo demás hasta cambiarla (Fase 3, 2026-10-06).
+    debe_cambiar_password: bool = False
+    #: Permisos funcionales (permisos_service.PERMISOS), p. ej. AUTORIDAD_CASOS.
+    permisos: list[str] = Field(default_factory=list)
 
 
 class LoginResponse(BaseModel):

@@ -9,14 +9,14 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from app.api.deps import get_current_user, require_authenticated_user
+from app.api.deps import debe_cambiar_password, get_current_user, require_sesion
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AuthenticationError, DeviceNotAuthorizedError
 from app.core.rate_limit import rate_limit
 from app.core.response import error_response, success_response
 from app.models.auth import AuthStatus, ChangePasswordRequest, LoginRequest, LoginResponse, UserPublic
 from app.models.device import DeviceRecoveryRequest
-from app.services import auth_service, device_service, history_db
+from app.services import auth_service, device_service, history_db, permisos_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -27,6 +27,12 @@ def _is_https(http_request: Request, settings: Settings) -> bool:
     --proxy-headers --forwarded-allow-ips (ver scripts remotos) -- Tailscale
     Funnel termina TLS y reenvía a 127.0.0.1:8000 marcando ese header."""
     return settings.AUTH_COOKIE_SECURE or http_request.url.scheme == "https"
+
+
+def _usuario_publico(settings: Settings, username: str, role: str, debe_cambiar: bool) -> UserPublic:
+    with history_db.session(settings.META_DB_PATH) as conn:
+        permisos = permisos_service.de_usuario(conn, username)
+    return UserPublic(username=username, role=role, debe_cambiar_password=debe_cambiar, permisos=permisos)
 
 
 def _set_session_cookie(response: Response, http_request: Request, settings: Settings, token: str) -> None:
@@ -103,7 +109,8 @@ def login(request: LoginRequest, response: Response, http_request: Request, sett
         _set_device_cookie(response, http_request, settings, check.token_nuevo)
     _set_session_cookie(response, http_request, settings, result.token)
     payload = LoginResponse(
-        user=UserPublic(username=result.username, role=result.role), expires_minutes=result.expires_minutes,
+        user=_usuario_publico(settings, result.username, result.role, result.debe_cambiar_password),
+        expires_minutes=result.expires_minutes,
     )
     return success_response(payload)
 
@@ -152,7 +159,7 @@ def device_recovery(
         _set_device_cookie(response, http_request, settings, check.token_nuevo)
     _set_session_cookie(response, http_request, settings, result.token)
     return success_response(LoginResponse(
-        user=UserPublic(username=result.username, role=result.role),
+        user=_usuario_publico(settings, result.username, result.role, result.debe_cambiar_password),
         expires_minutes=result.expires_minutes,
     ))
 
@@ -170,8 +177,10 @@ def logout(response: Response, http_request: Request, settings: Settings = Depen
 
 
 @router.get("/me")
-def me(user=Depends(require_authenticated_user)):
-    return success_response(UserPublic(username=user["username"], role=user["role"]))
+def me(user=Depends(require_sesion), settings: Settings = Depends(get_settings)):
+    # `require_sesion` y no `require_authenticated_user`: con contraseña
+    # temporal también hay que poder saber quién soy y que debo cambiarla.
+    return success_response(_usuario_publico(settings, user["username"], user["role"], debe_cambiar_password(user)))
 
 
 @router.get("/status")
@@ -182,7 +191,7 @@ def status(user=Depends(get_current_user), settings: Settings = Depends(get_sett
 @router.post("/change-password")
 def change_password(
     request: ChangePasswordRequest, http_request: Request,
-    user=Depends(require_authenticated_user), settings: Settings = Depends(get_settings),
+    user=Depends(require_sesion), settings: Settings = Depends(get_settings),
 ):
     with history_db.session(settings.META_DB_PATH) as conn:
         row = auth_service.get_user(conn, user["username"])
@@ -190,5 +199,12 @@ def change_password(
             request.current_password, row["password_hash"], row["password_salt"]
         ):
             raise AuthenticationError("La contraseña actual no es correcta.")
+        if request.new_password == request.current_password:
+            raise AuthenticationError("La contraseña nueva debe ser distinta de la actual.")
+        # También quita la obligación de cambiarla (contraseña temporal, Fase 3).
         auth_service.set_password(conn, user["username"], request.new_password)
+        # Y cierra las demás sesiones abiertas con la contraseña anterior.
+        auth_service.cerrar_otras_sesiones(
+            conn, user["username"], http_request.cookies.get(settings.AUTH_COOKIE_NAME), pepper=settings.SESSION_SECRET,
+        )
     return success_response({"cambiada": True})

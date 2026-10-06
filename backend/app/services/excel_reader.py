@@ -13,6 +13,7 @@ metadata no se detecte (p. ej. una copia por red que preserva mtime).
 """
 from __future__ import annotations
 
+import functools
 import re
 import threading
 import time
@@ -23,6 +24,7 @@ from typing import Optional
 
 import openpyxl
 
+from app.core import cache_renovacion
 from app.core.config import Settings
 from app.core.exceptions import ExcelFileNotFoundError, ExcelReadError, SheetNotFoundError, TableNotFoundError
 from app.core.logging import get_logger
@@ -60,7 +62,11 @@ _cache_by_path: dict[str, BDProductosCache] = {}
 _cache_lock = threading.Lock()
 
 
+@functools.lru_cache(maxsize=32)
 def _cache_key(path: Path) -> str:
+    # Memorizada (Fase 2 de rendimiento): en Windows, resolve() de una ruta
+    # UNC abre el archivo por SMB en CADA consulta; la ruta configurada no
+    # cambia durante la vida del proceso.
     return str(path.resolve())
 
 
@@ -159,7 +165,9 @@ def _build_indices(column_map: ColumnMap, rows: list[ProductRow]) -> tuple[dict[
     return index_modelo, index_sku
 
 
-def get_bd_productos_cache(settings: Settings, force_reload: bool = False) -> BDProductosCache:
+def get_bd_productos_cache(
+    settings: Settings, force_reload: bool = False, *, copia_local: bool = False,
+) -> BDProductosCache:
     """Bloqueo con "double-checked locking" (Etapa 6): sin `_cache_lock`, N
     requests concurrentes que llegan con la caché fría (o recién vencida)
     recargan el libro completo N veces en paralelo -- contienda de CPU/E-S
@@ -182,6 +190,14 @@ def get_bd_productos_cache(settings: Settings, force_reload: bool = False) -> BD
     key = _cache_key(settings.EXCEL_PATH)
     existing = _cache_by_path.get(key)
     if existing is not None and not force_reload and _cache_is_valid(existing, settings.EXCEL_CACHE_TTL_SECONDS):
+        # Fase 2 de rendimiento: renovar ANTES de que venza (ver cache_renovacion).
+        if cache_renovacion.conviene_renovar(existing.loaded_at, settings.EXCEL_CACHE_TTL_SECONDS):
+            cache_renovacion.renovar_en_segundo_plano(
+                f"bd_productos:{key}",
+                lambda: get_bd_productos_cache(settings, force_reload=True, copia_local=True),
+                # Nunca mientras un guardado tiene el candado de ese archivo.
+                omitir_si=lambda: _guardado_en_curso(settings),
+            )
         return existing
 
     with _cache_lock:
@@ -192,11 +208,14 @@ def get_bd_productos_cache(settings: Settings, force_reload: bool = False) -> BD
 
         t0 = time.perf_counter()
         mtime, size = _file_signature(settings.EXCEL_PATH)
-        column_map, rows = _load_workbook_rows(settings.EXCEL_PATH)
-        t1 = time.perf_counter()
-        index_modelo, index_sku = _build_indices(column_map, rows)
-        t2 = time.perf_counter()
-        tabla_detectada = _detect_table_name(settings.EXCEL_PATH)
+        # `copia_local` (solo la renovación en segundo plano): se lee una copia
+        # para tener abierto el XLSM productivo lo mínimo (ver cache_renovacion).
+        with cache_renovacion.copia_local(settings.EXCEL_PATH, (mtime, size), activa=copia_local) as ruta:
+            column_map, rows = _load_workbook_rows(ruta)
+            t1 = time.perf_counter()
+            index_modelo, index_sku = _build_indices(column_map, rows)
+            t2 = time.perf_counter()
+            tabla_detectada = _detect_table_name(ruta)
 
         cache = BDProductosCache(
             path=settings.EXCEL_PATH,
@@ -217,6 +236,15 @@ def get_bd_productos_cache(settings: Settings, force_reload: bool = False) -> BD
             key, len(rows), cache.tiempo_carga_ms, cache.tiempo_indexado_ms,
         )
         return cache
+
+
+def _guardado_en_curso(settings: Settings) -> bool:
+    """¿Hay un candado de guardado vigente sobre el XLSM? (`lock_service`,
+    el mismo que toma `safe_save_service`.) Solo lo LEE."""
+    from app.services import lock_service  # import local: evita un ciclo de imports
+
+    info = lock_service.read_lock(settings.LOCK_DIR, settings.EXCEL_PATH)
+    return info is not None and not info.is_expired()
 
 
 def invalidate_cache(path: Optional[Path] = None) -> None:

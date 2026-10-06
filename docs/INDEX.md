@@ -64,6 +64,7 @@ el archivo completo.
 
 ## Copilot, TOGroup y notificaciones
 - [[CAPTURA_FUENTES_EQUIPO]] -- fotos del equipo (MAN/ESPEC/ALLI) por packing o independiente, spec 2026-09-22
+- [[CASOS_FOTOS_FUENTES]] -- casos desde una observacion: estados, quien decide (EVENTURA/JSERNA), OT opcional, auditoria, menciones, tiempo real (SSE), ventana propia
 - [[PLAN_PACKING88_DESCRIPCIONES_OBSERVACIONES_20260929]] -- imagen de nuevos por scrapeo, descripciones a WhatsApp, chips de observacion + sugerencias de camara
 - [[COPILOT_BRIDGE_2B2]] -- bridge de Copilot
 - [[COPILOT_PROCESS_LOCK_2C]] -- candado interproceso
@@ -74,6 +75,7 @@ el archivo completo.
 - [[AUTHENTICATION]] -- autenticacion de administrador
 - [[ADMIN_MANAGEMENT]] -- gestion del administrador
 - [[DEVICE_AUTHORIZATION]] -- autorizacion de dispositivos
+- [[USUARIO_EVENTURA]] -- usuario EVENTURA: rol CONTROL_CALIDAD + permiso funcional AUTORIDAD_CASOS, contrasena temporal obligatoria de cambiar
 
 ## Frontend, grilla y ficha tecnica
 - [[FRONTEND_ARCHITECTURE]] -- arquitectura del frontend
@@ -84,6 +86,7 @@ el archivo completo.
 - [[SEARCH_EDIT_WORKSPACE]] -- workspace de busqueda y edicion
 - [[DASHBOARD_PENDING_FILTERS]] -- filtros de pendientes
 - [[DASHBOARD_REMOTE_OPTIMIZATION]] -- optimizacion del dashboard remoto
+- [[RENDIMIENTO_FASE2]] -- rendimiento 2026-10-06: causas medidas, antes/despues, herramientas de medicion (Server-Timing, log de tiempos, Medir mi conexion)
 - [[EXCEL_LIKE_EDITING_PLAN]] -- plan de edicion tipo Excel
 - [[EXCEL_GRID_ADVANCED_INTERACTIONS]] -- interacciones avanzadas de la grilla
 - [[EXCEL_GRID_USER_GUIDE]] -- guia de la grilla
@@ -122,6 +125,8 @@ el archivo completo.
 - [[PLAN_PRUEBAS]] -- plan de pruebas (grande: leer por rangos)
 
 ## Arquitectura e historial
+- [[ENTREGA_FASES_1_A_4]] -- entrega 2026-10-06: diagnostico, lentitud (antes/despues), EVENTURA, casos, matriz de permisos, pruebas, commits, rollback
+- [[GUIA_ACTUALIZAR_PC]] -- paso a paso para llevar la rama a la PC servidora (respaldo, merge, build, usuarios, verificacion, volver atras)
 - [[ARQUITECTURA_PROPUESTA]] -- arquitectura propuesta
 - [[HISTORIAL_TECNICO_2026]] -- historial fase por fase (grande: leer por rangos)
 - [[INFORME_PARA_ORQUESTADOR]] -- informe completo del proyecto
