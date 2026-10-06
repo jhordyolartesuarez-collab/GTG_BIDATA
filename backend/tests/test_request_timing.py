@@ -78,3 +78,24 @@ def test_la_app_real_envia_server_timing(client):
 def test_el_login_no_lleva_server_timing(client):
     resp = client.post("/api/auth/login", json={"username": "no-existe", "password": "x"})
     assert "server-timing" not in resp.headers
+
+
+def test_la_referencia_de_soporte_de_un_error_interno_queda_en_el_log(caplog):
+    """El usuario ve "Referencia para soporte: <id>"; ese mismo id tiene que
+    estar en backend.log junto a la traza para poder encontrar el error."""
+    import asyncio
+    import json
+
+    from starlette.requests import Request
+
+    from app.main import unhandled_exception_handler
+
+    request = Request({"type": "http", "method": "GET", "path": "/api/algo", "headers": [], "query_string": b""})
+    with caplog.at_level(logging.ERROR, logger="bd_mejorada"):
+        resp = asyncio.run(unhandled_exception_handler(request, RuntimeError("falla de prueba")))
+    cuerpo = json.loads(resp.body)
+    assert resp.status_code == 500
+    assert cuerpo["errors"][0]["codigo"] == "ERROR_INTERNO"
+    referencia = cuerpo["request_id"]
+    assert f"[referencia {referencia}]" in caplog.text
+    assert "falla de prueba" not in cuerpo["errors"][0]["mensaje"]  # la excepción nunca llega al usuario

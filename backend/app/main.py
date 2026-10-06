@@ -5,6 +5,7 @@ BD_PRODUCTOS. El único POST existente (search-bulk) es búsqueda en memoria.
 """
 from __future__ import annotations
 
+import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -203,10 +204,16 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    get_logger().exception("Error no controlado en %s", request.url.path)
+    # La "Referencia para soporte" que ve el usuario queda en la MISMA línea
+    # del log que la traza (2026-10-06): antes era un id aleatorio que no se
+    # registraba en ningún lado y había que buscar el error por la hora.
+    referencia = uuid.uuid4().hex
+    get_logger().exception("Error no controlado en %s [referencia %s]", request.url.path, referencia)
     return JSONResponse(
         status_code=500,
-        content=error_response("ERROR_INTERNO", "Ocurrió un error interno. Revisa los logs del backend."),
+        content=error_response(
+            "ERROR_INTERNO", "Ocurrió un error interno. Revisa los logs del backend.", request_id=referencia,
+        ),
     )
 
 
