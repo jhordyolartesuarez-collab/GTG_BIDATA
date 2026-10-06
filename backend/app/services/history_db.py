@@ -632,6 +632,85 @@ CREATE TABLE IF NOT EXISTS bigdata_captura_locks (
     captura_ts TEXT NOT NULL,
     tomado_at TEXT NOT NULL
 );
+
+-- Casos de Fotos de fuentes (Fase 4, 2026-10-06; docs/CASOS_FOTOS_FUENTES.md).
+-- Un caso nace de una OBSERVACIÓN del visor de un packing (packing + modelo) y
+-- concentra datos, evidencias, comentarios y decisiones. Nunca toca el XLSM,
+-- el ZK ni BD_PRODUCTOS: es trabajo de calidad, solo en esta base y en BIGDATA.
+-- `version` sube con cada cambio: una edición basada en una versión vieja se
+-- rechaza (409) en vez de pisar lo que otro usuario acaba de hacer.
+CREATE TABLE IF NOT EXISTS casos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    packing_id TEXT NOT NULL,          -- "P2026-88", mismo formato que BIGDATA/PACKING
+    prefijo TEXT NOT NULL,
+    numero INTEGER NOT NULL,
+    modelo TEXT NOT NULL,
+    sku TEXT,
+    codigo TEXT,
+    descripcion TEXT,
+    cantidad INTEGER,
+    sede_actual TEXT,
+    sede_destino TEXT,
+    motivo TEXT,
+    observacion TEXT,
+    solucion_propuesta TEXT,
+    solucion_aplicada TEXT,
+    ot_numero TEXT,
+    sin_ot INTEGER,                    -- 1 = este caso no lleva Orden de Trabajo; NULL = sin definir
+    responsable TEXT,
+    prioridad TEXT NOT NULL DEFAULT 'NORMAL',
+    estado TEXT NOT NULL,
+    observacion_origen_json TEXT,      -- copia de observaciones.json al crear el caso
+    creado_por TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    visto_bueno_por TEXT,
+    visto_bueno_at TEXT,
+    cerrado_por TEXT,
+    cerrado_at TEXT,
+    version INTEGER NOT NULL DEFAULT 1
+);
+-- Un solo caso ABIERTO por observación: dos personas que lo crean a la vez
+-- reciben el mismo caso (la base lo garantiza, no solo el código).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_casos_abierto_por_observacion
+    ON casos(packing_id, modelo) WHERE estado != 'CERRADO';
+CREATE INDEX IF NOT EXISTS idx_casos_estado ON casos(estado);
+
+-- Auditoría + historial + fuente del tiempo real (SSE) de los casos: una fila
+-- por acción importante, nunca se edita ni se borra. `cliente_id` (lo genera
+-- el navegador por envío) hace idempotente un reintento tras perder la red:
+-- el mismo envío dos veces deja UNA sola fila.
+CREATE TABLE IF NOT EXISTS caso_eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    caso_id INTEGER NOT NULL,
+    tipo TEXT NOT NULL,                -- CREADO | COMENTARIO | DECISION | DATOS | EVIDENCIA
+    accion TEXT,
+    usuario TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    estado_anterior TEXT,
+    estado_nuevo TEXT,
+    comentario TEXT,
+    cambios_json TEXT,                 -- {"campo": [antes, despues]}
+    menciones_json TEXT,               -- ["MLUIS", ...]
+    cliente_id TEXT,
+    FOREIGN KEY (caso_id) REFERENCES casos(id)
+);
+CREATE INDEX IF NOT EXISTS idx_caso_eventos_caso ON caso_eventos(caso_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_caso_eventos_cliente
+    ON caso_eventos(usuario, cliente_id) WHERE cliente_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS caso_evidencias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    caso_id INTEGER NOT NULL,
+    evento_id INTEGER,
+    archivo TEXT NOT NULL,             -- nombre generado por el servidor, nunca el del usuario
+    bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    subido_por TEXT NOT NULL,
+    subido_at TEXT NOT NULL,
+    FOREIGN KEY (caso_id) REFERENCES casos(id)
+);
+CREATE INDEX IF NOT EXISTS idx_caso_evidencias_caso ON caso_evidencias(caso_id, id);
 """
 
 
@@ -914,6 +993,13 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
     existentes_users = {fila["name"] for fila in conn.execute("PRAGMA table_info(users)")}
     if "debe_cambiar_password" not in existentes_users:
         conn.execute("ALTER TABLE users ADD COLUMN debe_cambiar_password INTEGER NOT NULL DEFAULT 0")
+
+    # 2026-10-06 (Fase 4, casos): notificaciones con DESTINATARIO (menciones y
+    # "te toca"). NULL = la notificación global de administración de siempre.
+    existentes_notif = {fila["name"] for fila in conn.execute("PRAGMA table_info(notifications)")}
+    if "destinatario" not in existentes_notif:
+        conn.execute("ALTER TABLE notifications ADD COLUMN destinatario TEXT")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_notifications_destinatario ON notifications(destinatario, leido_at)")
 
 
 #: Espera normal ante un candado de escritura (ver `connect`).

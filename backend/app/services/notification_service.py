@@ -34,14 +34,28 @@ def _ahora() -> str:
 
 
 def crear(conn: sqlite3.Connection, tipo: str, mensaje: str,
-          enlace: Optional[str] = None, referencia: Optional[str] = None) -> sqlite3.Row:
+          enlace: Optional[str] = None, referencia: Optional[str] = None,
+          destinatario: Optional[str] = None) -> sqlite3.Row:
+    """`destinatario` (Fase 4, 2026-10-06): None = notificación global de
+    administración (la de siempre); un usuario = solo para esa persona."""
     id_ = uuid.uuid4().hex
     conn.execute(
-        "INSERT INTO notifications (id, tipo, mensaje, enlace, referencia, creado_at) "
-        "VALUES (?, ?, ?, ?, ?, ?)",
-        (id_, tipo, mensaje, enlace, referencia, _ahora()),
+        "INSERT INTO notifications (id, tipo, mensaje, enlace, referencia, creado_at, destinatario) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (id_, tipo, mensaje, enlace, referencia, _ahora(), destinatario),
     )
     return conn.execute("SELECT * FROM notifications WHERE id = ?", (id_,)).fetchone()
+
+
+def _filtro_destinatario(usuario: Optional[str], rol: Optional[str]) -> tuple[str, tuple]:
+    """Quién ve qué: sin usuario, solo las globales (comportamiento de antes);
+    un administrador, las globales + las suyas; cualquier otro rol, SOLO las
+    suyas (el equipo de calidad nunca ve las de administración)."""
+    if usuario is None:
+        return "destinatario IS NULL", ()
+    if rol == "ADMINISTRADOR":
+        return "(destinatario IS NULL OR destinatario = ?)", (usuario,)
+    return "destinatario = ?", (usuario,)
 
 
 def existe_referencia(conn: sqlite3.Connection, referencia: str) -> bool:
@@ -58,7 +72,7 @@ def existe_referencia(conn: sqlite3.Connection, referencia: str) -> bool:
     return fila is not None
 
 
-def listar(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+def listar(conn: sqlite3.Connection, *, usuario: Optional[str] = None, rol: Optional[str] = None) -> list[sqlite3.Row]:
     """Filtro de LECTURA, idempotente (nunca escribe -- mismo espíritu que
     `diagnose()` de conciliación): oculta las notificaciones cuya
     `referencia` ya no está en el estado que las generó. La fila sigue en
@@ -75,11 +89,12 @@ def listar(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     después las filtra `_resuelta` como siempre -- un estado incierto nunca
     desaparece de la campana por antigüedad."""
     marcadores = ",".join("?" * len(_TIPOS_CON_ESTADO_EXTERNO))
+    filtro, params = _filtro_destinatario(usuario, rol)
     filas = conn.execute(
-        "SELECT * FROM notifications WHERE id IN "
-        "(SELECT id FROM notifications ORDER BY creado_at DESC LIMIT ?) "
-        f"OR tipo IN ({marcadores}) ORDER BY creado_at DESC",
-        (MAX_LISTADO, *sorted(_TIPOS_CON_ESTADO_EXTERNO)),
+        f"SELECT * FROM notifications WHERE {filtro} AND (id IN "
+        f"(SELECT id FROM notifications WHERE {filtro} ORDER BY creado_at DESC LIMIT ?) "
+        f"OR tipo IN ({marcadores})) ORDER BY creado_at DESC",
+        (*params, *params, MAX_LISTADO, *sorted(_TIPOS_CON_ESTADO_EXTERNO)),
     ).fetchall()
     return [f for f in filas if not _resuelta(conn, f)]
 
@@ -101,19 +116,67 @@ def _resuelta(conn: sqlite3.Connection, fila: sqlite3.Row) -> bool:
     return item is None or item["estado"] != "ESPERANDO_AUDITORIA"
 
 
-def marcar_leida(conn: sqlite3.Connection, id_: str, *, usuario: str) -> Optional[sqlite3.Row]:
+def marcar_leida(conn: sqlite3.Connection, id_: str, *, usuario: str, rol: Optional[str] = "ADMINISTRADOR") -> Optional[sqlite3.Row]:
+    """Solo sobre una notificación que `usuario` puede ver (ver
+    `_filtro_destinatario`); sobre otra no hace nada."""
+    filtro, params = _filtro_destinatario(usuario, rol)
     conn.execute(
-        "UPDATE notifications SET leido_at = ?, leido_por = ? WHERE id = ? AND leido_at IS NULL",
-        (_ahora(), usuario, id_),
+        f"UPDATE notifications SET leido_at = ?, leido_por = ? WHERE id = ? AND leido_at IS NULL AND {filtro}",
+        (_ahora(), usuario, id_, *params),
     )
     return conn.execute("SELECT * FROM notifications WHERE id = ?", (id_,)).fetchone()
 
 
-def descartar(conn: sqlite3.Connection, id_: str) -> None:
+def descartar(conn: sqlite3.Connection, id_: str, *, usuario: Optional[str] = None,
+              rol: Optional[str] = "ADMINISTRADOR") -> None:
     """Borra la fila de `notifications`. Idempotente (un id que no existe no
     es error) -- solo toca esta tabla, nunca `operations` ni el estado de
-    conciliación/Copilot que la haya originado."""
-    conn.execute("DELETE FROM notifications WHERE id = ?", (id_,))
+    conciliación/Copilot que la haya originado. Con `usuario`, solo una que
+    esa persona puede ver."""
+    if usuario is None:
+        conn.execute("DELETE FROM notifications WHERE id = ?", (id_,))
+        return
+    filtro, params = _filtro_destinatario(usuario, rol)
+    conn.execute(f"DELETE FROM notifications WHERE id = ? AND {filtro}", (id_, *params))
+
+
+def notificar_usuario(
+    conn: sqlite3.Connection, destinatario: str, tipo: str, mensaje: str,
+    enlace: Optional[str], *, referencia: str,
+) -> sqlite3.Row:
+    """Notificación IN-APP para UNA persona (Fase 4: menciones y "te toca" en
+    los casos de Fotos de fuentes). El push va aparte (`push_a_usuario`),
+    DESPUÉS de confirmar la transacción: una llamada de red nunca debe
+    alargar una escritura en la base (ver docs/RENDIMIENTO_FASE2.md).
+
+    Sin duplicación excesiva: si ya tiene una SIN LEER con la misma
+    `referencia` (p. ej. el mismo caso), se actualiza esa (mensaje nuevo,
+    vuelve arriba) en vez de apilar otra."""
+    existente = conn.execute(
+        "SELECT id FROM notifications WHERE destinatario = ? AND referencia = ? AND leido_at IS NULL "
+        "ORDER BY creado_at DESC LIMIT 1",
+        (destinatario, referencia),
+    ).fetchone()
+    if existente is not None:
+        conn.execute(
+            "UPDATE notifications SET tipo = ?, mensaje = ?, enlace = ?, creado_at = ? WHERE id = ?",
+            (tipo, mensaje, enlace, _ahora(), existente["id"]),
+        )
+        fila = conn.execute("SELECT * FROM notifications WHERE id = ?", (existente["id"],)).fetchone()
+    else:
+        fila = crear(conn, tipo, mensaje, enlace, referencia, destinatario=destinatario)
+    return fila
+
+
+def push_a_usuario(settings: Settings, destinatario: str, titulo: str, mensaje: str, enlace: Optional[str]) -> None:
+    """Push a los dispositivos de UNA persona, con su propia conexión y a
+    mejor esfuerzo (para BackgroundTasks, después de responder)."""
+    try:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            subs = conn.execute("SELECT * FROM web_push_subscriptions WHERE usuario = ?", (destinatario,)).fetchall()
+            _push(settings, conn, subs, json.dumps({"titulo": titulo, "mensaje": mensaje, "enlace": enlace}))
+    except Exception as exc:  # noqa: BLE001 -- un push caído nunca rompe nada
+        logger.warning("Push a %s no se pudo enviar: %s", destinatario, type(exc).__name__)
 
 
 def guardar_suscripcion(

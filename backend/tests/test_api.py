@@ -458,6 +458,17 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # 2026-10-01: peso y medidas del modelo (medidas.json en BIGDATA + Excel por
         # packing). Solo escribe en BIGDATA, nunca en el XLSM/ZK/SQLite.
         "/api/fotos-fuentes/{modo}/{modelo}/medidas",
+        # Fase 4 (2026-10-06, docs/CASOS_FOTOS_FUENTES.md): casos de Fotos de
+        # fuentes. Escriben SOLO en la base auxiliar (casos, caso_eventos,
+        # caso_evidencias, notifications) y las fotos de evidencia bajo
+        # BIGDATA_DIR/CASOS -- nunca BD_PRODUCTOS/XLSM/ZK. Cada acción la valida
+        # casos_service (rol + permiso funcional + estado + versión).
+        "/api/casos",
+        "/api/casos/{caso_id}/datos",
+        "/api/casos/{caso_id}/acciones/{accion}",
+        "/api/casos/{caso_id}/comentarios",
+        "/api/casos/{caso_id}/evidencias",
+        "/api/casos/{caso_id}/presencia",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (

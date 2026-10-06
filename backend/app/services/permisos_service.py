@@ -22,6 +22,11 @@ PERMISOS: dict[str, str] = {
         "en la misma sede o movimiento entre ATE CENTRAL y CANGALLO, aprueba movimientos, da el "
         "visto bueno final al informe y decide el cierre o tratamiento de cada caso."
     ),
+    "INFORMES_OT": (
+        "Informes de los casos de Fotos de fuentes (JSERNA, Fase 4): registra la solución propuesta y "
+        "la aplicada, el número de Orden de Trabajo del otro sistema (o que el caso no lleva OT) y "
+        "envía el informe al visto bueno."
+    ),
 }
 
 

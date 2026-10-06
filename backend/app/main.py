@@ -17,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin, require_calidad_o_admin
 from app.api.routes import (
-    actualizar_data, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health,
+    actualizar_data, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -263,15 +263,22 @@ app.include_router(togroup_pipeline.router, dependencies=[Depends(require_admin)
 app.include_router(togroup_pipeline.copilot_router, dependencies=[Depends(require_admin)])
 app.include_router(history.router, dependencies=[Depends(require_admin)])
 app.include_router(status.router, dependencies=[Depends(require_admin)])
-# Notificaciones in-app + push real (fase 2026-09-04). `require_admin` llano
-# -- no es específico de administración de dispositivos.
-app.include_router(notifications.router, dependencies=[Depends(require_admin)])
+# Notificaciones in-app + push real (fase 2026-09-04). Desde la Fase 4
+# (2026-10-06) también el equipo de calidad, pero cada uno ve SOLO las suyas
+# (menciones y avisos de los casos); las de administración siguen siendo solo
+# de administradores y las rutas de push de administración exigen
+# `require_admin` dentro del propio router.
+app.include_router(notifications.router, dependencies=[Depends(require_calidad_o_admin)])
 app.include_router(drafts.router, dependencies=[Depends(require_admin)])
 # CONTROL_CALIDAD (equipo de calidad) alimenta este router entero -- es su
 # única función además de la ficha en lectura (ver app/api/deps.py). La
 # excepción de `forzar` (liberar el candado de otro dispositivo) queda
 # restringida a ADMINISTRADOR dentro de la propia ruta.
 app.include_router(fotos_fuentes.router, dependencies=[Depends(require_calidad_o_admin)])
+# Casos de Fotos de fuentes (Fase 4, 2026-10-06; docs/CASOS_FOTOS_FUENTES.md):
+# mismos usuarios que fotos-fuentes; las autoridades (AUTORIDAD_CASOS,
+# INFORMES_OT) las valida `casos_service` en cada acción.
+app.include_router(casos.router, dependencies=[Depends(require_calidad_o_admin)])
 
 
 @app.get("/")

@@ -1508,6 +1508,11 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
 
     modelos_con_new = listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new)
     cache = zk_consulta_service.get_consulta_cache(settings)
+    # Fase 4 (2026-10-06): caso abierto de cada modelo, en UNA consulta por packing.
+    from app.services import casos_service
+
+    with history_db.session(settings.META_DB_PATH) as conn:
+        casos = casos_service.casos_abiertos_del_packing(conn, _packing_carpeta_id(prefijo, numero))
     tarjetas = []
     for modelo, es_new in modelos_con_new:
         filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
@@ -1549,6 +1554,7 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "observaciones": conteos_packing["observaciones"],
             "medidas": conteos_packing["medidas"],
             "es_new": es_new,
+            "caso": casos.get(modelo),
             "man": conteos["MAN"]["fotos"] if conteos else 0,
             "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
             "alli": conteos["ALLI"]["fotos"] if conteos else 0,
