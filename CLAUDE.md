@@ -156,6 +156,45 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Vista previa editable de informes (`fcbd006`) + actualizador de un clic (`7996118`) (2026-10-07): COMMITEADO, SIN DESPLEGAR.** Los tres
+informes del boton de descarga del visor abren `VistaPreviaInforme`: misma maqueta que el PDF
+(`informe_marketing_service._maquetar`/`_dibujar`), titulo/subtitulo y por modelo encabezado/etiqueta/notas
+editables (`leer_textos`), `POST .../informe-marketing/vista-previa` y `POST .../informe-marketing` con `{textos}`.
+Sin edicion, PDF identico byte a byte. Lo editado nunca se guarda en el servidor ni toca `observaciones.json`; pie y
+INFORME PARCIAL no se editan. `ACTUALIZAR_DESDE_GITHUB.cmd`: despliegue de un doble clic, solo `git merge --ff-only`,
+rama `respaldo-<commit>` + copia de la base auxiliar, vuelta automatica a la version anterior si el build falla.
+Detalle: docs/CAPTURA_FUENTES_EQUIPO.md (Fase 9) y docs/GUIA_ACTUALIZAR_PC.md.
+
+**Casos de Fotos de fuentes, Fase 4 (2026-10-06): COMMITEADO (`53cb77f` backend, `6d47a23`, `cca6a51` frontend), SIN
+DESPLEGAR.** Un caso nace SOLO de una observacion (veredicto OBSERVACION, boton "Abrir caso" de la hoja); uno abierto
+por modelo y packing. Estados y decisiones: fuente unica `ACCIONES`/`CAMPOS` en `casos_service.py`; la interfaz solo
+pinta lo que el servidor devuelve en `acciones`/`campos_editables` y el servidor revalida permiso funcional
+(`AUTORIDAD_CASOS` = EVENTURA, `INFORMES_OT` = JSERNA; JOLARTE administrador NO tiene la autoridad final), estado,
+datos y `version` (409 `CASO_CAMBIO_ENTRE_TANTO`). OT opcional por caso y manual (sin integracion: no hay API).
+Auditoria en `caso_eventos` (nunca se edita ni borra); idempotencia por `(usuario, cliente_id)`. Tiempo real: SSE
+`/api/casos/stream` con `id:`/`Last-Event-ID`, contador en memoria + respaldo en base cada 10 s, sin sondeo; la
+campana (`/api/notifications`, ahora por `destinatario`) tambien para CONTROL_CALIDAD. Requiere
+`OTORGAR_PERMISOS_CASOS.cmd`, reconstruir el frontend y reiniciar el backend. Sin probar todavia a traves de Funnel ni
+en celulares reales. Detalle: docs/CASOS_FOTOS_FUENTES.md.
+
+**Usuario EVENTURA, Fase 3 (2026-10-06): COMMITEADO, SIN DESPLEGAR.** Rol `CONTROL_CALIDAD` (mismos permisos que
+MLUIS/QJOSEPH/JSERNA) + permiso funcional `AUTORIDAD_CASOS` (tabla `permisos_funcionales`, catalogo cerrado en
+`permisos_service.PERMISOS`; no es rol administrativo; la Fase 4 lo exige con `deps.require_permiso`). `123456` incumple
+el minimo de 8: se crea con contrasena TEMPORAL segura (`CREAR_USUARIO_EVENTURA.cmd`, se muestra una sola vez) y
+`users.debe_cambiar_password` hace que el BACKEND responda 403 `CAMBIO_DE_CONTRASENA_REQUERIDO` a todo salvo
+/me, /change-password y /logout (`deps.require_sesion` vs `require_authenticated_user`). El usuario no existe en la
+base real hasta correr el .cmd en la PC servidora; su dispositivo lo aprueba JOLARTE. Detalle: docs/USUARIO_EVENTURA.md.
+
+**Rendimiento, Fase 2 (2026-10-06): COMMITEADO en `claude/vibrant-thompson-tbsyw7`, SIN DESPLEGAR.** Causas medidas
+en el backend, no en Funnel (que no se toco): cada peticion autenticada escribia en SQLite y esperaba detras de la
+transaccion larga del guardado seguro (2,85 s -> 7 ms con una escritura de 3 s abierta); las cachés de XLSM/ZK se
+recargaban enteras dentro de una peticion cada 30 min (peor espera 6 s -> 57 ms, ahora renovacion anticipada al 75 %
+del TTL desde una copia local y nunca con un guardado en curso); el esquema SQLite se re-ejecutaba en cada apertura
+(huella en `PRAGMA user_version`); campana sin limite y JSON sin comprimir (441 -> 44 KB y 209 -> 11 KB). Herramientas:
+`Server-Timing`, `logs/tiempos_peticiones.log` + `backend/scripts/resumir_tiempos.py`, boton "Medir mi conexion" en
+Ayuda, `scripts/medir_red.py`, `MEDIR_RENDIMIENTO_GTG.cmd`. Requiere reconstruir el frontend y REINICIAR el backend.
+Pendiente: medir Funnel desde los celulares del equipo. Detalle en docs/RENDIMIENTO_FASE2.md.
+
 **Fotos de fuentes -- reglas por tipo, camara propia, original en la web, informes completos (2026-10-05):
 COMMITEADO en la rama `claude/vibrant-thompson-tbsyw7` (`f4f32e3`, `5d85271`, `0f82357`, `70ac3c2`, mas `30a74b7` que
 quita la seccion "Imagen del producto" de la edicion de producto), SIN DESPLEGAR.** Manual solo con hoja entera y

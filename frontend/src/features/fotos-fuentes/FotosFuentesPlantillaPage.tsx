@@ -35,7 +35,9 @@ import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVent
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
-import { descargarExcelPesosMedidas, descargarInformeMarketing, descargarInformePacking, type AreaInforme, type CapturaParams } from '../../api/fotosFuentes'
+import { descargarExcelPesosMedidas, descargarInformePacking, type AreaInforme, type CapturaParams } from '../../api/fotosFuentes'
+import { VistaPreviaInforme } from './VistaPreviaInforme'
+import { tituloInforme } from './informeTextos'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
@@ -151,6 +153,7 @@ export function FotosFuentesPlantillaPage() {
   const [errorDescarga, setErrorDescarga] = useState<string | null>(null)
   const [errorRevision, setErrorRevision] = useState<string | null>(null)
   const [generandoInforme, setGenerandoInforme] = useState(false)
+  const [informeAbierto, setInformeAbierto] = useState<AreaInforme[] | null>(null)
   const [avisoFin, setAvisoFin] = useState(false)
   const [pantallaCompleta, setPantallaCompleta] = useState(false)
   const [atajosAbiertos, setAtajosAbiertos] = useState(false)
@@ -294,7 +297,9 @@ export function FotosFuentesPlantillaPage() {
       setGenerandoInforme(false)
     }
   }
-  const sacarInforme = (areas?: AreaInforme[]) => armarDescarga(() => descargarInformeMarketing(prefijo, Number(numero), areas))
+  // 2026-10-07: los tres informes abren primero la vista previa editable; el PDF se
+  // descarga desde ahí, con los textos que se hayan cambiado.
+  const sacarInforme = (areas: AreaInforme[] = []) => setInformeAbierto(areas)
   const sacarResumenCalidad = () => armarDescarga(() => descargarInformePacking(prefijo, Number(numero), todos))
 
   const alternarPantallaCompleta = () => {
@@ -531,7 +536,7 @@ export function FotosFuentesPlantillaPage() {
         {totalModelos > 0 && (
           <MenuDescargar
             abierto={menu === 'descargar'} onCambiar={(v) => setMenu(v ? 'descargar' : null)}
-            onInforme={(areas) => void sacarInforme(areas)}
+            onInforme={(areas) => sacarInforme(areas)}
           />
         )}
         <MenuMas
@@ -558,10 +563,17 @@ export function FotosFuentesPlantillaPage() {
         <div role="status" className="visor-oscuro visor-no-imprimir flex items-center justify-between gap-2 bg-[var(--color-success-bg)] px-3 py-1 text-sm text-[var(--color-success)]">
           <span>✓ No quedan hojas pendientes: todo el packing está revisado.</span>
           <span className="flex gap-2">
-            <button type="button" className="btn-secondary" disabled={generandoInforme} onClick={() => void sacarInforme()}>Sacar informe</button>
+            <button type="button" className="btn-secondary" onClick={() => sacarInforme()}>Sacar informe</button>
             <button type="button" className="btn-secondary" aria-label="Cerrar aviso de revisión terminada" onClick={() => setAvisoFin(false)}>✕</button>
           </span>
         </div>
+      )}
+      {informeAbierto && (
+        <VistaPreviaInforme
+          prefijo={prefijo} numero={Number(numero)} areas={informeAbierto}
+          titulo={tituloInforme(informeAbierto)}
+          onCerrar={() => setInformeAbierto(null)}
+        />
       )}
       {generandoInforme && (
         <div role="status" className="visor-oscuro visor-no-imprimir bg-[var(--color-info-bg)] px-3 py-1 text-sm text-[var(--color-info)]">

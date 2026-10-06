@@ -1211,8 +1211,40 @@ _MINIATURA_GRANDE_LADO = 1600
 
 
 def _miniatura_desde(ruta: Path, lado: int) -> bytes:
-    img = _a_rgb(Image.open(ruta))
-    img.thumbnail((lado, lado))
+    """Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md): las miniaturas
+    chicas (grilla y catálogo, hasta 400 px) se guardan en memoria por
+    (archivo, fecha de modificación, tamaño, lado) -- abrir un packing pide
+    decenas de golpe y cada dispositivo del equipo vuelve a pedir las mismas.
+    Un archivo que cambia (corregida, reemplazo) cambia su firma, así que
+    nunca se sirve una miniatura vieja."""
+    if lado > _MINIATURA_CATALOGO_LADO:
+        return _generar_miniatura(ruta, lado)
+    st = ruta.stat()
+    return _miniatura_en_memoria(str(ruta), st.st_mtime_ns, st.st_size, lado)
+
+
+@functools.lru_cache(maxsize=256)  # ~256 x 15-40 KB: unos pocos MB como mucho
+def _miniatura_en_memoria(ruta: str, _mtime_ns: int, _tamano: int, lado: int) -> bytes:
+    return _generar_miniatura(Path(ruta), lado)
+
+
+def _generar_miniatura(ruta: Path, lado: int) -> bytes:
+    img = Image.open(ruta)
+    if img.format == "JPEG":
+        # `thumbnail()` sobre la foto TODAVÍA SIN CARGAR deja que el
+        # decodificador JPEG la lea ya reducida (draft 1/2, 1/4, 1/8) en vez de
+        # descomprimirla entera para tirar casi todo; Pillow conserva la misma
+        # geometría y tamaño final. Antes `_a_rgb` la cargaba completa primero y
+        # anulaba ese atajo. JPEG no tiene transparencia: `_a_rgb` después da
+        # el mismo resultado. reducing_gap=1.5: medido, diferencia media de
+        # 0,1/255 contra la receta anterior y ~35 % más rápido que el 2.0 por
+        # defecto (1.0 ya se nota: 7,7/255).
+        img.thumbnail((lado, lado), reducing_gap=1.5)
+        img = _a_rgb(img)
+    else:
+        # PNG/paleta: primero componer sobre blanco (ver `_a_rgb`), luego reducir.
+        img = _a_rgb(img)
+        img.thumbnail((lado, lado))
     out = io.BytesIO()
     img.save(out, "JPEG", quality=80)
     return out.getvalue()
@@ -1221,7 +1253,7 @@ def _miniatura_desde(ruta: Path, lado: int) -> bytes:
 def obtener_miniatura(
     settings: Settings, modo: str, modelo: str, tipo: str, indice: int, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
-    v: Optional[str] = None,
+    v: Optional[str] = None, grande: bool = False,
 ) -> bytes:
     """`indice` en el mismo orden que `agregar`/`eliminar` (sorted por
     nombre). Nunca expone la ruta del servidor: solo pasa por
@@ -1244,7 +1276,7 @@ def obtener_miniatura(
         raise FotoFuenteVersionDesactualizadaError(
             "Esta foto cambió (se reordenó, se corrigió o se borró otra antes) -- pedí la versión nueva."
         )
-    return _miniatura_desde(ruta, _MINIATURA_LADO)
+    return _miniatura_desde(ruta, _MINIATURA_CATALOGO_LADO if grande else _MINIATURA_LADO)
 
 
 _TIPOS_IMAGEN = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
@@ -1476,6 +1508,11 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
 
     modelos_con_new = listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new)
     cache = zk_consulta_service.get_consulta_cache(settings)
+    # Fase 4 (2026-10-06): caso abierto de cada modelo, en UNA consulta por packing.
+    from app.services import casos_service
+
+    with history_db.session(settings.META_DB_PATH) as conn:
+        casos = casos_service.casos_abiertos_del_packing(conn, _packing_carpeta_id(prefijo, numero))
     tarjetas = []
     for modelo, es_new in modelos_con_new:
         filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
@@ -1517,6 +1554,7 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "observaciones": conteos_packing["observaciones"],
             "medidas": conteos_packing["medidas"],
             "es_new": es_new,
+            "caso": casos.get(modelo),
             "man": conteos["MAN"]["fotos"] if conteos else 0,
             "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
             "alli": conteos["ALLI"]["fotos"] if conteos else 0,

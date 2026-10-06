@@ -5,6 +5,7 @@ BD_PRODUCTOS. El único POST existente (search-bulk) es búsqueda en memoria.
 """
 from __future__ import annotations
 
+import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -16,13 +17,15 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin, require_calidad_o_admin
 from app.api.routes import (
-    actualizar_data, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health,
+    actualizar_data, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
+from app.core.compresion_json import CompresionJSONMiddleware
 from app.core.config import ConfigurationError, get_settings
 from app.core.exceptions import DomainError
 from app.core.logging import configure_logging, get_logger
+from app.core.request_timing import RequestTimingMiddleware
 from app.services import copilot_bridge_service, togroup_copilot_coordinator, togroup_pipeline_service
 from app.core.response import error_response
 from app.core.security_headers import install_security_headers
@@ -162,6 +165,17 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
 install_security_headers(app)
 
+# Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md). gzip solo para JSON de
+# /api (ver el módulo: nunca video/imágenes/PDF/SSE ni rutas con tokens), y el
+# medidor de tiempos al final para que quede por FUERA de todo lo anterior:
+# mide la petición completa y cuenta los bytes que de verdad viajan.
+app.add_middleware(CompresionJSONMiddleware)
+try:
+    _timing_log_dir = get_settings().LOG_DIR if get_settings().REQUEST_TIMING_LOG else None
+except ConfigurationError:
+    _timing_log_dir = None
+app.add_middleware(RequestTimingMiddleware, log_dir=_timing_log_dir)
+
 
 @app.exception_handler(DomainError)
 async def domain_error_handler(request: Request, exc: DomainError):
@@ -190,10 +204,16 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
-    get_logger().exception("Error no controlado en %s", request.url.path)
+    # La "Referencia para soporte" que ve el usuario queda en la MISMA línea
+    # del log que la traza (2026-10-06): antes era un id aleatorio que no se
+    # registraba en ningún lado y había que buscar el error por la hora.
+    referencia = uuid.uuid4().hex
+    get_logger().exception("Error no controlado en %s [referencia %s]", request.url.path, referencia)
     return JSONResponse(
         status_code=500,
-        content=error_response("ERROR_INTERNO", "Ocurrió un error interno. Revisa los logs del backend."),
+        content=error_response(
+            "ERROR_INTERNO", "Ocurrió un error interno. Revisa los logs del backend.", request_id=referencia,
+        ),
     )
 
 
@@ -243,15 +263,22 @@ app.include_router(togroup_pipeline.router, dependencies=[Depends(require_admin)
 app.include_router(togroup_pipeline.copilot_router, dependencies=[Depends(require_admin)])
 app.include_router(history.router, dependencies=[Depends(require_admin)])
 app.include_router(status.router, dependencies=[Depends(require_admin)])
-# Notificaciones in-app + push real (fase 2026-09-04). `require_admin` llano
-# -- no es específico de administración de dispositivos.
-app.include_router(notifications.router, dependencies=[Depends(require_admin)])
+# Notificaciones in-app + push real (fase 2026-09-04). Desde la Fase 4
+# (2026-10-06) también el equipo de calidad, pero cada uno ve SOLO las suyas
+# (menciones y avisos de los casos); las de administración siguen siendo solo
+# de administradores y las rutas de push de administración exigen
+# `require_admin` dentro del propio router.
+app.include_router(notifications.router, dependencies=[Depends(require_calidad_o_admin)])
 app.include_router(drafts.router, dependencies=[Depends(require_admin)])
 # CONTROL_CALIDAD (equipo de calidad) alimenta este router entero -- es su
 # única función además de la ficha en lectura (ver app/api/deps.py). La
 # excepción de `forzar` (liberar el candado de otro dispositivo) queda
 # restringida a ADMINISTRADOR dentro de la propia ruta.
 app.include_router(fotos_fuentes.router, dependencies=[Depends(require_calidad_o_admin)])
+# Casos de Fotos de fuentes (Fase 4, 2026-10-06; docs/CASOS_FOTOS_FUENTES.md):
+# mismos usuarios que fotos-fuentes; las autoridades (AUTORIDAD_CASOS,
+# INFORMES_OT) las valida `casos_service` en cada acción.
+app.include_router(casos.router, dependencies=[Depends(require_calidad_o_admin)])
 
 
 @app.get("/")

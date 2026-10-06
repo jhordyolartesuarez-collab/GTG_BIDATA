@@ -255,3 +255,134 @@ def test_el_manual_solo_rellena_los_huecos_de_la_primera_hoja(cfg, tmp_path):  #
 
     assert len(hoja.fotos) == marketing._MAX_FOTOS  # 3 de Producto + 6 páginas de manual, nunca las 30
     assert len(marketing._dividir(hoja)) == 1
+
+
+# --- Vista previa editable (2026-10-07) ----------------------------------------
+
+def _escenario_obs(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    for color in ("green", "red", "blue"):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(color), prefijo="P2026", numero=1)
+    ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg("blue"), prefijo="P2026", numero=1, motivo="Caja Rota (CCA)")
+    ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"],
+                         texto="Caja golpeada", usuario="MLUIS", prefijo="P2026", numero=1)
+    return s
+
+
+def _textos_de(pagina: dict, clave: str) -> list[str]:
+    return [t["texto"] for t in pagina["textos"] if t["clave"] == clave]
+
+
+def test_leer_textos_valida_largo_tipo_y_limpia_saltos():
+    t = marketing.leer_textos({"titulo": "  Informe\nde   marzo ", "modelos": {"MOD-A": {"notas": ["Nota: a", None]}}})
+    assert t.titulo == "Informe de marzo" and t.subtitulo is None
+    assert t.modelos["MOD-A"] == {"encabezado": None, "etiqueta": None, "notas": ["Nota: a", ""]}
+    assert marketing.leer_textos(None) == marketing.TextosInforme()
+    for malo in ("texto", {"titulo": 5}, {"titulo": "x" * 151}, {"modelos": []},
+                 {"modelos": {"M": {"notas": ["n"] * 11}}}, {"modelos": {"M": {"etiqueta": "x" * 61}}}):
+        with pytest.raises(ff.FotoFuenteError):
+            marketing.leer_textos(malo)
+
+
+def test_vista_previa_es_la_misma_maqueta_que_el_pdf_y_sin_rutas(cfg, tmp_path, monkeypatch):  # noqa: F811
+    import json
+
+    s = _escenario_obs(cfg, tmp_path)
+    vista = marketing.vista_previa(s, "P2026", 1)
+    assert vista["ancho"] == marketing.ANCHO and vista["parcial"] is True  # MOD-B sin revisar
+    assert vista["portada"]["titulo"] == vista["portada"]["titulo_original"] == marketing._TITULO
+    primera = vista["paginas"][0]
+    assert _textos_de(primera, "titulo") == [marketing._TITULO] and _textos_de(primera, "subtitulo") == ["Packing 1"]
+    assert _textos_de(primera, "encabezado") == ["Modelo: MOD-A - SKU: 24001"]
+    assert _textos_de(primera, "nota") == ["Nota: Caja golpeada - (CCA)"]
+    assert _textos_de(primera, "parcial") == ["INFORME PARCIAL"]
+    # Fotos por (tipo, índice, versión): Producto primero, enseguida la evidencia (OBS).
+    assert [(f["tipo"], f["indice"]) for f in primera["fotos"]][:2] == [("ALLI", 0), ("OBS", 0)]
+    assert all(f["v"] for f in primera["fotos"])
+    assert str(tmp_path) not in json.dumps(vista) and "BIGDATA" not in json.dumps(vista)
+
+    # El PDF dibuja exactamente los textos de la vista previa.
+    dibujados: list[list[str]] = []
+    original = marketing._dibujar
+    monkeypatch.setattr(marketing, "_dibujar", lambda m: (dibujados.append([t.texto for t in m.textos]), original(m))[1])
+    marketing.construir_informe(s, "P2026", 1)
+    assert dibujados == [[t["texto"] for t in p["textos"]] for p in vista["paginas"]]
+
+
+def test_lo_editado_va_al_pdf_y_a_la_vista_previa_pero_no_toca_lo_guardado(cfg, tmp_path):  # noqa: F811
+    s = _escenario_obs(cfg, tmp_path)
+    obs_path = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A" / "observaciones.json"
+    antes = obs_path.read_bytes()
+    sin_editar = marketing.construir_informe(s, "P2026", 1).pdf
+    textos = marketing.leer_textos({
+        "titulo": "INFORME DE CALIDAD – MARZO", "subtitulo": "Contenedor 86",
+        "modelos": {
+            "MOD-A": {"encabezado": "Taladro MOD-A", "etiqueta": "", "notas": ["Nota: caja cambiada en almacén", "Revisado por QA"]},
+            "NO-EXISTE": {"encabezado": "se ignora"},
+        },
+    })
+    vista = marketing.vista_previa(s, "P2026", 1, textos=textos)
+    primera = vista["paginas"][0]
+    assert _textos_de(primera, "titulo") == ["INFORME DE CALIDAD – MARZO"]
+    assert _textos_de(primera, "subtitulo") == ["Contenedor 86"]
+    assert _textos_de(primera, "encabezado") == ["Taladro MOD-A"]
+    assert _textos_de(primera, "etiqueta") == []  # vacía = se quita "PRODUCTO NUEVO"
+    assert _textos_de(primera, "nota") == ["Nota: caja cambiada en almacén", "Revisado por QA"]
+    modelo_a = next(m for m in vista["modelos"] if m["modelo"] == "MOD-A")
+    assert modelo_a["notas_originales"] == ["Nota: Caja golpeada - (CCA)"] and modelo_a["etiqueta_original"] == "PRODUCTO NUEVO"
+    # Lo que no se edita sigue igual: el pie y la marca de parcial.
+    assert _textos_de(primera, "parcial") == ["INFORME PARCIAL"] and _textos_de(primera, "pie") == ["P2026-1 · 1 de 2"]
+
+    editado = marketing.construir_informe(s, "P2026", 1, textos=textos)
+    assert editado.pdf != sin_editar and editado.nombre == "Informe_marketing_P2026-1_PARCIAL.pdf"
+    assert obs_path.read_bytes() == antes  # nunca cambia la observación guardada
+
+
+def test_una_nota_que_no_entra_avisa_que_se_recorta(cfg, tmp_path):  # noqa: F811
+    s = _escenario_obs(cfg, tmp_path)
+    larga = marketing.leer_textos({"modelos": {"MOD-A": {"notas": ["Nota: " + "texto muy largo " * 35] * 2}}})
+    pagina = marketing.vista_previa(s, "P2026", 1, textos=larga)["paginas"][0]
+    assert pagina["notas_recortadas"] is True and len(_textos_de(pagina, "nota")) == 5
+
+
+def test_api_vista_previa_y_pdf_editado(client, cfg, tmp_path):  # noqa: F811
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    s = _escenario_obs(cfg, tmp_path)
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        r = client.post("/api/fotos-fuentes/packing/P2026/1/informe-marketing/vista-previa?area=CCA")
+        assert r.status_code == 200, r.text
+        datos = r.json()["data"]
+        assert [p["modelo"] for p in datos["paginas"]] == ["MOD-A"] and datos["areas"] == ["CCA"]
+        assert _textos_de(datos["paginas"][0], "subtitulo") == ["Packing 1 – observaciones CCA"]
+
+        cuerpo = {"textos": {"titulo": "Solo CCA", "modelos": {"MOD-A": {"notas": ["Nota: cambiada"]}}}}
+        r = client.post("/api/fotos-fuentes/packing/P2026/1/informe-marketing/vista-previa?area=CCA", json=cuerpo)
+        assert _textos_de(r.json()["data"]["paginas"][0], "titulo") == ["Solo CCA"]
+
+        pdf = client.post("/api/fotos-fuentes/packing/P2026/1/informe-marketing?area=CCA", json=cuerpo)
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+        assert pdf.headers["content-disposition"] == 'attachment; filename="Informe_marketing_P2026-1_CCA_PARCIAL.pdf"'
+        assert pdf.headers["cache-control"] == "private, no-store"
+
+        malo = client.post("/api/fotos-fuentes/packing/P2026/1/informe-marketing", json={"textos": {"titulo": "x" * 500}})
+        assert malo.status_code == 400 and "demasiado largo" in malo.text and str(tmp_path) not in malo.text
+        anidado = client.post("/api/fotos-fuentes/packing/P2026/1/informe-marketing/vista-previa",
+                              content=b"[" * 100_000 + b"]" * 100_000, headers={"Content-Type": "application/json"})
+        enorme = client.post("/api/fotos-fuentes/packing/P2026/1/informe-marketing/vista-previa",
+                             content=b'{"textos": {"titulo": "' + b"x" * 2_000_000 + b'"}}', headers={"Content-Type": "application/json"})
+        assert anidado.status_code == 400 and enorme.status_code == 400 and "demasiado largos" in enorme.text
+
+        foto = datos["paginas"][0]["fotos"][0]
+        url = f"/api/fotos-fuentes/packing/MOD-A/{foto['tipo']}/{foto['indice']}/miniatura?prefijo=P2026&numero=1&v={foto['v']}"
+        chica, grande = client.get(url), client.get(url + "&grande=true")
+        assert chica.status_code == grande.status_code == 200
+        from PIL import Image
+        assert max(Image.open(io.BytesIO(grande.content)).size) > max(Image.open(io.BytesIO(chica.content)).size)
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)

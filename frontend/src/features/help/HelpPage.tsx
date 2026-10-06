@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../auth/AuthContext'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { MedirConexion } from './MedirConexion'
 
 interface HelpItem {
   question: string
@@ -19,7 +20,7 @@ const PASOS_CALIDAD: Paso[] = [
   { icono: '🪟', titulo: '2. Abre la ventana propia', texto: 'Toca "Abrir en ventana propia": verás una hoja por modelo con la foto de referencia y la que llegó. Baja con el dedo o con las flechas. Con 💬 (arriba) hablas con el equipo del packing; si el mensaje va sobre el modelo que estás viendo, tocar su nombre lleva a esa hoja. Toca "Activar avisos en este celular" una vez y te llega cada mensaje aunque tengas la app cerrada.' },
   { icono: '✅', titulo: '3. Da el veredicto', texto: '"Sin observaciones" con un toque. Si algo no coincide, "Observación": marca uno o varios motivos (CCA, BIDATA o ID). Cada motivo tiene su línea de detalle y su 📷: la foto queda como evidencia de ese motivo y cada área ve solo lo suyo en su informe. Lo último que escribiste para un motivo aparece como sugerencia (↺) en el siguiente modelo. Si revisaste varias cajas, anota cuántas y en cuántas estaba el problema. Si una foto no alcanza, "Grabar video" en la captura del modelo.' },
   { icono: '⚖️', titulo: '4. Peso y medidas', texto: 'Abre "Pesos y medidas" en la hoja: el peso en kg y las medidas como largo x ancho x alto, por ejemplo 40 x 30 x 20. Toca "Guardar medidas".' },
-  { icono: '📄', titulo: '5. Saca los informes', texto: 'En el botón de descarga (⬇) están los tres informes, una página por modelo y con las fotos en su calidad original: el completo, el de ID (marketing) y el de CCA y BIDATA. En el menú ⋮ ("Más") quedan el resumen de calidad y el Excel de pesos y medidas del packing.' },
+  { icono: '📄', titulo: '5. Saca los informes', texto: 'En el botón de descarga (⬇) están los tres informes, una página por modelo y con las fotos en su calidad original: el completo, el de ID (marketing) y el de CCA y BIDATA. Cada uno abre primero una vista previa con las hojas tal cual saldrán: toca un título, un encabezado o una nota para cambiarlo y luego "Descargar este PDF". Lo que cambies solo va en ese PDF (no cambia las observaciones) y se recuerda en el equipo hasta que toques "Restaurar". En el menú ⋮ ("Más") quedan el resumen de calidad y el Excel de pesos y medidas del packing.' },
   { icono: '🔑', titulo: '6. Cuida tu cuenta', texto: 'Cambia tu contraseña o el tema visual (por ejemplo "Cristal") cuando quieras desde "Cuenta y tema" en el menú. Lo que escribes se guarda solo: si se recarga la app, no pierdes nada.' },
 ]
 
@@ -43,6 +44,26 @@ const ITEMS_CALIDAD: HelpItem[] = [
   {
     question: 'Me equivoqué en un veredicto o en una medida',
     answer: 'Vuelve a tocar "Sin observaciones" u "Observación" (o a guardar las medidas): el último dato guardado es el que cuenta. Marcar sin observaciones una hoja con observación borra los motivos y la nota, y te pregunta antes. Si la revisión fue por error (por ejemplo, de prueba), "Quitar observación" junto al sello la borra y el modelo vuelve a pendiente.',
+  },
+  {
+    question: '¿Puedo cambiar los textos de un informe antes de bajarlo?',
+    answer: 'Sí. Al elegir un informe en el botón de descarga (⬇) se abre la vista previa: cada hoja tal cual saldrá en el PDF. Puedes cambiar el título y el subtítulo de la portada y, por modelo, el encabezado, la etiqueta "PRODUCTO NUEVO" (déjala vacía para quitarla) y las notas (una por línea). Toca el texto en la hoja para ir a su campo. "↺ original" deshace un campo y "Restaurar textos originales" todos. El pie de página y la marca INFORME PARCIAL no se cambian. Lo editado solo va en el PDF que bajas: las observaciones guardadas quedan igual.',
+  },
+  {
+    question: '¿Cómo abro un caso de una observación?',
+    answer: 'En la hoja del modelo con "Observación", toca "📋 Abrir caso": se abre el caso en su propia ventana con los datos de la observación y sus fotos. Si el modelo ya tiene un caso abierto, el botón muestra su número y estado y lo abre. Todos los casos están en "Casos" del menú; "Me toca" muestra los que esperan una decisión tuya.',
+  },
+  {
+    question: '¿Quién decide en un caso?',
+    answer: 'EVENTURA tiene la decisión final: toma el caso en revisión, aprueba o rechaza los movimientos entre ATE CENTRAL y CANGALLO, decide la solución en la misma sede, da el visto bueno final y cierra. JSERNA registra la solución aplicada y el número de Orden de Trabajo (o marca que el caso no lleva OT) y envía el informe. Todo el equipo puede comentar, mencionar con @USUARIO, agregar fotos, completar código, cantidad y motivo, y solicitar un movimiento. Cada paso queda en la actividad del caso con quién y cuándo.',
+  },
+  {
+    question: '¿Cómo menciono a alguien en un caso?',
+    answer: 'En el comentario escribe @ y las primeras letras (por ejemplo @JSE): elige a la persona de la lista. Le llega un aviso en la campana 🔔 (y al celular si activó los avisos) con el enlace directo al caso y tu comentario.',
+  },
+  {
+    question: '¿Veo los cambios de otros sin recargar?',
+    answer: 'Sí: comentarios, fotos, decisiones y datos aparecen solos mientras tienes el caso abierto, y verás "X está escribiendo…". Si se corta internet aparece un aviso amarillo y la pantalla se reconecta sola al volver la red, sin repetir nada. Si al guardar te dice que otra persona cambió el caso, revisa lo nuevo (si cambió lo mismo que tú, se muestra su valor y el tuyo) y vuelve a confirmar: nada se pisa sin que lo veas.',
   },
   {
     question: '¿Cómo busco un producto?',
@@ -205,6 +226,7 @@ export function HelpPage() {
       <Preguntas titulo="Fotos, veredictos e informes" items={ITEMS_CALIDAD} filtro={filtro} />
       {!esCalidad && <Preguntas titulo="Edición de productos y administración" items={ITEMS} filtro={filtro} />}
       {filtro && !hayResultados && <p className="text-sm text-[var(--color-text-muted)]">No hay resultados para "{texto.trim()}".</p>}
+      {!filtro && <MedirConexion />}
     </div>
   )
 }

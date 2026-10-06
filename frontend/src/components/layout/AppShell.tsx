@@ -41,11 +41,15 @@ function useWriteModeBanner(esAdministrador: boolean) {
   return { text: 'PRODUCCIÓN — ESCRITURA REAL HABILITADA', tone: 'danger' as const }
 }
 
+// Un ítem que es prefijo de otro (p. ej. Fotos de fuentes / Casos) se marca
+// activo solo en su propia ruta, no en la del otro.
+const esPrefijoDeOtro = (to: string) => to === '/' || NAV_ITEMS.some((o) => o.to.startsWith(`${to}/`))
+
 function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => void }) {
   return (
     <NavLink
       to={item.to}
-      end={item.to === '/'}
+      end={esPrefijoDeOtro(item.to)}
       onClick={onNavigate}
       className={({ isActive }) =>
         `flex items-center gap-3 rounded-md px-3 py-2.5 text-sm font-medium transition-all ${
@@ -173,7 +177,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <div className="flex items-center gap-1.5 sm:gap-3">
-          <NotificationBell enabled={esAdministrador} />
+          <NotificationBell enabled={Boolean(user)} esAdministrador={esAdministrador} />
           <InstallPwaButton />
           {user && (
             <span className="hidden text-sm text-[var(--color-text-muted)] sm:inline">{user.username}</span>

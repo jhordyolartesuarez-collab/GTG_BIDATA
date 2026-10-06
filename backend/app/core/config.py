@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     # Apaga /docs, /redoc, /openapi.json cuando se publique -- en desarrollo y
     # en esta fase de validación local se deja en true (sección 21 del encargo).
     API_DOCS_ENABLED: bool = True
+    # Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md): una línea por petición
+    # en LOG_DIR/tiempos_peticiones.log (rotativo, sin datos de negocio). La
+    # cabecera Server-Timing se envía siempre; esto solo apaga el archivo.
+    REQUEST_TIMING_LOG: bool = True
 
     # --- Etapa 5: guardado seguro (ver docs/SAFE_SAVE_PIPELINE.md) ---------
     # Interruptor maestro. En falso, ningún flujo de guardado puede

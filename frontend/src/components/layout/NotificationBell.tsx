@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import * as notificationsApi from '../../api/notifications'
+import * as fotosFuentesApi from '../../api/fotosFuentes'
 import type { Notification, NotificationList } from '../../api/notifications'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { StatusBadge } from '../common/StatusBadge'
+import { ApiClientError } from '../../api/client'
+import { describeApiError } from '../feedback/StateViews'
 import { PUSH_SOPORTADO, suscribirPush } from '../../utils/pushSuscripcion'
 
 function fecha(valor: string): string {
@@ -19,9 +22,12 @@ function fecha(valor: string): string {
  * nunca se pide `Notification.requestPermission()` sin que el usuario lo
  * pida explícitamente.
  *
- * `/api/notifications` es admin-only (Tanda 1, 2026-09-24): `enabled=false`
- * para CONTROL_CALIDAD evita el 403 en bucle -- la campana no se renderiza. */
-export function NotificationBell({ enabled = true }: { enabled?: boolean }) {
+ * Fase 4 (2026-10-06): también para CONTROL_CALIDAD -- `/api/notifications`
+ * devuelve a cada persona lo suyo (menciones y casos que esperan su
+ * decisión); las de administración siguen siendo solo de ADMINISTRADOR. El
+ * push de calidad se activa por la suscripción de Fotos de fuentes (la de
+ * administración exige ese rol). */
+export function NotificationBell({ enabled = true, esAdministrador = true }: { enabled?: boolean; esAdministrador?: boolean }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [abierto, setAbierto] = useState(false)
@@ -54,6 +60,11 @@ export function NotificationBell({ enabled = true }: { enabled?: boolean }) {
 
   const activarPush = useMutation({
     mutationFn: async () => {
+      if (!esAdministrador) {
+        const { public_key } = await fotosFuentesApi.obtenerClavePush()
+        await fotosFuentesApi.registrarPushChat(await suscribirPush(public_key))
+        return
+      }
       const { public_key } = await notificationsApi.obtenerClavePublicaVapid()
       await notificationsApi.guardarSuscripcionPush(await suscribirPush(public_key))
     },
@@ -142,7 +153,11 @@ function NotificationPanel({
         </button>
       )}
       {activarPush.isError && (
-        <p className="mt-1 text-xs text-[var(--color-danger)]">{activarPush.error?.message}</p>
+        <p className="mt-1 text-xs text-[var(--color-danger)]">
+          {activarPush.error instanceof ApiClientError
+            ? describeApiError(activarPush.error)
+            : 'No se pudieron activar los avisos en este dispositivo. Revisa que el navegador tenga permitido mostrar notificaciones.'}
+        </p>
       )}
 
       {datos.notificaciones.length === 0 ? (

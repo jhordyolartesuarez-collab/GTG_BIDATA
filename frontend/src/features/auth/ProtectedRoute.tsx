@@ -3,11 +3,12 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from './AuthContext'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { AppShell } from '../../components/layout/AppShell'
+import { RUTA_CAMBIO_PASSWORD, rutaBasePorRol } from './rutas'
 
-function useSesionVerificada(): { listo: false } | { listo: true; autenticado: boolean } {
+function useSesionVerificada(): { listo: false } | { listo: true; autenticado: boolean; debeCambiar: boolean } {
   const { user, loading } = useAuth()
   if (loading) return { listo: false }
-  return { listo: true, autenticado: user != null }
+  return { listo: true, autenticado: user != null, debeCambiar: Boolean(user?.debe_cambiar_password) }
 }
 
 /** Rol por defecto de una ruta sin `roles` explícito: solo ADMINISTRADOR --
@@ -15,13 +16,6 @@ function useSesionVerificada(): { listo: false } | { listo: true; autenticado: b
  * CONTROL_CALIDAD" del encargo) sin tener que tocar cada <ProtectedRoute>
  * existente en router.tsx, solo las pocas que se abren explícitamente. */
 const ROLES_POR_DEFECTO = ['ADMINISTRADOR']
-
-/** A dónde mandar a un usuario autenticado que cayó en una ruta que su rol no
- * puede ver -- nunca una pantalla en blanco ni un 403 dentro de la app.
- * CONTROL_CALIDAD no tiene Dashboard ('/'), así que su base es fotos-fuentes. */
-function rutaBasePorRol(role: string | undefined): string {
-  return role === 'CONTROL_CALIDAD' ? '/fotos-fuentes' : '/'
-}
 
 export function ProtectedRoute({ children, roles }: { children: ReactNode; roles?: string[] }) {
   const { user, loading } = useAuth()
@@ -37,6 +31,14 @@ export function ProtectedRoute({ children, roles }: { children: ReactNode; roles
 
   if (!user) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
+  }
+
+  // Contraseña temporal (Fase 3): solo la pantalla para cambiarla, y SIN el
+  // menú (sus consultas darían 403 CAMBIO_DE_CONTRASENA_REQUERIDO). El backend
+  // aplica la misma barrera por su cuenta.
+  if (user.debe_cambiar_password) {
+    if (location.pathname !== RUTA_CAMBIO_PASSWORD) return <Navigate to={RUTA_CAMBIO_PASSWORD} replace />
+    return <>{children}</>
   }
 
   if (!(roles ?? ROLES_POR_DEFECTO).includes(user.role)) {
@@ -65,6 +67,8 @@ export function ProtectedRouteSinShell({ children }: { children: ReactNode }) {
   if (!sesion.autenticado) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
   }
+
+  if (sesion.debeCambiar) return <Navigate to={RUTA_CAMBIO_PASSWORD} replace />
 
   return <>{children}</>
 }

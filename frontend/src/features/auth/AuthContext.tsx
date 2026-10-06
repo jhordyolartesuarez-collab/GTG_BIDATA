@@ -11,6 +11,9 @@ interface AuthContextValue {
   loading: boolean
   login: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  /** Vuelve a pedir /me (p. ej. tras cambiar una contraseña temporal). Opcional
+   * solo para que los dobles de prueba existentes no tengan que declararla. */
+  refrescarUsuario?: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -101,6 +104,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const refrescarUsuario = useCallback(async () => {
+    setUser(await authApi.me())
+  }, [])
+
   const retry = useCallback(async () => {
     setRetrying(true)
     try {
@@ -116,7 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     )
   }
 
-  return <AuthContext.Provider value={{ user, loading, login, logout }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, loading, login, logout, refrescarUsuario }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth(): AuthContextValue {

@@ -10,7 +10,7 @@
 // MOMENTO al grupo activo -- ya no hay "Subir" ni bloqueo de "fotos sin
 // grupo".
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import { CATEGORIAS_ESPEC } from '../../api/fotosFuentes'
@@ -1019,7 +1019,10 @@ export function FotosFuentesPage() {
 
   return (
     <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
-      <h1 className="page-title">Fotos de fuentes</h1>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="page-title">Fotos de fuentes</h1>
+        <Link to="/fotos-fuentes/casos" className="btn-secondary text-sm">📋 Casos</Link>
+      </div>
       {!grillaAncha && (
         <p className="text-sm text-[var(--color-text-muted)]">
           Sube fotos del producto para el catálogo, por packing o por Modelo/SKU directo.

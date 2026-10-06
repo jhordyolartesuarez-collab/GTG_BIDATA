@@ -5,7 +5,10 @@ Un JPEG/PDF por POST con el cuerpo crudo (el backend no tiene
 python-multipart). `modo` en la URL es "packing" o "independiente"."""
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 from app.api.deps import get_current_device_id, require_calidad_o_admin
@@ -31,6 +34,8 @@ _MAX_BYTES = 25 * 1024 * 1024
 _rate_catalogo = Depends(rate_limit("fotos_fuentes_catalogo", limit=300, window_seconds=60))
 # El informe dibuja decenas de fotos (unos segundos de CPU): cupo propio y bajo.
 _rate_informe = Depends(rate_limit("fotos_fuentes_informe", limit=10, window_seconds=60))
+# Vista previa del informe: solo maqueta (sin dibujar fotos), se repite al editar textos.
+_rate_vista_previa = Depends(rate_limit("fotos_fuentes_vista_previa", limit=120, window_seconds=60))
 
 
 def _modo(valor: str) -> str:
@@ -122,6 +127,49 @@ def informe_marketing_packing(prefijo: str, numero: int, area: str | None = None
     BIDATA / ID, o varias separadas por coma) deja solo los modelos con
     observaciones de esas áreas."""
     inf = informe_marketing.construir_informe(settings, prefijo, numero, area=area)
+    return Response(content=inf.pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{inf.nombre}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+_MAX_TEXTOS_BYTES = 1024 * 1024  # lo legítimo son pocos KB por modelo
+
+
+async def _textos_del_cuerpo(request: Request) -> informe_marketing.TextosInforme:
+    if int(request.headers.get("content-length") or 0) > _MAX_TEXTOS_BYTES:
+        raise FotoFuenteError("Los textos del informe son demasiado largos.")
+    crudo = await request.body()
+    if len(crudo) > _MAX_TEXTOS_BYTES:
+        raise FotoFuenteError("Los textos del informe son demasiado largos.")
+    try:
+        cuerpo = json.loads(crudo) if crudo else {}
+    except (ValueError, RecursionError) as exc:
+        raise FotoFuenteError("Los textos del informe no son válidos.") from exc
+    if not isinstance(cuerpo, dict):
+        raise FotoFuenteError("Los textos del informe no son válidos.")
+    return informe_marketing.leer_textos(cuerpo.get("textos"))
+
+
+@router.post("/packing/{prefijo}/{numero}/informe-marketing/vista-previa", dependencies=[_rate_vista_previa])
+async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Request, area: str | None = None,
+                                         _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    """Cada hoja del informe tal cual saldrá (misma maqueta que el PDF), con los
+    textos editables. Cuerpo opcional `{"textos": {...}}` con lo editado; nunca
+    se guarda nada (ver `informe_marketing_service.vista_previa`)."""
+    textos = await _textos_del_cuerpo(request)
+    datos = await run_in_threadpool(informe_marketing.vista_previa, settings, prefijo, numero, area=area, textos=textos)
+    return success_response(datos)
+
+
+@router.post("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
+async def informe_marketing_editado(prefijo: str, numero: int, request: Request, area: str | None = None,
+                                    _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    """El mismo PDF que el GET, con los textos editados en la vista previa
+    (`{"textos": {...}}`). Lo editado solo va en este PDF: no cambia nada guardado."""
+    textos = await _textos_del_cuerpo(request)
+    inf = await run_in_threadpool(informe_marketing.construir_informe, settings, prefijo, numero, area=area, textos=textos)
     return Response(content=inf.pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{inf.nombre}"',
         "Cache-Control": "private, no-store",
@@ -353,7 +401,7 @@ def establecer_categoria_espec(modo: str, modelo: str, indice: int, categoria: s
 
 @router.get("/{modo}/{modelo}/{tipo}/{indice}/miniatura", dependencies=[_rate])
 def miniatura(modo: str, modelo: str, tipo: str, indice: int, v: str | None = None, prefijo: str | None = None,
-              numero: int | None = None, device_id: str = Depends(get_current_device_id),
+              numero: int | None = None, grande: bool = False, device_id: str = Depends(get_current_device_id),
               settings: Settings = Depends(get_settings)):
     # Fase 6: `indice` es una POSICIÓN en la lista ordenada, no un id
     # estable -- borrar/reordenar corre el resto, así que cachear por índice
@@ -362,8 +410,10 @@ def miniatura(modo: str, modelo: str, tipo: str, indice: int, v: str | None = No
     # URL queda atada a ESE contenido exacto -- `obtener_miniatura` tira 409
     # si `indice` ahora apunta a otra cosa, así que se puede cachear un año.
     # Sin `v`, se mantiene `no-store` como siempre.
+    # `grande`: 400 px en vez de 240 (la vista previa del informe, donde cada foto ocupa un tercio de hoja).
     contenido = fotos.obtener_miniatura(
         settings, _modo(modo), modelo, tipo, indice, prefijo=prefijo, numero=numero, device_id=device_id, v=v,
+        grande=grande,
     )
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else {"Cache-Control": "no-store"}
     return Response(content=contenido, media_type="image/jpeg", headers=headers)

@@ -20,6 +20,10 @@ export interface ApiResponse<T> {
 export interface UserPublic {
   username: string
   role: string
+  /** Contraseña temporal: hay que cambiarla antes de usar el sistema (el backend rechaza todo lo demás). */
+  debe_cambiar_password?: boolean
+  /** Permisos funcionales (p. ej. AUTORIDAD_CASOS): autoridades dentro de una función, no un rol. */
+  permisos?: string[]
 }
 
 export interface AuthStatus {
