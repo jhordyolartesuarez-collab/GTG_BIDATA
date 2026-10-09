@@ -12,7 +12,7 @@ uno propio disperso. Nunca clics por coordenadas, nunca posiciones fijas.
 from __future__ import annotations
 
 import time
-from typing import Optional
+from typing import Optional, Protocol
 
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException, WebDriverException
@@ -54,6 +54,8 @@ from app.services.copilot_selectors import (
     Selector,
     boton_quitar_adjunto,
     chip_adjunto_por_nombre,
+    coincide_modelo_seleccionado,
+    coincide_opcion_modelo,
     fila_chat_por_id,
     opcion_modelo_objetivo,
 )
@@ -80,6 +82,13 @@ _AVISOS_BENIGNOS_CARGA = frozenset({
 })
 
 
+class _ElementoConTexto(Protocol):
+    @property
+    def text(self) -> str: ...
+
+    def get_attribute(self, nombre: str, /) -> Optional[str]: ...
+
+
 def _localizar(driver, selector: Selector, timeout: float) -> WebElement:
     """Prueba cada candidato del selector, en orden, hasta encontrar uno --
     `selector.error` si ninguno aparece dentro del timeout."""
@@ -103,6 +112,39 @@ def _localizar_todos(driver, selector: Selector) -> list[WebElement]:
         if elementos:
             return elementos
     return []
+
+
+def _texto_visible(elemento: _ElementoConTexto) -> str:
+    texto = elemento.get_attribute("innerText")
+    if texto is None:
+        texto = elemento.text
+    return texto.strip()
+
+
+def _categoria_gpt(driver) -> Optional[WebElement]:
+    for candidato in SELECTOR_MODELOS_SUBMENU_GPT.candidatos:
+        for elemento in driver.find_elements(_BY[candidato.estrategia], candidato.valor):
+            lineas = [linea.strip().casefold() for linea in _texto_visible(elemento).splitlines() if linea.strip()]
+            if lineas and lineas[0] == "gpt" and all(linea == "openai" for linea in lineas[1:]):
+                return elemento
+    return None
+
+
+def _opcion_modelo(driver, nombre_modelo: str) -> Optional[WebElement]:
+    selector = opcion_modelo_objetivo(nombre_modelo)
+    for candidato in selector.candidatos:
+        for elemento in driver.find_elements(_BY[candidato.estrategia], candidato.valor):
+            if coincide_opcion_modelo(_texto_visible(elemento), nombre_modelo):
+                return elemento
+    return None
+
+
+def _modelo_seleccionado(driver, nombre_modelo: str) -> bool:
+    for candidato in SELECTOR_MODELOS_BOTON.candidatos:
+        for elemento in driver.find_elements(_BY[candidato.estrategia], candidato.valor):
+            if coincide_modelo_seleccionado(_texto_visible(elemento), nombre_modelo):
+                return True
+    return False
 
 
 class SeleniumCopilotDriver:
@@ -247,16 +289,36 @@ class SeleniumCopilotDriver:
         assert self._webdriver is not None
         timeout = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS
         _localizar(self._webdriver, SELECTOR_MODELOS_BOTON, timeout).click()
-        submenu = _localizar(self._webdriver, SELECTOR_MODELOS_SUBMENU_GPT, timeout)
+        try:
+            submenu = WebDriverWait(self._webdriver, timeout).until(_categoria_gpt)
+        except TimeoutException as exc:
+            raise RuntimeError(SELECTOR_MODELOS_SUBMENU_GPT.error) from exc
+        if submenu is None:
+            raise RuntimeError(SELECTOR_MODELOS_SUBMENU_GPT.error)
         # Fluent UI abre el submenú "GPT" con hover, confirmado sobre la
         # superficie real -- un clic solo, sin el hover previo, no siempre
         # lo despliega.
         ActionChains(self._webdriver).move_to_element(submenu).perform()
         submenu.click()
-        opcion = _localizar(
-            self._webdriver, opcion_modelo_objetivo(self._settings.COPILOT_MODEL_NOMBRE), timeout,
-        )
+        selector_modelo = opcion_modelo_objetivo(self._settings.COPILOT_MODEL_NOMBRE)
+        try:
+            opcion = WebDriverWait(self._webdriver, timeout).until(
+                lambda driver: _opcion_modelo(driver, self._settings.COPILOT_MODEL_NOMBRE)
+            )
+        except TimeoutException as exc:
+            raise RuntimeError(selector_modelo.error) from exc
+        if opcion is None:
+            raise RuntimeError(selector_modelo.error)
         opcion.click()
+        try:
+            WebDriverWait(self._webdriver, timeout).until(
+                lambda driver: _modelo_seleccionado(driver, self._settings.COPILOT_MODEL_NOMBRE)
+            )
+        except TimeoutException as exc:
+            raise RuntimeError(
+                f"Copilot no confirmó que quedó seleccionado el modelo "
+                f'"{self._settings.COPILOT_MODEL_NOMBRE}". No se envía el prompt.'
+            ) from exc
 
     # --- adjuntos (fase 2B.2: DOM real confirmado el 2026-09-03) ------------
     # Ver el bloque de documentación de `copilot_selectors.py` para la
