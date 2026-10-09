@@ -433,3 +433,20 @@ completo y CCA".
 ## Pendiente de verificar
 
 Nada de esto se probo todavia contra Copilot real con 3 PDF adjuntos.
+
+## Fase 10 -- Peso del informe: original / medio / bajo (2026-10-09)
+
+Thunderbird no deja adjuntar archivos de mas de ~121 MB y un informe con muchas fotos
+puede pasarse. Antes de descargar, la interfaz ofrece hasta tres versiones con su peso:
+`original` (el PDF de siempre, byte a byte), `medio` y `bajo`. Nunca es un ZIP: se
+achican las fotos en si (lado mayor 1600 / 1000 px y JPEG 72 / 55) y las paginas
+dibujadas. Medio y bajo solo se listan si pesan menos que la original (y bajo menos que medio).
+
+- Fuente unica: `informe_peso.py` (perfiles + `recomprimir`, que nunca devuelve algo mas pesado que la entrada).
+- `GET .../informe-opciones?informe=marketing|calidad[&area=..][&todos=true]` devuelve los pesos.
+  Marketing los estima (suma los bytes reales de las fotos y recomprime una muestra de 8);
+  calidad los mide codificando las paginas ya dibujadas. `exacto` dice cual es cual.
+- `?calidad=original|medio|bajo` en los tres PDF (`informe`, `informe-marketing` GET y POST).
+  Sin el parametro sale la original, identica a antes.
+- Interfaz: selector de peso en la vista previa de los informes de marketing y una ventana
+  corta antes de bajar el resumen de calidad. Solo lectura: no toca fotos ni observaciones guardadas.

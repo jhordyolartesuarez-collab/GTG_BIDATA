@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 
 import pytest
+from PIL import Image
 from pypdf import PdfReader
 
 from app.services import foto_fuentes_service as ff
@@ -383,6 +384,77 @@ def test_api_vista_previa_y_pdf_editado(client, cfg, tmp_path):  # noqa: F811
         assert chica.status_code == grande.status_code == 200
         from PIL import Image
         assert max(Image.open(io.BytesIO(grande.content)).size) > max(Image.open(io.BytesIO(chica.content)).size)
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
+# --- Peso del informe: original / medio / bajo (2026-10-09) -----------------
+
+def _jpg_pesada(semilla=0):
+    """Foto grande con ruido (pesa como una de celular), para comparar pesos."""
+    import random
+
+    azar = random.Random(semilla)
+    img = Image.new("RGB", (2400, 1800))
+    img.putdata([(azar.randrange(256), azar.randrange(256), azar.randrange(256)) for _ in range(2400 * 1800)])
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=90)
+    return buf.getvalue()
+
+
+def test_calidad_medio_y_bajo_pesan_menos_que_el_original_sin_zip(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    for i in range(3):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg_pesada(i), prefijo="P2026", numero=1)
+
+    pesos = {c: len(marketing.construir_informe(s, "P2026", 1, calidad=c).pdf) for c in ("original", "medio", "bajo")}
+
+    assert pesos["bajo"] < pesos["medio"] < pesos["original"]
+    assert marketing.construir_informe(s, "P2026", 1).pdf == marketing.construir_informe(s, "P2026", 1, calidad="original").pdf
+    medio = marketing.construir_informe(s, "P2026", 1, calidad="medio").pdf
+    assert medio.startswith(b"%PDF") and not medio.startswith(b"PK")
+    assert len(PdfReader(io.BytesIO(medio)).pages) == 2  # mismas hojas, solo fotos más livianas
+    with pytest.raises(ff.FotoFuenteError):
+        marketing.construir_informe(s, "P2026", 1, calidad="ultra")
+
+
+def test_opciones_peso_solo_ofrece_versiones_mas_livianas(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    for i in range(3):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg_pesada(i), prefijo="P2026", numero=1)
+
+    opciones = marketing.opciones_peso(s, "P2026", 1)
+
+    assert [o["calidad"] for o in opciones] == ["original", "medio", "bajo"]
+    assert opciones[0]["bytes"] > opciones[1]["bytes"] > opciones[2]["bytes"]
+    real = len(marketing.construir_informe(s, "P2026", 1).pdf)
+    assert abs(opciones[0]["bytes"] - real) / real < 0.15  # estimación razonable del original
+
+
+def test_api_informe_opciones_y_calidad(client, cfg, tmp_path):  # noqa: F811
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    s = _escenario(cfg, tmp_path)
+    for i in range(2):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg_pesada(i), prefijo="P2026", numero=1)
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        for informe in ("marketing", "calidad"):
+            r = client.get(f"/api/fotos-fuentes/packing/P2026/1/informe-opciones?informe={informe}")
+            assert r.status_code == 200, r.text
+            op = r.json()["data"]["opciones"]
+            assert op[0]["calidad"] == "original" and all(o["bytes"] < op[0]["bytes"] for o in op[1:])
+        chico = client.get("/api/fotos-fuentes/packing/P2026/1/informe-marketing?calidad=bajo")
+        grande = client.get("/api/fotos-fuentes/packing/P2026/1/informe-marketing")
+        assert len(chico.content) < len(grande.content)
+        assert client.get("/api/fotos-fuentes/packing/P2026/1/informe-marketing?calidad=zip").status_code == 400
+        assert client.get("/api/fotos-fuentes/packing/P2026/1/informe-opciones?informe=otro").status_code == 400
+        cal = client.get("/api/fotos-fuentes/packing/P2026/1/informe?calidad=medio")
+        assert cal.status_code == 200 and cal.content.startswith(b"%PDF")
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)

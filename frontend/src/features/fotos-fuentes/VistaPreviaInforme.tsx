@@ -9,13 +9,14 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
-import type { AreaInforme, HojaInforme, ModeloInforme, TextoHoja, TextosInforme, VistaPreviaInforme as Vista } from '../../api/fotosFuentes'
+import type { AreaInforme, CalidadInforme, HojaInforme, ModeloInforme, TextoHoja, TextosInforme, VistaPreviaInforme as Vista } from '../../api/fotosFuentes'
 import { describeApiError, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import {
   campoEditado, claveTextos, conCampo, conPortada, guardarTextos, hayCambios, leerTextosGuardados, notasDelTexto,
   paraEnviar, valorModelo, type CampoModelo,
 } from './informeTextos'
+import { SelectorPesoInforme } from './SelectorPesoInforme'
 
 const FUENTE = 'Calibri, Carlito, "Segoe UI", Arial, sans-serif'
 const ANCLA: Record<TextoHoja['anchor'], 'start' | 'middle' | 'end'> = { ls: 'start', ms: 'middle', rs: 'end', mm: 'middle' }
@@ -191,10 +192,27 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar }:
   const vista = query.data
   const cambios = hayCambios(textos)
 
+  // Peso del archivo (Thunderbird no deja adjuntar más de ~121 MB): solo se ofrecen
+  // versiones más livianas que la original. Si falla, se descarga la original de siempre.
+  const [calidad, setCalidad] = useState<CalidadInforme>('original')
+  const pesos = useQuery({
+    queryKey: ['informe-opciones', prefijo, numero, areas.join(',')],
+    queryFn: ({ signal }) => api.opcionesPesoInforme(prefijo, numero, 'marketing', { areas }, signal),
+    staleTime: 60_000,
+    retry: false,
+  })
+  const opcionesPeso = pesos.data ?? []
+  const calidadElegida = opcionesPeso.some((o) => o.calidad === calidad) ? calidad : 'original'
+
   const descargar = useMutation({
-    mutationFn: () => (cambios
-      ? api.descargarInformeMarketing(prefijo, numero, areas, paraEnviar(textos))
-      : api.descargarInformeMarketing(prefijo, numero, areas)),
+    mutationFn: () => {
+      if (calidadElegida !== 'original') {
+        return api.descargarInformeMarketing(prefijo, numero, areas, cambios ? paraEnviar(textos) : undefined, calidadElegida)
+      }
+      return cambios
+        ? api.descargarInformeMarketing(prefijo, numero, areas, paraEnviar(textos))
+        : api.descargarInformeMarketing(prefijo, numero, areas)
+    },
   })
 
   const modelos = new Map((vista?.modelos ?? []).map((m) => [m.modelo, m]))
@@ -221,6 +239,7 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar }:
             ↺ <span className="hidden sm:inline">Restaurar textos originales</span><span className="sm:hidden">Originales</span>
           </button>
         )}
+        <SelectorPesoInforme opciones={opcionesPeso} valor={calidadElegida} onCambio={setCalidad} deshabilitado={descargar.isPending} />
         <button type="button" className="btn-primary text-sm" disabled={!vista || !alDia || descargar.isPending || query.isError}
           onClick={() => descargar.mutate()}>
           {descargar.isPending ? 'Armando el PDF…' : !alDia && vista ? 'Actualizando la vista previa…'
