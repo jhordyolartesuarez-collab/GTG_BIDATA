@@ -188,6 +188,9 @@ class Settings(BaseSettings):
     #: Ventana del código de recuperación generado desde el equipo local.
     DEVICE_RECOVERY_CODE_MINUTES: int = 15
     AUTH_COOKIE_NAME: str = "bd_mejorada_session"
+    #: Token de SOLO LECTURA para el Excel de diseño (Power Query), ver
+    #: app/api/routes/lectura_diseno.py. Vacío = endpoint desactivado.
+    LECTURA_DISENO_TOKEN: str = ""
     # Ahora es un PISO, no el único criterio: la cookie es Secure si esto es
     # true O si la petición llegó por HTTPS (request.url.scheme=="https",
     # ver app/api/routes/auth.py). En false, HTTP local (desarrollo) sigue

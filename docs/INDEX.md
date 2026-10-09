@@ -131,3 +131,4 @@ el archivo completo.
 - [[HISTORIAL_TECNICO_2026]] -- historial fase por fase (grande: leer por rangos)
 - [[INFORME_PARA_ORQUESTADOR]] -- informe completo del proyecto
 - [[INCIDENTE_POWER_QUERY_20260819]] -- incidente Power Query
+- [LECTURA_DISENO.md](LECTURA_DISENO.md) — endpoint de solo lectura con token para el Excel de diseño (Power Query).

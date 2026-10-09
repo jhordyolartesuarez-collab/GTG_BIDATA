@@ -17,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin, require_calidad_o_admin
 from app.api.routes import (
-    actualizar_data, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health,
+    actualizar_data, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -226,6 +226,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 # del libro -- requiere sesión de administrador (sección 10 del encargo:
 # nunca exponer rutas locales completas ni hashes a un usuario no autenticado).
 app.include_router(auth.router)
+# Lectura para el Excel de diseño: token propio (Bearer), nunca sesión/cookie.
+app.include_router(lectura_diseno.router)
 # Las rutas de dispositivos traen su propia dependencia
 # (`require_device_admin`), más estricta que `require_admin`.
 app.include_router(devices.router)
