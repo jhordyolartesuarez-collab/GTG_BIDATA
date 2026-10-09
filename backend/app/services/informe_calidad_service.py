@@ -50,7 +50,7 @@ from app.core.config import Settings
 from app.core.exceptions import DomainError
 from app.core.logging import get_logger
 from app.services import foto_fuentes_service as ff
-from app.services import history_db, notification_service
+from app.services import history_db, informe_peso, notification_service
 
 logger = get_logger()
 
@@ -520,12 +520,35 @@ def construir_paginas(settings: Settings, prefijo: str, numero: int, *, todos: b
     return paginas, resumen, packing_id
 
 
-def construir_informe(settings: Settings, prefijo: str, numero: int, *, todos: bool = False) -> Informe:
-    paginas, resumen, packing_id = construir_paginas(settings, prefijo, numero, todos=todos)
+def _pdf_de(paginas: list[Image.Image], calidad: Optional[str]) -> bytes:
+    """El PDF de siempre con `original`; con medio o bajo las páginas bajan de
+    resolución y de calidad JPEG (ver `informe_peso`)."""
+    perfil = informe_peso.perfil(calidad)
     buf = io.BytesIO()
-    paginas[0].save(buf, "PDF", save_all=True, append_images=paginas[1:], resolution=150)
+    if perfil.calidad_hoja is None:
+        paginas[0].save(buf, "PDF", save_all=True, append_images=paginas[1:], resolution=150)
+    else:
+        lado = lambda im: (max(1, round(im.width * perfil.escala_hoja)), max(1, round(im.height * perfil.escala_hoja)))  # noqa: E731
+        chicas = [im.resize(lado(im), Image.Resampling.LANCZOS) for im in paginas]
+        chicas[0].save(buf, "PDF", save_all=True, append_images=chicas[1:], resolution=150 * perfil.escala_hoja, quality=perfil.calidad_hoja)
+    return buf.getvalue()
+
+
+def opciones_peso(settings: Settings, prefijo: str, numero: int, *, todos: bool = False) -> list[dict]:
+    """Peso de cada versión del informe, armando las páginas una sola vez y
+    codificando las tres (el dibujo es lo caro, no el JPEG)."""
+    paginas, _resumen, _pid = construir_paginas(settings, prefijo, numero, todos=todos)
+    return informe_peso.solo_mas_livianas([
+        informe_peso.opcion(informe_peso.PERFILES[c], len(_pdf_de(paginas, c)), exacto=True)
+        for c in ("original", "medio", "bajo")
+    ])
+
+
+def construir_informe(settings: Settings, prefijo: str, numero: int, *, todos: bool = False, calidad: Optional[str] = None) -> Informe:
+    paginas, resumen, packing_id = construir_paginas(settings, prefijo, numero, todos=todos)
+    pdf = _pdf_de(paginas, calidad)
     nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_calidad_{packing_id}{'_PARCIAL' if resumen.parcial else ''}") + ".pdf"
-    return Informe(pdf=buf.getvalue(), nombre=nombre, resumen=resumen)
+    return Informe(pdf=pdf, nombre=nombre, resumen=resumen)
 
 
 # --- Aviso al terminar la revisión ------------------------------------------

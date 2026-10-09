@@ -54,6 +54,7 @@ from app.core.config import Settings
 from app.core.exceptions import DomainError
 from app.services import foto_fuentes_service as ff
 from app.services import informe_calidad_service as ic
+from app.services import informe_peso
 
 _DPI = 150
 _K = _DPI / 72  # píxeles por punto
@@ -637,24 +638,71 @@ def _maquetas(p: _Preparado, numero: int) -> Iterable[tuple[_Hoja, _Maqueta]]:
 
 def construir_informe(
     settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
-    textos: Optional[TextosInforme] = None,
+    textos: Optional[TextosInforme] = None, calidad: Optional[str] = None,
 ) -> "InformeMarketing":
     """`area`: una o varias áreas separadas por coma (CCA / BIDATA / ID, p. ej.
     "CCA,BIDATA"): solo los modelos con observaciones de esas áreas. Sin
-    `area`, el informe completo. `textos`: lo editado en la vista previa."""
+    `area`, el informe completo. `textos`: lo editado en la vista previa.
+    `calidad`: original (por defecto, byte a byte como siempre), medio o bajo
+    -- ver `informe_peso` (fotos más livianas, nunca un ZIP)."""
+    perfil = informe_peso.perfil(calidad)
     p = _preparar(settings, prefijo, numero, area, textos)
 
     def paginas():
         for _h, m in _maquetas(p, numero):
             fondo = _dibujar(m)
             buf = io.BytesIO()
-            fondo.save(buf, "JPEG", quality=95, dpi=(_DPI, _DPI))
+            fondo.save(buf, "JPEG", quality=perfil.calidad_hoja or 95, dpi=(_DPI, _DPI))
             fondo.close()  # una página a la vez en memoria
-            yield buf.getvalue(), [(jpg, t, caja) for ruta, t, caja in m.fotos if (jpg := _jpeg_tal_cual(ruta))]
+            fotos = []
+            for ruta, t, caja in m.fotos:
+                if jpg := _jpeg_tal_cual(ruta):
+                    jpg, t = informe_peso.recomprimir(jpg, t, perfil)
+                    fotos.append((jpg, t, caja))
+            yield buf.getvalue(), fotos
 
     return InformeMarketing(
         pdf=_pdf(paginas(), f"Informe marketing {p.packing_id}"), nombre=p.nombre, paginas=len(p.hojas), parcial=p.parcial,
     )
+
+
+_MUESTRA_PESO = 8  # fotos que se recomprimen para estimar el peso de medio y bajo
+_FONDO_BYTES = {"original": 230_000, "medio": 130_000, "bajo": 80_000}  # texto de cada página, medido en informes reales
+
+
+def opciones_peso(settings: Settings, prefijo: str, numero: int, area: Optional[str] = None) -> list[dict]:
+    """Peso aproximado de cada versión del informe, sin armar el PDF: la original
+    suma los bytes reales de las fotos que lleva; medio y bajo se estiman
+    recomprimiendo una muestra de esas fotos. Solo se listan las versiones
+    más livianas que la original."""
+    p = _preparar(settings, prefijo, numero, area, None)
+    rutas = list(dict.fromkeys(r for h in p.hojas for r in h.fotos[:_MAX_FOTOS]))
+    pesos: dict[Path, int] = {}
+    for r in rutas:
+        try:
+            pesos[r] = r.stat().st_size
+        except OSError:
+            continue
+    total = sum(pesos.values())
+    paginas = len(p.hojas)
+    muestra = sorted(pesos, key=pesos.get, reverse=True)  # type: ignore[arg-type]
+    # Repartida a lo largo de la lista (no solo las más grandes) para no sobrestimar el ahorro.
+    paso = max(1, len(muestra) // _MUESTRA_PESO)
+    muestra = muestra[::paso][:_MUESTRA_PESO]
+    opciones = [informe_peso.opcion(informe_peso.PERFILES["original"], total + paginas * _FONDO_BYTES["original"], exacto=False)]
+    for clave in ("medio", "bajo"):
+        perfil = informe_peso.PERFILES[clave]
+        antes = despues = 0
+        for r in muestra:
+            jpg = _jpeg_tal_cual(r)
+            t = _tamano(r)
+            if jpg is None or t is None:
+                continue
+            antes += len(jpg)
+            despues += len(informe_peso.recomprimir(jpg, t, perfil)[0])
+        razon = despues / antes if antes else 1.0
+        opciones.append(informe_peso.opcion(perfil, total * razon + paginas * _FONDO_BYTES[clave], exacto=False))
+    return informe_peso.solo_mas_livianas(opciones)
 
 
 _TIPOS_FOTO = ("ALLI", "OBS", "ESPEC", "MAN")

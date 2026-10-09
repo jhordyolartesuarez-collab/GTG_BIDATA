@@ -254,14 +254,36 @@ async function descargarBinario(
   descargar({ blob: await response.blob(), fileName })
 }
 
+/** Versiones de peso de un informe (2026-10-09): `original` es el PDF de siempre;
+ * `medio` y `bajo` llevan las fotos más livianas (nunca un ZIP). */
+export type CalidadInforme = 'original' | 'medio' | 'bajo'
+
+export interface OpcionPesoInforme {
+  calidad: CalidadInforme
+  etiqueta: string
+  bytes: number
+  /** false = estimado (se calcula sin armar el PDF). */
+  exacto: boolean
+}
+
+/** Lo que pesaría cada versión del informe; solo vienen las más livianas que la original. */
+export const opcionesPesoInforme = async (
+  prefijo: string, numero: number, informe: 'marketing' | 'calidad',
+  { areas = [], todos = false }: { areas?: AreaInforme[]; todos?: boolean } = {}, signal?: AbortSignal,
+) =>
+  (await apiRequest<{ opciones: OpcionPesoInforme[] }>(
+    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-opciones`,
+    { query: { informe, ...(areas.length ? { area: areas.join(',') } : {}), ...(todos ? { todos: 'true' } : {}) }, signal },
+  )).opciones
+
 /** QC-B: informe PDF de control de calidad del packing (portada, observaciones
  * con evidencia, conformes y pendientes). Con hojas pendientes el servidor lo
  * marca PARCIAL (portada, pie de cada página y nombre del archivo). `todos`:
  * mismo alcance que la vista (solo NEW o todos los modelos). */
-export const descargarInformePacking = (prefijo: string, numero: number, todos: boolean) =>
+export const descargarInformePacking = (prefijo: string, numero: number, todos: boolean, calidad: CalidadInforme = 'original') =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe`,
-    todos ? { todos: 'true' } : undefined, `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+    { ...(todos ? { todos: 'true' } : {}), ...(calidad !== 'original' ? { calidad } : {}) }, `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
   )
 
 export type AreaInforme = 'CCA' | 'BIDATA' | 'ID'
@@ -277,10 +299,12 @@ export interface TextosInforme {
 /** PDF horizontal "Producto nuevo & observaciones": una página por modelo, con las
  * fotos sin recomprimir. `areas`: solo los modelos con observaciones de esas áreas;
  * sin ellas, completo. `textos`: lo editado en la vista previa. */
-export const descargarInformeMarketing = (prefijo: string, numero: number, areas: AreaInforme[] = [], textos?: TextosInforme) =>
+export const descargarInformeMarketing = (
+  prefijo: string, numero: number, areas: AreaInforme[] = [], textos?: TextosInforme, calidad: CalidadInforme = 'original',
+) =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing`,
-    areas.length ? { area: areas.join(',') } : undefined,
+    { ...(areas.length ? { area: areas.join(',') } : {}), ...(calidad !== 'original' ? { calidad } : {}) },
     `Informe_marketing_${prefijo}-${numero}${areas.map((a) => `_${a}`).join('')}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
     textos === undefined ? undefined : { textos },
   )

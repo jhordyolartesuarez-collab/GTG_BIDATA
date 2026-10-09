@@ -51,6 +51,7 @@ function renderPlantilla(ruta: string) {
 describe('FotosFuentesPlantillaPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(api.opcionesPesoInforme).mockReset()
     localStorage.removeItem('fotos-fuentes:informe-textos:P2026-1:completo')
   })
 
@@ -94,6 +95,7 @@ describe('FotosFuentesPlantillaPage', () => {
 describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(api.opcionesPesoInforme).mockReset()
   })
 
   function tresTarjetas(estado: 'rojo' | 'ambar' | 'verde' = 'rojo') {
@@ -366,6 +368,28 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     expect(screen.queryByRole('button', { name: 'Imprimir' })).not.toBeInTheDocument()
   })
 
+  it('el informe ofrece original / medio / bajo con su peso y baja el elegido (2026-10-09)', async () => {
+    const user = await abrirVisor()
+    vi.mocked(api.vistaPreviaInforme).mockImplementation(async (_p, _n, areas) => vistaFalsa(areas))
+    vi.mocked(api.descargarInformeMarketing).mockResolvedValue(undefined)
+    vi.mocked(api.opcionesPesoInforme).mockResolvedValue([
+      { calidad: 'original', etiqueta: 'Original', bytes: 150 * 1024 * 1024, exacto: false },
+      { calidad: 'medio', etiqueta: 'Medio', bytes: 80 * 1024 * 1024, exacto: false },
+      { calidad: 'bajo', etiqueta: 'Bajo', bytes: 30 * 1024 * 1024, exacto: false },
+    ])
+
+    await user.click(screen.getByRole('button', { name: 'Descargar PDF' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Informe completo' }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Vista previa: Informe completo' })
+    const original = await within(dialogo).findByRole('radio', { name: /Original · ≈ 150 MB/ })
+    expect(original).toBeChecked()
+    expect(within(dialogo).getByText(/no cabe en Thunderbird/)).toBeInTheDocument() // 150 MB > 121 MB
+    await user.click(within(dialogo).getByRole('radio', { name: /Bajo · ≈ 30,0 MB/ }))
+    await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar este PDF' }))
+
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [], undefined, 'bajo'))
+  })
+
   it('Descargar ofrece los tres informes: cada uno abre primero la vista previa y se baja desde ahí', async () => {
     const user = await abrirVisor()
     vi.mocked(api.vistaPreviaInforme).mockImplementation(async (_p, _n, areas) => vistaFalsa(areas))
@@ -433,6 +457,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
 describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(api.opcionesPesoInforme).mockReset()
   })
 
   type Obs = import('../../api/fotosFuentes').Observaciones
@@ -703,8 +728,26 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     expect(screen.queryByRole('menuitem', { name: /^Informe/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('menuitem', { name: /Resumen de calidad/ }))
 
-    expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true)
+    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true))
     expect(api.descargarInformeMarketing).not.toHaveBeenCalled()
+  })
+
+  it('el resumen de calidad deja elegir el peso cuando hay versiones más livianas', async () => {
+    const user = await abrir()
+    vi.mocked(api.descargarInformePacking).mockResolvedValue(undefined)
+    vi.mocked(api.opcionesPesoInforme).mockResolvedValue([
+      { calidad: 'original', etiqueta: 'Original', bytes: 40 * 1024 * 1024, exacto: true },
+      { calidad: 'medio', etiqueta: 'Medio', bytes: 10 * 1024 * 1024, exacto: true },
+    ])
+
+    await user.click(screen.getByRole('button', { name: 'Más opciones' }))
+    await user.click(screen.getByRole('menuitem', { name: /Resumen de calidad/ }))
+    const dialogo = await screen.findByRole('dialog', { name: 'Peso de Resumen de calidad' })
+    expect(api.descargarInformePacking).not.toHaveBeenCalled()
+    await user.click(within(dialogo).getByRole('radio', { name: /Medio/ }))
+    await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar' }))
+
+    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true, 'medio'))
   })
 
   it('al revisar la última hoja pendiente avisa que terminó y ofrece sacar el informe', async () => {

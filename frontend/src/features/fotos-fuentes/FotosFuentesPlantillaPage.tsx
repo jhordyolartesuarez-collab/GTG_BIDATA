@@ -35,7 +35,11 @@ import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVent
 import { ImagePreview } from '../../components/images/ImagePreview'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
-import { descargarExcelPesosMedidas, descargarInformePacking, type AreaInforme, type CapturaParams } from '../../api/fotosFuentes'
+import {
+  descargarExcelPesosMedidas, descargarInformePacking, opcionesPesoInforme, type AreaInforme, type CalidadInforme,
+  type CapturaParams, type OpcionPesoInforme,
+} from '../../api/fotosFuentes'
+import { ElegirPesoInforme } from './ElegirPesoInforme'
 import { VistaPreviaInforme } from './VistaPreviaInforme'
 import { tituloInforme } from './informeTextos'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
@@ -153,6 +157,7 @@ export function FotosFuentesPlantillaPage() {
   const [errorDescarga, setErrorDescarga] = useState<string | null>(null)
   const [errorRevision, setErrorRevision] = useState<string | null>(null)
   const [generandoInforme, setGenerandoInforme] = useState(false)
+  const [pesosResumen, setPesosResumen] = useState<OpcionPesoInforme[] | null>(null)
   const [informeAbierto, setInformeAbierto] = useState<AreaInforme[] | null>(null)
   const [avisoFin, setAvisoFin] = useState(false)
   const [pantallaCompleta, setPantallaCompleta] = useState(false)
@@ -300,7 +305,19 @@ export function FotosFuentesPlantillaPage() {
   // 2026-10-07: los tres informes abren primero la vista previa editable; el PDF se
   // descarga desde ahí, con los textos que se hayan cambiado.
   const sacarInforme = (areas: AreaInforme[] = []) => setInformeAbierto(areas)
-  const sacarResumenCalidad = () => armarDescarga(() => descargarInformePacking(prefijo, Number(numero), todos))
+  // 2026-10-09: antes de bajar el resumen se consulta lo que pesaría; si hay versiones
+  // más livianas (Thunderbird no deja adjuntar más de ~121 MB) se deja elegir. Si la
+  // consulta falla o no hay nada más liviano, se baja la original de siempre.
+  const sacarResumenCalidad = () => armarDescarga(async () => {
+    let opciones: OpcionPesoInforme[] | undefined
+    try { opciones = await opcionesPesoInforme(prefijo, Number(numero), 'calidad', { todos }) } catch { opciones = undefined }
+    if (opciones && opciones.length > 1) { setPesosResumen(opciones); return }
+    await descargarInformePacking(prefijo, Number(numero), todos)
+  })
+  const bajarResumenCalidad = (calidad: CalidadInforme) => {
+    setPesosResumen(null)
+    void armarDescarga(() => descargarInformePacking(prefijo, Number(numero), todos, calidad))
+  }
 
   const alternarPantallaCompleta = () => {
     if (document.fullscreenElement) void document.exitFullscreen()
@@ -573,6 +590,12 @@ export function FotosFuentesPlantillaPage() {
           prefijo={prefijo} numero={Number(numero)} areas={informeAbierto}
           titulo={tituloInforme(informeAbierto)}
           onCerrar={() => setInformeAbierto(null)}
+        />
+      )}
+      {pesosResumen && (
+        <ElegirPesoInforme
+          opciones={pesosResumen} titulo="Resumen de calidad" onDescargar={bajarResumenCalidad}
+          onCerrar={() => setPesosResumen(null)}
         />
       )}
       {generandoInforme && (

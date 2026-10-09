@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
@@ -106,12 +106,12 @@ def descargar_pdf_fuente(prefijo: str, numero: int, modelo: str, tipo: str, _=De
 
 
 @router.get("/packing/{prefijo}/{numero}/informe", dependencies=[_rate_informe])
-def informe_calidad(prefijo: str, numero: int, todos: bool = False, _=Depends(require_calidad_o_admin),
-                     settings: Settings = Depends(get_settings)):
+def informe_calidad(prefijo: str, numero: int, todos: bool = False, calidad: str | None = None,
+                     _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Informe PDF de control de calidad del packing (QC-B), de solo lectura --
     ver `informe_calidad_service`. Con modelos pendientes sale marcado
     PARCIAL (portada, pie de cada página y nombre del archivo)."""
-    inf = informe.construir_informe(settings, prefijo, numero, todos=todos)
+    inf = informe.construir_informe(settings, prefijo, numero, todos=todos, calidad=calidad)
     return Response(content=inf.pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{inf.nombre}"',
         "Cache-Control": "private, no-store",
@@ -120,13 +120,13 @@ def informe_calidad(prefijo: str, numero: int, todos: bool = False, _=Depends(re
 
 
 @router.get("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
-def informe_marketing_packing(prefijo: str, numero: int, area: str | None = None, _=Depends(require_calidad_o_admin),
-                               settings: Settings = Depends(get_settings)):
+def informe_marketing_packing(prefijo: str, numero: int, area: str | None = None, calidad: str | None = None,
+                               _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """PDF horizontal "Producto nuevo & observaciones" para marketing: una
     página por modelo -- ver `informe_marketing_service`. `area` (CCA /
     BIDATA / ID, o varias separadas por coma) deja solo los modelos con
     observaciones de esas áreas."""
-    inf = informe_marketing.construir_informe(settings, prefijo, numero, area=area)
+    inf = informe_marketing.construir_informe(settings, prefijo, numero, area=area, calidad=calidad)
     return Response(content=inf.pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{inf.nombre}"',
         "Cache-Control": "private, no-store",
@@ -152,6 +152,22 @@ async def _textos_del_cuerpo(request: Request) -> informe_marketing.TextosInform
     return informe_marketing.leer_textos(cuerpo.get("textos"))
 
 
+@router.get("/packing/{prefijo}/{numero}/informe-opciones", dependencies=[_rate_informe])
+async def opciones_peso_informe(prefijo: str, numero: int, informe_: str = Query("marketing", alias="informe"),
+                                area: str | None = None, todos: bool = False,
+                                _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    """Versiones ofrecidas para descargar un informe y lo que pesaría cada una
+    (original / medio / bajo, solo las más livianas que la original) -- ver
+    `informe_peso`. Solo lectura: no arma ni guarda el PDF."""
+    if informe_ == "calidad":
+        opciones = await run_in_threadpool(informe.opciones_peso, settings, prefijo, numero, todos=todos)
+    elif informe_ == "marketing":
+        opciones = await run_in_threadpool(informe_marketing.opciones_peso, settings, prefijo, numero, area=area)
+    else:
+        raise FotoFuenteError(f"Informe desconocido '{informe_}'.")
+    return success_response({"opciones": opciones})
+
+
 @router.post("/packing/{prefijo}/{numero}/informe-marketing/vista-previa", dependencies=[_rate_vista_previa])
 async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Request, area: str | None = None,
                                          _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
@@ -165,11 +181,13 @@ async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Req
 
 @router.post("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_editado(prefijo: str, numero: int, request: Request, area: str | None = None,
+                                    calidad: str | None = None,
                                     _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """El mismo PDF que el GET, con los textos editados en la vista previa
     (`{"textos": {...}}`). Lo editado solo va en este PDF: no cambia nada guardado."""
     textos = await _textos_del_cuerpo(request)
-    inf = await run_in_threadpool(informe_marketing.construir_informe, settings, prefijo, numero, area=area, textos=textos)
+    inf = await run_in_threadpool(informe_marketing.construir_informe, settings, prefijo, numero, area=area, textos=textos,
+                                  calidad=calidad)
     return Response(content=inf.pdf, media_type="application/pdf", headers={
         "Content-Disposition": f'attachment; filename="{inf.nombre}"',
         "Cache-Control": "private, no-store",
