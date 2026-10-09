@@ -90,11 +90,11 @@ def test_filtro_por_area_deja_solo_los_modelos_con_observaciones_de_esa_area(cfg
     assert inf.paginas == 1 and inf.nombre == "Informe_marketing_P2026-1_CCA.pdf"
     juntos = marketing.construir_informe(s, "P2026", 1, area="CCA,BIDATA")
     assert juntos.paginas == 2 and juntos.nombre == "Informe_marketing_P2026-1_CCA_BIDATA.pdf"
-    try:
-        marketing.construir_informe(s, "P2026", 1, area="ID")
-        raise AssertionError("debió avisar que no hay modelos de ID")
-    except ff.FotoFuenteNoEncontradaError as exc:
-        assert "ID" in exc.mensaje
+    # Informe ID: sin observaciones de ID, igual entran los modelos nuevos o sin data en el Excel.
+    ids = marketing.construir_informe(s, "P2026", 1, area="ID")
+    assert ids.paginas == 2 and ids.nombre == "Informe_marketing_P2026-1_ID.pdf"
+    ids_hojas = marketing._preparar(s, "P2026", 1, "ID", None).hojas
+    assert [h.notas for h in ids_hojas] == [["sin observación de ID"]] * 2
     try:
         marketing.construir_informe(s, "P2026", 1, area="OTRA")
         raise AssertionError("debió rechazar un área desconocida")

@@ -119,6 +119,7 @@ class _Hoja:
     notas: list[str]
     fotos: list[Path]
     areas: list[str]
+    sin_data: bool = False  # el modelo no existe en BD_PRODUCTOS (solo se calcula en el informe ID)
     parte: int = 1   # hoja de continuación (1 = la primera del modelo)
     partes: int = 1
     # Textos editados en la vista previa (None = el de siempre). Se aplican a
@@ -195,6 +196,18 @@ def _notas(obs: dict, areas: tuple[str, ...] = ()) -> list[str]:
     return notas
 
 
+def sin_data(settings: Settings, modelo: str) -> bool:
+    """True si el modelo no tiene fila en BD_PRODUCTOS (solo lectura). Si el
+    Excel no se puede consultar, se asume que sí falta: el informe ID prefiere
+    sobrar un modelo antes que omitir uno."""
+    from app.services import product_service
+
+    try:
+        return product_service.get_by_modelo(settings, modelo) is None
+    except Exception:
+        return True
+
+
 def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = ()) -> list[_Hoja]:
     tarjetas = ff.catalogo_packing(settings, prefijo, numero, solo_new=False)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
@@ -216,6 +229,7 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str,
         if not (t["es_new"] or fotos or obs.get("veredicto")):
             continue
         hojas.append(_Hoja(
+            sin_data=sin_data(settings, t["modelo"]) if "ID" in areas else False,
             modelo=t["modelo"], sku=t["sku"] or "", es_new=t["es_new"],
             veredicto=obs.get("veredicto"), notas=_notas(obs, areas), fotos=fotos, areas=_areas(obs),
         ))
@@ -585,7 +599,15 @@ def _preparar(
     # Parcial sobre TODO el packing: un modelo sin revisar puede terminar siendo de esta área.
     parcial = any(not h.veredicto for h in hojas)
     if areas:
-        hojas = [h for h in hojas if set(areas) & set(h.areas)]
+        # Informe ID (marketing, 2026-10-09): además de las observaciones de ID,
+        # entran TODOS los modelos nuevos (NEW) y los que no tienen data en el Excel.
+        extra = "ID" in areas
+        hojas = [h for h in hojas if set(areas) & set(h.areas) or (extra and (h.es_new or h.sin_data))]
+        if extra:
+            for h in hojas:
+                # Un modelo que solo entra por ser nuevo / sin data no arrastra notas de otras áreas.
+                if h.veredicto == "OBSERVACION" and "ID" not in h.areas or not h.notas:
+                    h.notas = ["sin observación de ID"]
         if not hojas:
             raise ff.FotoFuenteNoEncontradaError(f"Ningún modelo de este packing tiene observaciones de {' ni '.join(areas)}.")
 
