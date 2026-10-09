@@ -12,9 +12,8 @@ Estrategia escalonada (encargo explícito), de mayor a menor preferencia:
   2. semántico: `role` + nombre accesible (texto visible).
   3. CSS específico (clase propia de Fluent UI, ej. `fai-CopilotMessage`).
   4. XPath solo como último recurso -- únicamente donde Fluent UI no expone
-     NI id NI aria-label NI clase propia: el menú de modelos (los ítems del
-     submenú "GPT" son `role="menuitemradio"` sin ningún atributo estable,
-     solo texto visible).
+     NI id NI aria-label NI clase propia: el menú de modelos, cuyos elementos
+     interactivos se distinguen por texto visible y pueden variar de role.
 
 Nunca se depende de: clases generadas dinámicamente (los hashes `r1f29ykk`,
 `fai-bebop` etc. de Fluent UI SON estables entre cargas de la MISMA versión
@@ -25,6 +24,8 @@ bienvenida, coordenadas de pantalla ni clics físicos.
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass
 
 
@@ -94,37 +95,44 @@ SELECTOR_MODELOS_SUBMENU_GPT = Selector(
 
 
 def opcion_modelo_objetivo(nombre_modelo: str) -> Selector:
-    """Ítem del submenú GPT a seleccionar. Coincidencia EXACTA por texto
-    (único recurso: `role="menuitemradio"` sin id/aria-label propios) más
-    una alternativa tolerante a un incremento de versión menor del MISMO
-    patrón de nombre (ej. "GPT 5.7 Razonamiento profundo") -- nunca cae a
-    "Automático" ni a una variante de respuesta rápida en silencio si
-    ninguna de las dos coincide."""
-    exacto = (
-        f'//*[@role="menuitemradio"][normalize-space()="{nombre_modelo}"]'
-        f' or //*[@role="menuitemradio"][.//*[normalize-space()="{nombre_modelo}"]]'
-    )
+    """Ítem del submenú GPT a seleccionar; la versión y el modo deben coincidir."""
     return Selector(
         nombre="opcion_modelo_objetivo",
         proposito=f'Ítem "{nombre_modelo}" dentro del submenú GPT.',
         candidatos=(
-            Candidato("xpath", f'//*[@role="menuitemradio" and normalize-space()="{nombre_modelo}"]'),
-            # Tolerante a un incremento de versión menor del mismo patrón de
-            # nombre ("GPT <version> Razonamiento profundo") -- nunca a
-            # "Respuesta rápida"/"Quick response" ni al modo "Automático"
-            # (ese es role=menuitemradio SIN el prefijo "GPT ").
             Candidato(
                 "xpath",
-                '//*[@role="menuitemradio" and starts-with(normalize-space(), "GPT ")'
-                ' and contains(., "Razonamiento profundo")]',
+                '//*[@role="menuitemradio" or @role="menuitem" or @role="option"'
+                ' or @role="radio" or self::button]',
             ),
         ),
         error=(
-            f'No se encontró la opción "{nombre_modelo}" ni una variante "GPT <version> Razonamiento '
-            'profundo" en el submenú GPT -- Microsoft pudo haber renombrado o retirado el modelo. '
+            f'No se encontró la opción exacta "{nombre_modelo}" en el selector GPT -- '
+            'Microsoft pudo haber renombrado o retirado el modelo. '
             "No se elige otro modelo en silencio."
         ),
     )
+
+
+def _normalizar_nombre_modelo(texto: str) -> str:
+    texto = unicodedata.normalize("NFKC", texto)
+    texto = re.sub(r"^GPT\s*[-\u2010-\u2015\u2212]\s*", "GPT ", texto, flags=re.IGNORECASE)
+    return re.sub(r"\s+", " ", texto).strip().casefold()
+
+
+def coincide_opcion_modelo(texto: str, nombre_modelo: str) -> bool:
+    """Compara el nombre completo, tolerando solo diferencias tipográficas."""
+    return _normalizar_nombre_modelo(texto) == _normalizar_nombre_modelo(nombre_modelo)
+
+
+def coincide_modelo_seleccionado(texto: str, nombre_modelo: str) -> bool:
+    """Acepta el texto completo o la abreviatura `Think` del modo solicitado."""
+    actual = _normalizar_nombre_modelo(texto)
+    esperado = _normalizar_nombre_modelo(nombre_modelo)
+    if actual == esperado:
+        return True
+    sufijo = " razonamiento profundo"
+    return esperado.endswith(sufijo) and actual == f"{esperado[:-len(sufijo)]} think"
 
 
 MENSAJE_USUARIO_ULTIMO = Selector(

@@ -1,0 +1,78 @@
+"""Regresiones del selector de modelo de M365 Copilot, sin navegador real."""
+from __future__ import annotations
+
+from app.services import copilot_selectors as selectors
+from app.services import copilot_selenium_driver as driver_module
+
+
+MODELO = "GPT 5.6 Sol Razonamiento profundo"
+
+
+def test_acepta_guiones_unicode_espacios_y_saltos_de_linea():
+    variantes = (
+        "GPT-5.6 Sol Razonamiento profundo",
+        "GPT 5.6 Sol Razonamiento profundo",
+        "GPT\u20115.6   Sol\nRazonamiento\tprofundo",
+        "GPT\u20135.6 Sol Razonamiento profundo",
+        "GPT\u22125.6 Sol Razonamiento profundo",
+    )
+
+    assert all(selectors.coincide_opcion_modelo(texto, MODELO) for texto in variantes)
+
+
+def test_acepta_nombre_abreviado_del_boton_superior():
+    assert selectors.coincide_modelo_seleccionado("GPT-5.6 Sol Think", MODELO)
+    assert selectors.coincide_modelo_seleccionado("GPT 5.6 Sol Razonamiento profundo", MODELO)
+
+
+def test_no_elige_respuesta_rapida_ni_otra_version():
+    assert not selectors.coincide_opcion_modelo(
+        "GPT-5.6 Sol Respuesta rápida", MODELO,
+    )
+    assert not selectors.coincide_opcion_modelo(
+        "GPT-5.7 Sol Razonamiento profundo", MODELO,
+    )
+    assert not selectors.coincide_modelo_seleccionado("GPT-5.7 Sol Think", MODELO)
+
+
+class _Elemento:
+    def __init__(self, texto):
+        self.text = texto
+
+    def get_attribute(self, nombre):
+        if nombre == "innerText":
+            return self.text
+        return None
+
+
+class _Driver:
+    def __init__(self, elementos):
+        self.elementos = elementos
+        self.selectores = []
+
+    def find_elements(self, by, valor):
+        self.selectores.append((by, valor))
+        return self.elementos
+
+
+def test_busca_roles_interactivos_globalmente_incluyendo_submenu_externo():
+    submenu_externo = _Elemento("GPT-5.6 Sol Razonamiento\nprofundo")
+    driver = _Driver([submenu_externo])
+
+    encontrado = driver_module._opcion_modelo(driver, MODELO)
+
+    assert encontrado is submenu_externo
+    assert driver.selectores
+    assert "menuitemradio" in driver.selectores[0][1]
+    assert "menuitem" in driver.selectores[0][1]
+    assert "option" in driver.selectores[0][1]
+    assert "radio" in driver.selectores[0][1]
+    assert "self::button" in driver.selectores[0][1]
+
+
+def test_categoria_gpt_no_duplica_texto_repetido_por_chromium():
+    categoria = _Elemento("GPT\nOpenAI")
+    driver = _Driver([categoria])
+
+    assert driver_module._texto_visible(categoria) == "GPT\nOpenAI"
+    assert driver_module._categoria_gpt(driver) is categoria

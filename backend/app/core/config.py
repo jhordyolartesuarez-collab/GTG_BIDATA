@@ -287,10 +287,8 @@ class Settings(BaseSettings):
     # base sola basta porque el perfil dedicado ya queda autenticado.
     COPILOT_URL: str = "https://m365.cloud.microsoft/chat"
     # Nombre EXACTO del modelo a seleccionar en cada chat nuevo (menú "Selector
-    # de modelos" -> submenú "GPT"), confirmado por el usuario. El selector
-    # (`copilot_selectors.py`) tolera un incremento de versión menor (ej. "GPT
-    # 5.7 Razonamiento profundo") como alternativa documentada, nunca elige
-    # otro modelo en silencio si ninguna variante coincide.
+    # de modelos" -> submenú "GPT"), confirmado por el usuario. Solo se
+    # normalizan diferencias tipográficas; otra versión o modo no coincide.
     COPILOT_MODEL_NOMBRE: str = "GPT 5.6 Razonamiento profundo"
     COPILOT_LOAD_TIMEOUT_SECONDS: float = 30.0
     # Fase 3B.1: cuánto debe mantenerse SIN CAMBIOS el host ya permitido antes
@@ -311,7 +309,9 @@ class Settings(BaseSettings):
     # una fase futura la autorice a apagarse.
     COPILOT_HEADLESS: bool = False
     # --- Fase 2B.1: URL específica de conversación + adjuntos + coordinador -
-    COPILOT_CONVERSATION_URL_TIMEOUT_SECONDS: float = 30.0
+    # La SPA puede tardar en publicar la URL específica mientras Copilot
+    # empieza a responder; dar el mismo margen que al turno completo.
+    COPILOT_CONVERSATION_URL_TIMEOUT_SECONDS: float = 480.0
     COPILOT_ATTACHMENT_UPLOAD_TIMEOUT_SECONDS: float = 60.0
     # Kill-switch de seguridad: en la base real ya hay items en
     # ESPERANDO_COPILOT (incluido TAC0501) -- un coordinador activo al
