@@ -678,6 +678,13 @@ def execute(
 
         transitions = list(recorder.transitions)
 
+    if final_status == "COMPLETED" and not dry_run:
+        from app.services import supabase_sync  # mejor esfuerzo; nunca afecta el guardado
+
+        supabase_sync.reflejar_en_segundo_plano(
+            settings, [d.get("modelo") for d in payload.get("detalle", []) if d.get("modelo")], user,
+        )
+
     data = {
         "backup_path": str(backup_result.backup_path) if backup_result else None,
         "temp_path": str(temp_path_obj) if temp_path_obj else None,

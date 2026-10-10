@@ -195,6 +195,8 @@ class Settings(BaseSettings):
     DATA_SOURCE: str = "excel"
     SUPABASE_URL: str = ""
     SUPABASE_SERVICE_KEY: str = ""
+    #: Fase 4: copiar a Supabase las filas de cada guardado real (el Excel sigue siendo la fuente).
+    SUPABASE_SYNC: bool = False
     # Ahora es un PISO, no el único criterio: la cookie es Secure si esto es
     # true O si la petición llegó por HTTPS (request.url.scheme=="https",
     # ver app/api/routes/auth.py). En false, HTTP local (desarrollo) sigue
