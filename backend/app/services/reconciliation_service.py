@@ -256,7 +256,7 @@ class _Verdict:
 
 
 def _classify(ev: DiagnosisEvidence, *, celdas: list[CellComparison], rollback_registrado: str,
-              evidencia_coincide_con_before: Optional[bool]) -> _Verdict:
+              evidencia_coincide_con_before: Optional[bool], solo_altas: bool = False) -> _Verdict:
     """Reglas ORDENADAS: la primera que se cumple decide. Cada rama exige
     evidencia positiva; ninguna concluye por descarte."""
     verificables = [c for c in celdas if c.resultado != "NO_VERIFICABLE"]
@@ -280,6 +280,25 @@ def _classify(ev: DiagnosisEvidence, *, celdas: list[CellComparison], rollback_r
             "MANTENER_BLOQUEADA",
             ["El paquete del archivo productivo no es válido."],
             ["Un paquete inválido requiere revisión técnica inmediata; no se debe guardar sobre él."],
+        )
+
+    # Alta (ADD) sin celdas registradas: solo agrega filas nuevas, no hay celdas "anteriores" que contrastar.
+    # La prueba es el respaldo previo verificado: si el archivo coincide byte a byte con él, no contiene
+    # nada de esta operación. Exige paquete y respaldo validos; cualquier otra cosa sigue siendo INDETERMINATE.
+    if (not verificables and solo_altas and ev.source_matches_backup is True
+            and ev.backup_valid is True and ev.package_valid is True):
+        if rollback_registrado == "SI":
+            return _Verdict(
+                "ROLLBACK_VERIFIED", "ALTA",
+                "Se intentó reemplazar el archivo, la restauración se ejecutó y el archivo productivo "
+                "coincide exactamente con el respaldo previo. Las filas nuevas de esta alta no quedaron aplicadas.",
+                "CONFIRMAR_ROLLBACK", [], [],
+            )
+        return _Verdict(
+            "NOT_APPLIED_SOURCE_INTACT", "ALTA",
+            "El archivo productivo coincide exactamente con el respaldo previo: las filas nuevas de esta alta "
+            "no fueron aplicadas.",
+            "CERRAR_COMO_NO_APLICADA", [], [],
         )
 
     if not verificables:
@@ -488,6 +507,7 @@ def diagnose(settings: Settings, operation_id: str) -> ReconciliationDiagnosis:
     veredicto = _classify(
         evidencia, celdas=celdas, rollback_registrado=rollback,
         evidencia_coincide_con_before=(evidencia_hash == before) if (evidencia_hash and before) else None,
+        solo_altas=(op["modo"] == "ADD" and not op["actualizaciones"] and not cambios),
     )
 
     resumen = _evidence_summary(

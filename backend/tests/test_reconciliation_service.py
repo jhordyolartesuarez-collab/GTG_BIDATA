@@ -43,10 +43,28 @@ def _celda(resultado: str) -> CellComparison:
     )
 
 
-def _clasificar(ev, celdas, rollback="NO", evidencia_before=None):
+def _clasificar(ev, celdas, rollback="NO", evidencia_before=None, solo_altas=False):
     return reconciliation_service._classify(
         ev, celdas=celdas, rollback_registrado=rollback, evidencia_coincide_con_before=evidencia_before,
+        solo_altas=solo_altas,
     )
+
+
+def test_alta_sin_celdas_igual_al_respaldo_y_rollback_es_rollback_verificado():
+    v = _clasificar(_ev(source_matches_backup=True, backup_valid=True), [], rollback="SI", solo_altas=True)
+    assert v.clasificacion == "ROLLBACK_VERIFIED" and v.action == "CONFIRMAR_ROLLBACK" and v.confidence == "ALTA"
+
+
+def test_alta_sin_celdas_igual_al_respaldo_sin_rollback_es_no_aplicada():
+    v = _clasificar(_ev(source_matches_backup=True, backup_valid=True), [], rollback="NO", solo_altas=True)
+    assert v.clasificacion == "NOT_APPLIED_SOURCE_INTACT" and v.action == "CERRAR_COMO_NO_APLICADA"
+
+
+def test_alta_sin_celdas_sigue_indeterminada_si_falta_evidencia_o_no_es_alta():
+    for kw in (dict(source_matches_backup=False, backup_valid=True), dict(source_matches_backup=True, backup_valid=None),
+               dict(source_matches_backup=None, backup_valid=True)):
+        assert _clasificar(_ev(**kw), [], solo_altas=True).clasificacion == "INDETERMINATE"
+    assert _clasificar(_ev(source_matches_backup=True, backup_valid=True), []).clasificacion == "INDETERMINATE"
 
 
 def test_original_intacto_es_no_aplicada():
