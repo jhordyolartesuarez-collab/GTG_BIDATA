@@ -132,3 +132,4 @@ el archivo completo.
 - [[INFORME_PARA_ORQUESTADOR]] -- informe completo del proyecto
 - [[INCIDENTE_POWER_QUERY_20260819]] -- incidente Power Query
 - [LECTURA_DISENO.md](LECTURA_DISENO.md) — endpoint de solo lectura con token para el Excel de diseño (Power Query).
+- [REGLAS_ANTES_DE_CADA_PROMPT.md](REGLAS_ANTES_DE_CADA_PROMPT.md) — reglas obligatorias antes de tocar produccion (nacen de 5 caidas).
