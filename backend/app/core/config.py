@@ -191,6 +191,10 @@ class Settings(BaseSettings):
     #: Token de SOLO LECTURA para el Excel de diseño (Power Query), ver
     #: app/api/routes/lectura_diseno.py. Vacío = endpoint desactivado.
     LECTURA_DISENO_TOKEN: str = ""
+    #: Fuente de BD_PRODUCTOS: "excel" (hoy) o "supabase" (fase 3 de docs/MIGRACION_SUPABASE_PLAN.md).
+    DATA_SOURCE: str = "excel"
+    SUPABASE_URL: str = ""
+    SUPABASE_SERVICE_KEY: str = ""
     # Ahora es un PISO, no el único criterio: la cookie es Secure si esto es
     # true O si la petición llegó por HTTPS (request.url.scheme=="https",
     # ver app/api/routes/auth.py). En false, HTTP local (desarrollo) sigue

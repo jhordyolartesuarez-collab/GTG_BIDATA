@@ -187,6 +187,8 @@ def get_bd_productos_cache(
     usa desde la Etapa 5, para que ambos módulos sean consistentes de
     verdad (el propio docstring de `vigente_service` ya afirmaba, de forma
     incorrecta, que este módulo tenía el mismo diseño)."""
+    if settings.DATA_SOURCE == "supabase":
+        return _get_supabase_cache(settings, force_reload)
     key = _cache_key(settings.EXCEL_PATH)
     existing = _cache_by_path.get(key)
     if existing is not None and not force_reload and _cache_is_valid(existing, settings.EXCEL_CACHE_TTL_SECONDS):
@@ -235,6 +237,30 @@ def get_bd_productos_cache(
             "BD_PRODUCTOS recargado (%s): %s productos, carga=%.1fms indexado=%.1fms",
             key, len(rows), cache.tiempo_carga_ms, cache.tiempo_indexado_ms,
         )
+        return cache
+
+
+def _get_supabase_cache(settings: Settings, force_reload: bool) -> BDProductosCache:
+    """Misma cache, otra fuente (fase 3). Valida solo por TTL: no hay archivo cuya firma comparar."""
+    from app.services import supabase_reader
+
+    with _cache_lock:
+        existing = _cache_by_path.get("supabase")
+        if existing is not None and not force_reload and (
+            time.monotonic() - existing.loaded_at <= settings.EXCEL_CACHE_TTL_SECONDS
+        ):
+            return existing
+        t0 = time.perf_counter()
+        column_map, rows = supabase_reader.cargar_filas(settings)
+        t1 = time.perf_counter()
+        index_modelo, index_sku = _build_indices(column_map, rows)
+        cache = BDProductosCache(
+            path=settings.EXCEL_PATH, mtime=0.0, size=0, loaded_at=time.monotonic(), column_map=column_map,
+            rows=rows, index_modelo=index_modelo, index_sku=index_sku, tabla_detectada=None,
+            tiempo_carga_ms=(t1 - t0) * 1000, tiempo_indexado_ms=(time.perf_counter() - t1) * 1000,
+        )
+        _cache_by_path["supabase"] = cache
+        logger.info("BD_PRODUCTOS recargado desde Supabase: %s productos, carga=%.1fms", len(rows), cache.tiempo_carga_ms)
         return cache
 
 
