@@ -17,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin, require_calidad_o_admin
 from app.api.routes import (
-    actualizar_data, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno,
+    actualizar_data, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -228,6 +228,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 app.include_router(auth.router)
 # Lectura para el Excel de diseño: token propio (Bearer), nunca sesión/cookie.
 app.include_router(lectura_diseno.router)
+app.include_router(zk_import.router, dependencies=[Depends(require_admin)])
 # Las rutas de dispositivos traen su propia dependencia
 # (`require_device_admin`), más estricta que `require_admin`.
 app.include_router(devices.router)
