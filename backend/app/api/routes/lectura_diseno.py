@@ -34,8 +34,8 @@ def _token_valido(request: Request, settings: Settings = Depends(get_settings)) 
 
 
 class PeticionLectura(BaseModel):
-    modelos: Optional[list[str]] = None  # None = todo lo vigente
-    solo_vigente: bool = False
+    modelos: Optional[list[str]] = None  # None = toda la base
+    solo_vigente: bool = False  # True = descarta los DESCONTINUADOS (con o sin lista de modelos)
 
 
 @router.post(
@@ -45,7 +45,7 @@ class PeticionLectura(BaseModel):
 def leer_productos(body: PeticionLectura, settings: Settings = Depends(get_settings)):
     cache = get_bd_productos_cache(settings)
     if body.modelos is None:
-        filas = [r for r in cache.rows if str(r.values.get("VIGENTE", "")).strip().upper() == "VIGENTE"]
+        filas = list(cache.rows)
         faltantes: list[str] = []
     else:
         filas, faltantes, vistos = [], [], set()
@@ -56,8 +56,8 @@ def leer_productos(body: PeticionLectura, settings: Settings = Depends(get_setti
             vistos.add(clave)
             pos = cache.index_modelo.get(clave)
             (faltantes.append(modelo) if pos is None else filas.append(cache.rows[pos]))
-        if body.solo_vigente:
-            filas = [r for r in filas if str(r.values.get("VIGENTE", "")).strip().upper() == "VIGENTE"]
+    if body.solo_vigente:
+        filas = [r for r in filas if str(r.values.get("VIGENTE", "")).strip().upper() == "VIGENTE"]
     return {
         "total": len(filas),
         "no_encontrados": faltantes,
