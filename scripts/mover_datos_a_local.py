@@ -70,10 +70,15 @@ def main() -> int:
     if Path(excel_origen).parent == destino:
         print("Ya esta configurado en la carpeta local. Nada que hacer."); return 0
 
-    locks = Path(valor(texto, "LOCK_DIR") or RAIZ / "locks")
-    activos = [p.name for p in locks.glob("*")] if locks.exists() else []
-    if activos:
-        print(f"Hay candados de guardado en {locks}: {activos}. Termina o concilia esa operacion antes de mover."); return 1
+    # Solo importa el candado de guardado de ESTE libro, vigente (no los .stale ni los de Copilot).
+    chequeo = (
+        "from app.core.config import get_settings;from app.services import lock_service;"
+        "s=get_settings();i=lock_service.read_lock(s.LOCK_DIR,s.EXCEL_PATH);"
+        "print('ACTIVO' if i is not None and not i.is_expired() else 'LIBRE')"
+    )
+    r = subprocess.run([sys.executable, "-c", chequeo], cwd=RAIZ / "backend", capture_output=True, text=True)
+    if r.stdout.strip() != "LIBRE":
+        print("Hay un guardado en curso (o no pude comprobarlo). Espera a que termine y reintenta.\n" + r.stderr[-400:]); return 1
 
     destino.mkdir(parents=True, exist_ok=True)
     (destino / "_TEMPORAL_GTG_BIDATA").mkdir(exist_ok=True)
