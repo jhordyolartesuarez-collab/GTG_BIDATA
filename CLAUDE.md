@@ -2,6 +2,10 @@
 
 Proyecto productivo funcional localmente y mediante Tailscale Funnel.
 
+**ANTES DE CUALQUIER PROMPT/TAREA: leer `docs/REGLAS_ANTES_DE_CADA_PROMPT.md` y cumplirlo.** Nace de 5 caidas en
+produccion (carpeta de produccion intocable, verificar por la entrada publica del Funnel, nada de reiniciar sin
+autorizacion, cambios chicos y reversibles).
+
 El detalle historico fase por fase (2026-08-24 a 2026-09-05) esta en
 docs/HISTORIAL_TECNICO_2026.md y el contexto previo en
 CLAUDE_HISTORICO_20260819.md. No cargarlos completos; consultar solo el
