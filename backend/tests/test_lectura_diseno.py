@@ -41,6 +41,9 @@ def test_devuelve_modelos_pedidos_en_orden_y_reporta_faltantes(tc, settings):
     assert "AVANCE" in d["filas"][0] and "FT. WEB" in d["filas"][0]
 
 
-def test_sin_modelos_devuelve_solo_lo_vigente(tc):
-    d = tc.post(URL, json={}, headers=_h()).json()
-    assert d["total"] > 0 and all(str(f["VIGENTE"]).strip().upper() == "VIGENTE" for f in d["filas"])
+def test_sin_modelos_devuelve_toda_la_base_y_solo_vigente_filtra(tc, settings):
+    todos = tc.post(URL, json={}, headers=_h()).json()
+    assert todos["total"] == len(get_bd_productos_cache(settings).rows)
+    vig = tc.post(URL, json={"solo_vigente": True}, headers=_h()).json()
+    assert 0 < vig["total"] <= todos["total"]
+    assert all(str(f["VIGENTE"]).strip().upper() == "VIGENTE" for f in vig["filas"])
