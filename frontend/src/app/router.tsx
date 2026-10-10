@@ -17,6 +17,7 @@ import {
   ReconciliationWizardPage,
 } from '../features/reconciliation/ReconciliationPage'
 import { GlobalMigrationPage } from '../features/global-migration/GlobalMigrationPage'
+import { ImportarZkPage } from '../features/zk/ImportarZkPage'
 import { TogroupPipelinePage } from '../features/togroup-pipeline/TogroupPipelinePage'
 import { FotosFuentesPage } from '../features/fotos-fuentes/FotosFuentesPage'
 import { ChangePasswordPage } from '../features/auth/ChangePasswordPage'
@@ -209,6 +210,15 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <ActualizarDataPage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    // Importar el ZK. El backend exige ADMINISTRADOR y la palabra IMPORTAR.
+    path: '/administracion/importar-zk',
+    element: (
+      <ProtectedRoute>
+        <ImportarZkPage />
       </ProtectedRoute>
     ),
   },

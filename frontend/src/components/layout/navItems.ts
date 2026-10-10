@@ -24,6 +24,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/hibrido', label: 'Modo híbrido', icon: '🔀', grupo: 'avanzado' },
   { to: '/historial', label: 'Historial', icon: '🕒' },
   { to: '/administracion/actualizar-data', label: 'Actualizar DATA', icon: '🔄', grupo: 'avanzado' },
+  { to: '/administracion/importar-zk', label: 'Importar ZK', icon: '📥', grupo: 'avanzado' },
   { to: '/administracion/conciliacion', label: 'Conciliación', icon: '🛟', grupo: 'avanzado' },
   {
     to: '/administracion/migracion-columnas-calculadas',
