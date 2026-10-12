@@ -681,7 +681,7 @@ export function FotosFuentesPlantillaPage() {
                           t={t} prefijo={prefijo} numero={numero} params={params} mostrarBadgeNew={todos}
                           altoImagen={compacto ? 'h-48' : 'h-72'} subida={subida} onAbrir={abrirModelo}
                           onVerGrande={(grande, chica, original, nombre) => setVistaPrevia({ grande, chica, original, nombre })}
-                          onRevisado={avanzarTrasRevisar} onError={fallaRevision}
+                          onRevisado={avanzarTrasRevisar} onError={fallaRevision} revisando={resumen.revisando[t.modelo]}
                         />
                       </section>
                       )

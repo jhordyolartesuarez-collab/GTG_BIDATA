@@ -158,6 +158,10 @@ export interface TarjetaCatalogo {
    * un año. `null` si `tiene_referencia`/`tiene_llegada` es `false`. */
   referencia_v: string | null
   llegada_v: string | null
+  /** Pasarela (2026-10-12): la versión de CADA foto de Referencia / Llegó, en orden (la 0 repite
+   * `*_v`). Opcional: un backend sin reiniciar todavía no lo manda (entonces hay a lo sumo una). */
+  referencia_vs?: (string | null)[]
+  llegada_vs?: (string | null)[]
   estado: EstadoTarjeta
   observaciones: Observaciones
   medidas?: Medidas
@@ -194,18 +198,19 @@ export const catalogoPacking = (prefijo: string, numero: number, todos = false) 
  * -- nunca una foto de BIGDATA.
  * `v`: pasar `referencia_v` de la tarjeta del catálogo -- con `v`, la URL
  * queda `immutable` (cacheable un año); sin él, cache corta de siempre. */
-export const fotoReferenciaUrl = (modelo: string, grande = false, v?: string | null, original = false) => {
+export const fotoReferenciaUrl = (modelo: string, grande = false, v?: string | null, original = false, i = 0) => {
   const url = new URL(`/api/fotos-fuentes/catalogo/${encodeURIComponent(modelo)}/referencia`, BASE_URL)
   if (grande) url.searchParams.set('grande', 'true')
   if (original) url.searchParams.set('original', 'true') // el archivo sin reducir (visor a tamaño original)
   if (v) url.searchParams.set('v', v)
+  if (i > 0) url.searchParams.set('i', String(i)) // foto N de la pasarela (la 0 es la de siempre)
   return url.toString()
 }
 
 /** "Llegó" (nueva): la PRIMERA foto de Producto de la captura de ESTE
  * packing puntual -- nunca la última captura global. `v`: ver `fotoReferenciaUrl`. */
 export const fotoLlegadaUrl = (
-  prefijo: string, numero: number, modelo: string, grande = false, v?: string | null, original = false,
+  prefijo: string, numero: number, modelo: string, grande = false, v?: string | null, original = false, i = 0,
 ) => {
   const url = new URL(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo/${encodeURIComponent(modelo)}/llegada`,
@@ -214,8 +219,23 @@ export const fotoLlegadaUrl = (
   if (grande) url.searchParams.set('grande', 'true')
   if (original) url.searchParams.set('original', 'true') // el archivo sin reducir (visor a tamaño original)
   if (v) url.searchParams.set('v', v)
+  if (i > 0) url.searchParams.set('i', String(i)) // foto N de la pasarela (la 0 es la de siempre)
   return url.toString()
 }
+
+/** Tiempo real simple: `firma` cambia cuando cambia algo del packing (fotos, veredictos) y
+ * `revisando` dice quién MÁS tiene abierto cada modelo ahora. */
+export interface EstadoVivoPacking { firma: string; revisando: Record<string, string[]> }
+
+export const vivoPacking = (prefijo: string, numero: number) =>
+  apiRequest<EstadoVivoPacking>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/vivo`)
+
+/** "Estoy revisando este modelo" (se repite cada ~20 s); `salir` lo quita. Solo avisa, no bloquea. */
+export const marcarRevisando = (prefijo: string, numero: number, modelo: string, salir = false) =>
+  apiRequest<{ ok: boolean }>(
+    `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/revisando/${encodeURIComponent(modelo)}`,
+    { method: 'POST', query: salir ? { salir: 'true' } : undefined },
+  )
 
 /** Descarga binaria (PDF) de un GET de este router. No pasa por `apiRequest`
  * (que hace `response.json()`), pero sí usa los mismos errores tipados y

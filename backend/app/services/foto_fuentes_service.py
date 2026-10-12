@@ -1316,13 +1316,19 @@ def ruta_foto_original(
 
 
 def ruta_llegada_original(
-    settings: Settings, prefijo: str, numero: int, modelo: str, *, v: Optional[str] = None,
+    settings: Settings, prefijo: str, numero: int, modelo: str, *, v: Optional[str] = None, i: int = 0,
 ) -> tuple[Path, str]:
-    return _ruta_original(foto_llegada(settings, prefijo, numero, modelo), v)
+    return _ruta_original(_foto_en(fotos_llegada(settings, prefijo, numero, modelo), i), v)
 
 
-def ruta_referencia_original(settings: Settings, modelo: str, *, v: Optional[str] = None) -> tuple[Path, str]:
-    return _ruta_original(foto_referencia(settings, modelo), v)
+def _foto_en(rutas: list[Path], i: int) -> Optional[Path]:
+    return rutas[i] if 0 <= i < len(rutas) else None
+
+
+def ruta_referencia_original(
+    settings: Settings, modelo: str, *, v: Optional[str] = None, i: int = 0,
+) -> tuple[Path, str]:
+    return _ruta_original(_foto_en(fotos_referencia(settings, modelo), i), v)
 
 
 def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
@@ -1352,6 +1358,42 @@ def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
     # `BASURA_UI/<MODELO>_ALLI/<MODELO>_A.*` (pedido del usuario) y SAFARI/AUTOPARTES
     # queda de respaldo para los modelos que el scrapeo no cubre.
     return _foto_referencia_scrapeo(settings, modelo) or _foto_referencia_safari(settings, modelo)
+
+
+def fotos_referencia(settings: Settings, modelo: str) -> list[Path]:
+    """TODAS las fotos de "Referencia" de un modelo (pasarela de la tarjeta, 2026-10-12).
+
+    La primera es siempre la de `foto_referencia` (la `MODELO_A` del scrapeo, o
+    SAFARI/AUTOPARTES si el scrapeo no la tiene), así el índice 0 es lo que la
+    tarjeta mostraba antes; detrás van el resto de las imágenes de
+    `BASURA_UI/<MODELO>_ALLI/`, por nombre."""
+    modelo = _validar_modelo(modelo)
+    principal = foto_referencia(settings, modelo)
+    rutas = [principal] if principal is not None else []
+    for extra in _fotos_carpeta_scrapeo(settings, modelo):
+        if principal is None or extra != principal:
+            rutas.append(extra)
+    return rutas
+
+
+def _fotos_carpeta_scrapeo(settings: Settings, modelo: str) -> list[Path]:
+    from app.services import togroup_pipeline_service as pipeline
+
+    pipeline_dir = pipeline._pipeline_dir_override(settings) or settings.TOGROUP_PIPELINE_DIR
+    if not pipeline_dir:
+        return []
+    base = Path(pipeline_dir) / "BASURA_UI"
+    try:
+        carpeta = pipeline._carpeta_modelo_segura(base, modelo, "_ALLI")
+        if carpeta is None or not carpeta.is_dir():
+            return []
+        return sorted(
+            p for p in carpeta.iterdir()
+            if p.is_file() and p.suffix.lower() in pipeline.EXTENSIONES_IMAGEN_FUENTES
+            and pipeline._ruta_segura_dentro_de(base, p)
+        )
+    except OSError:
+        return []  # share caído: "sin foto", nunca rompe el catálogo
 
 
 def _foto_referencia_safari(settings: Settings, modelo: str) -> Optional[Path]:
@@ -1403,6 +1445,14 @@ def foto_llegada(settings: Settings, prefijo: str, numero: int, modelo: str) -> 
     return _ruta_mostrar(root, "ALLI", fotos_alli[0])
 
 
+def fotos_llegada(settings: Settings, prefijo: str, numero: int, modelo: str) -> list[Path]:
+    """TODAS las fotos de Producto (ALLI) de la captura de ESTE packing, en el
+    mismo orden que la captura (la primera es la de `foto_llegada`)."""
+    modelo = _validar_modelo(modelo)
+    root = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo
+    return [_ruta_mostrar(root, "ALLI", p) for p in _fotos(root, "ALLI")]
+
+
 def _version_foto(ruta: Optional[Path]) -> Optional[str]:
     """Fase 6: versión para la URL immutable de una foto de catálogo --
     `mtime_ns` del archivo FUENTE que se resolvió (`foto_referencia`/
@@ -1429,14 +1479,17 @@ def _obtener_foto(ruta: Optional[Path], *, grande: bool, v: Optional[str] = None
     return _miniatura_desde(ruta, _MINIATURA_GRANDE_LADO if grande else _MINIATURA_CATALOGO_LADO)
 
 
-def obtener_foto_referencia(settings: Settings, modelo: str, *, grande: bool = False, v: Optional[str] = None) -> bytes:
-    return _obtener_foto(foto_referencia(settings, modelo), grande=grande, v=v)
+def obtener_foto_referencia(
+    settings: Settings, modelo: str, *, grande: bool = False, v: Optional[str] = None, i: int = 0,
+) -> bytes:
+    return _obtener_foto(_foto_en(fotos_referencia(settings, modelo), i), grande=grande, v=v)
 
 
 def obtener_foto_llegada(
     settings: Settings, prefijo: str, numero: int, modelo: str, *, grande: bool = False, v: Optional[str] = None,
+    i: int = 0,
 ) -> bytes:
-    return _obtener_foto(foto_llegada(settings, prefijo, numero, modelo), grande=grande, v=v)
+    return _obtener_foto(_foto_en(fotos_llegada(settings, prefijo, numero, modelo), i), grande=grande, v=v)
 
 
 def obtener_pdf_fuente(settings: Settings, prefijo: str, numero: int, modelo: str, tipo: str) -> tuple[bytes, str]:
@@ -1537,8 +1590,10 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
         # de la URL immutable (`referencia_v`/`llegada_v`) salen de la MISMA
         # ruta ya resuelta, nunca de dos llamadas separadas a
         # `foto_referencia`/`foto_llegada` (cada una recorre BASURA_UI/disco).
-        ruta_referencia = foto_referencia(settings, modelo)
-        ruta_llegada = foto_llegada(settings, prefijo, numero, modelo)
+        rutas_referencia = fotos_referencia(settings, modelo)
+        rutas_llegada = fotos_llegada(settings, prefijo, numero, modelo)
+        ruta_referencia = rutas_referencia[0] if rutas_referencia else None
+        ruta_llegada = rutas_llegada[0] if rutas_llegada else None
         tarjetas.append({
             "modelo": modelo,
             "sku": str(sku).strip() if sku is not None else None,
@@ -1548,6 +1603,9 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "tiene_llegada": ruta_llegada is not None,
             "referencia_v": _version_foto(ruta_referencia),
             "llegada_v": _version_foto(ruta_llegada),
+            # Pasarela (2026-10-12): la versión de CADA foto, en orden (el índice 0 repite `*_v`).
+            "referencia_vs": [_version_foto(r) for r in rutas_referencia],
+            "llegada_vs": [_version_foto(r) for r in rutas_llegada],
             "estado": _estado_color(conteos_packing),
             # Fotos de fuentes de ESTE packing: el visor no deja revisar con menos de MIN_FOTOS_VEREDICTO.
             "fotos_packing": sum(conteos_packing[tipo]["fotos"] for tipo in TIPOS),
@@ -1561,6 +1619,45 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
         })
     tarjetas.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
     return tarjetas
+
+
+def estado_en_vivo(settings: Settings, prefijo: str, numero: int, usuario: str) -> dict:
+    """Lo mínimo que cambia mientras el equipo trabaja, barato de leer cada pocos
+    segundos: por modelo con captura en ESTE packing, cuántas fotos hay, el
+    veredicto y quién lo dio, y quién más lo tiene abierto ahora. `firma` cambia
+    cuando cambia cualquiera de esas cosas: el cliente solo vuelve a pedir el
+    catálogo completo (fotos, SKU, ZK) cuando la firma cambió.
+
+    Solo lee carpetas locales de ESTE packing (nada de ZK, BASURA_UI ni red)."""
+    import hashlib
+
+    from app.services import fotos_fuentes_presencia as presencia
+
+    packing = _packing_carpeta_id(prefijo, numero)
+    base = settings.BIGDATA_DIR / "PACKING" / packing
+    otros = {
+        m: [u for u in usuarios if u != usuario] for m, usuarios in presencia.revisando(packing).items()
+    }
+    modelos: dict = {}
+    try:
+        carpetas = sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
+    except OSError:
+        carpetas = []
+    for carpeta in carpetas:
+        conteos = _estado_capturas(carpeta)
+        obs = conteos["observaciones"]
+        modelos[carpeta.name] = {
+            "fotos": {t: conteos[t]["fotos"] for t in TIPOS},
+            "versiones_alli": conteos["ALLI"]["versiones"],
+            "veredicto": obs.get("veredicto"),
+            "revisado_por": obs.get("revisado_por"),
+            "revisado_at": obs.get("revisado_at"),
+        }
+    firma = hashlib.sha1(json.dumps(modelos, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+    return {
+        "firma": firma,
+        "revisando": {m: u for m, u in otros.items() if u},
+    }
 
 
 # --- Consumido por togroup_pipeline_service.construir_fuentes ---------------

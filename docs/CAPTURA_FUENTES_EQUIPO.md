@@ -450,3 +450,19 @@ dibujadas. Medio y bajo solo se listan si pesan menos que la original (y bajo me
   Sin el parametro sale la original, identica a antes.
 - Interfaz: selector de peso en la vista previa de los informes de marketing y una ventana
   corta antes de bajar el resumen de calidad. Solo lectura: no toca fotos ni observaciones guardadas.
+
+## Fase 10 (2026-10-12): pasarela de fotos y tiempo real entre revisores
+
+- **Pasarela**: cada tarjeta (grilla, visor en ventana propia) muestra TODAS las fotos de
+  Referencia (`BASURA_UI/<MODELO>_ALLI/`, la `MODELO_A` de siempre primero, o SAFARI si no hay
+  scrapeo) y de Llegó (todas las ALLI de la captura de ESTE packing), con flechas y deslizar, sin
+  abrir la vista detallada. `referencia_vs`/`llegada_vs` en el catalogo; `?i=N` en las rutas de
+  foto (la 0 es la de antes, las URLs viejas siguen sirviendo lo mismo).
+- **Tiempo real, sin SSE**: `GET /packing/{p}/{n}/vivo` (solo carpetas locales del packing,
+  barato) cada 4 s por pantalla; si su `firma` cambia (foto nueva, veredicto) el cliente vuelve a
+  pedir el catalogo. Pestaña oculta = pausado.
+- **Quien revisa que**: `POST /packing/{p}/{n}/revisando/{modelo}` cada 20 s mientras el modelo
+  esta abierto (CapturaPanel o panel de observacion de la hoja); caduca solo a los 45 s
+  (`fotos_fuentes_presencia.py`, en memoria del proceso). La tarjeta muestra "Revisando ahora:
+  NOMBRE" y el veredicto con quien lo dio. Es un aviso, no un candado: no bloquea a nadie.
+- Requiere reconstruir el frontend y REINICIAR el backend (rutas nuevas).
