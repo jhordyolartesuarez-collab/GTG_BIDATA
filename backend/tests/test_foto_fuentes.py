@@ -1288,3 +1288,63 @@ def test_foto_original_usa_la_corregida_si_existe_y_llegada_original_es_la_prime
         ff.ruta_llegada_original(s, "P2026", 1, "AB-NO-EXISTE")
     with pytest.raises(ff.FotoFuenteError):
         ff.ruta_foto_original(s, "PACKING", "../X", "ALLI", 0, prefijo="2026", numero=1)
+
+
+def test_pasarela_catalogo_lista_todas_las_fotos_de_referencia_y_de_llegada(cfg, tmp_path):
+    """2026-10-12: la tarjeta pasa de UNA foto ALLI a todas (por modelo): la 1ª sigue siendo
+    la de siempre (`MODELO_A`) y cada foto lleva su versión."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "24001")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
+    carpeta = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-A_ALLI"
+    carpeta.mkdir(parents=True)
+    (carpeta / "MOD-A_B.jpg").write_bytes(_jpg("blue"))
+    (carpeta / "MOD-A_A.jpg").write_bytes(_jpg("red"))
+    (carpeta / "MOD-A_C.jpg").write_bytes(_jpg("green"))
+    for color in ("green", "blue", "red"):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(color), prefijo="2026", numero=1)
+
+    t = ff.catalogo_packing(s, "P2026", 1)[0]
+    assert len(t["referencia_vs"]) == 3 and len(t["llegada_vs"]) == 3
+    assert t["referencia_vs"][0] == t["referencia_v"] and t["llegada_vs"][0] == t["llegada_v"]
+    assert [p.name for p in ff.fotos_referencia(s, "MOD-A")][0] == "MOD-A_A.jpg"  # la de siempre va primero
+    assert len({p.name for p in ff.fotos_referencia(s, "MOD-A")}) == 3
+
+    def color(b):
+        return Image.open(io.BytesIO(b)).convert("RGB").resize((1, 1)).getpixel((0, 0))
+
+    azul = color(ff.obtener_foto_llegada(s, "2026", 1, "MOD-A", i=1, v=t["llegada_vs"][1]))
+    assert azul[2] > azul[0] and azul[2] > azul[1]
+    with pytest.raises(ff.FotoFuenteNoEncontradaError):
+        ff.obtener_foto_llegada(s, "2026", 1, "MOD-A", i=3)
+    with pytest.raises(ff.FotoFuenteVersionDesactualizadaError):
+        ff.obtener_foto_referencia(s, "MOD-A", i=2, v="123")
+
+
+def test_estado_en_vivo_cambia_la_firma_y_muestra_quien_revisa(cfg, tmp_path):
+    from app.services import fotos_fuentes_presencia as presencia
+
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-71", "ALLI", _jpg("red"), prefijo="2026", numero=1)
+    antes = ff.estado_en_vivo(s, "2026", 1, "ANA")
+    assert antes["revisando"] == {}
+    assert ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] == antes["firma"]  # sin cambios, misma firma
+
+    ff.agregar(s, "PACKING", "AB-71", "ALLI", _jpg("green"), prefijo="2026", numero=1)
+    despues = ff.estado_en_vivo(s, "2026", 1, "ANA")
+    assert despues["firma"] != antes["firma"]
+
+    presencia.marcar("P2026-1", "AB-71", "LUIS")
+    presencia.marcar("P2026-1", "AB-71", "ANA")
+    try:
+        assert ff.estado_en_vivo(s, "2026", 1, "ANA")["revisando"] == {"AB-71": ["LUIS"]}  # nunca uno mismo
+    finally:
+        presencia.salir("P2026-1", "AB-71", "LUIS")
+        presencia.salir("P2026-1", "AB-71", "ANA")
+
+
+def test_presencia_caduca_sola():
+    from app.services import fotos_fuentes_presencia as presencia
+
+    presencia.marcar("P9-9", "X-1", "ANA", ahora=100.0)
+    assert presencia.revisando("P9-9", ahora=100.0 + presencia.TTL_S - 1) == {"X-1": ["ANA"]}
+    assert presencia.revisando("P9-9", ahora=100.0 + presencia.TTL_S + 1) == {}

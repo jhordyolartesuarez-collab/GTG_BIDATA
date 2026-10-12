@@ -23,6 +23,7 @@ import { girarMahoraga } from '../../components/feedback/mahoraga'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
 import { ObservacionChips } from './ObservacionChips'
 import type { SubidaEvidencia } from './useSubidaEvidencia'
+import { useAvisarRevisando } from './usePackingEnVivo'
 import { BotonCasoObservacion } from '../casos/BotonCasoObservacion'
 
 // Misma clave (por prefijo) que usan `useResumenCatalogo`/`CatalogoPackingGrid`.
@@ -115,7 +116,7 @@ function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: Captu
 }
 
 export function HojaRevision({
-  t, prefijo, numero, params, altoImagen, mostrarBadgeNew, subida, onAbrir, onVerGrande, onRevisado, onError,
+  t, prefijo, numero, params, altoImagen, mostrarBadgeNew, subida, onAbrir, onVerGrande, onRevisado, onError, revisando,
 }: {
   t: TarjetaCatalogo; prefijo: string; numero: string; params: CapturaParams
   altoImagen: string; mostrarBadgeNew: boolean; subida: SubidaEvidencia
@@ -124,6 +125,8 @@ export function HojaRevision({
   /** Ya se guardó (o se está guardando) un veredicto de ESTE modelo: la página avanza a la siguiente pendiente. */
   onRevisado: (modelo: string) => void
   onError: (modelo: string, error: unknown) => void
+  /** Otros usuarios con este modelo abierto ahora (tiempo real). */
+  revisando?: string[]
 }) {
   const qc = useQueryClient()
   const confirm = useConfirm()
@@ -142,6 +145,8 @@ export function HojaRevision({
   const [camaraNoSoportada, setCamaraNoSoportada] = useState(false)
   const archivoRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  // Con el panel de observación abierto, los demás ven que este modelo lo está revisando alguien.
+  useAvisarRevisando(prefijo, numero, t.modelo, abierta)
 
   const guardar = useMutation({
     mutationFn: (v: Envio) => api.guardarVeredicto(params, t.modelo, v.veredicto, v.chips, v.texto, v.cajas),
@@ -230,6 +235,7 @@ export function HojaRevision({
       <TarjetaComparacion
         t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={mostrarBadgeNew}
         altoImagen={altoImagen} onAbrir={onAbrir} onVerGrande={onVerGrande} cargaInmediata
+        revisando={revisando} mostrarVeredicto={false}
       />
 
       <div role="status" aria-label="Veredicto de calidad" data-veredicto={veredicto ?? 'PENDIENTE'} className={`rounded-md border-2 px-3 ${veredicto ? 'py-2' : 'py-1'} ${sello.clase}`}>

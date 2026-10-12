@@ -85,3 +85,43 @@ describe('CatalogoPackingGrid -- búsqueda por SKU, modelo o descripción (Tanda
     expect(screen.queryByLabelText('Buscar en el catálogo')).not.toBeInTheDocument()
   })
 })
+
+describe('CatalogoPackingGrid -- pasarela de fotos y tiempo real (2026-10-12)', () => {
+  it('pasa por todas las fotos de Llegó y de Referencia sin abrir la vista detallada', async () => {
+    vi.mocked(api.fotoReferenciaUrl).mockImplementation((_m, _g, _v, _o, i = 0) => `ref-${i}`)
+    vi.mocked(api.fotoLlegadaUrl).mockImplementation((_p, _n, _m, _g, _v, _o, i = 0) => `lle-${i}`)
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [tarjeta({
+        tiene_referencia: true, tiene_llegada: true, referencia_v: '1', llegada_v: '1',
+        referencia_vs: ['1', '2'], llegada_vs: ['1', '2', '3'],
+      })],
+    })
+    const user = userEvent.setup()
+    const { container } = renderGrid()
+    await screen.findByText('MOD-A')
+
+    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByText('1/2')).toBeInTheDocument()
+    const fotos = () => Array.from(container.querySelectorAll('img')).map((img) => img.getAttribute('src'))
+    expect(fotos()).toEqual(['ref-0', 'lle-0'])
+
+    await user.click(screen.getByRole('button', { name: 'Llegó: foto siguiente' }))
+    await user.click(screen.getByRole('button', { name: 'Llegó: foto siguiente' }))
+    expect(screen.getByText('3/3')).toBeInTheDocument()
+    expect(fotos()).toEqual(['ref-0', 'lle-2'])
+    await user.click(screen.getByRole('button', { name: 'Llegó: foto siguiente' }))  // da la vuelta
+    expect(screen.getByText('1/3')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Referencia: foto anterior' }))
+    expect(fotos()).toEqual(['ref-1', 'lle-0'])
+  })
+
+  it('con una sola foto no hay flechas, y avisa quién más está revisando el modelo', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: [tarjeta({ tiene_llegada: true, llegada_v: '1' })] })
+    vi.mocked(api.vivoPacking).mockResolvedValue({ firma: 'a', revisando: { 'MOD-A': ['LUIS'] } })
+    renderGrid()
+    await screen.findByText('MOD-A')
+
+    expect(screen.queryByRole('button', { name: /foto siguiente/ })).not.toBeInTheDocument()
+    expect(await screen.findByText(/Revisando ahora: LUIS/)).toBeInTheDocument()
+  })
+})

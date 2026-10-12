@@ -71,24 +71,25 @@ _FOTO_CATALOGO_HEADERS_INMUTABLE = {"Cache-Control": "private, max-age=31536000,
 
 
 @router.get("/catalogo/{modelo}/referencia", dependencies=[_rate_catalogo])
-def foto_referencia(modelo: str, grande: bool = False, original: bool = False, v: str | None = None,
+def foto_referencia(modelo: str, grande: bool = False, original: bool = False, v: str | None = None, i: int = 0,
                      _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
     if original:  # el archivo tal cual, para verla a tamaño original (2026-10-05)
-        ruta, tipo = fotos.ruta_referencia_original(settings, modelo, v=v)
+        ruta, tipo = fotos.ruta_referencia_original(settings, modelo, v=v, i=i)
         return FileResponse(ruta, media_type=tipo, headers=headers)
-    contenido = fotos.obtener_foto_referencia(settings, modelo, grande=grande, v=v)
+    contenido = fotos.obtener_foto_referencia(settings, modelo, grande=grande, v=v, i=i)
     return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
 @router.get("/packing/{prefijo}/{numero}/catalogo/{modelo}/llegada", dependencies=[_rate_catalogo])
 def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, original: bool = False,
-                  v: str | None = None, _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                  v: str | None = None, i: int = 0, _=Depends(require_calidad_o_admin),
+                  settings: Settings = Depends(get_settings)):
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
     if original:  # el archivo tal cual, para verla a tamaño original (2026-10-05)
-        ruta, tipo = fotos.ruta_llegada_original(settings, prefijo, numero, modelo, v=v)
+        ruta, tipo = fotos.ruta_llegada_original(settings, prefijo, numero, modelo, v=v, i=i)
         return FileResponse(ruta, media_type=tipo, headers=headers)
-    contenido = fotos.obtener_foto_llegada(settings, prefijo, numero, modelo, grande=grande, v=v)
+    contenido = fotos.obtener_foto_llegada(settings, prefijo, numero, modelo, grande=grande, v=v, i=i)
     return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
@@ -193,6 +194,33 @@ async def informe_marketing_editado(prefijo: str, numero: int, request: Request,
         "Cache-Control": "private, no-store",
         "X-Content-Type-Options": "nosniff",
     })
+
+
+# Tiempo real simple (2026-10-12): sondeo liviano, no SSE -- ver `estado_en_vivo`.
+_rate_vivo = Depends(rate_limit("fotos_fuentes_vivo", limit=60, window_seconds=60))
+
+
+@router.get("/packing/{prefijo}/{numero}/vivo", dependencies=[_rate_vivo])
+def vivo_packing(prefijo: str, numero: int, user=Depends(require_calidad_o_admin),
+                 settings: Settings = Depends(get_settings)):
+    """`firma` del estado del packing + quién más tiene abierto cada modelo."""
+    return success_response(fotos.estado_en_vivo(settings, prefijo, numero, user["username"]))
+
+
+@router.post("/packing/{prefijo}/{numero}/revisando/{modelo}", dependencies=[_rate_vivo])
+def marcar_revisando(prefijo: str, numero: int, modelo: str, salir: bool = False,
+                     user=Depends(require_calidad_o_admin)):
+    """"Estoy revisando este modelo" (se repite cada ~20 s); `salir=true` lo quita.
+    Solo es un aviso para los demás: no bloquea a nadie."""
+    from app.services import fotos_fuentes_presencia as presencia
+
+    packing = fotos._packing_carpeta_id(prefijo, numero)
+    modelo = fotos._validar_modelo(modelo)
+    if salir:
+        presencia.salir(packing, modelo, user["username"])
+    else:
+        presencia.marcar(packing, modelo, user["username"])
+    return success_response({"ok": True})
 
 
 @router.get("/packing/{prefijo}/{numero}/chat", dependencies=[_rate_catalogo])

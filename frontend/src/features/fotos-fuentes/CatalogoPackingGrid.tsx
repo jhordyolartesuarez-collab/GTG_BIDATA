@@ -3,7 +3,7 @@
 // (SelectorPacking, dentro de AppShell) COMO la plantilla en ventana propia
 // (FotosFuentesPlantillaPage, sin AppShell, más columnas) -- misma consulta,
 // mismas tarjetas, sin duplicar la lógica de fetch/error/resumen.
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
@@ -12,6 +12,7 @@ import { ImagePreview } from '../../components/images/ImagePreview'
 import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
 import { ApiClientError } from '../../api/client'
 import { coincideBusqueda } from './busquedaCatalogo'
+import { usePackingEnVivo } from './usePackingEnVivo'
 
 // Fase 5: color de borde por `estado`, reusa los 3 modificadores de
 // `.card-surface` (mismos tokens que el resto de la app).
@@ -31,12 +32,77 @@ const FRANJA_POR_ESTADO: Record<TarjetaCatalogo['estado'], { texto: string; clas
   verde: { texto: 'LISTO', clase: 'bg-[var(--color-success-bg)] text-[var(--color-success)]' },
 }
 
+/** Pasarela de fotos de una mitad de la tarjeta (Referencia o Llegó): muestra una, con flechas
+ * y deslizar con el dedo para ver todas SIN abrir la vista detallada; tocar la foto la agranda.
+ * Con una sola foto (o ninguna) se ve igual que siempre. */
+function Pasarela({ titulo, total, urlChica, onAbrir, altoImagen, cargaInmediata }: {
+  titulo: string; total: number
+  urlChica: (i: number) => string
+  onAbrir: (i: number) => void
+  altoImagen: string; cargaInmediata: boolean
+}) {
+  const [i, setI] = useState(0)
+  const [toqueX, setToqueX] = useState<number | null>(null)
+  const actual = total > 0 ? Math.min(i, total - 1) : 0
+  const mover = (d: number) => setI((total + actual + d) % total)
+  // Con varias fotos, la siguiente se pide de antemano para que pasar de foto sea instantáneo.
+  useEffect(() => {
+    if (total > 1) new Image().src = urlChica((actual + 1) % total)
+  }, [actual, total, urlChica])
+  return (
+    <div className="relative">
+      <button
+        type="button" className="flex w-full flex-col gap-1" disabled={total === 0}
+        onClick={() => onAbrir(actual)}
+        onTouchStart={(e) => setToqueX(e.touches[0]?.clientX ?? null)}
+        onTouchEnd={(e) => {
+          const fin = e.changedTouches[0]?.clientX
+          if (toqueX !== null && fin !== undefined && total > 1 && Math.abs(fin - toqueX) > 40) mover(fin < toqueX ? 1 : -1)
+          setToqueX(null)
+        }}
+      >
+        <span className="text-xs text-[var(--color-text-muted)]">
+          {titulo}{total > 1 && <span className="ml-1 font-medium">{actual + 1}/{total}</span>}
+        </span>
+        {total > 0 ? (
+          <img
+            src={urlChica(actual)} alt="" loading={cargaInmediata ? 'eager' : 'lazy'} decoding="async"
+            className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
+          />
+        ) : (
+          <div className={`flex ${altoImagen} w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]`}>
+            sin foto
+          </div>
+        )}
+      </button>
+      {total > 1 && (
+        <>
+          <button
+            type="button" aria-label={`${titulo}: foto anterior`} onClick={() => mover(-1)}
+            className="absolute left-1 top-[58%] -translate-y-1/2 rounded-full bg-black/55 px-2 py-1 text-sm leading-none text-white"
+          >
+            ‹
+          </button>
+          <button
+            type="button" aria-label={`${titulo}: foto siguiente`} onClick={() => mover(1)}
+            className="absolute right-1 top-[58%] -translate-y-1/2 rounded-full bg-black/55 px-2 py-1 text-sm leading-none text-white"
+          >
+            ›
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+const ETIQUETA_VEREDICTO = { CONFORME: '✓ Sin observaciones', OBSERVACION: '⚠ Con observación' } as const
+
 /** Fase 5: mesa de revisión de calidad -- Referencia (SAFARI/AUTOPARTES por
  * SKU, Fase 7) al lado de Llegó (BIGDATA de ESTE packing, nueva), mismo
  * alto, sin recortar. Tocar una imagen abre la vista grande; tocar el resto
  * de la tarjeta abre CapturaPanel -- dos botones de imagen + un botón de
  * datos, nunca un botón anidado dentro de otro. */
-export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande, altoImagen = 'h-32', cargaInmediata = false }: {
+export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande, altoImagen = 'h-32', cargaInmediata = false, revisando = [], mostrarVeredicto = true }: {
   t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
   onAbrir: (modelo: string) => void
   onVerGrande: (srcGrande: string, srcChica: string, srcOriginal?: string, nombre?: string) => void
@@ -47,52 +113,55 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
   /** Visor en ventana propia: las miniaturas pesan 10-25 KB, así que se piden todas de entrada
    * en vez de esperar a que la hoja esté casi a la vista (con scroll+zoom se veía el hueco vacío). */
   cargaInmediata?: boolean
+  /** Otros usuarios con este modelo abierto ahora (tiempo real). */
+  revisando?: string[]
+  /** La hoja del visor ya pinta su propio sello de veredicto: ahí se apaga. */
+  mostrarVeredicto?: boolean
 }) {
-  const referenciaChica = api.fotoReferenciaUrl(t.modelo, false, t.referencia_v)
-  const llegadaChica = api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_v)
   const franja = FRANJA_POR_ESTADO[t.estado]
+  // Un backend sin reiniciar no manda las listas: entonces hay a lo sumo la foto de siempre.
+  const totalReferencia = t.referencia_vs?.length ?? (t.tiene_referencia ? 1 : 0)
+  const totalLlegada = t.llegada_vs?.length ?? (t.tiene_llegada ? 1 : 0)
+  const versionReferencia = (i: number) => t.referencia_vs?.[i] ?? (i === 0 ? t.referencia_v : null)
+  const versionLlegada = (i: number) => t.llegada_vs?.[i] ?? (i === 0 ? t.llegada_v : null)
+  const referenciaChica = (i: number) => api.fotoReferenciaUrl(t.modelo, false, versionReferencia(i), false, i)
+  const llegadaChica = (i: number) => api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, versionLlegada(i), false, i)
+  const veredicto = t.observaciones.veredicto
   return (
     <div className={`card-surface tarjeta-fuente flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
       <p className={`tarjeta-fuente__franja ${franja.clase}`}>{franja.texto}</p>
       {/* Sin foto de referencia solo se muestra "Llegó", a todo el ancho. */}
-      <div className={`grid gap-2 ${t.tiene_referencia ? 'grid-cols-2' : 'grid-cols-1'}`}>
-        {t.tiene_referencia && (
-          <button
-            type="button" className="flex flex-col gap-1"
-            onClick={() => onVerGrande(
-              api.fotoReferenciaUrl(t.modelo, true, t.referencia_v), referenciaChica,
-              api.fotoReferenciaUrl(t.modelo, false, t.referencia_v, true), `${t.modelo}_referencia`,
+      <div className={`grid gap-2 ${totalReferencia > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+        {totalReferencia > 0 && (
+          <Pasarela
+            titulo="Referencia" total={totalReferencia} urlChica={referenciaChica}
+            altoImagen={altoImagen} cargaInmediata={cargaInmediata}
+            onAbrir={(i) => onVerGrande(
+              api.fotoReferenciaUrl(t.modelo, true, versionReferencia(i), false, i), referenciaChica(i),
+              api.fotoReferenciaUrl(t.modelo, false, versionReferencia(i), true, i), `${t.modelo}_referencia${i > 0 ? `_${i + 1}` : ''}`,
             )}
-          >
-            <span className="text-xs text-[var(--color-text-muted)]">Referencia</span>
-            <img
-              src={referenciaChica} alt=""
-              loading={cargaInmediata ? 'eager' : 'lazy'} decoding="async"
-              className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
-            />
-          </button>
+          />
         )}
-        <button
-          type="button" className="flex flex-col gap-1" disabled={!t.tiene_llegada}
-          onClick={() => onVerGrande(
-            api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, t.llegada_v), llegadaChica,
-            api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_v, true), `${t.modelo}_llego.jpg`,
+        <Pasarela
+          titulo="Llegó" total={totalLlegada} urlChica={llegadaChica}
+          altoImagen={altoImagen} cargaInmediata={cargaInmediata}
+          onAbrir={(i) => onVerGrande(
+            api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, versionLlegada(i), false, i), llegadaChica(i),
+            api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, versionLlegada(i), true, i),
+            `${t.modelo}_llego${i > 0 ? `_${i + 1}` : ''}.jpg`,
           )}
-        >
-          <span className="text-xs text-[var(--color-text-muted)]">Llegó</span>
-          {t.tiene_llegada ? (
-            <img
-              src={llegadaChica} alt=""
-              loading={cargaInmediata ? 'eager' : 'lazy'} decoding="async"
-              className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
-            />
-          ) : (
-            <div className={`flex ${altoImagen} w-full items-center justify-center rounded bg-[var(--color-neutral-bg)] text-xs text-[var(--color-text-muted)]`}>
-              sin foto
-            </div>
-          )}
-        </button>
+        />
       </div>
+      {revisando.length > 0 && (
+        <p className="rounded bg-[var(--color-info-bg)] px-2 py-1 text-xs font-medium text-[var(--color-info)]" role="status">
+          👁 Revisando ahora: {revisando.join(', ')}
+        </p>
+      )}
+      {mostrarVeredicto && veredicto && (
+        <p className="text-xs text-[var(--color-text-muted)]">
+          {ETIQUETA_VEREDICTO[veredicto]}{t.observaciones.revisado_por && ` · ${t.observaciones.revisado_por}`}
+        </p>
+      )}
       <button type="button" className="flex flex-col gap-1 text-left" onClick={() => onAbrir(t.modelo)}>
         <p className="text-base font-semibold">
           {t.modelo}
@@ -200,6 +269,8 @@ export function CatalogoPackingGrid({
     queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
   })
   const sinNew = catalogo.error instanceof ApiClientError && catalogo.error.codigo === CODIGO_PACKING_SIN_NEW
+  // Lo que hacen los demás se ve solo: refresca el catálogo si cambió y marca quién revisa qué.
+  const revisando = usePackingEnVivo(prefijo, numero)
 
   const tarjetas = catalogo.data?.tarjetas ?? []
   // El resumen (listos/parciales/sin fuentes) siempre describe el packing
@@ -245,7 +316,7 @@ export function CatalogoPackingGrid({
             {tarjetasFiltradas.map((t) => (
               <TarjetaComparacion
                 key={t.modelo} t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
-                onAbrir={onAbrir}
+                revisando={revisando[t.modelo]} onAbrir={onAbrir}
                 onVerGrande={(grande, chica, original, nombre) => setVistaPrevia({ grande, chica, original, nombre })}
               />
             ))}
@@ -275,8 +346,11 @@ export function useResumenCatalogo(prefijo: string, numero: string, todos: boole
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
     queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
   })
+  const revisando = usePackingEnVivo(prefijo, numero)
   const tarjetas = catalogo.data?.tarjetas ?? []
   return {
+    /** Tiempo real: {modelo: [otros usuarios que lo tienen abierto]}. */
+    revisando,
     listos: tarjetas.filter((t) => t.estado === 'verde').length,
     parciales: tarjetas.filter((t) => t.estado === 'ambar').length,
     sinFuentes: tarjetas.filter((t) => t.estado === 'rojo').length,

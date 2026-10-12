@@ -25,6 +25,7 @@ import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerS
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
+import { useAvisarRevisando } from './usePackingEnVivo'
 import { useVolver } from '../../utils/useVolver'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { ObservacionChips } from './ObservacionChips'
@@ -625,6 +626,8 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   const queryKey = ['fotos-fuentes-estado', params.modo, modelo, params.prefijo, params.numero]
   const estadoQuery = useQuery({ queryKey, queryFn: () => api.verEstado(params, modelo) })
   const cambiar = (nuevo: EstadoCaptura) => qc.setQueryData(queryKey, nuevo)
+  // Con el modelo abierto en un packing, los demás ven que ya lo está trabajando alguien.
+  useAvisarRevisando(params.prefijo, params.numero, modelo, params.modo === 'packing')
 
   const [grupoActivo, setGrupoActivo] = useState<TipoFuente>('ALLI')
   // Fase 4: el servidor es la bandeja -- esta cola es solo el tramo entre
