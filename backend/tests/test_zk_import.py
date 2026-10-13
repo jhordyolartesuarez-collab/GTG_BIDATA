@@ -67,3 +67,16 @@ def test_rechaza_un_zk_mucho_mas_chico(zk, tmp_path):
 def test_rechaza_basura(zk):
     with pytest.raises(xlsx_import_guard.ImportRejected):
         zk_import_service.importar(zk[0], b"no soy un xlsx", usuario="t")
+
+
+def test_acepta_formulas_en_el_zk_pero_el_guard_estricto_las_sigue_rechazando(zk, tmp_path):
+    s, _ = zk
+    ruta = tmp_path / "conformulas.xlsx"
+    _zk(ruta, 12)
+    wb = openpyxl.load_workbook(ruta)
+    wb["TOTAL_ZK"]["Z2"] = "=1+1"
+    wb.save(ruta)
+    contenido = ruta.read_bytes()
+    with pytest.raises(xlsx_import_guard.ImportRejected):
+        xlsx_import_guard.validar(contenido)
+    assert zk_import_service.importar(s, contenido, usuario="t")["filas_total_zk"] == 12
