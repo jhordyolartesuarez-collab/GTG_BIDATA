@@ -144,6 +144,12 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         >
           Abrir en ventana propia
         </button>
+        <Link
+          className="btn-secondary inline-flex items-center"
+          to={`/fotos-fuentes/comparacion?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`}
+        >
+          Comparar fotos
+        </Link>
         <button type="button" className="btn-secondary" aria-label="Cambiar packing" onClick={onCambiar}>Cambiar</button>
       </div>
       <CatalogoPackingGrid

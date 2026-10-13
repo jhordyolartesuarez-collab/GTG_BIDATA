@@ -48,6 +48,12 @@ const CasosListaPage = lazy(() => import('../features/casos/CasosListaPage').the
 const CasosListaVentanaPage = lazy(() =>
   import('../features/casos/CasosListaPage').then((m) => ({ default: m.CasosListaVentanaPage })),
 )
+const ComparacionModeloPage = lazy(() =>
+  import('../features/fotos-fuentes/ComparacionModeloPage').then((m) => ({ default: m.ComparacionModeloPage })),
+)
+const ComparacionModeloVentanaPage = lazy(() =>
+  import('../features/fotos-fuentes/ComparacionModeloPage').then((m) => ({ default: m.ComparacionModeloVentanaPage })),
+)
 const CasoDetallePage = lazy(() => import('../features/casos/CasoDetallePage').then((m) => ({ default: m.CasoDetallePage })))
 const CasoVentanaPage = lazy(() => import('../features/casos/CasoDetallePage').then((m) => ({ default: m.CasoVentanaPage })))
 
@@ -283,6 +289,28 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRouteSinShell>
         <FotosFuentesPlantillaPage />
+      </ProtectedRouteSinShell>
+    ),
+  },
+  {
+    // Comparacion modelo por modelo (Referencia vs TODO lo que llego). `/ventana`: la misma
+    // pantalla en pestana propia, sin menu.
+    path: '/fotos-fuentes/comparacion',
+    element: (
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
+        <LazyPage>
+          <ComparacionModeloPage />
+        </LazyPage>
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/fotos-fuentes/comparacion/ventana',
+    element: (
+      <ProtectedRouteSinShell>
+        <LazyPage>
+          <ComparacionModeloVentanaPage />
+        </LazyPage>
       </ProtectedRouteSinShell>
     ),
   },
