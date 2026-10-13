@@ -684,6 +684,9 @@ def execute(
         supabase_sync.reflejar_en_segundo_plano(
             settings, [d.get("modelo") for d in payload.get("detalle", []) if d.get("modelo")], user,
         )
+        from app.services import copia_diseno  # mejor esfuerzo; nunca afecta el guardado
+
+        copia_diseno.copiar_en_segundo_plano(settings)
 
     data = {
         "backup_path": str(backup_result.backup_path) if backup_result else None,
