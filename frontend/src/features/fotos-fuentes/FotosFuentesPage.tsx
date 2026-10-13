@@ -144,12 +144,16 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         >
           Abrir en ventana propia
         </button>
-        <Link
-          className="btn-secondary inline-flex items-center"
-          to={`/fotos-fuentes/comparacion?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`}
+        {/* Sin medidas, `window.open` abre una PESTAÑA nueva (no una ventana emergente). */}
+        <button
+          type="button" className="btn-secondary inline-flex items-center"
+          onClick={() => window.open(
+            `/fotos-fuentes/comparacion/ventana?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
+            '_blank',
+          )}
         >
           Comparar fotos
-        </Link>
+        </button>
         <button type="button" className="btn-secondary" aria-label="Cambiar packing" onClick={onCambiar}>Cambiar</button>
       </div>
       <CatalogoPackingGrid
