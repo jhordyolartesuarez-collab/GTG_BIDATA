@@ -54,7 +54,7 @@ def _inspeccionar(contenido: bytes) -> dict[str, int]:
 
 
 def importar(settings: Settings, contenido: bytes, *, usuario: str) -> dict:
-    xlsx_import_guard.validar(contenido)
+    xlsx_import_guard.validar(contenido, estricto=False)  # el ZK trae formulas/vinculos; se lee con data_only
     nuevas = _inspeccionar(contenido)
 
     destino: Path = settings.ZK_PATH

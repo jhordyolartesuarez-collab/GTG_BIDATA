@@ -94,8 +94,13 @@ def _nombre_peligroso(nombre: str) -> str | None:
     return None
 
 
-def validar(contenido: bytes) -> GuardResult:
-    """Unica entrada. Devuelve el inventario del paquete o lanza `ImportRejected`."""
+def validar(contenido: bytes, *, estricto: bool = True) -> GuardResult:
+    """Unica entrada. Devuelve el inventario del paquete o lanza `ImportRejected`.
+
+    `estricto=False` (solo el ZK, que nunca se escribe en el XLSM): admite formulas, vinculos externos,
+    conexiones y objetos incrustados. Sigue rechazando todo lo que protege al servidor (zip bomb, XXE,
+    rutas, cifrado, macros).
+    """
     if not contenido:
         _rechazar("ARCHIVO_VACIO", "El archivo esta vacio.")
     if len(contenido) > MAX_BYTES:
@@ -122,10 +127,10 @@ def validar(contenido: bytes) -> GuardResult:
     except zipfile.BadZipFile:
         _rechazar("ZIP_CORRUPTO", "El archivo esta danado y no se puede abrir.")
     with z:
-        return _validar_paquete(z)
+        return _validar_paquete(z, estricto)
 
 
-def _validar_paquete(z: zipfile.ZipFile) -> GuardResult:
+def _validar_paquete(z: zipfile.ZipFile, estricto: bool) -> GuardResult:
     entradas = z.infolist()
     if len(entradas) > MAX_ENTRADAS:
         _rechazar(
@@ -150,7 +155,7 @@ def _validar_paquete(z: zipfile.ZipFile) -> GuardResult:
                 _rechazar("ZIP_BOMB", "El archivo se expande a un tamano desproporcionado al abrirlo.")
 
     nombres = [i.filename for i in entradas]
-    _rechazar_partes_prohibidas(nombres)
+    _rechazar_partes_prohibidas(nombres, estricto)
 
     hojas: list[str] = []
     for info in entradas:
@@ -165,13 +170,13 @@ def _validar_paquete(z: zipfile.ZipFile) -> GuardResult:
         if _RE_DOCTYPE.search(datos):
             _rechazar("XML_CON_DOCTYPE", "El archivo contiene declaraciones XML que no aparecen en un .xlsx legitimo.")
         _verificar_bien_formado(datos)
-        if nombre.startswith("xl/worksheets/") and _RE_FORMULA.search(datos):
+        if estricto and nombre.startswith("xl/worksheets/") and _RE_FORMULA.search(datos):
             _rechazar(
                 "FORMULAS_EN_EL_ARCHIVO",
                 "El archivo contiene formulas. Este sistema solo admite valores: selecciona las celdas, "
                 "copia y usa 'Pegado especial > Valores' antes de volver a subirlo.",
             )
-        if nombre.startswith("xl/tables/") and _RE_COLUMNA_CALCULADA.search(datos):
+        if estricto and nombre.startswith("xl/tables/") and _RE_COLUMNA_CALCULADA.search(datos):
             _rechazar(
                 "FORMULAS_EN_EL_ARCHIVO",
                 "La tabla del archivo lleva una formula de columna calculada. Convierte la columna a valores "
@@ -183,7 +188,7 @@ def _validar_paquete(z: zipfile.ZipFile) -> GuardResult:
     return GuardResult(entradas=nombres, hojas=hojas, bytes_descomprimidos=total)
 
 
-def _rechazar_partes_prohibidas(nombres: list[str]) -> None:
+def _rechazar_partes_prohibidas(nombres: list[str], estricto: bool) -> None:
     bajos = [n.lower() for n in nombres]
 
     def hay(*fragmentos: str) -> bool:
@@ -194,6 +199,8 @@ def _rechazar_partes_prohibidas(nombres: list[str]) -> None:
             "ARCHIVO_CON_MACROS",
             "El archivo contiene macros. Guardalo como .xlsx (sin macros) y vuelve a subirlo.",
         )
+    if not estricto:
+        return
     if hay("xl/externallinks"):
         _rechazar(
             "ARCHIVO_CON_VINCULOS_EXTERNOS",
