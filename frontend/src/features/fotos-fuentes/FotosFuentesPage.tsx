@@ -132,14 +132,13 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         <FiltroSoloNuevosTabs todos={todos} onChange={elegirTodos} />
         {/* Fase 7: la plantilla es la MISMA grilla, en su propia ventana
          * (más espacio) -- se abre con el packing y el filtro actual.
-         * 2026-10-02: ventana del navegador aparte (no pestaña), a pantalla
-         * completa, para seguir usando el sistema en la otra. */}
+         * 2026-10-13: pestaña nueva del navegador (antes ventana emergente), para
+         * seguir usando el sistema en la otra. */}
         <button
           type="button" className="btn-secondary inline-flex items-center"
           onClick={() => window.open(
             `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
             '_blank',
-            `popup,left=0,top=0,width=${window.screen.availWidth},height=${window.screen.availHeight}`,
           )}
         >
           Abrir en ventana propia
