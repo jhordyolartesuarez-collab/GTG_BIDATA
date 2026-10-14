@@ -76,3 +76,30 @@ def test_categoria_gpt_no_duplica_texto_repetido_por_chromium():
 
     assert driver_module._texto_visible(categoria) == "GPT\nOpenAI"
     assert driver_module._categoria_gpt(driver) is categoria
+
+
+def test_acepta_descripcion_debajo_del_nombre_pero_no_otro_modo():
+    assert selectors.coincide_opcion_modelo(
+        "GPT-5.6 Sol Razonamiento profundo\nPiensa más tiempo", MODELO,
+    )
+    assert selectors.coincide_opcion_modelo(
+        "GPT-5.6 Sol Razonamiento\nprofundo\nPiensa más tiempo", MODELO,
+    )
+    assert not selectors.coincide_opcion_modelo(
+        "GPT-5.6 Sol Razonamiento profundo Plus", MODELO,
+    )
+
+
+def test_elemento_obsoleto_se_salta_sin_romper_la_busqueda():
+    from selenium.common.exceptions import StaleElementReferenceException
+
+    class _Obsoleto(_Elemento):
+        def get_attribute(self, nombre):
+            raise StaleElementReferenceException()
+
+    bueno = _Elemento("GPT-5.6 Sol Razonamiento profundo")
+    driver = _Driver([_Obsoleto(""), bueno])
+
+    assert driver_module._opcion_modelo(driver, MODELO) is bueno
+    assert driver_module._categoria_gpt(_Driver([_Obsoleto("")])) is None
+    assert driver_module._modelo_seleccionado(_Driver([_Obsoleto("")]), MODELO) is False

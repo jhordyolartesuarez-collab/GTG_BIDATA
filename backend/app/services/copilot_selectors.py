@@ -121,8 +121,15 @@ def _normalizar_nombre_modelo(texto: str) -> str:
 
 
 def coincide_opcion_modelo(texto: str, nombre_modelo: str) -> bool:
-    """Compara el nombre completo, tolerando solo diferencias tipográficas."""
-    return _normalizar_nombre_modelo(texto) == _normalizar_nombre_modelo(nombre_modelo)
+    """Compara el nombre completo, tolerando solo diferencias tipográficas.
+
+    Un ítem real puede traer una descripción debajo del nombre o partirlo en
+    dos líneas: se compara el texto entero y también sus 1-3 primeras líneas.
+    Sigue siendo igualdad exacta del nombre, nunca "contiene"."""
+    esperado = _normalizar_nombre_modelo(nombre_modelo)
+    lineas = [linea for linea in texto.splitlines() if linea.strip()]
+    candidatos = [texto] + [" ".join(lineas[:n]) for n in range(1, min(3, len(lineas)) + 1)]
+    return any(_normalizar_nombre_modelo(c) == esperado for c in candidatos)
 
 
 def coincide_modelo_seleccionado(texto: str, nombre_modelo: str) -> bool:

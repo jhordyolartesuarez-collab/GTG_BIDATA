@@ -15,7 +15,11 @@ import time
 from typing import Optional, Protocol
 
 from selenium import webdriver
-from selenium.common.exceptions import TimeoutException, WebDriverException
+from selenium.common.exceptions import (
+    StaleElementReferenceException,
+    TimeoutException,
+    WebDriverException,
+)
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.remote.remote_connection import RemoteConnection
@@ -124,7 +128,10 @@ def _texto_visible(elemento: _ElementoConTexto) -> str:
 def _categoria_gpt(driver) -> Optional[WebElement]:
     for candidato in SELECTOR_MODELOS_SUBMENU_GPT.candidatos:
         for elemento in driver.find_elements(_BY[candidato.estrategia], candidato.valor):
-            lineas = [linea.strip().casefold() for linea in _texto_visible(elemento).splitlines() if linea.strip()]
+            try:
+                lineas = [linea.strip().casefold() for linea in _texto_visible(elemento).splitlines() if linea.strip()]
+            except StaleElementReferenceException:
+                continue  # el menú se re-renderizó: WebDriverWait vuelve a buscar
             if lineas and lineas[0] == "gpt" and all(linea == "openai" for linea in lineas[1:]):
                 return elemento
     return None
@@ -134,16 +141,36 @@ def _opcion_modelo(driver, nombre_modelo: str) -> Optional[WebElement]:
     selector = opcion_modelo_objetivo(nombre_modelo)
     for candidato in selector.candidatos:
         for elemento in driver.find_elements(_BY[candidato.estrategia], candidato.valor):
-            if coincide_opcion_modelo(_texto_visible(elemento), nombre_modelo):
-                return elemento
+            try:
+                if coincide_opcion_modelo(_texto_visible(elemento), nombre_modelo):
+                    return elemento
+            except StaleElementReferenceException:
+                continue
     return None
+
+
+def _textos_opciones(driver, nombre_modelo: str) -> list[str]:
+    """Primera línea de cada ítem de menú visible, solo para el mensaje de error."""
+    textos: list[str] = []
+    for candidato in opcion_modelo_objetivo(nombre_modelo).candidatos:
+        for elemento in driver.find_elements(_BY[candidato.estrategia], candidato.valor):
+            try:
+                linea = _texto_visible(elemento).splitlines()[:1]
+            except StaleElementReferenceException:
+                continue
+            if linea and linea[0].strip() and linea[0].strip() not in textos:
+                textos.append(linea[0].strip()[:60])
+    return textos[:12]
 
 
 def _modelo_seleccionado(driver, nombre_modelo: str) -> bool:
     for candidato in SELECTOR_MODELOS_BOTON.candidatos:
         for elemento in driver.find_elements(_BY[candidato.estrategia], candidato.valor):
-            if coincide_modelo_seleccionado(_texto_visible(elemento), nombre_modelo):
-                return True
+            try:
+                if coincide_modelo_seleccionado(_texto_visible(elemento), nombre_modelo):
+                    return True
+            except StaleElementReferenceException:
+                continue
     return False
 
 
@@ -286,6 +313,18 @@ class SeleniumCopilotDriver:
     # --- modelo ----------------------------------------------------------
 
     def seleccionar_modelo(self) -> None:
+        # El menú de Fluent UI se re-renderiza al abrirse/hacer hover y deja
+        # obsoleto el elemento recién encontrado: se reintenta el flujo entero.
+        for intento in range(3):
+            try:
+                return self._seleccionar_modelo_una_vez()
+            except StaleElementReferenceException:
+                if intento == 2:
+                    raise
+                ActionChains(self._webdriver).send_keys(Keys.ESCAPE).perform()
+                time.sleep(0.5)
+
+    def _seleccionar_modelo_una_vez(self) -> None:
         assert self._webdriver is not None
         timeout = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS
         _localizar(self._webdriver, SELECTOR_MODELOS_BOTON, timeout).click()
@@ -306,7 +345,8 @@ class SeleniumCopilotDriver:
                 lambda driver: _opcion_modelo(driver, self._settings.COPILOT_MODEL_NOMBRE)
             )
         except TimeoutException as exc:
-            raise RuntimeError(selector_modelo.error) from exc
+            vistas = _textos_opciones(self._webdriver, self._settings.COPILOT_MODEL_NOMBRE)
+            raise RuntimeError(f"{selector_modelo.error} Opciones vistas: {vistas!r}.") from exc
         if opcion is None:
             raise RuntimeError(selector_modelo.error)
         opcion.click()
