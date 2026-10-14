@@ -34,12 +34,13 @@ export function armarLoteDesdePacking(prefijo: string, numero: number) {
   })
 }
 
-export function crearLotePacking(prefijo: string, numero: number) {
+export function crearLotePacking(prefijo: string, numero: number, forzarScraping = false) {
   return apiRequest<{ batch_id: string }>(`${BASE}/batches`, {
     method: 'POST',
     body: {
       modo: 'packing' as TogroupModoLote, codigos: [],
       packing_prefix: prefijo, packing_numero: numero, workers_copilot: 1,
+      ...(forzarScraping ? { forzar_scraping: true } : {}),
     },
   })
 }

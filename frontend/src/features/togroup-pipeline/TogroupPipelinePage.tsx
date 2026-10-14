@@ -56,10 +56,10 @@ export function TogroupPipelinePage() {
   const navigate = useNavigate()
 
   const crear = useMutation({
-    mutationFn: () => {
+    mutationFn: (forzarScraping?: boolean) => {
       if (modo === 'packing') {
         const numero = Number(packingNumero)
-        return api.crearLotePacking(packingPrefijo.trim(), numero)
+        return api.crearLotePacking(packingPrefijo.trim(), numero, forzarScraping === true)
       }
       const codigos = codigosTexto
         .split(/\r?\n/)
@@ -368,10 +368,24 @@ export function TogroupPipelinePage() {
             className="btn-primary"
             aria-busy={crear.isPending}
             disabled={crear.isPending || !puedeIniciar || loteActivo}
-            onClick={() => crear.mutate()}
+            title={modo === 'packing'
+              ? 'Si todos los modelos del packing ya se scrapearon, arma el lote con esas fuentes (sin volver a scrapear).'
+              : undefined}
+            onClick={() => crear.mutate(undefined)}
           >
             {crear.isPending ? 'Iniciando…' : 'Iniciar lote'}
           </button>
+          {modo === 'packing' && (
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={crear.isPending || !puedeIniciar || loteActivo}
+              title="Vuelve a scrapear TOGroup aunque el packing ya tenga fuentes guardadas."
+              onClick={() => crear.mutate(true)}
+            >
+              Scrapear de nuevo
+            </button>
+          )}
           {modo === 'packing' && (
             <button
               type="button"

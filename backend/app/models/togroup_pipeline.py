@@ -62,6 +62,8 @@ class CrearLoteRequest(BaseModel):
     #: vez hace falta) se diseñe una asignación de workers por lote, que es
     #: un cambio de arquitectura de la cola, no de este endpoint.
     workers_copilot: int = Field(default=1, ge=1, le=1)
+    #: Solo modo "packing": scrapear aunque todos sus modelos ya tengan scraping previo.
+    forzar_scraping: bool = False
 
 
 class TogroupDesdePackingRequest(BaseModel):

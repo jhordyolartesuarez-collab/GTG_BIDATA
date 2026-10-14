@@ -106,8 +106,19 @@ describe('TogroupPipelinePage', () => {
     await user.type(screen.getByLabelText('Prefijo (ej. P2026)'), 'P2026')
     await user.type(screen.getByLabelText('Número (ej. 55)'), '55')
     await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
-    expect(api.crearLotePacking).toHaveBeenCalledWith('P2026', 55)
+    expect(api.crearLotePacking).toHaveBeenCalledWith('P2026', 55, false)
     expect(api.crearLoteModelos).not.toHaveBeenCalled()
+  })
+
+  it('"Scrapear de nuevo" fuerza el scraping aunque el packing ya tenga fuentes', async () => {
+    vi.mocked(api.crearLotePacking).mockResolvedValue({ batch_id: 'pk1' })
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('radio', { name: 'Packing' }))
+    await user.type(screen.getByLabelText('Prefijo (ej. P2026)'), 'P2026')
+    await user.type(screen.getByLabelText('Número (ej. 55)'), '55')
+    await user.click(screen.getByRole('button', { name: 'Scrapear de nuevo' }))
+    expect(api.crearLotePacking).toHaveBeenCalledWith('P2026', 55, true)
   })
 
   // Corte 1.1 (auditoría de alcance): el selector de workers de Copilot se
