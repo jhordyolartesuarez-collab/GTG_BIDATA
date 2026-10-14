@@ -1634,16 +1634,16 @@ def get_togroup_batch_item(conn: sqlite3.Connection, batch_id: str, codigo_ingre
     ).fetchone()
 
 
-def get_togroup_item_scrapeado_por_modelo(conn: sqlite3.Connection, modelo: str) -> Optional[sqlite3.Row]:
-    """Ocurrencia MÁS RECIENTE, en cualquier lote y estado, de un modelo que ya
-    pasó por el scraper de TOGroup (tiene `medida`, que solo escribe
-    `_finalizar_scraping`). Base de `armar_lote_desde_packing`: de ahí salen
-    medida/peso, las fuentes se recalculan del disco."""
-    return conn.execute(
+def list_togroup_items_scrapeados_por_modelo(conn: sqlite3.Connection, modelo: str) -> list[sqlite3.Row]:
+    """Ocurrencias, en cualquier lote y estado, de un modelo que ya pasó por el
+    scraper de TOGroup (tiene `medida`, que solo escribe `_finalizar_scraping`),
+    la MÁS RECIENTE primero. Base de `armar_lote_desde_packing`: de la primera
+    salen medida/peso; de la más reciente con especificaciones, el respaldo."""
+    return list(conn.execute(
         "SELECT * FROM togroup_batch_items WHERE UPPER(modelo_resuelto) = UPPER(?) "
-        "AND medida IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+        "AND medida IS NOT NULL ORDER BY rowid DESC",
         (modelo,),
-    ).fetchone()
+    ))
 
 
 def list_togroup_items_con_fuentes(conn: sqlite3.Connection, *, limite: int = 200) -> list[sqlite3.Row]:
