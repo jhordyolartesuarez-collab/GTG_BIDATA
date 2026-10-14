@@ -1619,3 +1619,40 @@ def test_armar_lote_desde_packing_sin_ningun_scraping_previo_falla(tmp_path, set
     monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD9"])
     with pytest.raises(pipeline.TogroupReprocesoInvalidoError):
         pipeline.armar_lote_desde_packing(s, usuario="qa", prefijo="P2026", numero=91)
+
+
+def test_armar_lote_desde_packing_recupera_specs_del_ultimo_scrap_guardado(tmp_path, settings, monkeypatch):
+    """El Excel de specs lo reescribe cada scrap: MOD3 (scrap anterior) ya no está ahí, pero sus specs
+    sí están guardadas -> se heredan, SIN las notas automáticas viejas. MOD1 sí está en el Excel: manda
+    el Excel. MOD4 no tiene specs en ningún lado -> `con_problemas` (el bridge no lo enviaría)."""
+    from app.services import copilot_bridge_service as bridge
+
+    zk_rows = [[m, "SKU", f"Descripcion {m}", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]
+               for m in ("MOD1", "MOD3", "MOD4")]
+    s, _basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Spec actual del Excel", "1x1x1 cm", "1 kg")])
+    monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
+    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1", "MOD3", "MOD4"])
+
+    for modelo, specs in (
+        ("MOD1", ["Spec VIEJA de MOD1"]),
+        ("MOD3", ["Spec guardada de MOD3", "Hay un PDF adjunto con fotos de la placa/etiqueta del producto (ESPEC): x"]),
+        ("MOD4", []),
+    ):
+        fuentes = pipeline.construir_fuentes(s, modelo=modelo, codigo_ingresado=modelo)
+        fuentes["especificaciones"] = specs
+        _batch_de_un_item(s, f"viejo-{modelo}", modelo, modelo, fuentes, prompt_version="custom")
+        with history_db.session(s.META_DB_PATH) as conn:
+            history_db.update_togroup_batch_item(conn, f"viejo-{modelo}", modelo, medida="1x1x1 cm", peso="1 kg")
+
+    resultado = pipeline.armar_lote_desde_packing(s, usuario="qa", prefijo="P2026", numero=91)
+
+    def specs_de(modelo):
+        return pipeline.obtener_fuentes(s, resultado["batch_id"], modelo)["fuentes"]["especificaciones"]
+
+    assert specs_de("MOD1") == ["Spec actual del Excel"]
+    assert specs_de("MOD3") == ["Spec guardada de MOD3"]
+    assert [p["codigo_ingresado"] for p in resultado["con_problemas"]] == ["MOD4"]
+    assert resultado["listos"] == 2
+    assert bridge.encolar_items(s, resultado["batch_id"], ["MOD3"])["MOD3"]["encolado"] is True

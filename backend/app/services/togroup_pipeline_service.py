@@ -861,12 +861,20 @@ def armar_lote_desde_packing(
     omitidos: list[dict[str, str]] = []
     with history_db.session(settings.META_DB_PATH) as conn:
         origenes = {}
+        respaldos: dict[str, list[str]] = {}
         for modelo in modelos:
-            fila = history_db.get_togroup_item_scrapeado_por_modelo(conn, modelo)
-            if fila is None:
+            filas = history_db.list_togroup_items_scrapeados_por_modelo(conn, modelo)
+            if not filas:
                 omitidos.append({"codigo_ingresado": modelo, "motivo": "Nunca se scrapeó en TOGroup."})
-            else:
-                origenes[modelo] = fila
+                continue
+            origenes[modelo] = filas[0]
+            # Especificaciones del scrap MÁS RECIENTE que las tenga guardadas.
+            for fila in filas:
+                if fila["fuentes_json"]:
+                    espec = _especificaciones_de_excel(json.loads(fila["fuentes_json"]))
+                    if espec:
+                        respaldos[modelo] = espec
+                        break
         if not origenes:
             raise TogroupReprocesoInvalidoError(
                 f"Ningún modelo del packing {prefijo}-{numero} tiene scraping previo; hay que scrapearlo."
@@ -897,13 +905,20 @@ def armar_lote_desde_packing(
     for modelo in origenes:
         preparar_fuentes_y_prompt(
             settings, nuevo_batch_id, modelo, version=togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
+            especificaciones_respaldo=respaldos.get(modelo),
         )
     with history_db.session(settings.META_DB_PATH) as conn:
         items = history_db.list_togroup_batch_items(conn, nuevo_batch_id)
-    con_problemas = [
-        {"codigo_ingresado": it["codigo_ingresado"], "motivo": it["observacion_resolucion"] or "No quedó preparado."}
-        for it in items if not it["prompt_preparado"] or it["estado"] != "ESPERANDO_COPILOT"
-    ]
+    con_problemas = []
+    for it in items:
+        if not it["prompt_preparado"] or it["estado"] != "ESPERANDO_COPILOT":
+            motivo = it["observacion_resolucion"] or "No quedó preparado."
+        elif not json.loads(it["fuentes_json"]).get("especificaciones"):
+            # Misma barrera que el bridge al enviar: sin texto técnico no sale a Copilot.
+            motivo = "Sin texto técnico (especificaciones) en ningún scrap: no se enviaría; hay que re-scrapearlo."
+        else:
+            continue
+        con_problemas.append({"codigo_ingresado": it["codigo_ingresado"], "motivo": motivo})
     return {
         "batch_id": nuevo_batch_id, "total": len(modelos), "listos": len(items) - len(con_problemas),
         "omitidos": omitidos, "con_problemas": con_problemas,
@@ -1361,7 +1376,26 @@ def _texto_observaciones_calidad(observaciones: dict) -> list[str]:
     return [f"Observaciones de calidad al recibir: {'; '.join(partes)}"]
 
 
-def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str) -> dict[str, Any]:
+#: Líneas que `construir_fuentes` AGREGA a `especificaciones` según lo que haya en
+#: disco hoy (no son texto del Excel de specs). Al heredar especificaciones de un
+#: scrap anterior se descartan: describirían un estado que ya puede ser otro.
+_ESPEC_NOTA_SIN_PLACA = "El producto no tiene placa ni etiqueta visible"
+_ESPEC_NOTA_EQUIPO = "Nota del equipo sobre ESPEC:"
+_ESPEC_NOTA_PDF = "Hay un PDF adjunto con fotos de la placa/etiqueta"
+
+
+def _especificaciones_de_excel(fuentes: dict[str, Any]) -> list[str]:
+    """Solo las que vinieron del Excel de specs, de un `fuentes_json` ya guardado."""
+    return [
+        e for e in fuentes.get("especificaciones") or []
+        if not e.startswith((_ESPEC_NOTA_SIN_PLACA, _ESPEC_NOTA_EQUIPO, _ESPEC_NOTA_PDF))
+    ]
+
+
+def construir_fuentes(
+    settings: Settings, *, modelo: str, codigo_ingresado: str,
+    especificaciones_respaldo: Optional[list[str]] = None,
+) -> dict[str, Any]:
     """Paquete determinístico de fuentes para UN modelo -- nunca binarios,
     solo texto/metadatos/rutas RELATIVAS a una base (BIGDATA o BASURA_UI, ver
     `imagen`/`manual`/`espec`.`origen`). Misma entrada -> mismo resultado
@@ -1395,6 +1429,11 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
         mp = _cargar_medida_peso(ruta_specs).get(modelo.upper())
         if mp is not None:
             medida, peso = mp
+    # El Excel de specs lo reescribe cada scrap: un modelo de un scrap anterior ya
+    # no está. Solo en ese caso se usa `especificaciones_respaldo` (las de su último
+    # scrap guardado); si el Excel las tiene, mandan siempre las del Excel.
+    if not especificaciones and especificaciones_respaldo:
+        especificaciones = list(especificaciones_respaldo)
 
     descripcion: Optional[str] = None
     sku_resuelto: Optional[str] = None
@@ -1416,9 +1455,9 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
         clasificacion = captura_bigdata["clasificacion"]
         if clasificacion.get("sin_placa"):
             especificaciones = [*especificaciones,
-                "El producto no tiene placa ni etiqueta visible (marcado por el equipo al capturar ESPEC)."]
+                f"{_ESPEC_NOTA_SIN_PLACA} (marcado por el equipo al capturar ESPEC)."]
         if clasificacion.get("nota"):
-            especificaciones = [*especificaciones, f"Nota del equipo sobre ESPEC: {clasificacion['nota']}"]
+            especificaciones = [*especificaciones, f"{_ESPEC_NOTA_EQUIPO} {clasificacion['nota']}"]
         # Fase 5 (mesa de revisión de calidad del packing): a diferencia de
         # arriba, estas NO se mezclan en `especificaciones` acá -- esta
         # función no sabe con qué versión de plantilla se va a armar el
@@ -1451,8 +1490,7 @@ def construir_fuentes(settings: Settings, *, modelo: str, codigo_ingresado: str)
         # Con o sin texto en el xlsx: le dice a Copilot qué es ese PDF y, si
         # no había texto, destraba la barrera "sin texto técnico" del bridge.
         especificaciones = [*especificaciones,
-            "Hay un PDF adjunto con fotos de la placa/etiqueta del producto (ESPEC): "
-            "léelo como fuente técnica principal."]
+            f"{_ESPEC_NOTA_PDF} del producto (ESPEC): léelo como fuente técnica principal."]
 
     # SKU real del item: si el usuario ingresó un SKU distinto del modelo
     # resuelto, se preserva tal cual lo tipeó (mismo criterio que ya usaba
@@ -1634,6 +1672,7 @@ def construir_prompt_determinista(
 
 def preparar_fuentes_y_prompt(
     settings: Settings, batch_id: str, codigo_ingresado: str, *, version: Optional[str] = None,
+    especificaciones_respaldo: Optional[list[str]] = None,
 ) -> None:
     """Se llama automáticamente por cada item recién scrapeado (ver
     `_finalizar_scraping`); también puede llamarse a mano sobre un item YA
@@ -1666,7 +1705,9 @@ def preparar_fuentes_y_prompt(
     modelo = item["modelo_resuelto"]
     ahora = _now()
     try:
-        fuentes = construir_fuentes(settings, modelo=modelo, codigo_ingresado=codigo_ingresado)
+        # Solo se pasa cuando existe: el camino normal (scraping) llama igual que siempre.
+        extra = {"especificaciones_respaldo": especificaciones_respaldo} if especificaciones_respaldo else {}
+        fuentes = construir_fuentes(settings, modelo=modelo, codigo_ingresado=codigo_ingresado, **extra)
         # Valida que se pueda construir con la versión objetivo; el texto se
         # descarta acá (se recalcula bajo demanda en `obtener_prompt`).
         construir_prompt_determinista(settings, fuentes, version=version_objetivo)
