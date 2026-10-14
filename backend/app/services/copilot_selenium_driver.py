@@ -337,8 +337,20 @@ class SeleniumCopilotDriver:
         # Fluent UI abre el submenú "GPT" con hover, confirmado sobre la
         # superficie real -- un clic solo, sin el hover previo, no siempre
         # lo despliega.
+        # Pero el hover ya puede haberlo abierto y entonces el clic lo CIERRA
+        # (visto 2026-10-14: segundo envío en adelante, menú abierto con "GPT"
+        # resaltado y sin opciones). Se clickea solo si tras el hover no hay
+        # opciones, y como último recurso se usa la flecha derecha.
         ActionChains(self._webdriver).move_to_element(submenu).perform()
-        submenu.click()
+        nombre = self._settings.COPILOT_MODEL_NOMBRE
+        for abrir in (None, submenu.click, lambda: submenu.send_keys(Keys.ARROW_RIGHT)):
+            if abrir is not None:
+                abrir()
+            try:
+                WebDriverWait(self._webdriver, 2.0).until(lambda d: _opcion_modelo(d, nombre))
+                break
+            except TimeoutException:
+                continue
         selector_modelo = opcion_modelo_objetivo(self._settings.COPILOT_MODEL_NOMBRE)
         try:
             opcion = WebDriverWait(self._webdriver, timeout).until(
