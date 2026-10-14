@@ -840,6 +840,76 @@ def reutilizar_fuentes_lote(
     return {"batch_id": nuevo_batch_id, "omitidos": omitidos}
 
 
+def armar_lote_desde_packing(
+    settings: Settings, *, usuario: str, prefijo: str, numero: int,
+) -> dict[str, Any]:
+    """Un packing ya scrapeado -> UN lote nuevo con todos sus modelos NEW listos
+    para encolar a Copilot, sin volver a tocar TOGroup. Modelos: los mismos que
+    resuelve el scraping por packing (`resolver_modelos_packing`). Por modelo, de
+    su ocurrencia más reciente en cualquier lote se toma medida/peso (dato del
+    scraper) y las fuentes se RECALCULAN del disco con la plantilla autorizada de
+    la cola (`preparar_fuentes_y_prompt`): así reflejan las fotos/specs de hoy.
+    Nunca encola ni envía: encolar sigue siendo un clic explícito. Un modelo sin
+    scraping previo va a `omitidos`; uno cuya preparación falló, a `con_problemas`."""
+    pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
+    modelos = resolver_modelos_packing(pipeline_dir, prefijo, numero)
+    if not modelos:
+        raise TogroupPackingInvalidoError(f"El packing {prefijo}-{numero} no tiene modelos NEW.")
+
+    nuevo_batch_id = uuid.uuid4().hex
+    ahora = _now()
+    omitidos: list[dict[str, str]] = []
+    with history_db.session(settings.META_DB_PATH) as conn:
+        origenes = {}
+        for modelo in modelos:
+            fila = history_db.get_togroup_item_scrapeado_por_modelo(conn, modelo)
+            if fila is None:
+                omitidos.append({"codigo_ingresado": modelo, "motivo": "Nunca se scrapeó en TOGroup."})
+            else:
+                origenes[modelo] = fila
+        if not origenes:
+            raise TogroupReprocesoInvalidoError(
+                f"Ningún modelo del packing {prefijo}-{numero} tiene scraping previo; hay que scrapearlo."
+            )
+        history_db.create_togroup_batch(
+            conn, batch_id=nuevo_batch_id, usuario=usuario, creado_at=ahora,
+            codigos_json=json.dumps(list(origenes), ensure_ascii=False),
+            modo="packing", packing_prefix=prefijo, packing_numero=numero,
+            workers_copilot=1, estado="ESPERANDO_COPILOT",
+            paso_actual=f"Armado desde el packing {prefijo}-{numero} con scraping previo (sin scraping nuevo).",
+            error=None, instance_token=INSTANCE_TOKEN, backend_pid=os.getpid(),
+            heartbeat_at=ahora, actualizado_at=ahora,
+        )
+        history_db.insert_togroup_batch_items(conn, nuevo_batch_id, [
+            {
+                "codigo_ingresado": modelo, "modelo_resuelto": modelo, "estado": "ESPERANDO_COPILOT",
+                "observacion_resolucion": f"Scraping previo del lote {fila['batch_id'][:8]}… (sin scraping nuevo).",
+                "actualizado_at": ahora,
+            }
+            for modelo, fila in origenes.items()
+        ])
+        for modelo, fila in origenes.items():
+            history_db.update_togroup_batch_item(
+                conn, nuevo_batch_id, modelo, medida=fila["medida"], peso=fila["peso"], actualizado_at=ahora,
+            )
+
+    # Fuera de la sesión: cada preparación abre y cierra la suya (ver `_finalizar_scraping`).
+    for modelo in origenes:
+        preparar_fuentes_y_prompt(
+            settings, nuevo_batch_id, modelo, version=togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA,
+        )
+    with history_db.session(settings.META_DB_PATH) as conn:
+        items = history_db.list_togroup_batch_items(conn, nuevo_batch_id)
+    con_problemas = [
+        {"codigo_ingresado": it["codigo_ingresado"], "motivo": it["observacion_resolucion"] or "No quedó preparado."}
+        for it in items if not it["prompt_preparado"] or it["estado"] != "ESPERANDO_COPILOT"
+    ]
+    return {
+        "batch_id": nuevo_batch_id, "total": len(modelos), "listos": len(items) - len(con_problemas),
+        "omitidos": omitidos, "con_problemas": con_problemas,
+    }
+
+
 def reutilizar_fuentes(settings: Settings, *, usuario: str, batch_id_origen: str, codigo_origen: str) -> str:
     """Wrapper de un solo origen sobre `reutilizar_fuentes_lote` (`estricto=True`)
     -- nunca duplica la lógica de clonado, que vive únicamente ahí. Mismo

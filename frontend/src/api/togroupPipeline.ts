@@ -3,6 +3,7 @@ import type {
   CopilotStatus,
   CopilotStatusWorkers,
   TogroupBatchEstado,
+  TogroupDesdePackingResponse,
   TogroupEncolarResponse,
   TogroupFuentesResponse,
   TogroupItemConFuentes,
@@ -22,6 +23,14 @@ export function crearLoteModelos(codigos: string[]) {
   return apiRequest<{ batch_id: string }>(`${BASE}/batches`, {
     method: 'POST',
     body: { modo: 'modelos' as TogroupModoLote, codigos, workers_copilot: 1 },
+  })
+}
+
+/** Packing ya scrapeado -> UN lote con todos sus modelos NEW preparados, listos para encolar. */
+export function armarLoteDesdePacking(prefijo: string, numero: number) {
+  return apiRequest<TogroupDesdePackingResponse>(`${BASE}/batches/desde-packing`, {
+    method: 'POST',
+    body: { packing_prefix: prefijo, packing_numero: numero },
   })
 }
 

@@ -64,6 +64,12 @@ class CrearLoteRequest(BaseModel):
     workers_copilot: int = Field(default=1, ge=1, le=1)
 
 
+class TogroupDesdePackingRequest(BaseModel):
+    #: Mismos campos y límites que el modo "packing" de `CrearLoteRequest`.
+    packing_prefix: str = Field(min_length=1, max_length=20)
+    packing_numero: int = Field(ge=0)
+
+
 class TogroupBatchItemVista(BaseModel):
     codigo_ingresado: str
     modelo_resuelto: Optional[str] = None
