@@ -29,6 +29,7 @@ from app.models.togroup_pipeline import (
     CopilotCoordinadorIniciarRequest,
     CrearLoteRequest,
     TogroupCorreccionRequest,
+    TogroupDesdePackingRequest,
     TogroupEncolarRequest,
     TogroupPackingRutaRequest,
     TogroupPipelineDirRutaRequest,
@@ -67,6 +68,20 @@ def crear_lote(body: CrearLoteRequest, user=Depends(require_admin), settings: Se
         workers_copilot=body.workers_copilot,
     )
     return success_response({"batch_id": batch_id})
+
+
+@router.post(
+    "/batches/desde-packing",
+    dependencies=[Depends(rate_limit("togroup-desde-packing", limit=10, window_seconds=60))],
+)
+def armar_lote_desde_packing(
+    body: TogroupDesdePackingRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Packing ya scrapeado -> un lote con todos sus items listos para encolar,
+    sin scraping nuevo ni envío -- ver `pipeline.armar_lote_desde_packing`."""
+    return success_response(pipeline.armar_lote_desde_packing(
+        settings, usuario=user["username"], prefijo=body.packing_prefix, numero=body.packing_numero,
+    ))
 
 
 @router.get("/batches/ultimo", dependencies=[Depends(rate_limit("togroup-ultimo-lote", limit=120, window_seconds=60))])

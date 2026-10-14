@@ -1574,3 +1574,48 @@ def test_guardar_plantilla_personalizada_rechaza_marcadores_faltantes(tmp_path, 
 
     # No quedó nada guardado tras los dos rechazos.
     assert pipeline.obtener_plantilla_personalizada(s)["personalizada"] is False
+
+
+def test_armar_lote_desde_packing_deja_listos_los_ya_scrapeados(tmp_path, settings, monkeypatch):
+    """Packing con dos modelos NEW: MOD1 ya se scrapeó antes (cualquier lote), MOD2 nunca.
+    Un solo lote nuevo con MOD1 preparado con la plantilla de la cola y apto para encolar;
+    MOD2 queda en `omitidos`. Nunca se scrapea ni se envía nada."""
+    from app.services import copilot_bridge_service as bridge
+    from app.services import togroup_prompt_templates
+
+    zk_rows = [
+        ["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"],
+        ["MOD2", "SKU2", "Descripcion dos", "M", "F", "S", "MAQUINARIA", "02", "VIGENTE"],
+    ]
+    s, _basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion propia de MOD1", "10x10x10 cm", "1.5 kg")])
+    monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
+    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1", "MOD2"])
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+    _batch_de_un_item(s, "origen-viejo", "MOD1", "MOD1", fuentes, prompt_version="v1")
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, "origen-viejo", "MOD1", medida="10x10x10 cm", peso="1,5 kg")
+
+    resultado = pipeline.armar_lote_desde_packing(s, usuario="qa", prefijo="P2026", numero=91)
+
+    assert resultado["total"] == 2 and resultado["listos"] == 1 and resultado["con_problemas"] == []
+    assert [o["codigo_ingresado"] for o in resultado["omitidos"]] == ["MOD2"]
+    estado = pipeline.get_estado(s, resultado["batch_id"])
+    assert estado["modo"] == "packing" and estado["packing_numero"] == 91
+    (item,) = estado["items"]
+    assert item["codigo_ingresado"] == "MOD1" and item["medida"] == "10x10x10 cm"
+    with history_db.session(s.META_DB_PATH) as conn:
+        fila = history_db.get_togroup_batch_item(conn, resultado["batch_id"], "MOD1")
+    assert fila["prompt_preparado"] == 1
+    assert fila["prompt_version"] == togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA
+    assert bridge.encolar_items(s, resultado["batch_id"], ["MOD1"])["MOD1"]["encolado"] is True
+
+
+def test_armar_lote_desde_packing_sin_ningun_scraping_previo_falla(tmp_path, settings, monkeypatch):
+    s, _basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
+    monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
+    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD9"])
+    with pytest.raises(pipeline.TogroupReprocesoInvalidoError):
+        pipeline.armar_lote_desde_packing(s, usuario="qa", prefijo="P2026", numero=91)

@@ -1207,6 +1207,17 @@ export interface TogroupReutilizarFuentesLoteResponse {
   omitidos: TogroupReutilizarFuentesLoteOmitido[]
 }
 
+/** Packing ya scrapeado -> un lote con sus items preparados (sin scraping nuevo). */
+export interface TogroupDesdePackingResponse {
+  batch_id: string
+  total: number
+  listos: number
+  /** Modelos del packing que nunca se scrapearon. */
+  omitidos: TogroupReutilizarFuentesLoteOmitido[]
+  /** Modelos que quedaron en el lote pero no se pudieron preparar. */
+  con_problemas: TogroupReutilizarFuentesLoteOmitido[]
+}
+
 export interface TogroupBatchEstado {
   batch_id: string
   usuario: string

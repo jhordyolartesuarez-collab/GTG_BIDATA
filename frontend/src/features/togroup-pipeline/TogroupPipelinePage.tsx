@@ -72,6 +72,15 @@ export function TogroupPipelinePage() {
     },
   })
 
+  // Packing ya scrapeado: arma el lote con las fuentes y la plantilla de la cola
+  // ya cargadas, sin tocar TOGroup (lo que sigue es "Encolar a Copilot").
+  const armarDesdePacking = useMutation({
+    mutationFn: () => api.armarLoteDesdePacking(packingPrefijo.trim(), Number(packingNumero)),
+    onSuccess: (res) => {
+      setSearchParams({ batch: res.batch_id }, { replace: true })
+    },
+  })
+
   // Pestaña abierta en frío (sin ?batch=, típicamente desde la notificación
   // de Copilot en otro dispositivo) -- adopta sola el último lote creado.
   // Se desactiva apenas batchId queda seteado, no compite con un lote nuevo.
@@ -363,6 +372,18 @@ export function TogroupPipelinePage() {
           >
             {crear.isPending ? 'Iniciando…' : 'Iniciar lote'}
           </button>
+          {modo === 'packing' && (
+            <button
+              type="button"
+              className="btn-secondary"
+              aria-busy={armarDesdePacking.isPending}
+              disabled={armarDesdePacking.isPending || !puedeIniciar}
+              title="Para un packing que ya scrapeaste: arma un lote con todos sus items, con fuentes y plantilla ya cargadas, sin volver a scrapear."
+              onClick={() => armarDesdePacking.mutate()}
+            >
+              {armarDesdePacking.isPending ? 'Armando…' : 'Armar desde scrapeados'}
+            </button>
+          )}
           {loteActivo && (
             <button
               type="button"
@@ -377,6 +398,26 @@ export function TogroupPipelinePage() {
         {crearEsPackingSinNew && <PackingSinNewBanner />}
         {crear.isError && !crearEsPackingSinNew && <ErrorBanner error={crear.error} />}
         {cancelar.isError && <ErrorBanner error={cancelar.error} />}
+        {armarDesdePacking.isError && <ErrorBanner error={armarDesdePacking.error} />}
+        {armarDesdePacking.isSuccess && (
+          <div className="space-y-1 text-xs" role="status">
+            <p>
+              {armarDesdePacking.data.listos} de {armarDesdePacking.data.total} modelo(s) listos para encolar a Copilot.
+            </p>
+            {armarDesdePacking.data.omitidos.length > 0 && (
+              <p className="text-[var(--color-danger)]">
+                Sin scraping previo (hay que scrapearlos): {armarDesdePacking.data.omitidos
+                  .map((o) => o.codigo_ingresado).join(', ')}
+              </p>
+            )}
+            {armarDesdePacking.data.con_problemas.length > 0 && (
+              <p className="text-[var(--color-danger)]">
+                No se pudieron preparar: {armarDesdePacking.data.con_problemas
+                  .map((o) => `${o.codigo_ingresado} (${o.motivo})`).join(' · ')}
+              </p>
+            )}
+          </div>
+        )}
       </section>
 
       {batchId && consulta.isLoading && <LoadingBlock label="Cargando estado del lote…" />}
