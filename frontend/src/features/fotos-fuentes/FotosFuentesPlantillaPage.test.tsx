@@ -608,7 +608,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await user.upload(hoja(2).querySelector('input[type="file"]') as HTMLInputElement, foto)
 
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'ALLI', foto,
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'ALLI', foto, undefined, undefined, expect.any(String),
     ))
     await waitFor(() => expect(vi.mocked(api.catalogoPacking).mock.calls.length).toBeGreaterThan(llamadasCatalogo))
     expect(screen.queryByText(/Fotos de fuentes --/)).not.toBeInTheDocument() // nunca se abrió el modelo
@@ -624,7 +624,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await user.upload(hoja(2).querySelector('input[type="file"]') as HTMLInputElement, foto)
 
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'OBS', foto,
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'OBS', foto, undefined, undefined, expect.any(String),
     ))
   })
 
@@ -640,7 +640,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     const foto = new File(['x'], 'maletin.jpg', { type: 'image/jpeg' })
     await user.upload(hoja(1).querySelector('input[type="file"]') as HTMLInputElement, foto)
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBS', foto, undefined, 'Observación de caja (CCA)',
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBS', foto, undefined, 'Observación de caja (CCA)', expect.any(String),
     ))
 
     await user.type(within(hoja(1)).getByLabelText('Detalle de Observación de caja (CCA)'), 'Maletín abierto')

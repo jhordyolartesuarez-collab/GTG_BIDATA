@@ -419,14 +419,26 @@ export const verEstado = (p: CapturaParams, modelo: string) =>
   apiRequest<EstadoCaptura>(base(p, modelo), { query: query(p) })
 
 /** `motivo` (solo OBS): el motivo de observación del que es evidencia la foto. */
-export const agregarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string, motivo?: ChipObservacion) =>
-  apiRequest<EstadoTrasAgregar>(`${base(p, modelo)}/${tipo}`, { method: 'POST', body: foto, query: { ...query(p), categoria, motivo } })
+// Una subida colgada (red que se cae a medias) no puede dejar la cola esperando para siempre: al
+// vencer, la petición falla como "sin conexión" y la cola la reintenta. Lo más lento medido fue 64 s.
+const TOPE_FOTO_MS = 4 * 60_000
+const TOPE_VIDEO_MS = 15 * 60_000
+const conTiempo = (ms: number) => (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(ms) : undefined)
+
+/** `fotoId`: identificador de ESTA foto elegido por el cliente. Si el servidor ya la recibió
+ * (la respuesta se perdió y se reintenta), devuelve la misma posición en vez de duplicarla. */
+export const agregarFoto = (
+  p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string, motivo?: ChipObservacion, fotoId?: string,
+) =>
+  apiRequest<EstadoTrasAgregar>(`${base(p, modelo)}/${tipo}`, {
+    method: 'POST', body: foto, signal: conTiempo(TOPE_FOTO_MS), query: { ...query(p), categoria, motivo, foto_id: fotoId },
+  })
 
 /** Fase 2 (escáner en vivo): versión con corrección de perspectiva/contraste
  * de una foto YA subida -- `indice` es el `indice_agregado` que devolvió
  * `agregarFoto` para esa misma foto, nunca uno recalculado aparte. */
 export const guardarCorregida = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, foto: Blob) =>
-  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/${indice}/corregida`, { method: 'POST', body: foto, query: query(p) })
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/${indice}/corregida`, { method: 'POST', body: foto, signal: conTiempo(TOPE_FOTO_MS), query: query(p) })
 
 export const eliminarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/eliminar/${indice}`, { method: 'POST', query: query(p) })
@@ -481,8 +493,10 @@ export const guardarMedidas = (p: CapturaParams, modelo: string, m: { peso_kg: s
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/medidas`, { method: 'POST', query: query(p), body: m })
 
 /** Video grabado con la cámara del celular, crudo (el servidor lo reconoce por sus bytes). */
-export const agregarVideo = (p: CapturaParams, modelo: string, video: Blob) =>
-  apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO`, { method: 'POST', body: video, query: query(p) })
+export const agregarVideo = (p: CapturaParams, modelo: string, video: Blob, fotoId?: string) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO`, {
+    method: 'POST', body: video, signal: conTiempo(TOPE_VIDEO_MS), query: { ...query(p), foto_id: fotoId },
+  })
 
 export const eliminarVideo = (p: CapturaParams, modelo: string, indice: number) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO/eliminar/${indice}`, { method: 'POST', query: query(p) })

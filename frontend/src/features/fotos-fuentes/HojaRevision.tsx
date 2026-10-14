@@ -223,6 +223,10 @@ export function HojaRevision({
     setChips((prev) => (prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip]))
 
   const sello = ESTILO_SELLO[veredicto ?? 'PENDIENTE']
+  // Todas las fotos de Referencia del modelo, en el orden de la pasarela del catálogo (un backend sin
+  // reiniciar no manda `referencia_vs`: entonces hay a lo sumo la de siempre).
+  const versionesReferencia = t.referencia_vs ?? (t.tiene_referencia ? [t.referencia_v] : [])
+  const fotosReferencia = versionesReferencia.map((v, i) => api.fotoReferenciaUrl(t.modelo, true, v, false, i))
   const enCola = subida.cola.filter((f) => f.modelo === t.modelo)
   // El conteo se refresca cuando terminan de subir las fotos (useSubidaEvidencia).
   const faltan = Math.max(0, api.MIN_FOTOS_VEREDICTO - t.fotos_packing)
@@ -387,7 +391,9 @@ export function HojaRevision({
             </>
           ) : (
             <span className="text-[var(--color-text-muted)]">
-              {hayVideoEnCola
+              {enCola.some((f) => (f.intentos ?? 0) > 0)
+                ? 'Sin buena conexión: reintentando solo. Las fotos están guardadas en el celular.'
+                : hayVideoEnCola
                 ? `Subiendo ${enCola.length} archivo${enCola.length === 1 ? '' : 's'} (los videos tardan más)…`
                 : `Subiendo ${enCola.length} foto${enCola.length === 1 ? '' : 's'}…`}
             </span>
@@ -422,7 +428,9 @@ export function HojaRevision({
           estadoPorId={subida.estadoPorId(t.modelo)}
           onReordenar={(id, pasos) => { subida.reordenar(id, pasos).catch((e) => onError(t.modelo, e)) }}
           sugerencias={sugerenciasParaChips(chips)}
-          referenciaUrl={t.tiene_referencia ? api.fotoReferenciaUrl(t.modelo, true, t.referencia_v) : undefined}
+          referencias={fotosReferencia}
+          descripcion={t.descripcion}
+          sinSubir={{ total: subida.cola.length, conError: subida.cola.some((f) => f.estado === 'error') }}
         />,
         document.querySelector('.visor-marco') ?? document.body,
       )}

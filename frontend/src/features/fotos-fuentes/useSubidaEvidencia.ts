@@ -13,13 +13,26 @@
 // del Manual y las etiquetas (`esperaCorregida`/`adjuntarCorregida`, igual que la cola de
 // CapturaPanel) y (b) los VIDEOS grabados en la cámara de la app: van al mismo orden y a la
 // misma pausa ante un error, con su Reintentar/Descartar.
+//
+// 2026-10-14 (subida segura): cada foto/video se guarda además en el celular (`colaOffline.ts`)
+// apenas se toma y sale de ahí SOLO cuando el servidor respondió que la guardó; al abrir la página
+// se retoma lo que quedó. Un corte, un timeout o un 5xx se reintentan solos (con espera creciente)
+// y la foto viaja con su `id` como `foto_id`, así que reintentar nunca duplica. Solo un error que
+// reintentar no arregla (p. ej. "máximo de fotos") frena la cola y pide Reintentar/Descartar.
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { CapturaParams, ChipObservacion, TipoFuente } from '../../api/fotosFuentes'
+import { ApiClientError } from '../../api/client'
+import {
+  borrarOffline, guardarOffline, listarOffline, pedirAlmacenamientoPersistente,
+  type RegistroOffline,
+} from './colaOffline'
 
 export interface FotoEnCola {
   id: string
+  /** El packing al que pertenece: una foto recuperada de otra sesión sube a SU packing. */
+  params: CapturaParams
   modelo: string
   tipo: TipoFuente
   /** Solo OBS: de qué motivo es evidencia. */
@@ -29,17 +42,31 @@ export interface FotoEnCola {
   /** Un video (grupo Producto): sube a `VIDEO/`, no a las fotos. */
   video?: boolean
   /** La versión con perspectiva corregida (Manual / Especificaciones). */
-  corregida?: File
+  corregida?: Blob
   /** Hubo un cuadrilátero al disparar: una `corregida` viene en camino, así que se espera
    * un poco antes de subir ESTA foto (las demás no esperan nada). */
   esperaCorregida?: boolean
   estado: 'pendiente' | 'subiendo' | 'error'
   error?: unknown
+  /** Cuántas veces falló por un motivo que se arregla solo (red, servidor) y se está reintentando. */
+  intentos?: number
 }
 
 //: Tope de espera por la corregida de UNA foto antes de subir el original solo -- el cálculo
 //: tarda milisegundos, así que casi siempre ya llegó; si no, se sube sin corrección.
 const TOPE_ESPERA_CORREGIDA_MS = 3000
+//: Espera entre reintentos automáticos: 2, 4, 8, 16 y luego 30 s.
+const esperaReintentoMs = (intento: number) => Math.min(2000 * 2 ** intento, 30_000)
+const dormir = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+//: Lo que se arregla solo: sin conexión/timeout (status 0), servidor caído o reiniciando (5xx),
+//: 408 y 429. Todo lo demás (validación, permisos, sesión) pide una acción.
+const esReintentable = (e: unknown) =>
+  e instanceof ApiClientError && (e.status === 0 || e.status >= 500 || e.status === 408 || e.status === 429)
+
+const aRegistro = (it: FotoEnCola): RegistroOffline => ({
+  id: it.id, params: it.params, modelo: it.modelo, tipo: it.tipo, motivo: it.motivo,
+  file: it.file, video: it.video, corregida: it.corregida, creado: Date.now(),
+})
 
 export function useSubidaEvidencia(params: CapturaParams) {
   const qc = useQueryClient()
@@ -56,16 +83,24 @@ export function useSubidaEvidencia(params: CapturaParams) {
   const encolar = (
     modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI', motivo?: ChipObservacion, esperaCorregida = false,
   ) => {
-    setCola((prev) => [...prev, { id, modelo, tipo, motivo, file, url: URL.createObjectURL(file), esperaCorregida, estado: 'pendiente' }])
+    const item: FotoEnCola = { id, params, modelo, tipo, motivo, file, url: URL.createObjectURL(file), esperaCorregida, estado: 'pendiente' }
+    pedirAlmacenamientoPersistente()
+    void guardarOffline(aRegistro(item)) // la copia en el celular, antes que nada
+    setCola((prev) => [...prev, item])
   }
   /** Un video grabado en la cámara de la app (siempre de Producto). */
   const encolarVideo = (modelo: string, id: string, video: Blob) => {
-    setCola((prev) => [...prev, { id, modelo, tipo: 'ALLI', file: video, url: URL.createObjectURL(video), video: true, estado: 'pendiente' }])
+    const item: FotoEnCola = { id, params, modelo, tipo: 'ALLI', file: video, url: URL.createObjectURL(video), video: true, estado: 'pendiente' }
+    pedirAlmacenamientoPersistente()
+    void guardarOffline(aRegistro(item))
+    setCola((prev) => [...prev, item])
   }
   const adjuntarCorregida = (id: string, corregida: File) => {
+    const actual = colaRef.current.find((it) => it.id === id)
+    if (actual) void guardarOffline(aRegistro({ ...actual, corregida }))
     setCola((prev) => prev.map((it) => (it.id === id ? { ...it, corregida } : it)))
   }
-  const esperarCorregida = async (id: string): Promise<File | undefined> => {
+  const esperarCorregida = async (id: string): Promise<Blob | undefined> => {
     const limite = Date.now() + TOPE_ESPERA_CORREGIDA_MS
     while (Date.now() < limite) {
       const actual = colaRef.current.find((it) => it.id === id)?.corregida
@@ -75,9 +110,10 @@ export function useSubidaEvidencia(params: CapturaParams) {
     return colaRef.current.find((it) => it.id === id)?.corregida
   }
   const reintentar = (id: string) => {
-    setCola((prev) => prev.map((it) => (it.id === id ? { ...it, estado: 'pendiente', error: undefined } : it)))
+    setCola((prev) => prev.map((it) => (it.id === id ? { ...it, estado: 'pendiente', error: undefined, intentos: undefined } : it)))
   }
   const descartar = (id: string) => {
+    void borrarOffline(id)
     setCola((prev) => {
       const item = prev.find((it) => it.id === id)
       if (item) URL.revokeObjectURL(item.url)
@@ -87,25 +123,55 @@ export function useSubidaEvidencia(params: CapturaParams) {
   const estadoPorId = (modelo: string) =>
     Object.fromEntries(cola.filter((it) => it.modelo === modelo).map((it) => [it.id, it.estado]))
 
+  // Al abrir: retoma lo que una sesión anterior no alcanzó a subir (pestaña cerrada por Android,
+  // recarga, backend reiniciado). Sube al packing guardado con cada foto, no al de esta página.
+  useEffect(() => {
+    let activo = true
+    void listarOffline().then((registros) => {
+      if (!activo || registros.length === 0) return
+      setCola((prev) => {
+        const ya = new Set(prev.map((it) => it.id))
+        const recuperadas = registros.filter((r) => !ya.has(r.id)).map((r): FotoEnCola => ({
+          id: r.id, params: r.params, modelo: r.modelo, tipo: r.tipo, motivo: r.motivo, file: r.file,
+          url: URL.createObjectURL(r.file), video: r.video, corregida: r.corregida, estado: 'pendiente',
+        }))
+        return recuperadas.length > 0 ? [...prev, ...recuperadas] : prev
+      })
+    })
+    return () => { activo = false }
+  }, [])
+
   useEffect(() => {
     if (procesando.current) return
     const item = cola[0]
     if (!item || item.estado !== 'pendiente') return
     procesando.current = true
     setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)))
+    const subirUno = async () => {
+      if (item.video) {
+        await api.agregarVideo(item.params, item.modelo, item.file, item.id)
+        return
+      }
+      const corregida = item.esperaCorregida && !item.corregida ? await esperarCorregida(item.id) : item.corregida
+      const r = await api.agregarFoto(item.params, item.modelo, item.tipo, item.file as File, undefined, item.motivo, item.id)
+      // Original y corregida salen juntas, con el índice recién devuelto.
+      if (corregida) await api.guardarCorregida(item.params, item.modelo, item.tipo, r.indice_agregado, corregida)
+      indices.current.set(item.id, { modelo: item.modelo, tipo: item.tipo, indice: r.indice_agregado })
+    }
     ;(async () => {
       try {
-        if (item.video) {
-          await api.agregarVideo(params, item.modelo, item.file)
-        } else {
-          const corregida = item.esperaCorregida && !item.corregida ? await esperarCorregida(item.id) : item.corregida
-          const r = await (item.motivo
-            ? api.agregarFoto(params, item.modelo, item.tipo, item.file as File, undefined, item.motivo)
-            : api.agregarFoto(params, item.modelo, item.tipo, item.file as File))
-          // Original y corregida salen juntas, con el índice recién devuelto.
-          if (corregida) await api.guardarCorregida(params, item.modelo, item.tipo, r.indice_agregado, corregida)
-          indices.current.set(item.id, { modelo: item.modelo, tipo: item.tipo, indice: r.indice_agregado })
+        for (let intento = 0; ; intento++) {
+          try {
+            await subirUno()
+            break
+          } catch (error) {
+            if (!esReintentable(error)) throw error
+            setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, intentos: intento + 1 } : it)))
+            await dormir(esperaReintentoMs(intento))
+            if (!colaRef.current.some((it) => it.id === item.id)) return // la descartaron mientras esperaba
+          }
         }
+        await borrarOffline(item.id) // recién ahora la copia del celular sobra
         subioAlgo.current = true
         setCola((prev) => {
           const actual = prev.find((it) => it.id === item.id)
@@ -119,7 +185,6 @@ export function useSubidaEvidencia(params: CapturaParams) {
       }
     })()
     // Mismo motivo que la cola de CapturaPanel: solo debe reaccionar a la cola.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cola])
 
   // Con la cola vacía se refrescan UNA vez el catálogo (la foto nueva puede ser
@@ -133,7 +198,8 @@ export function useSubidaEvidencia(params: CapturaParams) {
   }, [cola.length, qc])
 
   // Aviso al cerrar la pestaña mientras algo no terminó de subir (un item en
-  // 'error' también cuenta: esa foto todavía no llegó al servidor).
+  // 'error' también cuenta: esa foto todavía no llegó al servidor). Con la copia en el celular
+  // ya no se pierde, pero si se puede evitar el cierre es más rápido que esperar al reintento.
   useEffect(() => {
     if (cola.length === 0) return
     const avisar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }

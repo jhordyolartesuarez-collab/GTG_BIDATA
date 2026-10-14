@@ -394,6 +394,45 @@ def _motivos_obs_path(root: Path) -> Path:
     return root / "OBS" / "motivos.json"
 
 
+_RE_FOTO_ID = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
+
+
+def _ids_subidos_path(root: Path) -> Path:
+    """{"TIPO:foto_id": archivo} -- fotos que el cliente ya subió con ese identificador, para que
+    un reintento (la respuesta se perdió) no la duplique."""
+    return root / "ids_subidos.json"
+
+
+def _id_ya_subido(root: Path, clave: str, existe) -> Optional[str]:
+    """El archivo con que se guardó `clave`, solo si todavía existe (borrada = se puede volver a subir)."""
+    ruta = _ids_subidos_path(root)
+    if not ruta.is_file():
+        return None
+    try:
+        nombre = json.loads(ruta.read_text(encoding="utf-8")).get(clave)
+    except ValueError:
+        return None
+    return nombre if nombre and existe(nombre) else None
+
+
+def _recordar_id(root: Path, clave: str, nombre: str) -> None:
+    ruta = _ids_subidos_path(root)
+    try:
+        ids = json.loads(ruta.read_text(encoding="utf-8")) if ruta.is_file() else {}
+    except ValueError:
+        ids = {}
+    ids[clave] = nombre
+    _reemplazar(ruta, json.dumps(ids).encode("utf-8"))
+
+
+def _foto_id_valido(foto_id: Optional[str]) -> Optional[str]:
+    if foto_id is None:
+        return None
+    if not _RE_FOTO_ID.match(foto_id):
+        raise FotoFuenteError("Identificador de foto inválido.")
+    return foto_id
+
+
 def _leer_motivos_obs(root: Path) -> dict:
     ruta = _motivos_obs_path(root)
     return json.loads(ruta.read_text(encoding="utf-8")) if ruta.is_file() else {}
@@ -839,11 +878,20 @@ def guardar_nota_espec(
 def agregar(
     settings: Settings, modo: str, modelo: str, tipo: str, datos: bytes, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
-    categoria: Optional[str] = None, motivo: Optional[str] = None,
+    categoria: Optional[str] = None, motivo: Optional[str] = None, foto_id: Optional[str] = None,
 ) -> dict:
-    """`motivo` (solo OBS): el motivo de observación del que es evidencia esta foto."""
+    """`motivo` (solo OBS): el motivo de observación del que es evidencia esta foto.
+    `foto_id`: el identificador que eligió el cliente -- si ya se guardó una foto con él, no se
+    guarda otra: se devuelve la misma posición (reintento tras una respuesta perdida)."""
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     modelo = _validar_modelo(modelo)
+    foto_id = _foto_id_valido(foto_id)
+    if foto_id:
+        # ponytail: si la foto ya se reordenó, la posición puede haber cambiado de dueña; el reintento
+        # ocurre segundos después de subir, antes de que nadie la vea ni la mueva.
+        ya = _id_ya_subido(root, f"{tipo}:{foto_id}", lambda n: (_originales(root, tipo) / n).is_file())
+        if ya:
+            return {**_estado_capturas(root), "indice_agregado": [p.name for p in _fotos(root, tipo)].index(ya)}
     if _importado_marker(root, tipo).exists():
         raise FotoFuenteError("Ya se importó un PDF para esta fuente; elimínalo antes de tomar fotos.")
     if categoria is not None and categoria not in CATEGORIAS_ESPEC:
@@ -872,6 +920,8 @@ def agregar(
     # `estado(...)[tipo].fotos - 1` calculado más tarde por el cliente podría
     # apuntar a una foto que subió OTRO dispositivo mientras tanto. Este
     # índice es el que corresponde a `nombre`, no un conteo aparte.
+    if foto_id:
+        _recordar_id(root, f"{tipo}:{foto_id}", nombre)
     indice_agregado = [p.name for p in _fotos(root, tipo)].index(nombre)
     return {**_estado_capturas(root), "indice_agregado": indice_agregado}
 
@@ -1095,10 +1145,14 @@ def _extension_video(cabecera: bytes) -> Optional[str]:
 async def agregar_video(
     settings: Settings, modo: str, modelo: str, trozos, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+    foto_id: Optional[str] = None,
 ) -> dict:
     """Guarda el video tal cual llega (sin recodificar), por trozos directo a
-    disco -- un video de cientos de MB nunca entra entero en memoria."""
+    disco -- un video de cientos de MB nunca entra entero en memoria. `foto_id`: ver `agregar`."""
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    foto_id = _foto_id_valido(foto_id)
+    if foto_id and _id_ya_subido(root, f"VIDEO:{foto_id}", lambda n: (root / "VIDEO" / n).is_file()):
+        return _estado_capturas(root)  # ya llegó: se descarta lo que sube el reintento
     carpeta = root / "VIDEO"
     carpeta.mkdir(parents=True, exist_ok=True)
     tmp = carpeta / f".subiendo-{os.urandom(8).hex()}.tmp"
@@ -1122,6 +1176,8 @@ async def agregar_video(
                 raise FotoFuenteError(f"Máximo {_MAX_VIDEOS} videos por modelo.")
             n = int(videos[-1].stem) + 1 if videos else 1
             os.replace(tmp, carpeta / f"{n:03d}{ext}")
+            if foto_id:
+                _recordar_id(root, f"VIDEO:{foto_id}", f"{n:03d}{ext}")
             return _estado_capturas(root)
     finally:
         tmp.unlink(missing_ok=True)
