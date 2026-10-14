@@ -65,7 +65,7 @@ def crear_lote(body: CrearLoteRequest, user=Depends(require_admin), settings: Se
     batch_id = pipeline.crear_lote(
         settings, usuario=user["username"], modo=body.modo, codigos=body.codigos,
         packing_prefix=body.packing_prefix, packing_numero=body.packing_numero,
-        workers_copilot=body.workers_copilot,
+        workers_copilot=body.workers_copilot, forzar_scraping=body.forzar_scraping,
     )
     return success_response({"batch_id": batch_id})
 

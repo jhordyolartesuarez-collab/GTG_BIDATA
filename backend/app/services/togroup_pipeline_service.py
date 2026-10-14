@@ -665,11 +665,25 @@ def cancelar_lote(settings: Settings, batch_id: str) -> None:
 def crear_lote(
     settings: Settings, *, usuario: str, modo: str = "modelos",
     codigos: Optional[list[str]] = None, packing_prefix: Optional[str] = None,
-    packing_numero: Optional[int] = None, workers_copilot: int = 1,
+    packing_numero: Optional[int] = None, workers_copilot: int = 1, forzar_scraping: bool = False,
 ) -> str:
     pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
     recuperar_lotes_huerfanos(settings)  # antes de aceptar un lote nuevo -- ver docstring
     codigos = codigos or []
+
+    # Un packing cuyos modelos YA se scrapearon nunca se vuelve a scrapear por
+    # descuido: se arma con lo guardado (fuentes recalculadas del disco). Solo
+    # `forzar_scraping` (botón "Scrapear de nuevo") salta esta regla.
+    if modo == "packing" and packing_prefix and packing_numero is not None and not forzar_scraping:
+        modelos = resolver_modelos_packing(pipeline_dir, packing_prefix, packing_numero)
+        with history_db.session(settings.META_DB_PATH) as conn:
+            todos_scrapeados = bool(modelos) and all(
+                history_db.list_togroup_items_scrapeados_por_modelo(conn, m) for m in modelos
+            )
+        if todos_scrapeados:
+            return armar_lote_desde_packing(
+                settings, usuario=usuario, prefijo=packing_prefix, numero=packing_numero,
+            )["batch_id"]
 
     with history_db.session(settings.META_DB_PATH) as conn:
         if history_db.batch_en_curso_existe(conn):

@@ -1656,3 +1656,29 @@ def test_armar_lote_desde_packing_recupera_specs_del_ultimo_scrap_guardado(tmp_p
     assert [p["codigo_ingresado"] for p in resultado["con_problemas"]] == ["MOD4"]
     assert resultado["listos"] == 2
     assert bridge.encolar_items(s, resultado["batch_id"], ["MOD3"])["MOD3"]["encolado"] is True
+
+
+def test_crear_lote_packing_ya_scrapeado_reutiliza_fuentes_sin_scrapear(tmp_path, settings, monkeypatch):
+    """Iniciar lote sobre un packing con todos sus modelos ya scrapeados NO lanza el scraper:
+    arma el lote desde lo guardado. `forzar_scraping=True` sí scrapea."""
+    zk_rows = [["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
+    s, _basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion propia de MOD1", "10x10x10 cm", "1.5 kg")])
+    monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
+    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1"])
+    lanzados = []
+    monkeypatch.setattr(pipeline, "_ejecutar_lote", lambda *_a, **_k: lanzados.append(1))
+
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+    _batch_de_un_item(s, "origen-viejo", "MOD1", "MOD1", fuentes, prompt_version="v1")
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, "origen-viejo", "MOD1", medida="10x10x10 cm", peso="1,5 kg")
+
+    batch_id = pipeline.crear_lote(s, usuario="qa", modo="packing", packing_prefix="P2026", packing_numero=91)
+    assert pipeline.get_estado(s, batch_id)["estado"] == "ESPERANDO_COPILOT"
+
+    pipeline.crear_lote(s, usuario="qa", modo="packing", packing_prefix="P2026", packing_numero=91, forzar_scraping=True)
+    # (el hilo real no corre: _ejecutar_lote está sustituido, solo se comprueba que se intentó scrapear)
+    import time; time.sleep(0.2)
+    assert lanzados == [1]
