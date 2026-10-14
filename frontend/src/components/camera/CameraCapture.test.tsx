@@ -94,7 +94,7 @@ describe('CameraCapture -- orientación', () => {
   })
 
   it('la foto de referencia se ve junto a los grupos y se agranda al tocarla', async () => {
-    const { unmount } = render(<CameraCapture {...props} referenciaUrl="/ref.jpg" />)
+    const { unmount } = render(<CameraCapture {...props} referencias={['/ref.jpg']} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Ver foto de referencia' }))
     expect(screen.getByRole('img', { name: 'Foto de referencia' })).toHaveAttribute('src', '/ref.jpg')
     unmount()
@@ -102,6 +102,33 @@ describe('CameraCapture -- orientación', () => {
     render(<CameraCapture {...props} />)
     await screen.findByRole('button', { name: 'Cerrar cámara' })
     expect(screen.queryByRole('button', { name: 'Ver foto de referencia' })).not.toBeInTheDocument()
+  })
+
+  it('varias fotos de referencia se recorren deslizando (sin flechas) y la descripción se ve completa', async () => {
+    const descripcion = 'Set de herramientas de 218 piezas con taladro 20V, maletín, 3 baterías y cargador'
+    render(<CameraCapture {...props} referencias={['/r0.jpg', '/r1.jpg']} descripcion={descripcion} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver foto de referencia' }))
+
+    expect(screen.getAllByRole('img', { name: 'Foto de referencia' })).toHaveLength(2)
+    expect(screen.getByText(/Foto 1 de 2/)).toBeInTheDocument()
+    expect(screen.getByText(descripcion)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /siguiente|anterior|avanzar|retroceder/i })).not.toBeInTheDocument()
+  })
+
+  it('sin foto de referencia pero con descripción, igual se puede abrir el panel', async () => {
+    render(<CameraCapture {...props} descripcion="Taladro percutor 20V" />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ver foto de referencia' }))
+    expect(screen.getByText('Taladro percutor 20V')).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Foto de referencia' })).not.toBeInTheDocument()
+  })
+
+  it('las fotos sin subir se ven siempre con la cámara abierta, y en rojo si la cola se detuvo', async () => {
+    const { rerender } = render(<CameraCapture {...props} sinSubir={{ total: 3, conError: false }} />)
+    expect(await screen.findByText(/3 sin subir/)).toBeInTheDocument()
+    rerender(<CameraCapture {...props} sinSubir={{ total: 3, conError: true }} />)
+    expect(screen.getByText(/⚠ 3 sin subir/)).toBeInTheDocument()
+    rerender(<CameraCapture {...props} sinSubir={{ total: 0, conError: false }} />)
+    expect(screen.queryByText(/sin subir/)).not.toBeInTheDocument()
   })
 })
 

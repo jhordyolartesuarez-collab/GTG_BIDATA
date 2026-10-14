@@ -123,10 +123,16 @@ interface CameraCaptureProps<T extends string> {
   /** Fotos sugeridas, mostradas (plegables) sobre la imagen en vivo. Omitido
    * o vacío: la cámara queda como siempre. */
   sugerencias?: string[]
-  /** Foto de referencia del modelo (la del scrapeo o SAFARI), para comparar
-   * mientras se fotografía: miniatura junto a los grupos; tocarla la agranda
-   * sobre la imagen en vivo. Si no carga, no se muestra nada. */
-  referenciaUrl?: string
+  /** Fotos de referencia del modelo (la del scrapeo o SAFARI), para comparar
+   * mientras se fotografía: miniatura junto a los grupos; tocarla abre una pasarela que se
+   * recorre deslizando (sin flechas) sobre la imagen en vivo. Una que no carga se salta. */
+  referencias?: string[]
+  /** Descripción completa del modelo (ZK), debajo de la pasarela: ayuda a comprobar que lo
+   * que llegó cumple con lo pedido. */
+  descripcion?: string | null
+  /** Fotos de ESTA sesión que todavía no llegaron al servidor (copia guardada en el celular):
+   * se ve siempre, también con la cámara abierta. `conError`: la cola se detuvo y pide una acción. */
+  sinSubir?: { total: number; conError: boolean }
   /** Mantener presionada una miniatura ya subida y arrastrarla la mueve
    * `pasos` lugares dentro de su grupo (negativo = antes). Omitido: sin reordenar. */
   onReordenar?: (id: string, pasos: number) => void
@@ -158,7 +164,7 @@ const formatoTiempo = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).pad
 
 export function CameraCapture<T extends string>({
   grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, onVideo, empezarEnVideo = false, estadoPorId, onCerrar, onNoSoportado,
-  sugerencias = [], referenciaUrl, onReordenar,
+  sugerencias = [], referencias = [], descripcion, sinSubir, onReordenar,
 }: CameraCaptureProps<T>) {
   const [sugerenciasAbiertas, setSugerenciasAbiertas] = useState(true)
   const [vistaPrevia, setVistaPrevia] = useState<{ url: string; video: boolean } | null>(null)
@@ -167,8 +173,12 @@ export function CameraCapture<T extends string>({
   const presionRef = useRef<{ x: number; y: number; timer: number } | null>(null)
   const recienArrastroRef = useRef(false)
   const [referenciaGrande, setReferenciaGrande] = useState(false)
-  const [referenciaFalla, setReferenciaFalla] = useState(false)
-  const conReferencia = Boolean(referenciaUrl) && !referenciaFalla
+  const [referenciasFallidas, setReferenciasFallidas] = useState<string[]>([])
+  const [referenciaActual, setReferenciaActual] = useState(0)
+  const visibles = referencias.filter((u) => !referenciasFallidas.includes(u))
+  const conReferencia = visibles.length > 0
+  // Con foto o solo con descripción, el panel se abre igual.
+  const conPanel = conReferencia || Boolean(descripcion)
   const containerRef = useRef<HTMLDivElement>(null)
   const overlayRef = useRef<HTMLCanvasElement>(null)
   const deteccionCanvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -545,14 +555,26 @@ export function CameraCapture<T extends string>({
   const barraSuperior = (
     <div className="flex flex-wrap items-center justify-between gap-2 p-2">
       <div className="flex flex-wrap items-center gap-2">
-        {conReferencia && (
+        {conPanel && (
           <button
             type="button" aria-label={referenciaGrande ? 'Ocultar foto de referencia' : 'Ver foto de referencia'}
             aria-pressed={referenciaGrande} onClick={() => setReferenciaGrande((v) => !v)}
             className={`h-11 w-11 shrink-0 overflow-hidden rounded border-2 ${referenciaGrande ? 'border-[var(--color-accent-gold)]' : 'border-white/60'}`}
           >
-            <img src={referenciaUrl} alt="" className="h-full w-full bg-white object-contain" onError={() => setReferenciaFalla(true)} />
+            {conReferencia
+              ? <img src={visibles[0]} alt="" className="h-full w-full bg-white object-contain" />
+              : <span aria-hidden="true" className="text-lg">ℹ️</span>}
           </button>
+        )}
+        {sinSubir && sinSubir.total > 0 && (
+          <span
+            role="status"
+            className={`rounded px-2 py-1 text-xs font-medium ${sinSubir.conError ? 'bg-[var(--color-danger)] text-white' : 'bg-black/60 text-white'}`}
+          >
+            {sinSubir.conError
+              ? `⚠ ${sinSubir.total} sin subir: toca Listo para ver`
+              : `⏳ ${sinSubir.total} sin subir (guardadas en el celular)`}
+          </span>
         )}
         {delMenu.length > 0 && (
           <div className="relative">
@@ -711,14 +733,36 @@ export function CameraCapture<T extends string>({
           </ul>
         </details>
       )}
-      {conReferencia && referenciaGrande && (
-        // Arriba a la derecha; tocarla la oculta.
-        <button
-          type="button" aria-label="Ocultar foto de referencia" onClick={() => setReferenciaGrande(false)}
-          className="absolute right-2 top-12 w-[min(45%,20rem)] overflow-hidden rounded border-2 border-[var(--color-accent-gold)] bg-white shadow-lg"
-        >
-          <img src={referenciaUrl} alt="Foto de referencia" className="max-h-[50vh] w-full object-contain" />
-        </button>
+      {conPanel && referenciaGrande && (
+        // Arriba a la derecha. Las fotos se recorren deslizando de lado (scroll-snap nativo, sin flechas).
+        <div className="absolute right-2 top-12 flex max-h-[75%] w-[min(92%,26rem)] flex-col overflow-hidden rounded border-2 border-[var(--color-accent-gold)] bg-white text-black shadow-lg">
+          <div className="flex items-start justify-between bg-white">
+            {visibles.length > 1 && (
+              <span className="px-2 py-1 text-xs text-black/70" aria-live="polite">
+                Foto {Math.min(referenciaActual + 1, visibles.length)} de {visibles.length} · desliza
+              </span>
+            )}
+            <button type="button" aria-label="Ocultar foto de referencia" onClick={() => setReferenciaGrande(false)} className="ml-auto px-3 py-1 text-lg leading-none">✕</button>
+          </div>
+          {conReferencia && (
+            <div
+              className="flex snap-x snap-mandatory overflow-x-auto"
+              style={{ touchAction: 'pan-x', scrollbarWidth: 'none' }}
+              onScroll={(e) => setReferenciaActual(Math.round(e.currentTarget.scrollLeft / Math.max(1, e.currentTarget.clientWidth)))}
+            >
+              {visibles.map((url) => (
+                <img
+                  key={url} src={url} alt="Foto de referencia" draggable={false}
+                  className="max-h-[40vh] w-full shrink-0 snap-center object-contain"
+                  onError={() => setReferenciasFallidas((f) => [...f, url])}
+                />
+              ))}
+            </div>
+          )}
+          {descripcion && (
+            <p className="max-h-[25vh] overflow-y-auto whitespace-pre-line break-words border-t border-black/10 p-2 text-sm">{descripcion}</p>
+          )}
+        </div>
       )}
 
       {/* Lo que el celular sepa hacer: linterna, otro lente y zoom -- solo si lo ofrece. */}

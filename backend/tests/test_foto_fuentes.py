@@ -167,6 +167,42 @@ def test_agregar_devuelve_el_indice_que_creo_esa_llamada(cfg):
     assert r3["indice_agregado"] == 2
 
 
+def test_reintento_con_el_mismo_foto_id_no_duplica_la_foto(cfg):
+    """La respuesta se perdió y el celular reintenta (cola con copia en el celular): la misma foto
+    no puede quedar dos veces; una foto distinta, o la misma id ya borrada, sí se guarda."""
+    s = cfg
+    kw = dict(prefijo="2026", numero=1)
+    r1 = ff.agregar(s, "PACKING", "AB-11", "MAN", _jpg(), foto_id="abc123", **kw)
+    r2 = ff.agregar(s, "PACKING", "AB-11", "MAN", _jpg(), foto_id="abc123", **kw)
+    assert r1["indice_agregado"] == r2["indice_agregado"] == 0
+    assert r2["MAN"]["fotos"] == 1
+    r3 = ff.agregar(s, "PACKING", "AB-11", "MAN", _jpg("blue"), foto_id="otra99", **kw)
+    assert r3["indice_agregado"] == 1
+    ff.eliminar(s, "PACKING", "AB-11", "MAN", 0, **kw)  # borrada a propósito: se puede volver a subir
+    r4 = ff.agregar(s, "PACKING", "AB-11", "MAN", _jpg(), foto_id="abc123", **kw)
+    assert r4["MAN"]["fotos"] == 2
+    with pytest.raises(ff.FotoFuenteError):
+        ff.agregar(s, "PACKING", "AB-11", "MAN", _jpg(), foto_id="../x", **kw)
+
+
+def test_video_reintentado_con_el_mismo_foto_id_no_se_duplica(cfg):
+    import asyncio
+
+    s = cfg
+    mp4 = b"\x00\x00\x00ftypmp42" + b"\x00" * 64
+
+    async def trozos():
+        yield mp4
+
+    async def subir():
+        return await ff.agregar_video(s, "PACKING", "AB-12", trozos(), prefijo="2026", numero=1, foto_id="vid-001")
+
+    asyncio.run(subir())
+    asyncio.run(subir())  # reintento: la respuesta de la primera se perdió
+    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-12" / "VIDEO"
+    assert len(list(root.glob("*.mp4"))) == 1
+
+
 def test_corregida_se_usa_en_pdf_y_miniatura_sin_tocar_el_original(cfg):
     s = cfg
     r = ff.agregar(s, "PACKING", "AB-10", "MAN", _jpg("red"), prefijo="2026", numero=1)

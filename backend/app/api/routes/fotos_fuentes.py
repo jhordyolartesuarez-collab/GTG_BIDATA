@@ -369,13 +369,14 @@ async def guardar_observaciones(modo: str, modelo: str, request: Request, prefij
 
 @router.post("/{modo}/{modelo}/VIDEO", dependencies=[_rate])
 async def agregar_video(modo: str, modelo: str, request: Request, prefijo: str | None = None,
-                         numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                         numero: int | None = None, foto_id: str | None = None, device_id: str = Depends(get_current_device_id),
                          settings: Settings = Depends(get_settings)):
     """Video del modelo (MP4/MOV/WebM), cuerpo crudo, guardado sin recodificar."""
     if int(request.headers.get("content-length") or 0) > fotos.MAX_VIDEO_BYTES:
         raise FotoFuenteError(f"Video demasiado grande (máximo {fotos.MAX_VIDEO_BYTES // 2**20} MB).")
     return success_response(await fotos.agregar_video(
         settings, _modo(modo), modelo, request.stream(), prefijo=prefijo, numero=numero, device_id=device_id,
+        foto_id=foto_id,
     ))
 
 
@@ -398,12 +399,13 @@ def ver_video(modo: str, modelo: str, indice: int, prefijo: str | None = None, n
 @router.post("/{modo}/{modelo}/{tipo}", dependencies=[_rate])
 async def agregar(modo: str, modelo: str, tipo: str, request: Request, categoria: str | None = None,
                    motivo: str | None = None, prefijo: str | None = None, numero: int | None = None,
+                   foto_id: str | None = None,
                    device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("Foto demasiado grande.")
     return success_response(fotos.agregar(
         settings, _modo(modo), modelo, tipo, await request.body(),
-        prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria, motivo=motivo,
+        prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria, motivo=motivo, foto_id=foto_id,
     ))
 
 

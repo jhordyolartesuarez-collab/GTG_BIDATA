@@ -134,6 +134,7 @@ export function FotosFuentesPlantillaPage() {
   const siguiente = indice >= 0 && indice < totalModelos - 1 ? resumen.modelos[indice + 1] : null
   const params: CapturaParams = { modo: 'packing', prefijo, numero: Number(numero) }
   const subida = useSubidaEvidencia(params)
+  const subidaDetenida = subida.cola.find((f) => f.estado === 'error')
 
   const { zoom, zoomIn, zoomOut, zoomTo100, setZoomClamped, canZoomIn, canZoomOut } = useZoom(0)
   const { ref: areaRef, size: areaSize } = useElementSize<HTMLDivElement>()
@@ -570,6 +571,23 @@ export function FotosFuentesPlantillaPage() {
           } : undefined}
         />
       </header>
+      {subida.cola.length > 0 && (
+        // Fotos que todavía no llegaron al servidor (están guardadas en el celular): siempre a la vista,
+        // en cualquier modelo y aunque haya quedado una retenida por un error.
+        <div
+          role="status"
+          className={`visor-oscuro visor-no-imprimir flex flex-wrap items-center gap-2 px-2 py-1 text-xs ${subidaDetenida ? 'bg-[var(--color-danger)] text-white' : 'bg-[var(--color-info-bg)] text-[var(--color-text)]'}`}
+        >
+          <span>
+            {subidaDetenida
+              ? `${subida.cola.length} foto(s) sin subir: una se detuvo. Siguen guardadas en el celular.`
+              : `Subiendo ${subida.cola.length} foto(s)… guardadas en el celular hasta que lleguen.`}
+          </span>
+          {subidaDetenida && (
+            <button type="button" className="btn-secondary" onClick={() => abrirModelo(subidaDetenida.modelo)}>Ver {subidaDetenida.modelo}</button>
+          )}
+        </div>
+      )}
       {errorRevision && (
         <div role="alert" className="visor-oscuro visor-no-imprimir flex items-center justify-between gap-2 bg-[var(--color-danger-bg)] px-3 py-1 text-sm text-[var(--color-danger)]">
           <span>{errorRevision}</span>
