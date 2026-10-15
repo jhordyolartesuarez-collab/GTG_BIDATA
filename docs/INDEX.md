@@ -115,6 +115,7 @@ el archivo completo.
 - [[REMOTE_ACCESS_AND_DEPLOYMENT_OPTIONS]] -- opciones evaluadas
 - [[FUTURE_CLOUDFLARE_PREREQUISITES]] -- requisitos de una publicacion futura
 - [[INFRASTRUCTURE_DECISION_RECORD]] -- decision de infraestructura
+- [[PLAN_BUZON_SUPABASE]] -- reemplazar el Funnel por Supabase como buzon (la PC solo sale a internet)
 
 ## Ejecucion local y aceptacion
 - [[LOCAL_PRODUCTION_BUILD]] -- build y arranque de produccion local
