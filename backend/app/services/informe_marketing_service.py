@@ -209,7 +209,7 @@ def sin_data(settings: Settings, modelo: str) -> bool:
 
 
 def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = ()) -> list[_Hoja]:
-    tarjetas = ff.catalogo_packing(settings, prefijo, numero, solo_new=False)
+    tarjetas = ff.modelos_para_informe(settings, prefijo, numero, solo_new=False)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
     hojas: list[_Hoja] = []
     for t in tarjetas:
@@ -217,14 +217,15 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str,
         obs = t["observaciones"]
         # Producto ("Llegó") primero, enseguida la evidencia de la observación y
         # después el resto. `fromkeys`: en revisiones viejas la evidencia ES ALLI.
-        alli = [ff._ruta_mostrar(root, "ALLI", p) for p in ff._fotos(root, "ALLI")]
+        alli = ff._rutas_mostrar(root, "ALLI")
         chips_area = [c for c in obs.get("chips") or [] if c.endswith(tuple(f"({a})" for a in areas))] if areas else None
         evidencia = ff.fotos_evidencia(root, chips_area) if obs.get("veredicto") == "OBSERVACION" else []
-        espec = [ff._ruta_mostrar(root, "ESPEC", p) for p in ff._fotos(root, "ESPEC")]
-        manual = [ff._ruta_mostrar(root, "MAN", p) for p in ff._fotos(root, "MAN")]
+        espec = ff._rutas_mostrar(root, "ESPEC")
         fotos = [r for r in dict.fromkeys(alli[:1] + evidencia + alli[1:] + espec) if ic._dentro_de_bigdata(settings, r)]
         # El Manual solo rellena los huecos de la primera hoja (ver el docstring).
-        fotos += [r for r in manual if ic._dentro_de_bigdata(settings, r)][: max(0, _MAX_FOTOS - len(fotos))]
+        if len(fotos) < _MAX_FOTOS:
+            manual = ff._rutas_mostrar(root, "MAN")
+            fotos += [r for r in manual if ic._dentro_de_bigdata(settings, r)][: _MAX_FOTOS - len(fotos)]
         # Un modelo que no es NEW solo entra si hay algo que contar de él (fotos o revisión).
         if not (t["es_new"] or fotos or obs.get("veredicto")):
             continue
@@ -313,11 +314,20 @@ def _tamano(ruta: Path) -> Optional[tuple[int, int]]:
     return _tamano_en_memoria(str(ruta), st.st_mtime_ns, st.st_size)
 
 
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=32768)  # (ruta, fecha, tamaño) -> (ancho, alto): unos pocos MB para decenas de packings
 def _tamano_en_memoria(ruta: str, _mtime_ns: int, _bytes: int) -> Optional[tuple[int, int]]:
+    # El comienzo del archivo de una sola vez: PIL leyendo por partes en la carpeta
+    # de red hace un viaje por cada pedacito. Si el tamaño no está ahí, el resto.
     try:
-        with Image.open(ruta) as im:
-            return im.size if im.size[0] > 0 and im.size[1] > 0 else None
+        with open(ruta, "rb") as f:
+            datos = f.read(64 * 1024)
+            try:
+                with Image.open(io.BytesIO(datos)) as im:
+                    tam = im.size
+            except Exception:  # noqa: BLE001
+                with Image.open(io.BytesIO(datos + f.read())) as im:
+                    tam = im.size
+        return tam if tam[0] > 0 and tam[1] > 0 else None
     except Exception:  # noqa: BLE001 -- PIL levanta de todo con archivos rotos
         return None
 
@@ -325,11 +335,12 @@ def _tamano_en_memoria(ruta: str, _mtime_ns: int, _bytes: int) -> Optional[tuple
 def _jpeg_tal_cual(ruta: Path) -> Optional[bytes]:
     """Los bytes de la foto para el PDF, sin recomprimir ni achicar: las guardadas
     ya son JPEG RGB orientados (`ff._normalizar`). Otra cosa (algo copiado a
-    mano) se recodifica una sola vez, a calidad alta."""
+    mano) se recodifica una sola vez, a calidad alta. Se lee entera de una vez."""
     try:
-        with Image.open(ruta) as im:
+        datos = ruta.read_bytes()
+        with Image.open(io.BytesIO(datos)) as im:
             if im.format == "JPEG" and im.mode == "RGB":
-                return ruta.read_bytes()
+                return datos
             buf = io.BytesIO()
             ff._a_rgb(im).save(buf, "JPEG", quality=95)
             return buf.getvalue()
@@ -655,7 +666,7 @@ def construir_informe(
             fondo.close()  # una página a la vez en memoria
             fotos = []
             for ruta, t, caja in m.fotos:
-                if jpg := _jpeg_tal_cual(ruta):
+                if jpg := _jpeg_tal_cual(ff.copia_local(settings, ruta)):
                     jpg, t = informe_peso.recomprimir(jpg, t, perfil)
                     fotos.append((jpg, t, caja))
             yield buf.getvalue(), fotos
@@ -693,7 +704,7 @@ def opciones_peso(settings: Settings, prefijo: str, numero: int, area: Optional[
         perfil = informe_peso.PERFILES[clave]
         antes = despues = 0
         for r in muestra:
-            jpg = _jpeg_tal_cual(r)
+            jpg = _jpeg_tal_cual(ff.copia_local(settings, r))
             t = _tamano(r)
             if jpg is None or t is None:
                 continue
@@ -713,8 +724,7 @@ def _referencias(root: Path) -> dict[Path, dict]:
     nunca una ruta del servidor."""
     refs: dict[Path, dict] = {}
     for tipo in _TIPOS_FOTO:
-        for i, original in enumerate(ff._fotos(root, tipo)):
-            ruta = ff._ruta_mostrar(root, tipo, original)
+        for i, ruta in enumerate(ff._rutas_mostrar(root, tipo)):
             refs.setdefault(ruta, {"tipo": tipo, "indice": i, "v": ff._version_foto(ruta)})
     return refs
 
