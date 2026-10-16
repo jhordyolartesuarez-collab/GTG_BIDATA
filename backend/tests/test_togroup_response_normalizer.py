@@ -147,3 +147,10 @@ def test_combinacion_con_encabezado_de_razonamiento():
     assert normalizado == "ESPECIFICACIONES:X \nAPLICACION:Y"
     assert razonamiento_aplicado is True
     assert etiquetas_aplicado is True
+
+
+def test_retira_encabezado_razonado_para_duracion():
+    for cab in ("Razonado para 1s", "Razonado para 12s", "Razonado para 1 min 3s"):
+        texto, aplicada = normalizar_encabezado_razonamiento(f"{cab}\nESPECIFICACIONES:X")
+        assert (texto, aplicada) == ("ESPECIFICACIONES:X", True)
+    assert normalizar_encabezado_razonamiento("Razonado para mucho\nESPECIFICACIONES:X")[1] is False
