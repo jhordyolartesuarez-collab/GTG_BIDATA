@@ -26,7 +26,7 @@ from app.core.config import ConfigurationError, get_settings
 from app.core.exceptions import DomainError
 from app.core.logging import configure_logging, get_logger
 from app.core.request_timing import RequestTimingMiddleware
-from app.services import copilot_bridge_service, togroup_copilot_coordinator, togroup_pipeline_service
+from app.services import copilot_bridge_service, supabase_buzon, togroup_copilot_coordinator, togroup_pipeline_service
 from app.core.response import error_response
 from app.core.security_headers import install_security_headers
 from app.core.static_frontend import mount_frontend
@@ -106,7 +106,10 @@ async def lifespan(app: FastAPI):
     else:
         # Respuestas ya dadas por el usuario que el reinicio dejó sin enviar.
         copilot_bridge_service.reanudar_respondidas_sin_coordinador(settings)
+    if supabase_buzon.iniciar(settings):
+        logger.info("Buzon de Supabase: revisando veredictos enviados con la PC apagada cada %d s.", supabase_buzon.INTERVALO)
     yield
+    supabase_buzon.detener()
     if togroup_copilot_coordinator.esta_corriendo():
         togroup_copilot_coordinator.detener()
     logger.info("Backend BD_MEJORADA detenido.")

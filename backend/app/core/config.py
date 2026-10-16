@@ -199,6 +199,8 @@ class Settings(BaseSettings):
     SUPABASE_SYNC: bool = False
     #: Etapa 1 del buzon: cuenta espejo de solo lectura en Supabase Auth al iniciar sesion (app/services/supabase_lectura.py).
     SUPABASE_LECTURA_WEB: bool = False
+    #: Etapa 2 del buzon: la PC aplica los veredictos enviados con la PC apagada (app/services/supabase_buzon.py).
+    SUPABASE_BUZON: bool = False
     #: Copia .xlsx de solo lectura para diseno tras cada guardado real (vacio = apagada). Ruta fija en la red.
     DESIGN_COPY_PATH: str = ""
     # Ahora es un PISO, no el único criterio: la cookie es Secure si esto es
