@@ -7,6 +7,9 @@ interface ImportMetaEnv {
   readonly VITE_APP_NAME: string
   readonly VITE_ENABLE_DRY_RUN: string
   readonly VITE_ENABLE_REAL_SAVE: string
+  /** Solo en el build de Netlify (modo solo lectura con la PC apagada). */
+  readonly VITE_SUPABASE_URL?: string
+  readonly VITE_SUPABASE_ANON_KEY?: string
 }
 
 interface ImportMeta {

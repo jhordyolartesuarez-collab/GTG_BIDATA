@@ -16,7 +16,7 @@ from app.core.rate_limit import rate_limit
 from app.core.response import error_response, success_response
 from app.models.auth import AuthStatus, ChangePasswordRequest, LoginRequest, LoginResponse, UserPublic
 from app.models.device import DeviceRecoveryRequest
-from app.services import auth_service, device_service, history_db, permisos_service
+from app.services import auth_service, device_service, history_db, permisos_service, supabase_lectura
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -108,6 +108,8 @@ def login(request: LoginRequest, response: Response, http_request: Request, sett
     if check.token_nuevo:
         _set_device_cookie(response, http_request, settings, check.token_nuevo)
     _set_session_cookie(response, http_request, settings, result.token)
+    if not result.debe_cambiar_password:
+        supabase_lectura.conceder_en_segundo_plano(settings, result.username, request.password)
     payload = LoginResponse(
         user=_usuario_publico(settings, result.username, result.role, result.debe_cambiar_password),
         expires_minutes=result.expires_minutes,
@@ -207,4 +209,5 @@ def change_password(
         auth_service.cerrar_otras_sesiones(
             conn, user["username"], http_request.cookies.get(settings.AUTH_COOKIE_NAME), pepper=settings.SESSION_SECRET,
         )
+    supabase_lectura.conceder_en_segundo_plano(settings, user["username"], request.new_password)
     return success_response({"cambiada": True})

@@ -1,6 +1,7 @@
 # Plan: Supabase como buzon entre internet y la PC (sin Funnel)
 
-Estado: PROPUESTA aprobada en principio por el usuario (2026-10-15), sin codigo. Reemplaza la fase 6 de
+Estado: aprobado (2026-10-15). Plan Supabase: GRATUITO (solo intermediario). 2026-10-16: etapa 1 + login minimo
+de solo lectura en codigo (ver "Etapa 1: como quedo"), sin desplegar. Reemplaza la fase 6 de
 [[MIGRACION_SUPABASE_PLAN]] (backend en la nube): el backend sigue en la PC, pero ya no se expone a internet.
 
 ## Por que
@@ -62,3 +63,21 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
 - Tarea programada de Windows que corre `INICIAR_GTG_BIDATA_REMOTO.cmd` al iniciar sesion (pendiente de
   autorizacion y de confirmar el usuario de Windows: `CALIDAD` o `Intel`). Adelanta la espera de DNS, no la quita.
 - Si el wifi no entra por la manana: datos moviles o DNS privado `dns.google` en el celular.
+
+## Etapa 1: como quedo (2026-10-16)
+- `netlify.toml`: build de `frontend/`, `/api/*` reenviado a la PC por el Funnel (mismo origen, la cookie sirve).
+  Si la PC no responde (fetch falla o el proxy da 502/503/504), `AuthContext` muestra `ModoLectura`: entrar,
+  buscar por modelo/SKU/descripcion y ver la ficha (campos + pares Campo/Valor), nada mas. Solo aparece si el
+  build tiene `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` (variables del sitio en Netlify); el build de la PC
+  no las tiene y sigue mostrando "servidor no disponible".
+- Login de solo lectura (parte minima de la etapa 5, adelantada): al iniciar sesion en la PC con dispositivo
+  aprobado y sin contrasena temporal, `supabase_lectura.conceder` crea/actualiza `<usuario>@gtg-bidata.invalid`
+  en Supabase Auth con la MISMA contrasena y `app_metadata.gtg_lector=true` (solo service_role lo escribe).
+  `create_admin.py` desactivar/reset borra la cuenta espejo. Bandera `SUPABASE_LECTURA_WEB` (apagada).
+- `supabase/migrations/0003_lectura_web.sql`: RLS de SELECT en `productos` solo con esa marca; anon/authenticated
+  sin escritura en ninguna tabla.
+- Limites conocidos: en modo lectura no hay aprobacion de dispositivo (usuario+contrasena bastan); un usuario
+  revocado conserva hasta 1 h su token ya emitido; solo productos (ZK vacio en Supabase). Por Netlify los
+  dispositivos se aprueban de nuevo (la cookie de dispositivo es por dominio).
+- Activar (en orden): migracion 0003 en Supabase -> `SUPABASE_LECTURA_WEB=true` + reinicio del backend -> cada
+  usuario entra una vez con la PC encendida -> sitio Netlify con las 2 variables -> probar con la PC apagada.

@@ -33,7 +33,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 
 from app.core.config import Settings, get_settings  # noqa: E402
-from app.services import auth_service, history_db  # noqa: E402
+from app.services import auth_service, history_db, supabase_lectura  # noqa: E402
 
 
 def _read_new_password() -> str:
@@ -70,7 +70,14 @@ def cmd_reset_password(settings: Settings, username: str) -> int:
         password = _read_new_password()
         auth_service.set_password(conn, username, password)
     print(f"Contraseña de '{username}' actualizada. La contraseña no se muestra ni se registra en ningún log.")
+    _revocar_lectura_web(settings, username)
     return 0
+
+
+def _revocar_lectura_web(settings: Settings, username: str) -> None:
+    # La cuenta espejo se vuelve a crear en su proximo inicio de sesion (app/services/supabase_lectura.py).
+    if not supabase_lectura.revocar_si_activo(settings, username):
+        print(f"AVISO: no se pudo quitar la lectura web de '{username}' en Supabase. Reintentar.", file=sys.stderr)
 
 
 def cmd_set_active(settings: Settings, username: str, active: bool) -> int:
@@ -81,6 +88,8 @@ def cmd_set_active(settings: Settings, username: str, active: bool) -> int:
             print(str(exc), file=sys.stderr)
             return 1
     print(f"Usuario '{username}' {'activado' if active else 'desactivado'}.")
+    if not active:
+        _revocar_lectura_web(settings, username)
     return 0
 
 
