@@ -882,13 +882,9 @@ def armar_lote_desde_packing(
                 omitidos.append({"codigo_ingresado": modelo, "motivo": "Nunca se scrapeó en TOGroup."})
                 continue
             origenes[modelo] = filas[0]
-            # Especificaciones del scrap MÁS RECIENTE que las tenga guardadas.
-            for fila in filas:
-                if fila["fuentes_json"]:
-                    espec = _especificaciones_de_excel(json.loads(fila["fuentes_json"]))
-                    if espec:
-                        respaldos[modelo] = espec
-                        break
+            espec = _respaldo_especificaciones(filas)
+            if espec:
+                respaldos[modelo] = espec
         if not origenes:
             raise TogroupReprocesoInvalidoError(
                 f"Ningún modelo del packing {prefijo}-{numero} tiene scraping previo; hay que scrapearlo."
@@ -1406,6 +1402,17 @@ def _especificaciones_de_excel(fuentes: dict[str, Any]) -> list[str]:
     ]
 
 
+def _respaldo_especificaciones(filas: list) -> Optional[list[str]]:
+    """Especificaciones del scrap MÁS RECIENTE que las tenga guardadas
+    (`filas` = `list_togroup_items_scrapeados_por_modelo`, más reciente primero)."""
+    for fila in filas:
+        if fila["fuentes_json"]:
+            espec = _especificaciones_de_excel(json.loads(fila["fuentes_json"]))
+            if espec:
+                return espec
+    return None
+
+
 def construir_fuentes(
     settings: Settings, *, modelo: str, codigo_ingresado: str,
     especificaciones_respaldo: Optional[list[str]] = None,
@@ -1809,7 +1816,15 @@ def repreparar_con_version(
             f"El item '{codigo_ingresado}' ya tuvo un envío a Copilot -- no se le cambia la plantilla."
         )
 
-    preparar_fuentes_y_prompt(settings, batch_id, codigo_ingresado, version=version)
+    # Mismo respaldo que `armar_lote_desde_packing`: el Excel de specs lo reescribe
+    # cada scrap, y sin esto "Preparar todos" dejaba sin especificaciones a un lote
+    # armado desde scrapeados (packing 2026-91, 2026-10-16).
+    with history_db.session(settings.META_DB_PATH) as conn:
+        respaldo = _respaldo_especificaciones(
+            history_db.list_togroup_items_scrapeados_por_modelo(conn, item["modelo_resuelto"] or "")
+        )
+    preparar_fuentes_y_prompt(settings, batch_id, codigo_ingresado, version=version,
+                              especificaciones_respaldo=respaldo)
     return obtener_prompt(settings, batch_id, codigo_ingresado)
 
 
