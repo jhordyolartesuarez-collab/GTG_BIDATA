@@ -14,6 +14,9 @@ import time
 from pathlib import Path
 
 from openpyxl import Workbook
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.filters import AutoFilter
+from openpyxl.worksheet.table import Table, TableColumn
 
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -22,7 +25,22 @@ logger = get_logger()
 _lock = threading.Lock()
 _pendiente = False
 _hilo: threading.Thread | None = None
+NOMBRE_TABLA = "Tabla1"  # mismo nombre que le puso diseno al armar sus consultas; no cambiarlo
 REINTENTOS = 30  # ponytail: ~30 min con 60 s; si el destino sigue ocupado se avisa en el log y espera al proximo guardado
+
+
+def _nombres_unicos(headers: list[str]) -> list[str]:
+    """Excel exige encabezados de tabla unicos y no vacios (si no, 'repara' el libro)."""
+    vistos: set[str] = set()
+    out = []
+    for i, h in enumerate(headers, 1):
+        n, k = h or f"Columna{i}", 1
+        while n.casefold() in vistos:
+            k += 1
+            n = f"{h or f'Columna{i}'}_{k}"
+        vistos.add(n.casefold())
+        out.append(n)
+    return out
 
 
 def escribir(settings: Settings) -> int:
@@ -34,9 +52,15 @@ def escribir(settings: Settings) -> int:
     headers = [str(h).strip() for h in cache.column_map.headers if h is not None]
     wb = Workbook(write_only=True)
     ws = wb.create_sheet("BD_PRODUCTOS")
-    ws.append(headers)
+    ws.append(_nombres_unicos(headers))
     for r in cache.rows:
         ws.append([r.values.get(h) for h in headers])
+    if cache.rows:
+        # Tabla fija: diseno la usa como origen (Obtener datos > Desde libro > Tabla1) y no debe perderse al regenerar.
+        ref = f"A1:{get_column_letter(len(headers))}{len(cache.rows) + 1}"
+        tabla = Table(displayName=NOMBRE_TABLA, name=NOMBRE_TABLA, ref=ref, autoFilter=AutoFilter(ref=ref))
+        tabla.tableColumns = [TableColumn(id=i, name=n) for i, n in enumerate(_nombres_unicos(headers), 1)]
+        ws.add_table(tabla)
     tmp = destino.with_name("." + destino.name + ".tmp")
     try:
         wb.save(tmp)

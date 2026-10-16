@@ -27,6 +27,8 @@ def test_escribe_y_reintenta_si_esta_ocupado(monkeypatch, tmp_path):
     assert [c.value for c in ws[1]] == ["Modelo", "Descripción"]
     assert [c.value for c in ws[2]] == ["A1", "ñandú"]
     assert list(tmp_path.iterdir()) == [tmp_path / "BD_para_diseno.xlsx"]  # sin temporales
+    tabla = openpyxl.load_workbook(s.DESIGN_COPY_PATH)["BD_PRODUCTOS"].tables["Tabla1"]
+    assert tabla.ref == "A1:B3" and [c.name for c in tabla.tableColumns] == ["Modelo", "Descripción"]
 
     real = copia_diseno.os.replace
     llamadas = []
@@ -43,3 +45,7 @@ def test_escribe_y_reintenta_si_esta_ocupado(monkeypatch, tmp_path):
     hilo.join(10)
     assert len(llamadas) == 3 and copia_diseno._hilo is None
     assert list(tmp_path.iterdir()) == [tmp_path / "BD_para_diseno.xlsx"]
+
+
+def test_nombres_unicos_para_la_tabla():
+    assert copia_diseno._nombres_unicos(["A", "a", "", "A"]) == ["A", "a_2", "Columna3", "A_3"]
