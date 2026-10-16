@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import * as authApi from '../../api/auth'
 import { onUnauthenticated } from '../../api/authEvents'
 import { ApiClientError } from '../../api/client'
+import { lecturaDisponible } from '../../api/supabaseLectura'
+import { ModoLectura } from '../../components/pwa/ModoLectura'
 import { ServerUnavailableScreen } from '../../components/pwa/ServerUnavailableScreen'
 import { clearSearchWorkspace } from '../search/searchWorkspace'
 import type { UserPublic } from '../../types/api'
@@ -17,6 +19,9 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+
+/** Sin respuesta del backend: fetch falló (0) o el proxy de Netlify no llegó a la PC (502/503/504). */
+const sinBackend = (err: unknown) => err instanceof ApiClientError && (err.status === 0 || [502, 503, 504].includes(err.status))
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserPublic | null>(null)
@@ -44,7 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(u)
       setServerUnreachable(false)
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 0) {
+      if (sinBackend(err)) {
         setServerUnreachable(true)
       } else {
         setUser(null)
@@ -65,7 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setServerUnreachable(false)
       } catch (err) {
         if (!active) return
-        if (err instanceof ApiClientError && err.status === 0) {
+        if (sinBackend(err)) {
           setServerUnreachable(true)
         } else {
           setUser(null)
@@ -118,6 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [checkConnection])
 
   if (!loading && serverUnreachable) {
+    if (lecturaDisponible) return <ModoLectura retrying={retrying} onRetry={() => void retry()} />
     return (
       <ServerUnavailableScreen lastAttemptAt={lastAttemptAt} retrying={retrying} onRetry={() => void retry()} />
     )

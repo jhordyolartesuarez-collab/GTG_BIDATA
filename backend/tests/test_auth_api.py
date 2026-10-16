@@ -133,3 +133,21 @@ def test_change_password_exitoso_permite_login_con_la_nueva(auth_client):
     assert r.status_code == 401  # la vieja ya no sirve
     r = login_con_dispositivo_autorizado(client, settings, ADMIN, "OtraClaveNueva123")
     assert r.status_code == 200
+
+
+def test_lectura_web_solo_tras_login_completo_y_sin_contrasena_temporal(auth_client, monkeypatch):
+    from app.services import supabase_lectura
+
+    client, settings = auth_client
+    concedidas = []
+    monkeypatch.setattr(supabase_lectura, "conceder_en_segundo_plano", lambda s, u, p: concedidas.append((u, p)))
+    _crear_admin(settings)
+    client.post("/api/auth/login", json={"username": ADMIN, "password": "ClaveSegura123"})  # dispositivo pendiente
+    assert concedidas == []
+    login_con_dispositivo_autorizado(client, settings, ADMIN, "ClaveSegura123")
+    assert concedidas == [(ADMIN, "ClaveSegura123")]
+    with history_db.session(settings.META_DB_PATH) as conn:
+        auth_service.set_password(conn, ADMIN, "Temporal12345", temporal=True)
+    client.post("/api/auth/logout")
+    login_con_dispositivo_autorizado(client, settings, ADMIN, "Temporal12345")
+    assert len(concedidas) == 1

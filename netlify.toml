@@ -1,0 +1,18 @@
+# Etapa 1 de docs/PLAN_BUZON_SUPABASE.md: frontend en Netlify. /api/* se reenvia a la PC por el Funnel (mismo
+# origen para la cookie de sesion); si la PC no responde, la app pasa a modo solo lectura (Supabase).
+# VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY se cargan en las variables del sitio en Netlify, no aqui.
+[build]
+  base = "frontend"
+  command = "npm ci && npm run build"
+  publish = "dist"
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://desktop-qsrknno.tail7a3fb3.ts.net/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
