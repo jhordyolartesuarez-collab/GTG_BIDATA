@@ -1653,6 +1653,9 @@ def test_armar_lote_desde_packing_recupera_specs_del_ultimo_scrap_guardado(tmp_p
 
     assert specs_de("MOD1") == ["Spec actual del Excel"]
     assert specs_de("MOD3") == ["Spec guardada de MOD3"]
+    # "Preparar todos" después de armar no las borra (packing 2026-91, 2026-10-16).
+    pipeline.repreparar_con_version(s, resultado["batch_id"], "MOD3", version="custom")
+    assert specs_de("MOD3") == ["Spec guardada de MOD3"]
     assert [p["codigo_ingresado"] for p in resultado["con_problemas"]] == ["MOD4"]
     assert resultado["listos"] == 2
     assert bridge.encolar_items(s, resultado["batch_id"], ["MOD3"])["MOD3"]["encolado"] is True
