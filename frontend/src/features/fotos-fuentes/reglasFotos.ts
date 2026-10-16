@@ -8,10 +8,14 @@ import type { GrupoCamara } from '../../components/camera/CameraCapture'
 export const GRUPOS_CAMARA: GrupoCamara<TipoFuente>[] = [
   {
     valor: 'ALLI', etiqueta: 'Producto', enMenu: true, video: true,
-    regla: 'Producto en buen estado, sin observaciones. Foto o video.',
+    // Orden pedido por el usuario (2026-10-16): primero la caja, después el producto.
+    regla: '1 Modelo en la caja · 2 Caja como llegó · 3 Producto como viene · 4 Modelo, accesorios y etiquetas',
     consejos: [
-      'La primera foto es el producto completo.',
-      'Elige Foto o Video con el selector de abajo (el video se graba aquí mismo).',
+      '1. El modelo impreso en la caja.',
+      '2. La caja tal como se recibió.',
+      '3. El producto tal como viene dentro.',
+      '4. El modelo del producto, sus accesorios y la etiqueta de cada uno.',
+      'Foto o Video con el selector de abajo (el video se graba aquí mismo, con sonido).',
       '¿Ves un daño, algo que falta o una diferencia? Eso va en Evidencia, no en Producto.',
     ],
   },

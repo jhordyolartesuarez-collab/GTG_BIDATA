@@ -5,8 +5,8 @@
 // primeros bytes, no por lo que diga el cliente.
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-/** Tope de una grabación: a ~2,5 Mbps son unos 37 MB (el servidor admite hasta 300 MB). */
-export const MAX_VIDEO_SEGUNDOS = 120
+// Sin tope de tiempo (pedido del usuario, 2026-10-16): a ~2,5 Mbps una hora son ~1,1 GB y el servidor
+// admite hasta 2 GB por video.
 const BITS_POR_SEGUNDO = 2_500_000
 
 /** Los formatos que se prefieren, en orden: MP4 primero porque se reproduce en todo. */
@@ -96,17 +96,13 @@ export function useGrabadorVideo(obtenerFlujo: () => MediaStream | null) {
       setSegundos(0)
       g.start(1000) // trozos de 1 s: no se acumula todo en un solo bloque al final
       setGrabando(true)
-      reloj.current = window.setInterval(() => {
-        const s = Math.round((Date.now() - inicio.current) / 1000)
-        setSegundos(s)
-        if (s >= MAX_VIDEO_SEGUNDOS) void detener()
-      }, 500)
+      reloj.current = window.setInterval(() => setSegundos(Math.round((Date.now() - inicio.current) / 1000)), 500)
       return true
     } catch {
       liberar()
       return false
     }
-  }, [detener, liberar, obtenerFlujo])
+  }, [liberar, obtenerFlujo])
 
   // Al cerrar la cámara con una grabación en curso se descarta (nunca queda grabando a escondidas).
   useEffect(() => () => {

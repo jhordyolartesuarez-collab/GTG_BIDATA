@@ -163,24 +163,23 @@ def _areas(obs: dict) -> list[str]:
 
 
 def _nota(obs: dict) -> str:
-    """Texto de la nota con el formato de la plantilla: `<detalle> - (AREA)`.
-    Sin detalle escrito, la nota son los motivos sin la sigla repetida."""
+    """`<motivos>: <detalle> [en N de M cajas revisadas]`, igual que la hoja de revisión
+    (2026-10-16: antes salía solo el detalle y no se sabía de qué motivo era)."""
     veredicto = obs.get("veredicto")
     if veredicto == "CONFORME":
         return "sin observación"
     if veredicto != "OBSERVACION":
         return "pendiente de revisión"
-    chips = list(obs.get("chips") or [])
-    areas = _areas(obs)
-    detalle = (obs.get("texto") or "").strip() or ", ".join(_AREA_DE_CHIP.sub("", c).strip() for c in chips)
-    if cajas := ff.texto_cajas(obs):
-        detalle = f"{detalle} en {cajas}"
-    return f"{detalle} - ({' / '.join(areas)})" if areas else detalle
+    motivos = ", ".join(obs.get("chips") or [])
+    texto = (obs.get("texto") or "").strip()
+    nota = f"{motivos}: {texto}" if motivos and texto else motivos or texto
+    cajas = ff.texto_cajas(obs)
+    return f"{nota} en {cajas}" if cajas else nota
 
 
 def _notas(obs: dict, areas: tuple[str, ...] = ()) -> list[str]:
     """Una nota por motivo cuando hay detalle por motivo (2026-10-02):
-    `<detalle> [en N de M cajas revisadas] - (AREA)`; con `areas`, solo las de
+    `<motivo (AREA)>: <detalle> [en N de M cajas revisadas]`; con `areas`, solo las de
     esas áreas. Sin detalles (revisiones anteriores), la nota única de siempre."""
     detalles = obs.get("detalles") or {}
     if obs.get("veredicto") != "OBSERVACION" or not detalles:
@@ -192,8 +191,8 @@ def _notas(obs: dict, areas: tuple[str, ...] = ()) -> list[str]:
         sigla = m.group(1).upper() if m else ""
         if areas and sigla not in areas:
             continue
-        detalle = detalles.get(chip) or _AREA_DE_CHIP.sub("", chip).strip()
-        notas.append(f"{detalle}{f' en {cajas}' if cajas else ''}{f' - ({sigla})' if sigla else ''}")
+        nota = f"{chip}: {detalle}" if (detalle := (detalles.get(chip) or "").strip()) else chip
+        notas.append(f"{nota} en {cajas}" if cajas else nota)
     return notas
 
 

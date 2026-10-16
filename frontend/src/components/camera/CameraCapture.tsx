@@ -47,7 +47,7 @@ import {
   obtenerEstadoWorkerEscaner, obtenerWorkerEscaner, suscribirseEstadoWorkerEscaner,
 } from './scannerWorkerSingleton'
 import { useCamara } from './useCamara'
-import { MAX_VIDEO_SEGUNDOS, useGrabadorVideo } from './useGrabadorVideo'
+import { useGrabadorVideo } from './useGrabadorVideo'
 
 // Tipos del protocolo del worker, duplicados a propósito (no importados de
 // scannerWorker.ts): ese archivo vive en su propio tsconfig (lib WebWorker,
@@ -120,9 +120,6 @@ interface CameraCaptureProps<T extends string> {
    * fallback (hoy: el `<input capture>` de siempre), este componente no
    * intenta manejarlo solo. */
   onNoSoportado: () => void
-  /** Fotos sugeridas, mostradas (plegables) sobre la imagen en vivo. Omitido
-   * o vacío: la cámara queda como siempre. */
-  sugerencias?: string[]
   /** Fotos de referencia del modelo (la del scrapeo o SAFARI), para comparar
    * mientras se fotografía: miniatura junto a los grupos; tocarla abre una pasarela que se
    * recorre deslizando (sin flechas) sobre la imagen en vivo. Una que no carga se salta. */
@@ -149,8 +146,6 @@ const QUAD_VIGENCIA_MS = 400
 //: nitidez de un texto chico no se mide bien a 320 px.
 const ANCHO_DETECCION = 320
 const ANCHO_DETECCION_GUIA = 480
-//: Las sugerencias se ven al abrir y se pliegan solas para no tapar la imagen.
-const SUGERENCIAS_VISIBLES_MS = 5000
 const MANTENER_PRESIONADO_MS = 450
 //: Mediciones seguidas con la hoja lista antes de disparar solo (~0,6 s a 8 fps) y pausa entre disparos.
 const LISTAS_PARA_AUTO = 5
@@ -164,9 +159,8 @@ const formatoTiempo = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).pad
 
 export function CameraCapture<T extends string>({
   grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, onVideo, empezarEnVideo = false, estadoPorId, onCerrar, onNoSoportado,
-  sugerencias = [], referencias = [], descripcion, sinSubir, onReordenar,
+  referencias = [], descripcion, sinSubir, onReordenar,
 }: CameraCaptureProps<T>) {
-  const [sugerenciasAbiertas, setSugerenciasAbiertas] = useState(true)
   const [vistaPrevia, setVistaPrevia] = useState<{ url: string; video: boolean } | null>(null)
   const [arrastrando, setArrastrando] = useState<string | null>(null)
   const arrastreRef = useRef<{ id: string; grupo: string; inicial: number } | null>(null)
@@ -239,11 +233,6 @@ export function CameraCapture<T extends string>({
   const esperaHoja = reglaDeHoja && !(cvListo && hoja?.estado === 'lista')
 
   useFocusTrap(containerRef, onCerrar)
-
-  useEffect(() => {
-    const id = window.setTimeout(() => setSugerenciasAbiertas(false), SUGERENCIAS_VISIBLES_MS)
-    return () => window.clearTimeout(id)
-  }, [])
 
   // Al cambiar de tipo de foto cada uno empieza de cero: sin "sin guía", sin video si no lo admite.
   const elegirGrupo = (valor: T) => {
@@ -566,16 +555,6 @@ export function CameraCapture<T extends string>({
               : <span aria-hidden="true" className="text-lg">ℹ️</span>}
           </button>
         )}
-        {sinSubir && sinSubir.total > 0 && (
-          <span
-            role="status"
-            className={`rounded px-2 py-1 text-xs font-medium ${sinSubir.conError ? 'bg-[var(--color-danger)] text-white' : 'bg-black/60 text-white'}`}
-          >
-            {sinSubir.conError
-              ? `⚠ ${sinSubir.total} sin subir: toca Listo para ver`
-              : `⏳ ${sinSubir.total} sin subir (guardadas en el celular)`}
-          </span>
-        )}
         {delMenu.length > 0 && (
           <div className="relative">
             <button
@@ -679,7 +658,7 @@ export function CameraCapture<T extends string>({
         {grabador.grabando ? (
           <p className="flex items-center gap-2 rounded bg-black/70 px-2 py-1 text-sm text-white" role="timer" aria-label="Grabando">
             <span className="h-3 w-3 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
-            {formatoTiempo(grabador.segundos)} / {formatoTiempo(MAX_VIDEO_SEGUNDOS)}
+            {formatoTiempo(grabador.segundos)}
             {grabador.sinAudio && <span className="text-[var(--color-warning)]">· sin sonido</span>}
           </p>
         ) : (
@@ -703,7 +682,7 @@ export function CameraCapture<T extends string>({
             )}
             {enModoVideo && (
               <p className="rounded bg-black/60 px-2 py-1 text-xs text-white/90">
-                Video de hasta {formatoTiempo(MAX_VIDEO_SEGUNDOS)}: muestra el producto completo y en buen estado. Toca el círculo para empezar y para terminar.
+                Video sin límite de tiempo, con sonido: muestra el producto completo y en buen estado. Toca el círculo para empezar y para terminar.
               </p>
             )}
             {consejosAbiertos && tieneConsejos && (
@@ -720,18 +699,14 @@ export function CameraCapture<T extends string>({
         )}
       </div>
 
-      {sugerencias.length > 0 && (
-        // Dentro de la zona de video: nunca tapa el disparador (que está en
-        // los controles) y en apaisado sigue a la derecha de la columna.
-        <details
-          open={sugerenciasAbiertas} onToggle={(e) => setSugerenciasAbiertas(e.currentTarget.open)}
-          className="absolute bottom-2 left-2 max-h-[40%] w-[min(22rem,calc(100%-4.5rem))] overflow-y-auto rounded bg-black/60 p-2 text-sm text-white"
+      {sinSubir && sinSubir.total > 0 && (
+        // Sobre la imagen (abajo a la izquierda), no en la barra: así no empuja los botones ni achica la cámara.
+        <span
+          role="status" title="Guardadas en el celular hasta que lleguen al servidor"
+          className={`absolute bottom-2 left-2 rounded px-2 py-1 text-xs font-medium text-white ${sinSubir.conError ? 'bg-[var(--color-danger)]' : 'bg-black/60'}`}
         >
-          <summary className="cursor-pointer select-none font-medium">Fotos sugeridas</summary>
-          <ul className="mt-1 list-disc pl-5">
-            {sugerencias.map((s) => <li key={s}>{s}</li>)}
-          </ul>
-        </details>
+          {sinSubir.conError ? `⚠ ${sinSubir.total} sin subir: toca Listo` : `⏳ ${sinSubir.total} sin subir`}
+        </span>
       )}
       {conPanel && referenciaGrande && (
         // Arriba a la derecha. Las fotos se recorren deslizando de lado (scroll-snap nativo, sin flechas).

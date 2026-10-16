@@ -33,7 +33,7 @@ function useDemorado<T>(valor: T, ms: number): T {
   return demorado
 }
 
-/** Las fotos de una hoja solo se piden cuando la hoja está cerca de la vista. */
+/** Las fotos de una hoja se piden varias hojas antes de llegar a ella (el servidor ya las tiene listas). */
 function useCerca(ref: RefObject<Element | null>): boolean {
   const [cerca, setCerca] = useState(typeof IntersectionObserver === 'undefined')
   useEffect(() => {
@@ -41,7 +41,7 @@ function useCerca(ref: RefObject<Element | null>): boolean {
     if (cerca || !el || typeof IntersectionObserver === 'undefined') return
     const obs = new IntersectionObserver((entradas) => {
       if (entradas.some((e) => e.isIntersecting)) setCerca(true)
-    }, { rootMargin: '800px 0px' })
+    }, { rootMargin: '5000px 0px' })
     obs.observe(el)
     return () => obs.disconnect()
   }, [ref, cerca])

@@ -174,6 +174,8 @@ export interface TarjetaCatalogo {
   man: number
   espec: number
   alli: number
+  /** Videos de la misma captura. Opcional: un backend sin reiniciar todavía no lo manda. */
+  video?: number
   /** Fotos de fuentes (MAN+ESPEC+ALLI) de la captura de ESTE packing. */
   fotos_packing: number
   /** Fase 4: caso abierto (no cerrado) de este modelo en este packing.

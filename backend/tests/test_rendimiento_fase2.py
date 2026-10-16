@@ -373,6 +373,17 @@ def test_la_miniatura_en_memoria_cambia_cuando_cambia_la_foto(tmp_path):
     assert centro[2] > centro[0]
 
 
+def test_la_miniatura_queda_en_disco_y_sobrevive_a_un_reinicio(tmp_path, monkeypatch):
+    ruta, cache = tmp_path / "f.jpg", tmp_path / "cache"
+    _foto(ruta, (1080, 1920))
+    primera = foto_fuentes_service._miniatura_desde(ruta, 400, cache)
+    assert len(list(cache.rglob("*.jpg"))) == 1
+
+    foto_fuentes_service._miniatura_en_memoria.cache_clear()  # como tras reiniciar el backend
+    monkeypatch.setattr(foto_fuentes_service, "_generar_miniatura", lambda *a: pytest.fail("debió salir del disco"))
+    assert foto_fuentes_service._miniatura_desde(ruta, 400, cache) == primera
+
+
 # --- compresión de JSON ------------------------------------------------------
 
 def _app_compresion():
