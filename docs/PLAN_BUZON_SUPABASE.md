@@ -79,5 +79,8 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
 - Limites conocidos: en modo lectura no hay aprobacion de dispositivo (usuario+contrasena bastan); un usuario
   revocado conserva hasta 1 h su token ya emitido; solo productos (ZK vacio en Supabase). Por Netlify los
   dispositivos se aprueban de nuevo (la cookie de dispositivo es por dominio).
-- Activar (en orden): migracion 0003 en Supabase -> `SUPABASE_LECTURA_WEB=true` + reinicio del backend -> cada
+- 2026-10-16: migracion 0003 APLICADA en gtg-bidata y probada en real con 2 cuentas temporales (borradas): anonimo
+  401, lector lee y busca, lector no escribe (403) ni lee operaciones/historial/zk (403), cuenta sin marca lee 0
+  filas, revocado no entra.
+- Activar (en orden): `SUPABASE_LECTURA_WEB=true` + reinicio del backend -> cada
   usuario entra una vez con la PC encendida -> sitio Netlify con las 2 variables -> probar con la PC apagada.
