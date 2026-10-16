@@ -38,8 +38,11 @@ from app.services.togroup_prompt_parser import ETIQUETAS
 #: la línea termine ahí mismo (salto de línea o fin de cadena) -- nunca
 #: retira la frase si tiene texto extra en la misma línea (ej. "...en 1
 #: paso." con punto final, o seguida de otra palabra).
+#: Segunda variante real (TCBNLI38136, 2026-10-16): "Razonado para 1s" /
+#: "Razonado para 1 min 3s" (duración en vez de número de pasos).
 _RE_ENCABEZADO_RAZONAMIENTO = re.compile(
-    r"^Razonamiento completado en \d+ (paso|pasos)[ \t]*(\r?\n|\Z)",
+    r"^(?:Razonamiento completado en \d+ (?:paso|pasos)"
+    r"|Razonado para (?:\d+ ?(?:h|min|m|s)\b ?)+)[ \t]*(\r?\n|\Z)",
 )
 
 
