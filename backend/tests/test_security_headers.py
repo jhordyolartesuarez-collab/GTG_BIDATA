@@ -12,7 +12,7 @@ def test_cabeceras_basicas_presentes_en_endpoint_publico(real_client):
     r = real_client.get("/api/auth/status")
     assert r.headers["x-content-type-options"] == "nosniff"
     assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
-    assert r.headers["permissions-policy"] == "camera=(self), microphone=(), geolocation=()"
+    assert r.headers["permissions-policy"] == "camera=(self), microphone=(self), geolocation=()"
     assert r.headers["x-frame-options"] == "DENY"
 
 

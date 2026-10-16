@@ -56,7 +56,9 @@ def modelos_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin
 @router.get("/packing/{prefijo}/{numero}/catalogo", dependencies=[_rate])
 def catalogo_packing(prefijo: str, numero: int, todos: bool = False, _=Depends(require_calidad_o_admin),
                       settings: Settings = Depends(get_settings)):
-    return success_response({"tarjetas": fotos.catalogo_packing(settings, prefijo, numero, solo_new=not todos)})
+    tarjetas = fotos.catalogo_packing(settings, prefijo, numero, solo_new=not todos)
+    fotos.precalentar_miniaturas(settings, prefijo, numero)  # el informe de este packing abre al instante
+    return success_response({"tarjetas": tarjetas})
 
 
 # `max-age=60` corto: no depende de índice (no se corre al borrar nada), pero

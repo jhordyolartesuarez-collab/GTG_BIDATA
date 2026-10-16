@@ -22,10 +22,10 @@ def _escenario(cfg, tmp_path):  # noqa: F811
 
 def test_nota_con_area_formato_de_la_plantilla():
     obs = {"veredicto": "OBSERVACION", "chips": ["Cambio de descripción (BIDATA)", "Caja Rota (CCA)"], "texto": "3000 a 3200"}
-    assert marketing._nota(obs) == "3000 a 3200 - (BIDATA / CCA)"
-    # Sin detalle escrito, la nota son los motivos sin la sigla repetida.
+    assert marketing._nota(obs) == "Cambio de descripción (BIDATA), Caja Rota (CCA): 3000 a 3200"
+    # Sin detalle escrito, la nota son los motivos.
     sin_texto = {"veredicto": "OBSERVACION", "chips": ["Diferencia de Diseño (ID)"], "texto": ""}
-    assert marketing._nota(sin_texto) == "Diferencia de Diseño - (ID)"
+    assert marketing._nota(sin_texto) == "Diferencia de Diseño (ID)"
     assert marketing._nota({"veredicto": "CONFORME"}) == "sin observación"
     assert marketing._nota({}) == "pendiente de revisión"
 
@@ -176,7 +176,7 @@ def test_cajas_revisadas_salen_en_la_nota_y_se_validan(cfg, tmp_path):  # noqa: 
     estado = ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Observación de caja (CCA)"],
                                   texto="doble cinta", usuario="MLUIS", cajas_revisadas="3", cajas_con_observacion=1, **q)
 
-    assert marketing._nota(estado["observaciones"]) == "doble cinta en 1 de 3 cajas revisadas - (CCA)"
+    assert marketing._nota(estado["observaciones"]) == "Observación de caja (CCA): doble cinta en 1 de 3 cajas revisadas"
     for revisadas, con_obs in (("2", "3"), ("x", None), ("0", None)):
         try:
             ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="",
@@ -207,10 +207,10 @@ def test_detalle_por_motivo_separa_areas_fotos_y_lo_que_llega_a_copilot(cfg, tmp
     assert set(obs["detalles"]) == {diseno, caja}  # solo los motivos marcados
 
     assert marketing._notas(obs) == [
-        "Etiqueta con adhesivo, antes con encastre en 3 de 3 cajas revisadas - (ID)",
-        "Maletín abierto, tapa doblada en 3 de 3 cajas revisadas - (CCA)",
+        "Diferencia de Diseño (ID): Etiqueta con adhesivo, antes con encastre en 3 de 3 cajas revisadas",
+        "Observación de caja (CCA): Maletín abierto, tapa doblada en 3 de 3 cajas revisadas",
     ]
-    assert marketing._notas(obs, ("CCA",)) == ["Maletín abierto, tapa doblada en 3 de 3 cajas revisadas - (CCA)"]
+    assert marketing._notas(obs, ("CCA",)) == ["Observación de caja (CCA): Maletín abierto, tapa doblada en 3 de 3 cajas revisadas"]
     # Informe de CCA: solo la foto del maletín (además de Producto).
     hoja = marketing._recolectar(s, "P2026", 1, ("CCA",))[0]
     assert [p.parent.parent.name for p in hoja.fotos] == ["ALLI", "OBS"] and hoja.fotos[1].name == "002.jpg"
@@ -295,7 +295,7 @@ def test_vista_previa_es_la_misma_maqueta_que_el_pdf_y_sin_rutas(cfg, tmp_path, 
     primera = vista["paginas"][0]
     assert _textos_de(primera, "titulo") == [marketing._TITULO] and _textos_de(primera, "subtitulo") == ["Packing 1"]
     assert _textos_de(primera, "encabezado") == ["Modelo: MOD-A - SKU: 24001"]
-    assert _textos_de(primera, "nota") == ["Nota: Caja golpeada - (CCA)"]
+    assert _textos_de(primera, "nota") == ["Nota: Caja Rota (CCA): Caja golpeada"]
     assert _textos_de(primera, "parcial") == ["INFORME PARCIAL"]
     # Fotos por (tipo, índice, versión): Producto primero, enseguida la evidencia (OBS).
     assert [(f["tipo"], f["indice"]) for f in primera["fotos"]][:2] == [("ALLI", 0), ("OBS", 0)]
@@ -330,7 +330,7 @@ def test_lo_editado_va_al_pdf_y_a_la_vista_previa_pero_no_toca_lo_guardado(cfg, 
     assert _textos_de(primera, "etiqueta") == []  # vacía = se quita "PRODUCTO NUEVO"
     assert _textos_de(primera, "nota") == ["Nota: caja cambiada en almacén", "Revisado por QA"]
     modelo_a = next(m for m in vista["modelos"] if m["modelo"] == "MOD-A")
-    assert modelo_a["notas_originales"] == ["Nota: Caja golpeada - (CCA)"] and modelo_a["etiqueta_original"] == "PRODUCTO NUEVO"
+    assert modelo_a["notas_originales"] == ["Nota: Caja Rota (CCA): Caja golpeada"] and modelo_a["etiqueta_original"] == "PRODUCTO NUEVO"
     # Lo que no se edita sigue igual: el pie y la marca de parcial.
     assert _textos_de(primera, "parcial") == ["INFORME PARCIAL"] and _textos_de(primera, "pie") == ["P2026-1 · 1 de 2"]
 

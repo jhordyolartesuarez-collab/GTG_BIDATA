@@ -668,7 +668,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
       const menu = within(camara).getByRole('menu', { name: 'Tipo de foto' })
       // Cada opción trae su regla debajo del nombre (qué se espera de ese tipo de foto).
       expect(within(menu).getByRole('menuitemradio', { name: /^Producto/ })).toBeChecked()
-      within(menu).getByText('Producto en buen estado, sin observaciones. Foto o video.')
+      within(menu).getByText('1 Modelo en la caja · 2 Caja como llegó · 3 Producto como viene · 4 Modelo, accesorios y etiquetas')
       within(menu).getByRole('menuitemradio', { name: /^Especificaciones/ })
       await user.click(within(menu).getByRole('menuitemradio', { name: /^Manual/ }))
       // El botón pasa a mostrar el elegido y el desplegable se cierra.

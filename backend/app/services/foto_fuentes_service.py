@@ -1126,7 +1126,7 @@ def importar_manual_pdf(
 
 # --- Videos (VIDEO/NNN.mp4|mov|webm) -----------------------------------------
 
-MAX_VIDEO_BYTES = 300 * 1024 * 1024
+MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024  # video sin tope de tiempo: ~1 h a 2,5 Mbps cabe
 _MAX_VIDEOS = 10
 _VIDEO_TIPOS = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 
@@ -1269,22 +1269,83 @@ _MINIATURA_CATALOGO_LADO = 400
 _MINIATURA_GRANDE_LADO = 1600
 
 
-def _miniatura_desde(ruta: Path, lado: int) -> bytes:
+def _miniatura_desde(ruta: Path, lado: int, cache_dir: Optional[Path] = None) -> bytes:
     """Fase 2 de rendimiento (docs/RENDIMIENTO_FASE2.md): las miniaturas
     chicas (grilla y catálogo, hasta 400 px) se guardan en memoria por
     (archivo, fecha de modificación, tamaño, lado) -- abrir un packing pide
     decenas de golpe y cada dispositivo del equipo vuelve a pedir las mismas.
     Un archivo que cambia (corregida, reemplazo) cambia su firma, así que
-    nunca se sirve una miniatura vieja."""
+    nunca se sirve una miniatura vieja.
+
+    `cache_dir` (2026-10-16, informes lentos): además se guardan en ese disco
+    LOCAL -- las fotos viven en la carpeta de red (~70 ms cada una, medido) y la
+    memoria se pierde en cada reinicio; un packing tiene cientos."""
     if lado > _MINIATURA_CATALOGO_LADO:
         return _generar_miniatura(ruta, lado)
     st = ruta.stat()
-    return _miniatura_en_memoria(str(ruta), st.st_mtime_ns, st.st_size, lado)
+    return _miniatura_en_memoria(str(ruta), st.st_mtime_ns, st.st_size, lado, cache_dir)
 
 
-@functools.lru_cache(maxsize=256)  # ~256 x 15-40 KB: unos pocos MB como mucho
-def _miniatura_en_memoria(ruta: str, _mtime_ns: int, _tamano: int, lado: int) -> bytes:
-    return _generar_miniatura(Path(ruta), lado)
+@functools.lru_cache(maxsize=2048)  # ~2048 x 15-40 KB: decenas de MB como mucho (un packing grande entero)
+def _miniatura_en_memoria(ruta: str, _mtime_ns: int, _tamano: int, lado: int, cache_dir: Optional[Path] = None) -> bytes:
+    if cache_dir is None:
+        return _generar_miniatura(Path(ruta), lado)
+    import hashlib
+
+    clave = hashlib.sha1(f"{ruta}|{_mtime_ns}|{_tamano}|{lado}".encode("utf-8")).hexdigest()
+    archivo = cache_dir / clave[:2] / f"{clave}.jpg"
+    try:
+        return archivo.read_bytes()
+    except OSError:
+        pass
+    datos = _generar_miniatura(Path(ruta), lado)
+    # ponytail: sin limpieza, ~16 KB por foto (unos 10 MB por packing); borrar la carpeta si algún día pesa.
+    try:
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+        tmp = archivo.with_name(f"{clave}.{threading.get_ident()}.tmp")
+        tmp.write_bytes(datos)
+        os.replace(tmp, archivo)
+    except OSError:
+        pass  # la caché nunca impide servir la miniatura
+    return datos
+
+
+def _cache_miniaturas(settings: Settings) -> Path:
+    return settings.DATA_DIR / "cache_miniaturas"
+
+
+_PRECALENTADO: dict[str, float] = {}
+_PRECALENTAR_CADA_S = 60
+_PRECALENTAR_LOCK = threading.Lock()
+
+
+def precalentar_miniaturas(settings: Settings, prefijo: str, numero: int) -> None:
+    """Al abrir un packing, prepara en segundo plano las miniaturas de todas sus
+    fotos (las de la vista previa del informe), así ese informe abre al instante.
+    Una sola pasada a la vez por packing y como mucho una por minuto: solo lee."""
+    import time
+
+    packing = _packing_carpeta_id(prefijo, numero)
+    with _PRECALENTAR_LOCK:
+        if time.monotonic() - _PRECALENTADO.get(packing, -_PRECALENTAR_CADA_S) < _PRECALENTAR_CADA_S:
+            return
+        _PRECALENTADO[packing] = time.monotonic()
+    base, cache = settings.BIGDATA_DIR / "PACKING" / packing, _cache_miniaturas(settings)
+
+    def trabajo() -> None:
+        try:
+            modelos = sorted(p for p in base.iterdir() if p.is_dir())
+        except OSError:
+            return
+        for root in modelos:
+            for tipo in TIPOS_FOTO:
+                for foto in _fotos(root, tipo):
+                    try:
+                        _miniatura_desde(_ruta_mostrar(root, tipo, foto), _MINIATURA_CATALOGO_LADO, cache)
+                    except Exception:  # noqa: BLE001 -- una foto rota no corta la pasada
+                        pass
+
+    threading.Thread(target=trabajo, name=f"miniaturas-{packing}", daemon=True).start()
 
 
 def _generar_miniatura(ruta: Path, lado: int) -> bytes:
@@ -1335,7 +1396,7 @@ def obtener_miniatura(
         raise FotoFuenteVersionDesactualizadaError(
             "Esta foto cambió (se reordenó, se corrigió o se borró otra antes) -- pedí la versión nueva."
         )
-    return _miniatura_desde(ruta, _MINIATURA_CATALOGO_LADO if grande else _MINIATURA_LADO)
+    return _miniatura_desde(ruta, _MINIATURA_CATALOGO_LADO if grande else _MINIATURA_LADO, _cache_miniaturas(settings))
 
 
 _TIPOS_IMAGEN = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
@@ -1675,6 +1736,7 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "man": conteos["MAN"]["fotos"] if conteos else 0,
             "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
             "alli": conteos["ALLI"]["fotos"] if conteos else 0,
+            "video": conteos["VIDEO"]["videos"] if conteos else 0,
         })
     tarjetas.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
     return tarjetas

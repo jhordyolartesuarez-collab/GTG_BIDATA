@@ -16,7 +16,6 @@ import type {
   CapturaParams, ChipObservacion, EstadoCaptura, Observaciones, TarjetaCatalogo, TipoFuente, Veredicto,
 } from '../../api/fotosFuentes'
 import { CameraCapture } from '../../components/camera/CameraCapture'
-import { sugerenciasParaChips } from './sugerenciasFotos'
 import { GRUPOS_CAMARA, GRUPOS_CON_ESCANER, RECOMENDACION_ETIQUETAS } from './reglasFotos'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { girarMahoraga } from '../../components/feedback/mahoraga'
@@ -427,7 +426,6 @@ export function HojaRevision({
           onVideo={({ id, blob }) => subida.encolarVideo(t.modelo, id, blob)}
           estadoPorId={subida.estadoPorId(t.modelo)}
           onReordenar={(id, pasos) => { subida.reordenar(id, pasos).catch((e) => onError(t.modelo, e)) }}
-          sugerencias={sugerenciasParaChips(chips)}
           referencias={fotosReferencia}
           descripcion={t.descripcion}
           sinSubir={{ total: subida.cola.length, conError: subida.cola.some((f) => f.estado === 'error') }}

@@ -338,7 +338,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
 
     await screen.findByText('MOD-A')
     screen.getByText('MOD-B')
-    screen.getByText('MAN 1 · ESPEC 0 · ALLI 2')
+    screen.getByText('MAN 1 · ESPEC 0 · ALLI 2 · VID 0')
     // Chip de observación visible en la tarjeta.
     screen.getByText('Accesorio faltante (CCA)')
 
@@ -425,7 +425,7 @@ describe('FotosFuentesPage -- captura del modelo compacta (pestañas por tipo)',
     await abrirCaptura(user)
 
     expect(screen.getByRole('tab', { name: 'Producto' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('Producto en buen estado, sin observaciones. Foto o video.')).toBeInTheDocument()
+    expect(screen.getByText('1 Modelo en la caja · 2 Caja como llegó · 3 Producto como viene · 4 Modelo, accesorios y etiquetas')).toBeInTheDocument()
     expect(screen.getByText('2 foto(s)')).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: /^Ver foto \d en grande$/ })).toHaveLength(2)
 

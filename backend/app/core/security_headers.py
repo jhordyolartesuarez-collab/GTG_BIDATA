@@ -72,9 +72,10 @@ def install_security_headers(app: FastAPI) -> None:
         # camera=(self): la cámara integrada de captura de fuentes (fase 2,
         # docs/CAPTURA_FUENTES_EQUIPO.md) usa getUserMedia -- camera=() la
         # bloqueaba por completo (incidente real, 2026-09-22: el usuario
-        # probó en su celular y la cámara nunca abrió). Micrófono/
-        # geolocalización siguen bloqueados: nada en la app los usa.
-        response.headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=()"
+        # probó en su celular y la cámara nunca abrió). microphone=(self): el
+        # sonido de los videos de Producto (2026-10-16; con microphone=() el
+        # video salía mudo). Geolocalización sigue bloqueada.
+        response.headers["Permissions-Policy"] = "camera=(self), microphone=(self), geolocation=()"
         response.headers["X-Frame-Options"] = "DENY"
         if not request.url.path.startswith(_DOCS_PATHS):
             response.headers["Content-Security-Policy"] = (

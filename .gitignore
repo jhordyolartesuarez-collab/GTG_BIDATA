@@ -55,6 +55,7 @@ data/repuestos_chrome_profile/
 # docs/PRODUCT_IMAGE_BACKGROUND_PROCESSING.md seccion 3. Mismo criterio que
 # data/dashboard_cache_*.json arriba: cache, no codigo ni configuracion.
 data/image_derivatives/
+data/cache_miniaturas/
 
 # Python
 __pycache__/

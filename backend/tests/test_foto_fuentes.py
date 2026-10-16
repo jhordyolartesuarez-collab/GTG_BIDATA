@@ -79,6 +79,7 @@ def cfg(tmp_path, settings):
     return settings.model_copy(update={
         "META_DB_PATH": tmp_path / "meta.sqlite3",
         "BIGDATA_DIR": tmp_path / "BIGDATA",
+        "DATA_DIR": tmp_path / "data",  # caché de miniaturas
     })
 
 

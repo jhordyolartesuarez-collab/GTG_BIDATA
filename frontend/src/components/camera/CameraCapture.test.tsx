@@ -82,17 +82,6 @@ describe('CameraCapture -- orientación', () => {
     expect(camara.className).toContain('text-[var(--color-text)]')
   })
 
-  it('las sugerencias se muestran solo si se pasan, sin tapar el disparador', async () => {
-    const { unmount } = render(<CameraCapture {...props} sugerencias={['Primer plano del daño']} />)
-    expect(await screen.findByText('Primer plano del daño')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeEnabled()
-    unmount()
-
-    render(<CameraCapture {...props} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
-    expect(screen.queryByText('Fotos sugeridas')).not.toBeInTheDocument()
-  })
-
   it('la foto de referencia se ve junto a los grupos y se agranda al tocarla', async () => {
     const { unmount } = render(<CameraCapture {...props} referencias={['/ref.jpg']} />)
     await userEvent.click(await screen.findByRole('button', { name: 'Ver foto de referencia' }))

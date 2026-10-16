@@ -171,10 +171,10 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
             </span>
           )}
         </p>
-        {t.descripcion && <p className="line-clamp-1 text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
+        {t.descripcion && <p className="break-words text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
         <div className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-text-muted)]">
           {t.sku && <span>SKU {t.sku}</span>}
-          <span>MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli}</span>
+          <span>MAN {t.man} · ESPEC {t.espec} · ALLI {t.alli} · VID {t.video ?? 0}</span>
           {t.excel_row === null && <span className="text-[var(--color-warning)]">Sin fila en ZK</span>}
         </div>
         {t.observaciones.chips.length > 0 && (
