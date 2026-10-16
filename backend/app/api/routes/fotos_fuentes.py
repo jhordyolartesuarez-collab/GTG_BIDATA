@@ -36,6 +36,9 @@ _rate_catalogo = Depends(rate_limit("fotos_fuentes_catalogo", limit=300, window_
 _rate_informe = Depends(rate_limit("fotos_fuentes_informe", limit=10, window_seconds=60))
 # Vista previa del informe: solo maqueta (sin dibujar fotos), se repite al editar textos.
 _rate_vista_previa = Depends(rate_limit("fotos_fuentes_vista_previa", limit=120, window_seconds=60))
+# Ver fotos (miniatura/original): cupo propio y alto. La vista previa de un packing grande pide cientos al
+# desplazarse (P2026-93: 69 hojas) y con el cupo compartido de 240 las que pasaban quedaban rotas (429).
+_rate_ver_foto = Depends(rate_limit("fotos_fuentes_ver", limit=1500, window_seconds=60))
 
 
 def _modo(valor: str) -> str:
@@ -447,7 +450,7 @@ def establecer_categoria_espec(modo: str, modelo: str, indice: int, categoria: s
     ))
 
 
-@router.get("/{modo}/{modelo}/{tipo}/{indice}/miniatura", dependencies=[_rate])
+@router.get("/{modo}/{modelo}/{tipo}/{indice}/miniatura", dependencies=[_rate_ver_foto])
 def miniatura(modo: str, modelo: str, tipo: str, indice: int, v: str | None = None, prefijo: str | None = None,
               numero: int | None = None, grande: bool = False, device_id: str = Depends(get_current_device_id),
               settings: Settings = Depends(get_settings)):
@@ -467,7 +470,7 @@ def miniatura(modo: str, modelo: str, tipo: str, indice: int, v: str | None = No
     return Response(content=contenido, media_type="image/jpeg", headers=headers)
 
 
-@router.get("/{modo}/{modelo}/{tipo}/{indice}/original", dependencies=[_rate])
+@router.get("/{modo}/{modelo}/{tipo}/{indice}/original", dependencies=[_rate_ver_foto])
 def foto_original(modo: str, modelo: str, tipo: str, indice: int, v: str | None = None, prefijo: str | None = None,
                   numero: int | None = None, device_id: str = Depends(get_current_device_id),
                   settings: Settings = Depends(get_settings)):
