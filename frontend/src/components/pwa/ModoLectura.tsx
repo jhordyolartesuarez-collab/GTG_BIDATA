@@ -3,6 +3,7 @@
 // queda en el buzón hasta que la PC la aplique; el resto de cambios espera a la PC.
 import { useState, type FormEvent } from 'react'
 import { buscarProductos, iniciarSesionLectura, LecturaError, type Producto } from '../../api/supabaseLectura'
+import { FotosSinPc } from './FotosSinPc'
 import { RevisionBuzon } from './RevisionBuzon'
 
 const CAMPOS: [string, string][] = [
@@ -36,7 +37,8 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
   const [elegido, setElegido] = useState<Producto | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
-  const [vista, setVista] = useState<'productos' | 'revision'>('productos')
+  const [vista, setVista] = useState<'productos' | 'revision' | 'fotos'>('productos')
+  const [usuario, setUsuario] = useState('')
 
   async function correr(accion: () => Promise<void>) {
     setOcupado(true)
@@ -54,7 +56,11 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
   function entrar(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault()
     const f = new FormData(ev.currentTarget)
-    void correr(async () => setToken(await iniciarSesionLectura(String(f.get('usuario')), String(f.get('clave')))))
+    const u = String(f.get('usuario'))
+    void correr(async () => {
+      setToken(await iniciarSesionLectura(u, String(f.get('clave'))))
+      setUsuario(u)
+    })
   }
 
   function buscar(ev: FormEvent) {
@@ -71,7 +77,7 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
       <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded border border-[var(--color-border)] p-3 text-sm">
         <span>
           La PC de GTG.BIDATA está apagada o no responde. <strong>Modo solo lectura</strong>: puedes consultar
-          productos y dejar revisiones de calidad; el resto de cambios espera a que la PC esté encendida.
+          productos, tomar fotos de packing y dejar revisiones de calidad; la PC las aplica al encender.
         </span>
         <button type="button" className="btn-secondary" onClick={onRetry} disabled={retrying} aria-busy={retrying}>
           {retrying ? 'Reintentando…' : 'Reintentar conexión'}
@@ -101,15 +107,16 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
         </form>
       ) : (
         <>
-          <div className="mb-4 flex gap-2" role="tablist">
-            {(['productos', 'revision'] as const).map((v) => (
+          <div className="mb-4 flex flex-wrap gap-2" role="tablist">
+            {(['productos', 'fotos', 'revision'] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={vista === v}
                 className={vista === v ? 'btn-primary' : 'btn-secondary'} onClick={() => setVista(v)}>
-                {v === 'productos' ? 'Productos' : 'Revisión de calidad'}
+                {v === 'productos' ? 'Productos' : v === 'fotos' ? 'Fotos de packing' : 'Revisión de calidad'}
               </button>
             ))}
           </div>
-          {vista === 'revision' ? <RevisionBuzon token={token} correr={correr} /> : <>
+          {vista === 'fotos' ? <FotosSinPc token={token} usuario={usuario} />
+            : vista === 'revision' ? <RevisionBuzon token={token} correr={correr} /> : <>
           <form onSubmit={buscar} className="mb-4 flex gap-2">
             <input
               aria-label="Buscar por modelo, SKU o descripción"
