@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { apiRequest, apiRequestFull, ApiClientError, NotAuthenticatedError, ForbiddenError } from './client'
+import { apiRequest, apiRequestFull, ApiClientError, NotAuthenticatedError, ForbiddenError, fetchConEspera } from './client'
 import { onUnauthenticated } from './authEvents'
 
 function mockFetchOnce(status: number, body: unknown) {
@@ -93,5 +93,25 @@ describe('apiRequest / apiRequestFull', () => {
     expect(calledUrl.searchParams.has('marca')).toBe(false)
     expect(calledUrl.searchParams.has('q')).toBe(false)
     expect(calledUrl.searchParams.get('con_errores')).toBe('true')
+  })
+})
+
+describe('fetchConEspera (informes en segundo plano, Netlify corta a los 26 s)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('pide con la cabecera y pregunta hasta que el trabajo termina', async () => {
+    vi.useFakeTimers()
+    const espera = { status: 202, json: async () => ({ data: { consulta: '/api/fotos-fuentes/trabajos/t1' } }) }
+    const listo = { status: 200 }
+    const fetchMock = vi.fn().mockResolvedValueOnce(espera).mockResolvedValueOnce({ status: 202 }).mockResolvedValueOnce(listo)
+    vi.stubGlobal('fetch', fetchMock)
+    const promesa = fetchConEspera('http://x/api/informe', { credentials: 'include' })
+    await vi.runAllTimersAsync()
+    expect(await promesa).toBe(listo)
+    expect(new Headers(fetchMock.mock.calls[0][1].headers).get('X-En-Segundo-Plano')).toBe('1')
+    expect(fetchMock.mock.calls[2][0]).toMatch(/\/api\/fotos-fuentes\/trabajos\/t1$/)
   })
 })

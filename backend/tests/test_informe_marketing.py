@@ -138,6 +138,49 @@ def test_api_informe_marketing_headers_y_sin_rutas_del_servidor_en_los_errores(c
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)
 
 
+def test_api_informe_en_segundo_plano_para_no_pasar_los_26_s_de_netlify(client, cfg, tmp_path):  # noqa: F811
+    import time
+
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+    from app.services import trabajos_en_segundo_plano as trabajos
+
+    s = _escenario(cfg, tmp_path)
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), prefijo="P2026", numero=1)
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    cab = {"X-En-Segundo-Plano": "1"}
+
+    def esperar(r):
+        assert r.status_code == 202, r.text
+        consulta = r.json()["data"]["consulta"]
+        for _ in range(200):
+            r = client.get(consulta)
+            if r.status_code != 202:
+                return r, consulta
+            time.sleep(0.05)
+        raise AssertionError("el trabajo no terminó")
+
+    try:
+        pdf, consulta = esperar(client.get("/api/fotos-fuentes/packing/P2026/1/informe-marketing", headers=cab))
+        assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF")
+        assert pdf.headers["content-disposition"] == 'attachment; filename="Informe_marketing_P2026-1_PARCIAL.pdf"'
+        assert client.get(consulta).status_code == 404  # se entrega una sola vez
+
+        vista, _ = esperar(client.post("/api/fotos-fuentes/packing/P2026/1/informe-marketing/vista-previa", headers=cab))
+        assert vista.status_code == 200 and vista.json()["data"]["paginas"]
+
+        malo, _ = esperar(client.get("/api/fotos-fuentes/packing/P2026/999/informe-marketing", headers=cab))
+        assert malo.status_code >= 400 and str(tmp_path) not in malo.text  # el error de siempre, traducido igual
+
+        ajeno = trabajos.iniciar("OTRO", lambda: 1)
+        assert client.get(f"/api/fotos-fuentes/trabajos/{ajeno}").status_code == 404  # solo quien lo pidió
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
 def test_la_evidencia_de_la_observacion_va_en_su_carpeta_y_sale_tras_el_producto(cfg, tmp_path):  # noqa: F811
     s = _escenario(cfg, tmp_path)
     q = {"prefijo": "P2026", "numero": 1}

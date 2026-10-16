@@ -44,6 +44,8 @@ interface RequestOptions {
   // interfaces concretas de parámetros de query (p. ej. `ListarProductosParams`)
   // sin que TypeScript exija una firma de índice explícita en cada una.
   query?: object
+  /** Informes lentos: ver `fetchConEspera`. */
+  enSegundoPlano?: boolean
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -69,6 +71,26 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return url.toString()
 }
 
+/** Petición que el servidor puede hacer en segundo plano (2026-10-16): el proxy de
+ * Netlify corta a los 26 s (HTTP 504) y un informe tarda más con el servidor ocupado.
+ * Con la cabecera el servidor responde 202 al instante y aquí se pregunta cada 2 s
+ * hasta tener la respuesta de siempre (PDF o JSON, o su error). */
+export async function fetchConEspera(url: string, init: RequestInit): Promise<Response> {
+  const headers = new Headers(init.headers)
+  headers.set('X-En-Segundo-Plano', '1')
+  let response = await fetch(url, { ...init, headers })
+  if (response.status !== 202) return response
+  const consulta = buildUrl((await response.json()).data.consulta)
+  while (response.status === 202) {
+    await new Promise<void>((resolve, reject) => {
+      const espera = setTimeout(resolve, 2000)
+      init.signal?.addEventListener('abort', () => { clearTimeout(espera); reject(init.signal?.reason) }, { once: true })
+    })
+    response = await fetch(consulta, { credentials: 'include', signal: init.signal })
+  }
+  return response
+}
+
 interface ApiEnvelope<T> {
   success: boolean
   data: T | null
@@ -86,7 +108,7 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
   const url = buildUrl(path, options.query)
   let response: Response
   try {
-    response = await fetch(url, {
+    response = await (options.enSegundoPlano ? fetchConEspera : fetch)(url, {
       method: options.method ?? 'GET',
       credentials: 'include', // envía/recibe la cookie de sesión HttpOnly
       headers:

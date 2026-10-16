@@ -1,4 +1,4 @@
-import { ApiClientError, apiRequest, BASE_URL, ForbiddenError, NotAuthenticatedError } from './client'
+import { ApiClientError, apiRequest, BASE_URL, fetchConEspera, ForbiddenError, NotAuthenticatedError } from './client'
 import { emitUnauthenticated } from './authEvents'
 import { descargar } from './exports'
 
@@ -251,7 +251,7 @@ async function descargarBinario(
   for (const [clave, valor] of Object.entries(query ?? {})) url.searchParams.set(clave, valor)
   let response: Response
   try {
-    response = await fetch(url.toString(), cuerpo === undefined
+    response = await fetchConEspera(url.toString(), cuerpo === undefined
       ? { credentials: 'include' }
       : { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
   } catch {
@@ -295,7 +295,7 @@ export const opcionesPesoInforme = async (
 ) =>
   (await apiRequest<{ opciones: OpcionPesoInforme[] }>(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-opciones`,
-    { query: { informe, ...(areas.length ? { area: areas.join(',') } : {}), ...(todos ? { todos: 'true' } : {}) }, signal },
+    { query: { informe, ...(areas.length ? { area: areas.join(',') } : {}), ...(todos ? { todos: 'true' } : {}) }, signal, enSegundoPlano: true },
   )).opciones
 
 /** QC-B: informe PDF de control de calidad del packing (portada, observaciones
@@ -384,7 +384,7 @@ export const vistaPreviaInforme = (
   prefijo: string, numero: number, areas: AreaInforme[], textos: TextosInforme, signal?: AbortSignal,
 ) =>
   apiRequest<VistaPreviaInforme>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing/vista-previa`, {
-    method: 'POST', query: areas.length ? { area: areas.join(',') } : undefined, body: { textos }, signal,
+    method: 'POST', query: areas.length ? { area: areas.join(',') } : undefined, body: { textos }, signal, enSegundoPlano: true,
   })
 
 /** Excel de pesos y medidas del packing (uno por packing, siempre al día). */
