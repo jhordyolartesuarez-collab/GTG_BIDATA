@@ -68,8 +68,12 @@ const aRegistro = (it: FotoEnCola): RegistroOffline => ({
   file: it.file, video: it.video, corregida: it.corregida, creado: Date.now(),
 })
 
-export function useSubidaEvidencia(params: CapturaParams) {
+/** `subir` (buzón, PC apagada): reemplaza la subida a la PC por otra (Supabase) con la misma cola, copia en el
+ * celular y reintentos. Los videos no van por ahí: se quedan en el celular hasta que la PC esté encendida. */
+export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnCola, corregida?: Blob) => Promise<void>) {
   const qc = useQueryClient()
+  const subirRef = useRef(subir)
+  useEffect(() => { subirRef.current = subir })
   const [cola, setCola] = useState<FotoEnCola[]>([])
   const procesando = useRef(false)
   const subioAlgo = useRef(false)
@@ -131,7 +135,7 @@ export function useSubidaEvidencia(params: CapturaParams) {
       if (!activo || registros.length === 0) return
       setCola((prev) => {
         const ya = new Set(prev.map((it) => it.id))
-        const recuperadas = registros.filter((r) => !ya.has(r.id)).map((r): FotoEnCola => ({
+        const recuperadas = registros.filter((r) => !ya.has(r.id) && !(subirRef.current && r.video)).map((r): FotoEnCola => ({
           id: r.id, params: r.params, modelo: r.modelo, tipo: r.tipo, motivo: r.motivo, file: r.file,
           url: URL.createObjectURL(r.file), video: r.video, corregida: r.corregida, estado: 'pendiente',
         }))
@@ -153,6 +157,7 @@ export function useSubidaEvidencia(params: CapturaParams) {
         return
       }
       const corregida = item.esperaCorregida && !item.corregida ? await esperarCorregida(item.id) : item.corregida
+      if (subirRef.current) return subirRef.current(item, corregida)
       const r = await api.agregarFoto(item.params, item.modelo, item.tipo, item.file as File, undefined, item.motivo, item.id)
       // Original y corregida salen juntas, con el índice recién devuelto.
       if (corregida) await api.guardarCorregida(item.params, item.modelo, item.tipo, r.indice_agregado, corregida)

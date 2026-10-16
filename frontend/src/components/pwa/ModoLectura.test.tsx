@@ -51,7 +51,7 @@ describe('ModoLectura (PC apagada, build de Netlify)', () => {
     vi.mocked(lectura.misEnvios)
       .mockResolvedValueOnce([])
       .mockResolvedValue([{
-        id: 7, estado: 'RECHAZADO', motivo: 'Faltan fotos', creado_at: '2026-10-16T12:00:00Z',
+        id: 7, tipo: 'VEREDICTO', estado: 'RECHAZADO', motivo: 'Faltan fotos', creado_at: '2026-10-16T12:00:00Z',
         payload: { prefijo: '2026', numero: 93, modelo: 'AB-1', veredicto: 'OBSERVACION', chips: ['Caja Rota (CCA)'], texto: '' },
       }])
     render(<AuthProvider><div>app normal</div></AuthProvider>)

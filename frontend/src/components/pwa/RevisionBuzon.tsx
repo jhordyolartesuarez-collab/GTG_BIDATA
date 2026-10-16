@@ -104,7 +104,8 @@ export function RevisionBuzon({ token, correr }: { token: string; correr: (accio
           {envios?.length === 0 && <li>Todavía no enviaste nada.</li>}
           {envios?.map((e) => (
             <li key={e.id} className="rounded border border-[var(--color-border)] p-2">
-              <strong>{e.payload.modelo}</strong> · P{e.payload.prefijo}-{e.payload.numero} · {e.payload.veredicto === 'CONFORME' ? 'Conforme' : 'Observación'} ·{' '}
+              <strong>{e.payload.modelo}</strong> · P{e.payload.prefijo}-{e.payload.numero} ·{' '}
+              {e.tipo === 'FOTO' ? 'Foto' : e.payload.veredicto === 'CONFORME' ? 'Conforme' : 'Observación'} ·{' '}
               {ESTADO[e.estado]}{e.motivo ? `: ${e.motivo}` : ''}
             </li>
           ))}

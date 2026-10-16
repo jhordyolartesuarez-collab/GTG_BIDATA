@@ -1,6 +1,8 @@
 // Modo solo lectura con la PC apagada (etapa 1 de docs/PLAN_BUZON_SUPABASE.md): la app lee la copia de
 // productos directo de Supabase. Solo existe en el build de Netlify (VITE_SUPABASE_URL/_ANON_KEY); en el build
-// de la PC quedan vacías y este modo no aparece. Sin supabase-js: son dos llamadas HTTP.
+// de la PC quedan vacías y este modo no aparece. Sin supabase-js: son llamadas HTTP.
+import { ApiClientError } from './client'
+
 const URL_SUPABASE = (import.meta.env.VITE_SUPABASE_URL ?? '').replace(/\/$/, '')
 const CLAVE_PUBLICA = import.meta.env.VITE_SUPABASE_ANON_KEY ?? ''
 
@@ -67,6 +69,8 @@ export interface Veredicto {
 
 export interface Envio {
   id: number
+  tipo: 'VEREDICTO' | 'FOTO'
+  /** En una FOTO solo vienen prefijo, numero y modelo (más el tipo de foto). */
   payload: Veredicto
   estado: 'PENDIENTE' | 'APLICADO' | 'RECHAZADO'
   motivo: string | null
@@ -90,9 +94,83 @@ export async function enviarVeredicto(token: string, v: Veredicto, clienteId: st
   if (!r.ok) throw new LecturaError(`No se pudo enviar (error ${r.status}).`)
 }
 
+// Etapa 3: fotos con la PC apagada. La lista de modelos es la copia que deja la PC (`packing_modelos`); cada foto
+// sube al bucket privado `fotos-transito` y deja una fila FOTO en el buzón con su sha256. La PC la verifica, la
+// guarda en la carpeta compartida y recién entonces la borra de internet. Los errores salen como ApiClientError
+// para que la cola de siempre (useSubidaEvidencia) reintente sola lo que es de red.
+export interface ModeloPacking {
+  prefijo: string
+  numero: number
+  modelo: string
+  es_new: boolean
+  sku: string | null
+  descripcion: string | null
+}
+
+async function pedir(url: string, init: RequestInit, que: string): Promise<Response> {
+  const r = await fetch(url, init).catch(() => null)
+  if (!r) throw new ApiClientError(0, 'SIN_CONEXION', 'Sin conexión a Internet.')
+  if (r.status === 401) throw new ApiClientError(401, 'SESION_VENCIDA', 'La sesión venció. Vuelve a entrar.')
+  if (!r.ok && r.status !== 409) throw new ApiClientError(r.status, `HTTP_${r.status}`, `No se pudo ${que} (error ${r.status}).`)
+  return r
+}
+
+export async function modelosPackings(token: string): Promise<ModeloPacking[]> {
+  const url = new URL(`${URL_SUPABASE}/rest/v1/packing_modelos`)
+  url.searchParams.set('select', 'prefijo,numero,modelo,es_new,sku,descripcion')
+  url.searchParams.set('order', 'numero.desc,orden')
+  const r = await pedir(url.toString(), { headers: cabeceras(token) }, 'leer los packings')
+  return (await r.json()) as ModeloPacking[]
+}
+
+const sha256 = async (b: Blob) =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', await b.arrayBuffer()))].map((x) => x.toString(16).padStart(2, '0')).join('')
+
+/** Mismo id de foto -> mismo cliente_id: reintentar después de una respuesta perdida no duplica la fila. */
+const uuidDe = async (id: string) => {
+  const h = await sha256(new Blob([id]))
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`
+}
+
+async function subirArchivo(token: string, ruta: string, b: Blob): Promise<string> {
+  // Sin upsert (el usuario no puede pisar archivos): si ya estaba, es un reintento y basta. Storage lo
+  // responde como 409 o como 400 {"statusCode":"409","error":"Duplicate"}.
+  const r = await fetch(`${URL_SUPABASE}/storage/v1/object/fotos-transito/${ruta}`, {
+    method: 'POST',
+    headers: { apikey: CLAVE_PUBLICA, Authorization: `Bearer ${token}`, 'Content-Type': b.type || 'image/jpeg' },
+    body: b,
+  }).catch(() => null)
+  if (!r) throw new ApiClientError(0, 'SIN_CONEXION', 'Sin conexión a Internet.')
+  if (!r.ok && !(r.status === 409 || /Duplicate/i.test(await r.text().catch(() => '')))) {
+    if (r.status === 401) throw new ApiClientError(401, 'SESION_VENCIDA', 'La sesión venció. Vuelve a entrar.')
+    throw new ApiClientError(r.status, `HTTP_${r.status}`, `No se pudo subir la foto (error ${r.status}).`)
+  }
+  return sha256(b)
+}
+
+export async function subirFotoBuzon(
+  token: string, usuario: string,
+  f: { id: string; prefijo: string; numero: number; modelo: string; tipo: string; motivo?: string; file: Blob; corregida?: Blob },
+): Promise<void> {
+  const base = `${usuario.trim().toLowerCase()}/P${f.prefijo}-${f.numero}/${f.id}`
+  const payload: Record<string, unknown> = {
+    prefijo: f.prefijo, numero: f.numero, modelo: f.modelo, tipo: f.tipo, foto_id: f.id, motivo: f.motivo,
+    ruta: `${base}.jpg`, sha256: await subirArchivo(token, `${base}.jpg`, f.file),
+  }
+  if (f.corregida) {
+    payload.ruta_corregida = `${base}-c.jpg`
+    payload.sha256_corregida = await subirArchivo(token, `${base}-c.jpg`, f.corregida)
+  }
+  await pedir(`${URL_SUPABASE}/rest/v1/buzon`, {
+    method: 'POST',
+    headers: { ...cabeceras(token), Prefer: 'return=minimal' },
+    body: JSON.stringify({ tipo: 'FOTO', payload, cliente_id: await uuidDe(f.id) }),
+  }, 'registrar la foto') // 409 = la fila ya estaba (reintento)
+}
+
 export async function misEnvios(token: string): Promise<Envio[]> {
   const url = new URL(`${URL_SUPABASE}/rest/v1/buzon`)
-  url.searchParams.set('select', 'id,payload,estado,motivo,creado_at')
+  url.searchParams.set('select', 'id,tipo,payload,estado,motivo,creado_at')
   url.searchParams.set('order', 'id.desc')
   url.searchParams.set('limit', '30')
   const r = await fetch(url, { headers: cabeceras(token) }).catch(() => null)

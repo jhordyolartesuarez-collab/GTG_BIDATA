@@ -103,3 +103,21 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
   al usuario sin permiso, segunda vuelta no hace nada).
 - Activar: merge + ACTUALIZAR + `SUPABASE_BUZON=true` en `.env` + reinicio. Salida de la etapa: N dias sin perdidas
   ni duplicados comparando el log con la tabla.
+
+## Etapa 3: como quedo (2026-10-16)
+- `supabase/migrations/0005_fotos_transito.sql` (APLICADA): tabla `packing_modelos` (copia de solo lectura de los
+  ultimos 10 packings, por ano y numero), bucket privado `fotos-transito` (15 MB, solo imagenes declaradas) donde
+  cada usuario sube SOLO a `<usuario>/...` sin poder leer, pisar ni borrar lo ajeno, y buzon con tipo `FOTO`.
+- Modo solo lectura, pestana "Fotos de packing": elegir packing y modelo de la copia, la MISMA camara de la app
+  (Producto, Manual con escaner, Especificaciones; sin video ni Evidencia) y la MISMA cola (`useSubidaEvidencia`
+  con `subir` propio): copia en el celular (IndexedDB), reintentos, `foto_id` = id de la toma, cliente_id derivado
+  de ese id -> reintentar no duplica ni el archivo ni la fila. Lo que no alcanzo a subir lo retoma tambien la app
+  normal al volver la PC (mismo `foto_id`, la PC no duplica).
+- PC (`supabase_buzon.py`, misma bandera `SUPABASE_BUZON`): descarga, verifica sha256, `agregar` con `foto_id`
+  (+ `guardar_corregida` si vino la version del escaner), marca APLICADO y recien entonces borra del bucket. Lo que
+  no es imagen o llego danado queda RECHAZADO con motivo. Cada vuelta tambien rehace `packing_modelos` si cambio el
+  Excel de contenedores. Purga a 30 dias borra filas y archivos.
+- Ojo al verificar a mano: tras descargar un archivo, el CDN de Supabase puede seguir respondiendo 200 aunque ya se
+  haya borrado; mirar el listado del bucket, no un GET.
+- Prueba real (cuentas y BIGDATA temporales, todo borrado): 18/18.
+- Limite: plan gratuito, 1 GB de Storage. La PC vacia el bucket en cada vuelta al estar encendida.
