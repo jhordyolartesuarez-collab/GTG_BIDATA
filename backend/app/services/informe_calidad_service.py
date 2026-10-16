@@ -37,9 +37,10 @@ from __future__ import annotations
 
 import io
 import re
-from dataclasses import dataclass, field
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlencode
@@ -73,8 +74,19 @@ _ROJO_FONDO = (254, 226, 226)
 _GRIS_FONDO = (243, 244, 246)
 
 
-@lru_cache(maxsize=None)
+_FUENTES_DEL_HILO = threading.local()
+
+
 def _fuente(tam: int, negrita: bool = False) -> ImageFont.FreeTypeFont:
+    # Una por hilo: las hojas de cada modelo se dibujan en paralelo y una fuente
+    # de FreeType no se puede usar desde dos hilos a la vez.
+    fuentes = _FUENTES_DEL_HILO.__dict__.setdefault("fuentes", {})
+    if (tam, negrita) not in fuentes:
+        fuentes[(tam, negrita)] = _abrir_fuente(tam, negrita)
+    return fuentes[(tam, negrita)]
+
+
+def _abrir_fuente(tam: int, negrita: bool) -> ImageFont.FreeTypeFont:
     """Arial/DejaVu si el sistema la tiene (el servidor es Windows); si no, la
     vectorial que trae Pillow -- el informe siempre sale, con la mejor
     tipografía disponible."""
@@ -140,24 +152,40 @@ def _fecha_local(iso: Optional[str]) -> str:
         return ""
 
 
+# Rutas que ya resolvieron dentro de BIGDATA: resolver cada foto en la carpeta de red
+# cuesta ~4 ms y un informe de packing grande tiene cientos (2026-10-16). Solo se
+# recuerda el "sí"; un "no" o un error se vuelve a comprobar la próxima vez.
+# ponytail: sin tope, unas decenas de miles de rutas cortas; vaciar si crece de verdad.
+_DENTRO_DE_BIGDATA: set[tuple[str, str]] = set()
+
+
 def _dentro_de_bigdata(settings: Settings, ruta: Path) -> bool:
+    clave = (str(settings.BIGDATA_DIR), str(ruta))
+    if clave in _DENTRO_DE_BIGDATA:
+        return True
     try:
-        return settings.BIGDATA_DIR.resolve() in ruta.resolve().parents
+        dentro = settings.BIGDATA_DIR.resolve() in ruta.resolve().parents
     except OSError:
         return False
+    if dentro:
+        _DENTRO_DE_BIGDATA.add(clave)
+    return dentro
 
 
 def _cargar(ruta: Optional[Path], caja: tuple[int, int]) -> Optional[Image.Image]:
     """Foto reducida a `caja`; una foto ilegible no rompe el informe (sale
-    como "sin foto")."""
+    como "sin foto"). Se lee de una vez: PIL leyendo por partes en la carpeta
+    de red hace cientos de viajes por foto."""
     if ruta is None:
         return None
     try:
-        img = ff._a_rgb(Image.open(ruta))
+        img = Image.open(io.BytesIO(ruta.read_bytes()))
+        # Achicada ANTES de cargarla: el JPEG se decodifica ya reducido (como las
+        # miniaturas) en vez de entero para tirar casi todo. Era lo caro del informe.
+        img.thumbnail(caja)
+        return ff._a_rgb(img)
     except Exception:  # noqa: BLE001 -- PIL levanta de todo con archivos rotos
         return None
-    img.thumbnail(caja)
-    return img
 
 
 def _hoja() -> tuple[Image.Image, ImageDraw.ImageDraw]:
@@ -207,7 +235,7 @@ class Informe:
 
 
 def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool) -> list[_Modelo]:
-    tarjetas = ff.catalogo_packing(settings, prefijo, numero, solo_new=not todos)
+    tarjetas = ff.modelos_para_informe(settings, prefijo, numero, solo_new=not todos)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
     modelos: list[_Modelo] = []
     for t in tarjetas:
@@ -224,15 +252,14 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool) -> l
         # arriba y la evidencia va en su sección, así que de Producto solo quedan las
         # demás (en revisiones viejas ya son la evidencia: no se repiten); sin
         # observación, todo Producto.
-        alli = [ff._ruta_mostrar(root, "ALLI", p) for p in ff._fotos(root, "ALLI")]
+        alli = ff._rutas_mostrar(root, "ALLI")
         ya_en_evidencia = set(evidencias)
         producto = [
             (f"Producto {i}", r) for i, r in enumerate(alli, start=1)
             if r not in ya_en_evidencia and not (con_observacion and i == 1)
         ]
         espec = [
-            (f"Especificaciones {i}", ff._ruta_mostrar(root, "ESPEC", p))
-            for i, p in enumerate(ff._fotos(root, "ESPEC"), start=1)
+            (f"Especificaciones {i}", r) for i, r in enumerate(ff._rutas_mostrar(root, "ESPEC"), start=1)
         ]
         otras = producto + espec
         modelos.append(_Modelo(
@@ -478,16 +505,29 @@ def construir_paginas(settings: Settings, prefijo: str, numero: int, *, todos: b
     resumen = _resumir(modelos)
     alcance = "todos los modelos del packing" if todos else "solo los modelos NEW del packing"
 
+    # Las fotos se dibujan desde su copia local (`ff.copia_local`): la carpeta de red es lenta.
+    def local(r: Optional[Path]) -> Optional[Path]:
+        return ff.copia_local(settings, r) if r is not None else None
+
+    modelos = [replace(
+        m, referencia=local(m.referencia), llegada=local(m.llegada), evidencias=[local(r) for r in m.evidencias],
+        otras=[(etiqueta, local(r)) for etiqueta, r in m.otras],
+    ) for m in modelos]
     paginas = [_portada(resumen, packing_id, alcance)]
+
     # Cada observación con su hoja y, si sobran fotos (evidencia que no cupo,
     # Producto, Especificaciones), sus hojas de continuación.
-    for m in modelos:
-        if m.veredicto != "OBSERVACION":
-            continue
+    def hojas_observacion(m: _Modelo) -> list[Image.Image]:
         hoja, mostradas = _pagina_observacion(m)
-        paginas.append(hoja)
         sobrantes = [(f"Evidencia {i}", r) for i, r in enumerate(m.evidencias[mostradas:], start=mostradas + 1)]
-        paginas += _paginas_galeria(m, sobrantes + m.otras)
+        return [hoja, *_paginas_galeria(m, sobrantes + m.otras)]
+
+    # Cada modelo en paralelo, en el mismo orden: decodificar y achicar cientos de
+    # fotos es lo caro y PIL suelta el GIL al hacerlo (2026-10-16, informes lentos).
+    with ThreadPoolExecutor(_HILOS) as hilos:
+        anexo = hilos.map(lambda m: _paginas_galeria(m, m.otras), [m for m in modelos if m.veredicto != "OBSERVACION"])
+        for hojas in hilos.map(hojas_observacion, [m for m in modelos if m.veredicto == "OBSERVACION"]):
+            paginas += hojas
     columnas_ok = [("Modelo", 180), ("SKU", 160), ("Descripción", 470), ("Revisó", 270)]
     filas_ok = [
         [m.modelo, m.sku, m.descripcion, " · ".join(x for x in (m.revisado_por, _fecha_local(m.revisado_at)[:10]) if x)]
@@ -500,10 +540,10 @@ def construir_paginas(settings: Settings, prefijo: str, numero: int, *, todos: b
         [("Modelo", 200), ("SKU", 180), ("Descripción", 700)], "Ninguno: todos los modelos están revisados.",
     )
     # Anexo fotográfico: las fotos de los modelos sin observación (conformes y
-    # pendientes), que antes no salían en ninguna parte del informe.
-    for m in modelos:
-        if m.veredicto != "OBSERVACION":
-            paginas += _paginas_galeria(m, m.otras)
+    # pendientes), que antes no salían en ninguna parte del informe. Ya dibujado
+    # arriba en paralelo; `map` las devuelve en el orden de los modelos.
+    for hojas in anexo:
+        paginas += hojas
 
     # Pie de TODAS las páginas: packing, "PARCIAL" si corresponde y "n de N".
     total = len(paginas)
@@ -529,18 +569,25 @@ def _pdf_de(paginas: list[Image.Image], calidad: Optional[str]) -> bytes:
         paginas[0].save(buf, "PDF", save_all=True, append_images=paginas[1:], resolution=150)
     else:
         lado = lambda im: (max(1, round(im.width * perfil.escala_hoja)), max(1, round(im.height * perfil.escala_hoja)))  # noqa: E731
-        chicas = [im.resize(lado(im), Image.Resampling.LANCZOS) for im in paginas]
+        # En paralelo: PIL suelta el GIL al redimensionar (2026-10-16, informes lentos).
+        with ThreadPoolExecutor(_HILOS) as hilos:
+            chicas = list(hilos.map(lambda im: im.resize(lado(im), Image.Resampling.LANCZOS), paginas))
         chicas[0].save(buf, "PDF", save_all=True, append_images=chicas[1:], resolution=150 * perfil.escala_hoja, quality=perfil.calidad_hoja)
     return buf.getvalue()
 
 
+_HILOS = 8
+
+
 def opciones_peso(settings: Settings, prefijo: str, numero: int, *, todos: bool = False) -> list[dict]:
     """Peso de cada versión del informe, armando las páginas una sola vez y
-    codificando las tres (el dibujo es lo caro, no el JPEG)."""
+    codificando las tres a la vez (el dibujo es lo caro, no el JPEG)."""
     paginas, _resumen, _pid = construir_paginas(settings, prefijo, numero, todos=todos)
+    with ThreadPoolExecutor(3) as hilos:
+        pesos = list(hilos.map(lambda c: len(_pdf_de(paginas, c)), ("original", "medio", "bajo")))
     return informe_peso.solo_mas_livianas([
-        informe_peso.opcion(informe_peso.PERFILES[c], len(_pdf_de(paginas, c)), exacto=True)
-        for c in ("original", "medio", "bajo")
+        informe_peso.opcion(informe_peso.PERFILES[c], peso, exacto=True)
+        for c, peso in zip(("original", "medio", "bajo"), pesos)
     ])
 
 

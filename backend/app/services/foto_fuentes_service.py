@@ -450,13 +450,13 @@ def fotos_evidencia(root: Path, chips: Optional[list[str]] = None) -> list[Path]
     evidencia iba a Producto), las de ALLI salvo la 1ª, que es la "Llegó".
     `chips`: solo las de esos motivos (más las que no tienen motivo), para el
     informe de un área."""
-    obs = _fotos(root, "OBS")
+    obs = _rutas_mostrar(root, "OBS")
     if obs:
         if chips is not None:
             motivos = _leer_motivos_obs(root)
             obs = [p for p in obs if motivos.get(p.name) in (None, *chips)]
-        return [_ruta_mostrar(root, "OBS", p) for p in obs]
-    return [_ruta_mostrar(root, "ALLI", p) for p in _fotos(root, "ALLI")[1:]]
+        return obs
+    return _rutas_mostrar(root, "ALLI")[1:]
 
 
 def _a_rgb(img: Image.Image) -> Image.Image:
@@ -507,6 +507,18 @@ def _ruta_mostrar(root: Path, tipo: str, original: Path) -> Path:
     sobreescribe."""
     corregida = _corregida_path(root, tipo, original.name)
     return corregida if corregida.is_file() else original
+
+
+def _rutas_mostrar(root: Path, tipo: str) -> list[Path]:
+    """`_ruta_mostrar` de cada foto de `_fotos`, con UN listado de `corregidas/`
+    en vez de una consulta por foto: en la carpeta de red cada consulta cuesta
+    ~1 ms y un informe de packing grande tiene cientos (2026-10-16)."""
+    corregidas = _corregida_path(root, tipo, "x").parent
+    try:
+        hay = {e.name for e in os.scandir(corregidas) if e.is_file()}
+    except OSError:
+        hay = set()
+    return [corregidas / p.name if p.name in hay else p for p in _fotos(root, tipo)]
 
 
 def _rearmar_pdf(root: Path, modelo: str, tipo: str) -> None:
@@ -1314,6 +1326,29 @@ def _cache_miniaturas(settings: Settings) -> Path:
     return settings.DATA_DIR / "cache_miniaturas"
 
 
+def copia_local(settings: Settings, ruta: Path) -> Path:
+    """La foto de la carpeta de red, copiada tal cual al disco LOCAL por (ruta,
+    fecha, tamaño): la red hasta las fotos da ~10 MB/s (medido 2026-10-16) y el
+    PDF de un packing grande lleva 200 MB de fotos. `precalentar_miniaturas` la
+    deja lista al abrir el packing; si no está, se copia ahora. Ante cualquier
+    error devuelve la original: la copia nunca impide armar el informe."""
+    import hashlib
+
+    try:
+        st = ruta.stat()
+        clave = hashlib.sha1(f"{ruta}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()
+        archivo = settings.DATA_DIR / "cache_fotos" / clave[:2] / f"{clave}.jpg"
+        if not archivo.is_file():
+            # ponytail: sin limpieza, ~200 MB por packing grande; borrar la carpeta si algún día pesa.
+            archivo.parent.mkdir(parents=True, exist_ok=True)
+            tmp = archivo.with_name(f"{clave}.{threading.get_ident()}.tmp")
+            tmp.write_bytes(ruta.read_bytes())
+            os.replace(tmp, archivo)
+        return archivo
+    except OSError:
+        return ruta
+
+
 _PRECALENTADO: dict[str, float] = {}
 _PRECALENTAR_CADA_S = 60
 _PRECALENTAR_LOCK = threading.Lock()
@@ -1333,15 +1368,21 @@ def precalentar_miniaturas(settings: Settings, prefijo: str, numero: int) -> Non
     base, cache = settings.BIGDATA_DIR / "PACKING" / packing, _cache_miniaturas(settings)
 
     def trabajo() -> None:
+        from app.services import informe_marketing_service as marketing
+
         try:
             modelos = sorted(p for p in base.iterdir() if p.is_dir())
         except OSError:
             return
         for root in modelos:
             for tipo in TIPOS_FOTO:
-                for foto in _fotos(root, tipo):
+                for ruta in _rutas_mostrar(root, tipo):
                     try:
-                        _miniatura_desde(_ruta_mostrar(root, tipo, foto), _MINIATURA_CATALOGO_LADO, cache)
+                        # También lo que el informe lee de cada foto (2026-10-16): su tamaño
+                        # y una copia local, así el PDF no espera a la carpeta de red.
+                        copia_local(settings, ruta)
+                        marketing._tamano(ruta)
+                        _miniatura_desde(ruta, _MINIATURA_CATALOGO_LADO, cache)
                     except Exception:  # noqa: BLE001 -- una foto rota no corta la pasada
                         pass
 
@@ -1740,6 +1781,34 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
         })
     tarjetas.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
     return tarjetas
+
+
+def modelos_para_informe(settings: Settings, prefijo: str, numero: int, *, solo_new: bool) -> list[dict]:
+    """Lo que los informes usan de `catalogo_packing` (modelo, SKU, descripción,
+    NEW y observaciones), en el mismo orden, sin lo que el catálogo resuelve foto
+    por foto en la carpeta de red (versiones, referencia, llegada, conteos): en un
+    packing grande eran miles de consultas a la red por informe (2026-10-16)."""
+    from app.services import zk_consulta_service
+    from app.utils.normalization import normalize_modelo
+
+    cache = zk_consulta_service.get_consulta_cache(settings)
+    base = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero)
+    modelos = []
+    for modelo, es_new in listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new):
+        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
+        fila = filas[0] if filas else None
+        sku = fila.valores.get("SKU") if fila else None
+        descripcion = fila.valores.get("NOMBRE") if fila else None
+        modelos.append({
+            "modelo": modelo,
+            "sku": str(sku).strip() if sku is not None else None,
+            "descripcion": str(descripcion).strip() if descripcion is not None else None,
+            "excel_row": fila.excel_row if fila else None,
+            "es_new": es_new,
+            "observaciones": _leer_observaciones(base / modelo),
+        })
+    modelos.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
+    return modelos
 
 
 def estado_en_vivo(settings: Settings, prefijo: str, numero: int, usuario: str) -> dict:
