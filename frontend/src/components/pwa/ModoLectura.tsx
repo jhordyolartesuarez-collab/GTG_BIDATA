@@ -1,7 +1,9 @@
 // Reemplaza a ServerUnavailableScreen en el build de Netlify: con la PC apagada se puede seguir consultando
-// productos (solo lectura) desde la copia en Supabase. Nada aquí escribe; los cambios esperan a la PC.
+// productos (solo lectura) desde la copia en Supabase. Solo se envía la revisión de calidad (RevisionBuzon):
+// queda en el buzón hasta que la PC la aplique; el resto de cambios espera a la PC.
 import { useState, type FormEvent } from 'react'
 import { buscarProductos, iniciarSesionLectura, LecturaError, type Producto } from '../../api/supabaseLectura'
+import { RevisionBuzon } from './RevisionBuzon'
 
 const CAMPOS: [string, string][] = [
   ['modelo', 'Modelo'],
@@ -34,6 +36,7 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
   const [elegido, setElegido] = useState<Producto | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
+  const [vista, setVista] = useState<'productos' | 'revision'>('productos')
 
   async function correr(accion: () => Promise<void>) {
     setOcupado(true)
@@ -68,7 +71,7 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
       <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded border border-[var(--color-border)] p-3 text-sm">
         <span>
           La PC de GTG.BIDATA está apagada o no responde. <strong>Modo solo lectura</strong>: puedes consultar
-          productos; para guardar cambios espera a que la PC esté encendida.
+          productos y dejar revisiones de calidad; el resto de cambios espera a que la PC esté encendida.
         </span>
         <button type="button" className="btn-secondary" onClick={onRetry} disabled={retrying} aria-busy={retrying}>
           {retrying ? 'Reintentando…' : 'Reintentar conexión'}
@@ -98,6 +101,15 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
         </form>
       ) : (
         <>
+          <div className="mb-4 flex gap-2" role="tablist">
+            {(['productos', 'revision'] as const).map((v) => (
+              <button key={v} type="button" role="tab" aria-selected={vista === v}
+                className={vista === v ? 'btn-primary' : 'btn-secondary'} onClick={() => setVista(v)}>
+                {v === 'productos' ? 'Productos' : 'Revisión de calidad'}
+              </button>
+            ))}
+          </div>
+          {vista === 'revision' ? <RevisionBuzon token={token} correr={correr} /> : <>
           <form onSubmit={buscar} className="mb-4 flex gap-2">
             <input
               aria-label="Buscar por modelo, SKU o descripción"
@@ -143,6 +155,7 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
               </ul>
             )
           )}
+          </>}
         </>
       )}
     </div>

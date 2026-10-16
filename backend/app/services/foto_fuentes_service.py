@@ -679,6 +679,7 @@ def guardar_veredicto(
     settings: Settings, modo: str, modelo: str, *, veredicto: str, chips: list[str], texto: str, usuario: str,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
     cajas_revisadas=None, cajas_con_observacion=None, detalles: Optional[dict] = None,
+    revisado_at: Optional[str] = None,
 ) -> dict:
     """Veredicto de calidad de UN modelo (QC-A): CONFORME (un toque, sin
     chips ni nota) u OBSERVACION (al menos un chip de `OBSERVACIONES_CHIPS`,
@@ -697,7 +698,9 @@ def guardar_veredicto(
     Solo se guardan los de motivos marcados y no vacíos.
 
     `PENDIENTE` (2026-10-02): quita la revisión hecha por error (motivos,
-    nota, quién y cuándo) y el modelo vuelve a contar como pendiente."""
+    nota, quién y cuándo) y el modelo vuelve a contar como pendiente.
+
+    `revisado_at` (buzón, 2026-10-16): cuándo se revisó de verdad si se envió con la PC apagada; si no, ahora."""
     if veredicto == "PENDIENTE":
         root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
         _guardar_observaciones_archivo(root, {"chips": [], "texto": ""})
@@ -731,7 +734,7 @@ def guardar_veredicto(
             f"y para revisarlo hacen falta al menos {MIN_FOTOS_VEREDICTO}."
         )
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
-    ahora = datetime.now(timezone.utc).isoformat()
+    ahora = revisado_at or datetime.now(timezone.utc).isoformat()
     datos = {"chips": list(chips), "texto": texto, "veredicto": veredicto, "revisado_por": usuario, "revisado_at": ahora}
     if limpios:
         datos["detalles"] = limpios

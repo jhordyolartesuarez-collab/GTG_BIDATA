@@ -84,3 +84,22 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
   filas, revocado no entra.
 - Activar (en orden): `SUPABASE_LECTURA_WEB=true` + reinicio del backend -> cada
   usuario entra una vez con la PC encendida -> sitio Netlify con las 2 variables -> probar con la PC apagada.
+
+## Etapa 2: como quedo (2026-10-16)
+- `supabase/migrations/0004_buzon.sql` (APLICADA en gtg-bidata): tabla `buzon` (id, usuario, tipo, payload, estado
+  PENDIENTE/APLICADO/RECHAZADO, motivo, creado_at, procesado_at, cliente_id unico). El navegador solo inserta
+  `tipo`, `payload` y `cliente_id` (privilegio por columna): `usuario` sale del token y no puede fijar estado ni
+  fechas; ve solo lo suyo; no edita ni borra. Solo tipo `VEREDICTO`.
+- Modo solo lectura, pestana "Revision de calidad": packing + modelo + Conforme/Observacion (mismos chips) + nota.
+  Borrador en el navegador; reintentar usa el mismo `cliente_id` (409 = ya habia llegado, no duplica). "Mis envios"
+  muestra Pendiente / Aplicado / Rechazado con el motivo.
+- PC: `app/services/supabase_buzon.py`, hilo cada 20 s con `SUPABASE_BUZON=true` (apagada por defecto). Revalida el
+  usuario (activo, sin contrasena temporal, calidad o administrador), aplica por `guardar_veredicto` de siempre con
+  `revisado_at` = hora del envio, y RECHAZA si el modelo se reviso en la PC despues del envio (nunca pisa). Error
+  inesperado = RECHAZADO ("vuelve a enviarlo"), nunca reintento en bucle. Purga resueltas a los 30 dias. Cada
+  solicitud queda en `logs/backend.log` ("Buzon: solicitud N de X -> ESTADO") para comparar contra Supabase.
+- Prueba real (cuentas y BIGDATA temporales, todo borrado): 17/17 (anonimo 401, duplicado 409, no fija usuario/
+  estado/fecha 403, tipo fuera de catalogo 400, solo ve lo suyo, no edita ni borra, la PC aplica el valido y rechaza
+  al usuario sin permiso, segunda vuelta no hace nada).
+- Activar: merge + ACTUALIZAR + `SUPABASE_BUZON=true` en `.env` + reinicio. Salida de la etapa: N dias sin perdidas
+  ni duplicados comparando el log con la tabla.

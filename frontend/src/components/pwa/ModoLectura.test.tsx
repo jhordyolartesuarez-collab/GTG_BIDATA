@@ -12,6 +12,8 @@ vi.mock('../../api/supabaseLectura', async (original) => ({
   lecturaDisponible: true,
   iniciarSesionLectura: vi.fn(),
   buscarProductos: vi.fn(),
+  enviarVeredicto: vi.fn(),
+  misEnvios: vi.fn(),
 }))
 
 describe('ModoLectura (PC apagada, build de Netlify)', () => {
@@ -40,6 +42,35 @@ describe('ModoLectura (PC apagada, build de Netlify)', () => {
     await userEvent.click(await screen.findByRole('button', { name: /TW1/ }))
     expect(screen.getByText('Potencia')).toBeInTheDocument()
     expect(screen.getByText('800 W')).toBeInTheDocument()
+  })
+
+  it('deja una observación en el buzón y muestra su estado', async () => {
+    vi.mocked(authApi.status).mockRejectedValue(new ApiClientError(0, 'NETWORK', 'sin red'))
+    vi.mocked(lectura.iniciarSesionLectura).mockResolvedValue('tok')
+    vi.mocked(lectura.enviarVeredicto).mockResolvedValue()
+    vi.mocked(lectura.misEnvios)
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{
+        id: 7, estado: 'RECHAZADO', motivo: 'Faltan fotos', creado_at: '2026-10-16T12:00:00Z',
+        payload: { prefijo: '2026', numero: 93, modelo: 'AB-1', veredicto: 'OBSERVACION', chips: ['Caja Rota (CCA)'], texto: '' },
+      }])
+    render(<AuthProvider><div>app normal</div></AuthProvider>)
+    await userEvent.type(await screen.findByLabelText('Usuario'), 'mluis')
+    await userEvent.type(screen.getByLabelText('Contraseña'), 'secreta123')
+    await userEvent.click(screen.getByRole('button', { name: 'Entrar' }))
+    await userEvent.click(await screen.findByRole('tab', { name: 'Revisión de calidad' }))
+
+    await userEvent.type(screen.getByLabelText('N.º packing'), '93')
+    await userEvent.type(screen.getByLabelText('Modelo'), 'ab-1')
+    await userEvent.click(screen.getByRole('radio', { name: /Observación/ }))
+    expect(screen.getByRole('button', { name: 'Enviar revisión' })).toBeDisabled() // sin motivo no sale
+    await userEvent.click(screen.getByRole('button', { name: 'Caja Rota (CCA)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar revisión' }))
+
+    expect(lectura.enviarVeredicto).toHaveBeenCalledWith('tok', expect.objectContaining({
+      numero: 93, modelo: 'AB-1', veredicto: 'OBSERVACION', chips: ['Caja Rota (CCA)'],
+    }), expect.any(String))
+    expect(await screen.findByText(/Rechazado: Faltan fotos/)).toBeInTheDocument()
   })
 
   it('el correo espejo coincide con el del backend', () => {
