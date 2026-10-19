@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import logging
 import time
 
 from fastapi import APIRouter, Depends, Response
@@ -48,11 +47,7 @@ from app.services import history_db
 from app.services import togroup_copilot_coordinator as coordinator
 from app.services import repuestos_total_service as repuestos_total
 from app.services import repuestos_total_recolector as recolector
-from app.services import zk_consulta_service
-from app.utils.normalization import normalize_modelo
 from app.services import togroup_pipeline_service as pipeline
-
-_log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/admin/togroup-pipeline", tags=["togroup-pipeline"])
 #: Prefijo distinto (encargo explícito) -- el perfil/estado del bridge no son
@@ -66,6 +61,7 @@ def crear_lote(body: CrearLoteRequest, user=Depends(require_admin), settings: Se
         settings, usuario=user["username"], modo=body.modo, codigos=body.codigos,
         packing_prefix=body.packing_prefix, packing_numero=body.packing_numero,
         workers_copilot=body.workers_copilot, forzar_scraping=body.forzar_scraping,
+        incluir_repuestos=body.incluir_repuestos,
     )
     return success_response({"batch_id": batch_id})
 
@@ -81,6 +77,7 @@ def armar_lote_desde_packing(
     sin scraping nuevo ni envío -- ver `pipeline.armar_lote_desde_packing`."""
     return success_response(pipeline.armar_lote_desde_packing(
         settings, usuario=user["username"], prefijo=body.packing_prefix, numero=body.packing_numero,
+        incluir_repuestos=body.incluir_repuestos,
     ))
 
 
@@ -161,40 +158,6 @@ async def stream_estado(
 # parámetro de ruta, como `/batches/ultimo`.
 # --------------------------------------------------------------------------
 
-def _resolver_descripcion_zk(settings: Settings) -> repuestos_total.ResolverDescripcion:
-    """Descripción de un Modelo desde TOTAL_ZK (solo lectura, vía
-    `zk_consulta_service`). Se consulta solo si alguna fila viene sin
-    descripción. Nunca elige entre filas ambiguas ni hace coincidencias
-    aproximadas, y un fallo al leer ZK no tumba el lote: esa fila pide pegar
-    la descripción (sin mostrar rutas ni texto de la excepción)."""
-    cache: list[zk_consulta_service.ZKConsultaCache] = []
-    #: Un fallo al leer ZK se recuerda: las filas siguientes responden lo mismo sin
-    #: volver a cargar el libro (con 300 filas serían minutos tomando el candado de ZK).
-    zk_no_disponible: list[bool] = []
-    mensaje_zk = "No se pudo consultar ZK ahora; pegá la descripción en su columna."
-
-    def resolver(modelo: str) -> str:
-        if zk_no_disponible:
-            raise repuestos_total.EntradaInvalida(mensaje_zk)
-        try:
-            if not cache:
-                cache.append(zk_consulta_service.get_consulta_cache(settings))
-            candidatos = zk_consulta_service.candidatos_por_codigo(cache[0], normalize_modelo(modelo).normalized)
-        except Exception:  # noqa: BLE001 -- ZK dañado/en uso (incluso a medio guardar) no tumba el lote ni filtra detalles
-            zk_no_disponible.append(True)
-            _log.warning("repuestos-total: no se pudo leer ZK para completar descripciones", exc_info=True)
-            raise repuestos_total.EntradaInvalida(mensaje_zk) from None
-        if not candidatos:
-            raise repuestos_total.EntradaInvalida(
-                "El modelo no está en TOTAL_ZK; pegá la descripción en su columna.")
-        if len(candidatos) > 1:
-            raise repuestos_total.EntradaInvalida(
-                f"El modelo es ambiguo en TOTAL_ZK ({len(candidatos)} filas); pegá la descripción en su columna.")
-        return candidatos[0]["descripcion"] or ""
-
-    return resolver
-
-
 @router.post(
     "/repuestos-total/generar",
     dependencies=[Depends(rate_limit("togroup-repuestos-total", limit=30, window_seconds=60))],
@@ -203,7 +166,7 @@ def generar_repuestos_total(
     body: TogroupRepuestosTotalRequest, settings: Settings = Depends(get_settings),
 ):
     try:
-        return success_response(repuestos_total.generar_lote(body.texto, _resolver_descripcion_zk(settings)))
+        return success_response(repuestos_total.generar_lote(body.texto, pipeline.resolver_descripcion_zk(settings)))
     except repuestos_total.EntradaInvalida as exc:
         raise TogroupRepuestosTotalEntradaInvalidaError(str(exc)) from exc
 

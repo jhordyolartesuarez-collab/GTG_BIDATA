@@ -1685,3 +1685,50 @@ def test_crear_lote_packing_ya_scrapeado_reutiliza_fuentes_sin_scrapear(tmp_path
     # (el hilo real no corre: _ejecutar_lote está sustituido, solo se comprueba que se intentó scrapear)
     import time; time.sleep(0.2)
     assert lanzados == [1]
+
+
+def test_crear_lote_separa_los_repuestos_sp_salvo_que_se_incluyan(tmp_path, settings, monkeypatch):
+    """Apagado (lo normal): el -SP- no entra al lote, pero el bot igual lo recibe para
+    bajarle la foto de AMS. Encendido: entra como cualquier modelo."""
+    s, _basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
+    monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
+    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1", "TWLC1256-SP-55"])
+    lanzados = []
+    monkeypatch.setattr(pipeline, "_ejecutar_lote", lambda _s, batch_id, solo_fotos: lanzados.append(solo_fotos))
+
+    def modelos_del_lote(batch_id):
+        return sorted(it["modelo_resuelto"] for it in pipeline.get_estado(s, batch_id)["items"])
+
+    kwargs = dict(usuario="qa", modo="packing", packing_prefix="P2026", packing_numero=94, forzar_scraping=True)
+    separado = pipeline.crear_lote(s, **kwargs)
+    pipeline._marcar_batch(s, separado, estado="COMPLETADO")
+    incluido = pipeline.crear_lote(s, **kwargs, incluir_repuestos=True)
+    for _ in range(50):
+        if len(lanzados) == 2:
+            break
+        time.sleep(0.05)
+
+    assert modelos_del_lote(separado) == ["MOD1"]
+    assert modelos_del_lote(incluido) == ["MOD1", "TWLC1256-SP-55"]
+    assert lanzados == [["TWLC1256-SP-55"], []]
+
+
+def test_repuesto_incluido_lleva_la_ficha_de_repuestos_total_como_especificaciones(tmp_path, settings, monkeypatch):
+    zk_rows = [["TWLC1256-SP-55", "SKU55", "ESTATOR P/CORTADORA DE CERAMICA TWLC1256", "M", "F", "S",
+                "REPUESTOS", "01", "VIGENTE"]]
+    s, _basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("TWLC1256-SP-55", "", "", "")])
+    fuentes = pipeline.construir_fuentes(s, modelo="TWLC1256-SP-55", codigo_ingresado="TWLC1256-SP-55")
+    _batch_de_un_item(s, "lote-sp", "TWLC1256-SP-55", "TWLC1256-SP-55", fuentes)
+    # Lo que deja el recolector real (AMS + togroup): Descripción vacía, la completa ZK.
+    fila = "TWLC1256-SP-55\t\tAA048S00050\tpcs\t0.5\tYes\tTWLC1256;Cortadora De Cerámica\t"
+    monkeypatch.setattr(pipeline.repuestos_total_recolector, "iniciar", lambda _s, _t: None)
+    monkeypatch.setattr(pipeline.repuestos_total_recolector, "estado",
+                        lambda: {"corriendo": False, "filas": [fila], "fallos": []})
+
+    pipeline._preparar_repuestos(s, "lote-sp", ["TWLC1256-SP-55"])
+
+    specs = pipeline.obtener_fuentes(s, "lote-sp", "TWLC1256-SP-55")["fuentes"]["especificaciones"]
+    assert specs[0].startswith("Aplicación: Este repuesto")
+    assert "Número de parte: AA048S00050" in specs

@@ -64,12 +64,16 @@ class CrearLoteRequest(BaseModel):
     workers_copilot: int = Field(default=1, ge=1, le=1)
     #: Solo modo "packing": scrapear aunque todos sus modelos ya tengan scraping previo.
     forzar_scraping: bool = False
+    #: Repuestos -SP- a Copilot (foto de AMS + ficha de Repuestos TOTAL). Apagado: se
+    #: separan del lote y solo se les baja la foto -- ver `pipeline.crear_lote`.
+    incluir_repuestos: bool = False
 
 
 class TogroupDesdePackingRequest(BaseModel):
     #: Mismos campos y límites que el modo "packing" de `CrearLoteRequest`.
     packing_prefix: str = Field(min_length=1, max_length=20)
     packing_numero: int = Field(ge=0)
+    incluir_repuestos: bool = False
 
 
 class TogroupBatchItemVista(BaseModel):
