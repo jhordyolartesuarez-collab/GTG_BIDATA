@@ -149,24 +149,26 @@ def resultado_trabajo(tid: str, user=Depends(require_calidad_o_admin)):
 
 @router.get("/packing/{prefijo}/{numero}/informe", dependencies=[_rate_informe])
 async def informe_calidad(prefijo: str, numero: int, request: Request, todos: bool = False, calidad: str | None = None,
+                          repuestos: bool = False,
                           user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Informe PDF de control de calidad del packing (QC-B), de solo lectura --
     ver `informe_calidad_service`. Con modelos pendientes sale marcado
-    PARCIAL (portada, pie de cada página y nombre del archivo)."""
+    PARCIAL (portada, pie de cada página y nombre del archivo). Sin repuestos
+    salvo `repuestos=true` (ver `foto_fuentes_service.es_repuesto`)."""
     return await _responder(request, user, lambda: _pdf(
-        informe.construir_informe(settings, prefijo, numero, todos=todos, calidad=calidad)))
+        informe.construir_informe(settings, prefijo, numero, todos=todos, calidad=calidad, repuestos=repuestos)))
 
 
 @router.get("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_packing(prefijo: str, numero: int, request: Request, area: str | None = None,
-                                    calidad: str | None = None,
+                                    calidad: str | None = None, repuestos: bool = False,
                                     user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """PDF horizontal "Producto nuevo & observaciones" para marketing: una
     página por modelo -- ver `informe_marketing_service`. `area` (CCA /
     BIDATA / ID, o varias separadas por coma) deja solo los modelos con
     observaciones de esas áreas."""
     return await _responder(request, user, lambda: _pdf(
-        informe_marketing.construir_informe(settings, prefijo, numero, area=area, calidad=calidad)))
+        informe_marketing.construir_informe(settings, prefijo, numero, area=area, calidad=calidad, repuestos=repuestos)))
 
 
 _MAX_TEXTOS_BYTES = 1024 * 1024  # lo legítimo son pocos KB por modelo
@@ -190,17 +192,17 @@ async def _textos_del_cuerpo(request: Request) -> informe_marketing.TextosInform
 @router.get("/packing/{prefijo}/{numero}/informe-opciones", dependencies=[_rate_informe])
 async def opciones_peso_informe(prefijo: str, numero: int, request: Request,
                                 informe_: str = Query("marketing", alias="informe"),
-                                area: str | None = None, todos: bool = False,
+                                area: str | None = None, todos: bool = False, repuestos: bool = False,
                                 user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Versiones ofrecidas para descargar un informe y lo que pesaría cada una
     (original / medio / bajo, solo las más livianas que la original) -- ver
     `informe_peso`. Solo lectura: no arma ni guarda el PDF."""
     if informe_ == "calidad":
         def calcular():
-            return informe.opciones_peso(settings, prefijo, numero, todos=todos)
+            return informe.opciones_peso(settings, prefijo, numero, todos=todos, repuestos=repuestos)
     elif informe_ == "marketing":
         def calcular():
-            return informe_marketing.opciones_peso(settings, prefijo, numero, area=area)
+            return informe_marketing.opciones_peso(settings, prefijo, numero, area=area, repuestos=repuestos)
     else:
         raise FotoFuenteError(f"Informe desconocido '{informe_}'.")
     return await _responder(request, user, lambda: success_response({"opciones": calcular()}))
@@ -208,24 +210,25 @@ async def opciones_peso_informe(prefijo: str, numero: int, request: Request,
 
 @router.post("/packing/{prefijo}/{numero}/informe-marketing/vista-previa", dependencies=[_rate_vista_previa])
 async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Request, area: str | None = None,
+                                         repuestos: bool = False,
                                          user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Cada hoja del informe tal cual saldrá (misma maqueta que el PDF), con los
     textos editables. Cuerpo opcional `{"textos": {...}}` con lo editado; nunca
     se guarda nada (ver `informe_marketing_service.vista_previa`)."""
     textos = await _textos_del_cuerpo(request)
     return await _responder(request, user, lambda: success_response(
-        informe_marketing.vista_previa(settings, prefijo, numero, area=area, textos=textos)))
+        informe_marketing.vista_previa(settings, prefijo, numero, area=area, textos=textos, repuestos=repuestos)))
 
 
 @router.post("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_editado(prefijo: str, numero: int, request: Request, area: str | None = None,
-                                    calidad: str | None = None,
+                                    calidad: str | None = None, repuestos: bool = False,
                                     user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """El mismo PDF que el GET, con los textos editados en la vista previa
     (`{"textos": {...}}`). Lo editado solo va en este PDF: no cambia nada guardado."""
     textos = await _textos_del_cuerpo(request)
     return await _responder(request, user, lambda: _pdf(informe_marketing.construir_informe(
-        settings, prefijo, numero, area=area, textos=textos, calidad=calidad)))
+        settings, prefijo, numero, area=area, textos=textos, calidad=calidad, repuestos=repuestos)))
 
 
 # Tiempo real simple (2026-10-12): sondeo liviano, no SSE -- ver `estado_en_vivo`.

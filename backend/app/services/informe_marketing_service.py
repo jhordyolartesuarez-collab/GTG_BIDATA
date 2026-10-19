@@ -208,8 +208,10 @@ def sin_data(settings: Settings, modelo: str) -> bool:
         return True
 
 
-def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = ()) -> list[_Hoja]:
-    tarjetas = ff.modelos_para_informe(settings, prefijo, numero, solo_new=False)
+def _recolectar(
+    settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = (), repuestos: bool = False,
+) -> list[_Hoja]:
+    tarjetas = ff.modelos_para_informe(settings, prefijo, numero, solo_new=False, repuestos=repuestos)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
     hojas: list[_Hoja] = []
     for t in tarjetas:
@@ -593,13 +595,14 @@ class _Preparado:
 
 def _preparar(
     settings: Settings, prefijo: str, numero: int, area: Optional[str], textos: Optional[TextosInforme],
+    repuestos: bool = False,
 ) -> _Preparado:
     areas = tuple(dict.fromkeys(a.strip().upper() for a in (area or "").split(",") if a.strip()))
     for a in areas:
         if a not in AREAS:
             raise ff.FotoFuenteError(f"Área desconocida '{a}'.")
     try:
-        hojas = _recolectar(settings, prefijo, numero, areas)
+        hojas = _recolectar(settings, prefijo, numero, areas, repuestos)
     except DomainError as exc:
         exc.mensaje = ic._sin_rutas(exc.mensaje)
         exc.args = (exc.mensaje,)
@@ -648,7 +651,7 @@ def _maquetas(p: _Preparado, numero: int) -> Iterable[tuple[_Hoja, _Maqueta]]:
 
 def construir_informe(
     settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
-    textos: Optional[TextosInforme] = None, calidad: Optional[str] = None,
+    textos: Optional[TextosInforme] = None, calidad: Optional[str] = None, repuestos: bool = False,
 ) -> "InformeMarketing":
     """`area`: una o varias áreas separadas por coma (CCA / BIDATA / ID, p. ej.
     "CCA,BIDATA"): solo los modelos con observaciones de esas áreas. Sin
@@ -656,7 +659,7 @@ def construir_informe(
     `calidad`: original (por defecto, byte a byte como siempre), medio o bajo
     -- ver `informe_peso` (fotos más livianas, nunca un ZIP)."""
     perfil = informe_peso.perfil(calidad)
-    p = _preparar(settings, prefijo, numero, area, textos)
+    p = _preparar(settings, prefijo, numero, area, textos, repuestos)
 
     def paginas():
         for _h, m in _maquetas(p, numero):
@@ -680,12 +683,14 @@ _MUESTRA_PESO = 8  # fotos que se recomprimen para estimar el peso de medio y ba
 _FONDO_BYTES = {"original": 230_000, "medio": 130_000, "bajo": 80_000}  # texto de cada página, medido en informes reales
 
 
-def opciones_peso(settings: Settings, prefijo: str, numero: int, area: Optional[str] = None) -> list[dict]:
+def opciones_peso(
+    settings: Settings, prefijo: str, numero: int, area: Optional[str] = None, repuestos: bool = False,
+) -> list[dict]:
     """Peso aproximado de cada versión del informe, sin armar el PDF: la original
     suma los bytes reales de las fotos que lleva; medio y bajo se estiman
     recomprimiendo una muestra de esas fotos. Solo se listan las versiones
     más livianas que la original."""
-    p = _preparar(settings, prefijo, numero, area, None)
+    p = _preparar(settings, prefijo, numero, area, None, repuestos)
     rutas = list(dict.fromkeys(r for h in p.hojas for r in h.fotos[:_MAX_FOTOS]))
     pesos: dict[Path, int] = {}
     for r in rutas:
@@ -735,12 +740,12 @@ def _color(c: tuple[int, int, int]) -> str:
 
 def vista_previa(
     settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
-    textos: Optional[TextosInforme] = None,
+    textos: Optional[TextosInforme] = None, repuestos: bool = False,
 ) -> dict:
     """Cada hoja tal cual saldrá en el PDF (misma maqueta), con los textos
     editables y sus valores originales. Sin rutas: las fotos van como
     (tipo, índice, versión) del modelo, para la miniatura de siempre."""
-    p = _preparar(settings, prefijo, numero, area, textos)
+    p = _preparar(settings, prefijo, numero, area, textos, repuestos)
     base = settings.BIGDATA_DIR / "PACKING" / p.packing_id
     refs: dict[str, dict[Path, dict]] = {}
     paginas, modelos = [], {}

@@ -191,7 +191,7 @@ const MARCA = <span className="w-4" aria-hidden="true" />
  * informes van en el menú de descarga. */
 export function MenuMas({
   abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir,
-  onExcelMedidas, onResumenCalidad,
+  onExcelMedidas, onResumenCalidad, repuestos,
 }: {
   /** Excel de pesos y medidas del packing (uno por packing). */
   onExcelMedidas?: () => void
@@ -199,6 +199,8 @@ export function MenuMas({
   onResumenCalidad?: () => void
   abierto: boolean; onCambiar: (abierto: boolean) => void
   todos: boolean; onTodos: (todos: boolean) => void
+  /** Repuestos del packing: ocultos salvo que se incluyan (sin repuestos no aparece). */
+  repuestos?: { activo: boolean; cantidad: number; onCambiar: (activo: boolean) => void }
   /** QC-A: mostrar solo las hojas sin veredicto. */
   soloPendientes: boolean; onSoloPendientes: (soloPendientes: boolean) => void
   onAtajos: () => void
@@ -214,6 +216,14 @@ export function MenuMas({
       <button type="button" role="menuitemradio" aria-checked={todos} className={CLASE_ITEM_MENU} onClick={elegir(() => onTodos(true))}>
         <span className="w-4" aria-hidden="true">{todos ? '✓' : ''}</span>Todos
       </button>
+      {repuestos && repuestos.cantidad > 0 && (
+        <button
+          type="button" role="menuitemcheckbox" aria-checked={repuestos.activo} className={CLASE_ITEM_MENU}
+          onClick={elegir(() => repuestos.onCambiar(!repuestos.activo))}
+        >
+          <span className="w-4" aria-hidden="true">{repuestos.activo ? '✓' : ''}</span>Incluir repuestos ({repuestos.cantidad})
+        </button>
+      )}
       <div className="my-1 border-t border-[var(--color-border)]" role="separator" />
       <button type="button" role="menuitemradio" aria-checked={!soloPendientes} className={CLASE_ITEM_MENU} onClick={elegir(() => onSoloPendientes(false))}>
         <span className="w-4" aria-hidden="true">{!soloPendientes ? '✓' : ''}</span>Todas las hojas

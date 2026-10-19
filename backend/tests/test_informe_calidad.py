@@ -270,3 +270,19 @@ def test_el_manual_solo_se_cuenta_y_no_llena_el_informe(cfg, tmp_path):  # noqa:
 
     assert m.manual_paginas == 12
     assert etiquetas == ["Producto 1"]  # las 12 páginas del manual no entran como fotos
+
+
+def test_repuestos_fuera_de_informes_y_conteo_salvo_que_se_pidan(cfg, tmp_path):  # noqa: F811
+    """2026-10-19: los repuestos los revisa importaciones -- "-SP-" en el modelo
+    (TOTAL) o FAMILIA de repuestos en ZK, con o sin errores de tipeo."""
+    assert ff.es_repuesto("TTAC1601-SP-1", None)
+    assert ff.es_repuesto("X1", "SR0101 - REPUESTOS SERVICIO TÉCNICO")
+    assert ff.es_repuesto("X1", "REPUSTOS AUTOPARTES")
+    assert not ff.es_repuesto("X1", "SM0902 - TOTAL-HERRAMIENTAS ELÉCTRICAS")
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "24001"), ("MOD-A-SP-1", "24002")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "MOD-A-SP-1"])
+
+    assert [m.modelo for m in informe._recolectar(s, "P2026", 1, False)] == ["MOD-A"]
+    assert [m.modelo for m in informe._recolectar(s, "P2026", 1, False, repuestos=True)] == ["MOD-A", "MOD-A-SP-1"]
+    assert informe.resumen_revision(s, "P2026", 1)["total"] == 1
+    assert {t["modelo"]: t["es_repuesto"] for t in ff.catalogo_packing(s, "P2026", 1)} == {"MOD-A": False, "MOD-A-SP-1": True}

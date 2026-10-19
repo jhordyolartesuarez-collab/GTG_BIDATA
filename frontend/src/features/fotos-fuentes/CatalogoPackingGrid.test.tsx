@@ -125,3 +125,23 @@ describe('CatalogoPackingGrid -- pasarela de fotos y tiempo real (2026-10-12)', 
     expect(await screen.findByText(/Revisando ahora: LUIS/)).toBeInTheDocument()
   })
 })
+
+describe('CatalogoPackingGrid -- repuestos (2026-10-19)', () => {
+  it('oculta los repuestos por defecto y "Incluir repuestos" pide mostrarlos', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [tarjeta({ modelo: 'MOD-A' }), tarjeta({ modelo: 'MOD-A-SP-1', es_repuesto: true })],
+    })
+    const onRepuestos = vi.fn()
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <CatalogoPackingGrid prefijo="P2026" numero="1" todos onAbrir={vi.fn()} onVerTodos={vi.fn()} onRepuestos={onRepuestos} />
+      </QueryClientProvider>,
+    )
+
+    await screen.findByText('MOD-A')
+    expect(screen.queryByText('MOD-A-SP-1')).not.toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Incluir repuestos (1)' }))
+    expect(onRepuestos).toHaveBeenCalledWith(true)
+  })
+})

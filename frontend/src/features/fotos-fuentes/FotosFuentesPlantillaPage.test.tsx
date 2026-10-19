@@ -387,7 +387,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     await user.click(within(dialogo).getByRole('radio', { name: /Bajo · ≈ 30,0 MB/ }))
     await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar este PDF' }))
 
-    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [], undefined, 'bajo'))
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [], undefined, 'bajo', false))
   })
 
   it('Descargar ofrece los tres informes: cada uno abre primero la vista previa y se baja desde ahí', async () => {
@@ -401,10 +401,10 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Informe CCA y BIDATA' }))
     const dialogo = await screen.findByRole('dialog', { name: 'Vista previa: Informe CCA y BIDATA' })
     await within(dialogo).findByRole('img', { name: 'Hoja 1 de 2: MOD-A' })
-    expect(api.vistaPreviaInforme).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], {}, expect.anything())
+    expect(api.vistaPreviaInforme).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], {}, expect.anything(), false)
     expect(api.descargarInformeMarketing).not.toHaveBeenCalled() // nada se baja sin ver la vista previa
     await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar este PDF' }))
-    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA']))
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], undefined, 'original', false))
     await user.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
     expect(screen.queryByRole('dialog', { name: /Vista previa/ })).not.toBeInTheDocument()
 
@@ -413,7 +413,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Informe ID (marketing)' }))
     const otro = await screen.findByRole('dialog', { name: 'Vista previa: Informe ID (marketing)' })
     expect(await within(otro).findByRole('alert')).toHaveTextContent('Ningún modelo de este packing tiene observaciones de ID.')
-    expect(api.vistaPreviaInforme).toHaveBeenLastCalledWith('P2026', 1, ['ID'], {}, expect.anything())
+    expect(api.vistaPreviaInforme).toHaveBeenLastCalledWith('P2026', 1, ['ID'], {}, expect.anything(), false)
   })
 
   it('Pantalla completa solo aparece si el navegador la soporta y pide pantalla completa del marco', async () => {
@@ -712,7 +712,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     const dialogo = await screen.findByRole('dialog', { name: 'Vista previa: Informe completo' })
     await user.click(await within(dialogo).findByRole('button', { name: '⬇ Descargar este PDF' }))
 
-    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [])
+    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [], undefined, 'original', false)
     expect(api.descargarInformePacking).not.toHaveBeenCalled()
     expect(within(dialogo).getByRole('button', { name: 'Armando el PDF…' })).toBeDisabled() // sin doble clic
     await act(async () => { terminar() })
@@ -728,7 +728,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     expect(screen.queryByRole('menuitem', { name: /^Informe/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('menuitem', { name: /Resumen de calidad/ }))
 
-    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true))
+    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true, 'original', false))
     expect(api.descargarInformeMarketing).not.toHaveBeenCalled()
   })
 
@@ -747,7 +747,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await user.click(within(dialogo).getByRole('radio', { name: /Medio/ }))
     await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar' }))
 
-    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true, 'medio'))
+    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true, 'medio', false))
   })
 
   it('al revisar la última hoja pendiente avisa que terminó y ofrece sacar el informe', async () => {

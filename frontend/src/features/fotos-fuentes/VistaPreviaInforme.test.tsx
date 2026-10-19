@@ -43,7 +43,7 @@ describe('VistaPreviaInforme', () => {
     expect(within(hoja1).getByText('INFORME PARCIAL')).toBeInTheDocument()
     expect(hoja1.querySelector('image')?.getAttribute('href')).toContain('/ALLI/0/miniatura?prefijo=P2026&numero=1&v=111&grande=true')
     expect(screen.getByText(/el PDF sale marcado como INFORME PARCIAL/)).toBeInTheDocument()
-    expect(api.vistaPreviaInforme).toHaveBeenCalledWith('P2026', 1, [], {}, expect.anything())
+    expect(api.vistaPreviaInforme).toHaveBeenCalledWith('P2026', 1, [], {}, expect.anything(), false)
     expect(api.descargarInformeMarketing).not.toHaveBeenCalled()
   })
 
@@ -75,7 +75,7 @@ describe('VistaPreviaInforme', () => {
     })
 
     await user.click(screen.getByRole('button', { name: '⬇ Descargar este PDF' }))
-    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], ultimaLlamada()[3]))
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], ultimaLlamada()[3], 'original', false))
     expect(await screen.findByRole('button', { name: 'Descargado ✓ · Descargar otra vez' })).toBeInTheDocument()
   })
 
@@ -83,8 +83,8 @@ describe('VistaPreviaInforme', () => {
     const user = userEvent.setup()
     abrir()
     await user.click(await screen.findByRole('button', { name: '⬇ Descargar este PDF' }))
-    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, []))
-    expect(vi.mocked(api.descargarInformeMarketing).mock.calls[0]).toHaveLength(3)
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [], undefined, 'original', false))
+    expect(vi.mocked(api.descargarInformeMarketing).mock.calls[0][3]).toBeUndefined()
   })
 
   it('tocar un texto de la hoja lleva a su campo; "↺ original" y "Restaurar textos originales" lo deshacen', async () => {

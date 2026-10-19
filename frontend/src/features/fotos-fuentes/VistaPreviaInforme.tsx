@@ -173,8 +173,10 @@ function CamposModelo({ m, textos, onCambio }: { m: ModeloInforme; textos: Texto
   )
 }
 
-export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar }: {
+export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, repuestos = false }: {
   prefijo: string; numero: number; areas: AreaInforme[]; titulo: string; onCerrar: () => void
+  /** Incluir los repuestos del packing (por defecto fuera). */
+  repuestos?: boolean
 }) {
   const clave = claveTextos(prefijo, numero, areas)
   const [textos, setTextos] = useState<TextosInforme>(() => leerTextosGuardados(clave))
@@ -184,8 +186,8 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar }:
   useEffect(() => { guardarTextos(clave, textos) }, [clave, textos])
 
   const query = useQuery({
-    queryKey: ['informe-vista-previa', prefijo, numero, areas.join(','), JSON.stringify(paraEnviar(enviados))],
-    queryFn: ({ signal }) => api.vistaPreviaInforme(prefijo, numero, areas, paraEnviar(enviados), signal),
+    queryKey: ['informe-vista-previa', prefijo, numero, areas.join(','), repuestos, JSON.stringify(paraEnviar(enviados))],
+    queryFn: ({ signal }) => api.vistaPreviaInforme(prefijo, numero, areas, paraEnviar(enviados), signal, repuestos),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
@@ -196,8 +198,8 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar }:
   // versiones más livianas que la original. Si falla, se descarga la original de siempre.
   const [calidad, setCalidad] = useState<CalidadInforme>('original')
   const pesos = useQuery({
-    queryKey: ['informe-opciones', prefijo, numero, areas.join(',')],
-    queryFn: ({ signal }) => api.opcionesPesoInforme(prefijo, numero, 'marketing', { areas }, signal),
+    queryKey: ['informe-opciones', prefijo, numero, areas.join(','), repuestos],
+    queryFn: ({ signal }) => api.opcionesPesoInforme(prefijo, numero, 'marketing', { areas, repuestos }, signal),
     staleTime: 60_000,
     retry: false,
   })
@@ -207,11 +209,11 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar }:
   const descargar = useMutation({
     mutationFn: () => {
       if (calidadElegida !== 'original') {
-        return api.descargarInformeMarketing(prefijo, numero, areas, cambios ? paraEnviar(textos) : undefined, calidadElegida)
+        return api.descargarInformeMarketing(prefijo, numero, areas, cambios ? paraEnviar(textos) : undefined, calidadElegida, repuestos)
       }
       return cambios
-        ? api.descargarInformeMarketing(prefijo, numero, areas, paraEnviar(textos))
-        : api.descargarInformeMarketing(prefijo, numero, areas)
+        ? api.descargarInformeMarketing(prefijo, numero, areas, paraEnviar(textos), 'original', repuestos)
+        : api.descargarInformeMarketing(prefijo, numero, areas, undefined, 'original', repuestos)
     },
   })
 
