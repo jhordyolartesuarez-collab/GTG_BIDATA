@@ -37,6 +37,7 @@ export function TogroupPipelinePage() {
   const [codigosTexto, setCodigosTexto] = useState('')
   const [packingPrefijo, setPackingPrefijo] = useState('')
   const [packingNumero, setPackingNumero] = useState('')
+  const [incluirRepuestos, setIncluirRepuestos] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   // Derivado de `searchParams`, nunca duplicado en su propio useState: un
   // click en una notificación (`navigate(enlace)` desde `NotificationBell`)
@@ -59,13 +60,13 @@ export function TogroupPipelinePage() {
     mutationFn: (forzarScraping?: boolean) => {
       if (modo === 'packing') {
         const numero = Number(packingNumero)
-        return api.crearLotePacking(packingPrefijo.trim(), numero, forzarScraping === true)
+        return api.crearLotePacking(packingPrefijo.trim(), numero, forzarScraping === true, incluirRepuestos)
       }
       const codigos = codigosTexto
         .split(/\r?\n/)
         .map((c) => c.trim())
         .filter(Boolean)
-      return api.crearLoteModelos(codigos)
+      return api.crearLoteModelos(codigos, incluirRepuestos)
     },
     onSuccess: (res) => {
       setSearchParams({ batch: res.batch_id }, { replace: true })
@@ -75,7 +76,7 @@ export function TogroupPipelinePage() {
   // Packing ya scrapeado: arma el lote con las fuentes y la plantilla de la cola
   // ya cargadas, sin tocar TOGroup (lo que sigue es "Encolar a Copilot").
   const armarDesdePacking = useMutation({
-    mutationFn: () => api.armarLoteDesdePacking(packingPrefijo.trim(), Number(packingNumero)),
+    mutationFn: () => api.armarLoteDesdePacking(packingPrefijo.trim(), Number(packingNumero), incluirRepuestos),
     onSuccess: (res) => {
       setSearchParams({ batch: res.batch_id }, { replace: true })
     },
@@ -361,6 +362,24 @@ export function TogroupPipelinePage() {
             disabled={crear.isPending || loteActivo}
           />
         )}
+
+        <label className="flex items-start gap-1.5 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={incluirRepuestos}
+            onChange={(e) => setIncluirRepuestos(e.target.checked)}
+            disabled={crear.isPending || loteActivo}
+          />
+          <span>
+            Mandar repuestos (-SP-) a Copilot
+            <span className="block text-xs text-[var(--color-text-muted)]">
+              {incluirRepuestos
+                ? 'Van con la foto de AMS y la ficha de Repuestos TOTAL (usa el Chrome del recolector).'
+                : 'Apagado: los -SP- se separan del lote y solo se baja su foto de AMS; su ficha sale de Repuestos TOTAL.'}
+            </span>
+          </span>
+        </label>
 
         <div className="flex flex-wrap items-end gap-4">
           <button

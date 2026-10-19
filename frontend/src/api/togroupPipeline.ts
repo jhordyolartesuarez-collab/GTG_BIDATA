@@ -19,28 +19,31 @@ import type {
 
 const BASE = '/api/admin/togroup-pipeline'
 
-export function crearLoteModelos(codigos: string[]) {
+/** `incluirRepuestos`: los -SP- van a Copilot (foto de AMS + ficha de Repuestos
+ * TOTAL); apagado, el backend los separa del lote y solo les baja la foto. */
+export function crearLoteModelos(codigos: string[], incluirRepuestos = false) {
   return apiRequest<{ batch_id: string }>(`${BASE}/batches`, {
     method: 'POST',
-    body: { modo: 'modelos' as TogroupModoLote, codigos, workers_copilot: 1 },
+    body: { modo: 'modelos' as TogroupModoLote, codigos, workers_copilot: 1, incluir_repuestos: incluirRepuestos },
   })
 }
 
 /** Packing ya scrapeado -> UN lote con todos sus modelos NEW preparados, listos para encolar. */
-export function armarLoteDesdePacking(prefijo: string, numero: number) {
+export function armarLoteDesdePacking(prefijo: string, numero: number, incluirRepuestos = false) {
   return apiRequest<TogroupDesdePackingResponse>(`${BASE}/batches/desde-packing`, {
     method: 'POST',
-    body: { packing_prefix: prefijo, packing_numero: numero },
+    body: { packing_prefix: prefijo, packing_numero: numero, incluir_repuestos: incluirRepuestos },
   })
 }
 
-export function crearLotePacking(prefijo: string, numero: number, forzarScraping = false) {
+export function crearLotePacking(prefijo: string, numero: number, forzarScraping = false, incluirRepuestos = false) {
   return apiRequest<{ batch_id: string }>(`${BASE}/batches`, {
     method: 'POST',
     body: {
       modo: 'packing' as TogroupModoLote, codigos: [],
       packing_prefix: prefijo, packing_numero: numero, workers_copilot: 1,
       ...(forzarScraping ? { forzar_scraping: true } : {}),
+      incluir_repuestos: incluirRepuestos,
     },
   })
 }

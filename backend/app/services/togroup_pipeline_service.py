@@ -39,11 +39,13 @@ from __future__ import annotations
 import functools
 import io
 import json
+import logging
 import os
 import sqlite3
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -65,11 +67,13 @@ from app.core.exceptions import (
     TogroupPlantillaInvalidaError,
     TogroupPromptVersionInvalidaError,
     TogroupReprocesoInvalidoError,
+    TogroupRepuestosRecolectorOcupadoError,
     TogroupSpecsLineasInvalidoError,
 )
 from app.services import togroup_attachment_service as attachments
 from app.services import togroup_estado_presentacion as estado_presentacion
 from app.services import history_db, notification_service, zk_consulta_service
+from app.services import repuestos_total_recolector, repuestos_total_service
 from app.services import togroup_prompt_builder, togroup_prompt_templates
 from app.services.copilot_url_utils import es_url_conversacion_especifica
 from app.utils.normalization import normalize_modelo, normalize_sku
@@ -96,8 +100,54 @@ HEARTBEAT_TICK_SECONDS = 30.0
 EXTENSIONES_IMAGEN_FUENTES = {".jpg", ".jpeg", ".png", ".webp"}
 
 
+_log = logging.getLogger(__name__)
+
+#: Se reemplaza en las pruebas para no esperar de verdad al recolector.
+_dormir = time.sleep
+
+
 def _now() -> str:
     return datetime.now().isoformat()
+
+
+def es_repuesto(modelo: Optional[str]) -> bool:
+    """Repuesto TOTAL ("TWLC1256-SP-55"): togroup no tiene sus datos (bot_togroup.py
+    solo le baja la foto, desde AMS); su ficha sale de Repuestos TOTAL."""
+    return "-SP-" in (modelo or "").upper()
+
+
+def resolver_descripcion_zk(settings: Settings) -> repuestos_total_service.ResolverDescripcion:
+    """Descripción de un Modelo desde TOTAL_ZK (solo lectura, vía
+    `zk_consulta_service`). Se consulta solo si alguna fila viene sin
+    descripción. Nunca elige entre filas ambiguas ni hace coincidencias
+    aproximadas, y un fallo al leer ZK no tumba el lote: esa fila pide pegar
+    la descripción (sin mostrar rutas ni texto de la excepción)."""
+    cache: list[zk_consulta_service.ZKConsultaCache] = []
+    #: Un fallo al leer ZK se recuerda: las filas siguientes responden lo mismo sin
+    #: volver a cargar el libro (con 300 filas serían minutos tomando el candado de ZK).
+    zk_no_disponible: list[bool] = []
+    mensaje_zk = "No se pudo consultar ZK ahora; pegá la descripción en su columna."
+
+    def resolver(modelo: str) -> str:
+        if zk_no_disponible:
+            raise repuestos_total_service.EntradaInvalida(mensaje_zk)
+        try:
+            if not cache:
+                cache.append(zk_consulta_service.get_consulta_cache(settings))
+            candidatos = zk_consulta_service.candidatos_por_codigo(cache[0], normalize_modelo(modelo).normalized)
+        except Exception:  # noqa: BLE001 -- ZK dañado/en uso (incluso a medio guardar) no tumba el lote ni filtra detalles
+            zk_no_disponible.append(True)
+            _log.warning("repuestos-total: no se pudo leer ZK para completar descripciones", exc_info=True)
+            raise repuestos_total_service.EntradaInvalida(mensaje_zk) from None
+        if not candidatos:
+            raise repuestos_total_service.EntradaInvalida(
+                "El modelo no está en TOTAL_ZK; pegá la descripción en su columna.")
+        if len(candidatos) > 1:
+            raise repuestos_total_service.EntradaInvalida(
+                f"El modelo es ambiguo en TOTAL_ZK ({len(candidatos)} filas); pegá la descripción en su columna.")
+        return candidatos[0]["descripcion"] or ""
+
+    return resolver
 
 
 def resolver_codigo(
@@ -691,7 +741,11 @@ def crear_lote(
     settings: Settings, *, usuario: str, modo: str = "modelos",
     codigos: Optional[list[str]] = None, packing_prefix: Optional[str] = None,
     packing_numero: Optional[int] = None, workers_copilot: int = 1, forzar_scraping: bool = False,
+    incluir_repuestos: bool = False,
 ) -> str:
+    """`incluir_repuestos` apagado (lo normal): los repuestos -SP- no entran al lote
+    (su ficha sale de Repuestos TOTAL); el bot igual les baja la foto de AMS.
+    Encendido: entran y van a Copilot con esa foto + la ficha de Repuestos TOTAL."""
     pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
     recuperar_lotes_huerfanos(settings)  # antes de aceptar un lote nuevo -- ver docstring
     codigos = codigos or []
@@ -700,7 +754,10 @@ def crear_lote(
     # descuido: se arma con lo guardado (fuentes recalculadas del disco). Solo
     # `forzar_scraping` (botón "Scrapear de nuevo") salta esta regla.
     if modo == "packing" and packing_prefix and packing_numero is not None and not forzar_scraping:
-        modelos = resolver_modelos_packing(pipeline_dir, packing_prefix, packing_numero)
+        modelos = [
+            m for m in resolver_modelos_packing(pipeline_dir, packing_prefix, packing_numero)
+            if incluir_repuestos or not es_repuesto(m)
+        ]
         with history_db.session(settings.META_DB_PATH) as conn:
             todos_scrapeados = bool(modelos) and all(
                 history_db.list_togroup_items_scrapeados_por_modelo(conn, m) for m in modelos
@@ -708,6 +765,7 @@ def crear_lote(
         if todos_scrapeados:
             return armar_lote_desde_packing(
                 settings, usuario=usuario, prefijo=packing_prefix, numero=packing_numero,
+                incluir_repuestos=incluir_repuestos,
             )["batch_id"]
 
     with history_db.session(settings.META_DB_PATH) as conn:
@@ -754,9 +812,15 @@ def crear_lote(
                     "codigo_ingresado": codigo_limpio, "modelo_resuelto": modelo,
                     "estado": estado, "observacion_resolucion": observacion, "actualizado_at": ahora,
                 })
+        solo_fotos: list[str] = []
+        if not incluir_repuestos:
+            solo_fotos = sorted({
+                it["modelo_resuelto"] for it in items if it["estado"] == "PENDIENTE" and es_repuesto(it["modelo_resuelto"])
+            })
+            items = [it for it in items if not es_repuesto(it["modelo_resuelto"])]
         history_db.insert_togroup_batch_items(conn, batch_id, items)
 
-    threading.Thread(target=_ejecutar_lote, args=(settings, batch_id), daemon=True).start()
+    threading.Thread(target=_ejecutar_lote, args=(settings, batch_id, solo_fotos), daemon=True).start()
     return batch_id
 
 
@@ -880,7 +944,7 @@ def reutilizar_fuentes_lote(
 
 
 def armar_lote_desde_packing(
-    settings: Settings, *, usuario: str, prefijo: str, numero: int,
+    settings: Settings, *, usuario: str, prefijo: str, numero: int, incluir_repuestos: bool = False,
 ) -> dict[str, Any]:
     """Un packing ya scrapeado -> UN lote nuevo con todos sus modelos NEW listos
     para encolar a Copilot, sin volver a tocar TOGroup. Modelos: los mismos que
@@ -902,6 +966,10 @@ def armar_lote_desde_packing(
         origenes = {}
         respaldos: dict[str, list[str]] = {}
         for modelo in modelos:
+            if es_repuesto(modelo) and not incluir_repuestos:
+                omitidos.append({"codigo_ingresado": modelo, "motivo": (
+                    "Repuesto -SP-: su ficha sale de Repuestos TOTAL (envío de repuestos a Copilot apagado).")})
+                continue
             filas = history_db.list_togroup_items_scrapeados_por_modelo(conn, modelo)
             if not filas:
                 omitidos.append({"codigo_ingresado": modelo, "motivo": "Nunca se scrapeó en TOGroup."})
@@ -1890,7 +1958,63 @@ def _finalizar_scraping(settings: Settings, batch_id: str, modelos: list[str]) -
         preparar_fuentes_y_prompt(settings, batch_id, codigo_ingresado)
 
 
-def _ejecutar_lote(settings: Settings, batch_id: str) -> None:
+def _lineas_ficha_repuesto(ficha: dict[str, Any]) -> list[str]:
+    """Ficha de `repuestos_total_service.generar_lote` -> especificaciones para el prompt."""
+    return [
+        f"Aplicación: {ficha['aplicacion']}", f"Recomendaciones: {ficha['recomendaciones']}",
+        f"Observaciones: {ficha['observaciones']}",
+        *(f"{c['campo']}: {c['valor']}" for c in ficha["campos"]),
+    ]
+
+
+def _preparar_repuestos(settings: Settings, batch_id: str, modelos: list[str]) -> None:
+    """Repuestos -SP- con envío a Copilot encendido: togroup no da su texto, así que sus
+    especificaciones son la ficha de Repuestos TOTAL -- recolectada (AMS + compatibles
+    de togroup, Chrome del recolector) y generada igual que en esa tarjeta. Un repuesto
+    sin ficha queda sin especificaciones (la barrera del envío lo frena) y con su motivo."""
+    fichas: dict[str, list[str]] = {}
+    motivos: dict[str, str] = {}
+    try:
+        repuestos_total_recolector.iniciar(settings, "\n".join(modelos))
+        while repuestos_total_recolector.estado()["corriendo"]:
+            with history_db.session(settings.META_DB_PATH) as conn:
+                lote = history_db.get_togroup_batch(conn, batch_id)
+            if lote is not None and lote["cancel_requested"]:
+                repuestos_total_recolector.parar()
+            _dormir(2)  # ponytail: sondeo; el recolector no avisa al terminar
+        recoleccion = repuestos_total_recolector.estado()
+        motivos.update({f["modelo"].upper(): f["motivo"] for f in recoleccion["fallos"]})
+        if recoleccion["filas"]:
+            generado = repuestos_total_service.generar_lote(
+                "\n".join(recoleccion["filas"]), resolver_descripcion_zk(settings))
+            motivos.update({e["modelo"].upper(): e["motivo"] for e in generado["errores"]})
+            fichas = {f["modelo"].upper(): _lineas_ficha_repuesto(f) for f in generado["fichas"]}
+    except (TogroupRepuestosRecolectorOcupadoError, repuestos_total_service.EntradaInvalida) as exc:
+        motivos = {m.upper(): str(exc) for m in modelos}
+    except Exception:  # noqa: BLE001 -- el motivo técnico va al log, nunca a la interfaz
+        _log.warning("togroup: no se pudo armar la ficha de repuestos del lote %s", batch_id, exc_info=True)
+        motivos = {m.upper(): "No se pudo armar la ficha de Repuestos TOTAL." for m in modelos}
+
+    pendientes = {m.upper() for m in modelos}
+    with history_db.session(settings.META_DB_PATH) as conn:
+        items = [it for it in history_db.list_togroup_batch_items(conn, batch_id)
+                 if (it["modelo_resuelto"] or "").upper() in pendientes and it["estado"] == "ESPERANDO_COPILOT"]
+        for it in items:
+            if it["modelo_resuelto"].upper() not in fichas:
+                motivo = motivos.get(it["modelo_resuelto"].upper(), "Repuestos TOTAL no generó su ficha.")
+                history_db.update_togroup_batch_item(
+                    conn, batch_id, it["codigo_ingresado"], actualizado_at=_now(),
+                    observacion_resolucion=f"Sin ficha de Repuestos TOTAL: {motivo}",
+                )
+    for it in items:
+        lineas = fichas.get(it["modelo_resuelto"].upper())
+        if lineas:
+            preparar_fuentes_y_prompt(settings, batch_id, it["codigo_ingresado"], especificaciones_respaldo=lineas)
+
+
+def _ejecutar_lote(settings: Settings, batch_id: str, solo_fotos: Optional[list[str]] = None) -> None:
+    """`solo_fotos`: repuestos -SP- separados del lote; el bot solo les baja la foto de AMS."""
+    solo_fotos = solo_fotos or []
     # Heartbeat independiente de stdout: cubre TODO el ciclo de vida del
     # worker (preparación, subprocess, procesamiento del Excel) -- se detiene
     # limpio en el `finally`, sin importar por dónde salga la función.
@@ -1909,7 +2033,7 @@ def _ejecutar_lote(settings: Settings, batch_id: str) -> None:
             if it["estado"] == "PENDIENTE" and it["modelo_resuelto"]
         })
 
-        if not modelos:
+        if not modelos and not solo_fotos:
             _marcar_batch(settings, batch_id, estado="COMPLETADO", terminado_at=_now(),
                           paso_actual="Ningún modelo válido para scrapear en este lote.")
             return
@@ -1918,7 +2042,7 @@ def _ejecutar_lote(settings: Settings, batch_id: str) -> None:
         _marcar_items(settings, batch_id, modelos, estado="SCRAPEANDO")
 
         ruta_entrada = _leer_ruta_modelos_entrada(pipeline_dir)
-        _escribir_modelos_xlsx(ruta_entrada, modelos)
+        _escribir_modelos_xlsx(ruta_entrada, sorted(set(modelos) | set(solo_fotos)))
 
         proc = _start_bot_process(pipeline_dir, venv_python)
         _marcar_batch(settings, batch_id, subprocess_pid=proc.pid)
@@ -1976,9 +2100,16 @@ def _ejecutar_lote(settings: Settings, batch_id: str) -> None:
             return
 
         _finalizar_scraping(settings, batch_id, modelos)
+        repuestos = [m for m in modelos if es_repuesto(m)]
+        if repuestos:
+            _marcar_batch(settings, batch_id, paso_actual=(
+                f"Armando la ficha de {len(repuestos)} repuesto(s) -SP- con Repuestos TOTAL (AMS + togroup)..."))
+            _preparar_repuestos(settings, batch_id, repuestos)
+        separados = (f" {len(solo_fotos)} repuesto(s) -SP- separados del lote: solo se bajó su foto de AMS."
+                     if solo_fotos else "")
         _marcar_batch(
             settings, batch_id, estado="ESPERANDO_COPILOT", terminado_at=_now(),
-            paso_actual="Scraping completo. La etapa Copilot todavía no está integrada en esta fase.",
+            paso_actual="Scraping completo. La etapa Copilot todavía no está integrada en esta fase." + separados,
         )
     except Exception as exc:  # noqa: BLE001 -- se registra el error, nunca se pierde en el hilo de fondo
         _marcar_batch(settings, batch_id, estado="ERROR", error=str(exc), terminado_at=_now(),
