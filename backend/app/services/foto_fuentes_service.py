@@ -145,6 +145,17 @@ def _validar_modelo(modelo: str) -> str:
     return modelo
 
 
+def _modelo_es_carpeta(modelo: str) -> bool:
+    """Un modelo que `_validar_modelo` rechaza (p. ej. repuestos de TOTAL como
+    "TG1302306-SP-15/25": la "/" sería una subcarpeta) no puede tener fotos;
+    se omite del listado del packing en vez de tumbar el catálogo entero."""
+    try:
+        _validar_modelo(modelo)
+    except FotoFuenteError:
+        return False
+    return True
+
+
 def _packing_carpeta_id(prefijo: str, numero: int) -> str:
     prefijo = (prefijo or "").strip()
     if not _PREFIJO_OK.match(prefijo):
@@ -161,7 +172,7 @@ def listar_modelos_packing(settings: Settings, prefijo: str, numero: int) -> lis
     from app.services import togroup_pipeline_service as pipeline
 
     pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
-    return pipeline.resolver_modelos_packing(pipeline_dir, prefijo, numero)
+    return [m for m in pipeline.resolver_modelos_packing(pipeline_dir, prefijo, numero) if _modelo_es_carpeta(m)]
 
 
 def listar_modelos_packing_con_new(
@@ -175,7 +186,8 @@ def listar_modelos_packing_con_new(
     from app.services import togroup_pipeline_service as pipeline
 
     pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
-    return pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=solo_new)
+    return [(m, new) for m, new in pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=solo_new)
+            if _modelo_es_carpeta(m)]
 
 
 def es_repuesto(modelo: str, familia: Optional[str]) -> bool:

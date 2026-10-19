@@ -774,6 +774,15 @@ def test_referencia_rgba_con_basura_bajo_transparencia_sale_blanca_no_roja(cfg, 
     assert opaco[2] > opaco[0] and opaco[2] > opaco[1]  # azul sigue dominando
 
 
+def test_catalogo_packing_omite_modelo_con_barra_sin_caerse(cfg, tmp_path):
+    """Packing 2026-94: un repuesto "X-SP-15/25" tumbaba todo el catálogo."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "TG1-SP-15/25"])
+
+    assert [t["modelo"] for t in ff.catalogo_packing(s, "P2026", 1)] == ["MOD-A"]
+    assert ff.listar_modelos_packing(s, "P2026", 1) == ["MOD-A"]
+
+
 def test_catalogo_packing_todos_incluye_no_new_con_es_new_correcto(cfg, tmp_path):
     """Fase 6, Tanda C: por defecto (`solo_new=True`, "Solo nuevos") el
     comportamiento es EXACTO al de siempre. `solo_new=False` ("Todos")
