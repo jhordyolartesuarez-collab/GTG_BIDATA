@@ -19,12 +19,14 @@ que se le suma una foto "ganaría" si se comparara mtime).
 """
 from __future__ import annotations
 
+import difflib
 import functools
 import io
 import json
 import os
 import re
 import threading
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -164,6 +166,32 @@ def listar_modelos_packing_con_new(
 
     pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
     return pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=solo_new)
+
+
+def es_repuesto(modelo: str, familia: Optional[str]) -> bool:
+    """Repuesto (2026-10-19): calidad no les saca fotos, los revisa importaciones.
+    TOTAL los marca con "-SP-" en el modelo; el resto, con la FAMILIA de
+    TOTAL_ZK ("SR0101 - REPUESTOS SERVICIO TÉCNICO", "REPUESTOS AUTOPARTES"...).
+    Tolera errores de tipeo ("REPUSTOS", "RESPUESTO") sin tildes ni mayúsculas."""
+    if "-SP-" in modelo.upper():
+        return True
+    texto = unicodedata.normalize("NFKD", familia or "").encode("ascii", "ignore").decode().upper()
+    return any(difflib.SequenceMatcher(None, palabra, "REPUESTO").ratio() >= 0.8
+               for palabra in re.findall(r"[A-Z]+", texto))
+
+
+def _es_repuesto_zk(cache, modelo: str) -> bool:
+    from app.utils.normalization import normalize_modelo
+
+    filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
+    return es_repuesto(modelo, str(filas[0].valores.get("FAMILIA") or "") if filas else None)
+
+
+def sin_repuestos(settings: Settings, modelos: list[str]) -> list[str]:
+    from app.services import zk_consulta_service
+
+    cache = zk_consulta_service.get_consulta_cache(settings)
+    return [m for m in modelos if not _es_repuesto_zk(cache, m)]
 
 
 def resolver_codigos_independiente(settings: Settings, codigos: list[str]) -> list[dict]:
@@ -1773,6 +1801,8 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "observaciones": conteos_packing["observaciones"],
             "medidas": conteos_packing["medidas"],
             "es_new": es_new,
+            # El visor los oculta salvo "Incluir repuestos" (ver `es_repuesto`).
+            "es_repuesto": _es_repuesto_zk(cache, modelo),
             "caso": casos.get(modelo),
             "man": conteos["MAN"]["fotos"] if conteos else 0,
             "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
@@ -1783,9 +1813,12 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
     return tarjetas
 
 
-def modelos_para_informe(settings: Settings, prefijo: str, numero: int, *, solo_new: bool) -> list[dict]:
+def modelos_para_informe(
+    settings: Settings, prefijo: str, numero: int, *, solo_new: bool, repuestos: bool = False,
+) -> list[dict]:
     """Lo que los informes usan de `catalogo_packing` (modelo, SKU, descripción,
-    NEW y observaciones), en el mismo orden, sin lo que el catálogo resuelve foto
+    NEW y observaciones), en el mismo orden -- sin repuestos salvo `repuestos`
+    (ver `es_repuesto`) --, sin lo que el catálogo resuelve foto
     por foto en la carpeta de red (versiones, referencia, llegada, conteos): en un
     packing grande eran miles de consultas a la red por informe (2026-10-16)."""
     from app.services import zk_consulta_service
@@ -1795,6 +1828,8 @@ def modelos_para_informe(settings: Settings, prefijo: str, numero: int, *, solo_
     base = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero)
     modelos = []
     for modelo, es_new in listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new):
+        if not repuestos and _es_repuesto_zk(cache, modelo):
+            continue
         filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
         fila = filas[0] if filas else None
         sku = fila.valores.get("SKU") if fila else None

@@ -102,6 +102,13 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
   const [searchParams, setSearchParams] = useSearchParams()
   // "Todos" es el valor de siempre; solo `?nuevos=1` filtra a los modelos NEW.
   const todos = searchParams.get('nuevos') !== '1'
+  // Repuestos (2026-10-19): fuera de la revisión y de los informes salvo `?repuestos=1`.
+  const repuestos = searchParams.get('repuestos') === '1'
+  const elegirRepuestos = (valor: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (valor) params.set('repuestos', '1'); else params.delete('repuestos')
+    setSearchParams(params, { replace: true })
+  }
   const elegirTodos = (valor: boolean) => {
     const params = new URLSearchParams(searchParams)
     if (valor) params.delete('nuevos'); else params.set('nuevos', '1')
@@ -137,7 +144,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         <button
           type="button" className="btn-secondary inline-flex items-center"
           onClick={() => window.open(
-            `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
+            `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}${repuestos ? '&repuestos=1' : ''}`,
             '_blank',
           )}
         >
@@ -147,7 +154,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         <button
           type="button" className="btn-secondary inline-flex items-center"
           onClick={() => window.open(
-            `/fotos-fuentes/comparacion/ventana?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
+            `/fotos-fuentes/comparacion/ventana?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}${repuestos ? '&repuestos=1' : ''}`,
             '_blank',
           )}
         >
@@ -157,7 +164,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
       </div>
       <CatalogoPackingGrid
         prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}
-        onAbrir={onAbrir} onVerTodos={elegirTodos}
+        onAbrir={onAbrir} onVerTodos={elegirTodos} repuestos={repuestos} onRepuestos={elegirRepuestos}
       />
     </section>
   )
