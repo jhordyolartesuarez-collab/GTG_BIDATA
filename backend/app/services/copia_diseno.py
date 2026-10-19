@@ -25,7 +25,7 @@ logger = get_logger()
 _lock = threading.Lock()
 _pendiente = False
 _hilo: threading.Thread | None = None
-NOMBRE_TABLA = "Tabla1"  # mismo nombre que le puso diseno al armar sus consultas; no cambiarlo
+NOMBRE_TABLA = "BD_PRODUCTOS"  # Power Query de diseno la lee por este nombre; no cambiarlo
 REINTENTOS = 30  # ponytail: ~30 min con 60 s; si el destino sigue ocupado se avisa en el log y espera al proximo guardado
 
 
@@ -56,7 +56,7 @@ def escribir(settings: Settings) -> int:
     for r in cache.rows:
         ws.append([r.values.get(h) for h in headers])
     if cache.rows:
-        # Tabla fija: diseno la usa como origen (Obtener datos > Desde libro > Tabla1) y no debe perderse al regenerar.
+        # Tabla fija: diseno la usa como origen (Obtener datos > Desde libro > BD_PRODUCTOS) y no debe perderse al regenerar.
         ref = f"A1:{get_column_letter(len(headers))}{len(cache.rows) + 1}"
         tabla = Table(displayName=NOMBRE_TABLA, name=NOMBRE_TABLA, ref=ref, autoFilter=AutoFilter(ref=ref))
         tabla.tableColumns = [TableColumn(id=i, name=n) for i, n in enumerate(_nombres_unicos(headers), 1)]
