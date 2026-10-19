@@ -774,13 +774,19 @@ def test_referencia_rgba_con_basura_bajo_transparencia_sale_blanca_no_roja(cfg, 
     assert opaco[2] > opaco[0] and opaco[2] > opaco[1]  # azul sigue dominando
 
 
-def test_catalogo_packing_omite_modelo_con_barra_sin_caerse(cfg, tmp_path):
-    """Packing 2026-94: un repuesto "X-SP-15/25" tumbaba todo el catálogo."""
-    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
-    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "TG1-SP-15/25"])
+def test_modelo_con_barra_se_ve_y_cruza_con_zk(cfg, tmp_path):
+    """Packing 2026-94: un repuesto "X-SP-15/25" tumbaba todo el catálogo.
+    Ahora va como "X-SP-15∕25" (carpeta y URL válidas) y cruza con ZK por el real."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A"), ("TG1-SP-15/25", "SKU-B")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "TG1-SP-15/25", "MAL*X"])
 
-    assert [t["modelo"] for t in ff.catalogo_packing(s, "P2026", 1)] == ["MOD-A"]
-    assert ff.listar_modelos_packing(s, "P2026", 1) == ["MOD-A"]
+    tarjetas = ff.catalogo_packing(s, "P2026", 1)
+
+    assert [t["modelo"] for t in tarjetas] == ["MOD-A", "TG1-SP-15∕25"]
+    assert tarjetas[1]["sku"] == "SKU-B" and tarjetas[1]["es_repuesto"]
+    assert ff.resolver_codigos_independiente(s, ["SKU-B"])[0]["modelo"] == "TG1-SP-15∕25"
+    ff.agregar(s, "PACKING", "TG1-SP-15∕25", "MAN", _jpg(), prefijo="P2026", numero=1)
+    assert ff.catalogo_packing(s, "P2026", 1)[1]["fotos_packing"] == 1
 
 
 def test_catalogo_packing_todos_incluye_no_new_con_es_new_correcto(cfg, tmp_path):

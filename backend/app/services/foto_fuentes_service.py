@@ -79,7 +79,15 @@ VEREDICTOS = ("CONFORME", "OBSERVACION")
 MIN_FOTOS_VEREDICTO = 3
 _MAX_LADO = 2000
 _MAX_FOTOS = 40
-_MODELO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ]{0,60}$")
+_MODELO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._\- ∕]{0,60}$")
+# Repuestos TOTAL como "TG1302306-SP-15/25": la "/" sería una subcarpeta en disco
+# y un corte en la URL, así que aquí el modelo lleva "∕" (U+2215, se ve igual).
+# ZK guarda el real: buscar siempre con `_modelo_zk`.
+_BARRA = "∕"
+
+
+def _modelo_zk(modelo: str) -> str:
+    return modelo.replace(_BARRA, "/")
 _PREFIJO_OK = re.compile(r"^[A-Za-z0-9]{1,20}$")
 
 # ponytail: lock global de proceso; si algún día hay varios workers de
@@ -139,21 +147,19 @@ class FotoFuenteVersionDesactualizadaError(FotoFuenteError):
 
 
 def _validar_modelo(modelo: str) -> str:
-    modelo = modelo.strip()
+    modelo = modelo.strip().replace("/", _BARRA)
     if not _MODELO_OK.match(modelo) or ".." in modelo:
         raise FotoFuenteError("Modelo con caracteres no permitidos.")
     return modelo
 
 
-def _modelo_es_carpeta(modelo: str) -> bool:
-    """Un modelo que `_validar_modelo` rechaza (p. ej. repuestos de TOTAL como
-    "TG1302306-SP-15/25": la "/" sería una subcarpeta) no puede tener fotos;
-    se omite del listado del packing en vez de tumbar el catálogo entero."""
+def _modelo_carpeta(modelo: str) -> Optional[str]:
+    """El modelo tal como lo usa esta pantalla ("/" -> "∕", ver `_BARRA`), o None
+    si igual no puede ser carpeta: se omite en vez de tumbar el packing entero."""
     try:
-        _validar_modelo(modelo)
+        return _validar_modelo(modelo)
     except FotoFuenteError:
-        return False
-    return True
+        return None
 
 
 def _packing_carpeta_id(prefijo: str, numero: int) -> str:
@@ -172,7 +178,7 @@ def listar_modelos_packing(settings: Settings, prefijo: str, numero: int) -> lis
     from app.services import togroup_pipeline_service as pipeline
 
     pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
-    return [m for m in pipeline.resolver_modelos_packing(pipeline_dir, prefijo, numero) if _modelo_es_carpeta(m)]
+    return [c for c in map(_modelo_carpeta, pipeline.resolver_modelos_packing(pipeline_dir, prefijo, numero)) if c]
 
 
 def listar_modelos_packing_con_new(
@@ -186,8 +192,8 @@ def listar_modelos_packing_con_new(
     from app.services import togroup_pipeline_service as pipeline
 
     pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
-    return [(m, new) for m, new in pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=solo_new)
-            if _modelo_es_carpeta(m)]
+    pares = pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=solo_new)
+    return [(c, new) for c, new in ((_modelo_carpeta(m), new) for m, new in pares) if c]
 
 
 def es_repuesto(modelo: str, familia: Optional[str]) -> bool:
@@ -205,7 +211,7 @@ def es_repuesto(modelo: str, familia: Optional[str]) -> bool:
 def _es_repuesto_zk(cache, modelo: str) -> bool:
     from app.utils.normalization import normalize_modelo
 
-    filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
+    filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
     return es_repuesto(modelo, str(filas[0].valores.get("FAMILIA") or "") if filas else None)
 
 
@@ -231,7 +237,7 @@ def resolver_codigos_independiente(settings: Settings, codigos: list[str]) -> li
     resultados = []
     for codigo in codigos:
         modelo, _estado, observacion = pipeline.resolver_codigo(cache, codigo)
-        resultados.append({"codigo": codigo, "modelo": modelo, "error": observacion})
+        resultados.append({"codigo": codigo, "modelo": modelo and modelo.replace("/", _BARRA), "error": observacion})
     return resultados
 
 
@@ -880,12 +886,12 @@ def _generar_excel_pesos_medidas(settings: Settings, prefijo: str, numero: int) 
         m = _leer_medidas(carpeta)
         if not m:
             continue
-        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(carpeta.name).normalized, [])
+        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(carpeta.name)).normalized, [])
         fila = filas[0] if filas else None
         sku = fila.valores.get("SKU") if fila else None
         # Mismo orden que el catálogo del packing: el de ZK_ORDENAMIENTO; sin fila de ZK, al final.
         filas_out.append(((fila is None, fila.excel_row if fila else 0, carpeta.name),
-                          [sku, carpeta.name, m.get("peso_kg"), m.get("medidas")]))
+                          [sku, _modelo_zk(carpeta.name), m.get("peso_kg"), m.get("medidas")]))
     for _, fila_excel in sorted(filas_out, key=lambda x: x[0]):
         ws.append(fila_excel)
     ws.freeze_panes = "A2"
@@ -1681,7 +1687,7 @@ def _foto_referencia_safari(settings: Settings, modelo: str) -> Optional[Path]:
     from app.utils.normalization import normalize_modelo
 
     cache = zk_consulta_service.get_consulta_cache(settings)
-    filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
+    filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
     if not filas:
         return None
     sku_val = filas[0].valores.get("SKU")
@@ -1848,7 +1854,7 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
         casos = casos_service.casos_abiertos_del_packing(conn, _packing_carpeta_id(prefijo, numero))
 
     def tarjeta(modelo: str, es_new: bool) -> dict:
-        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
+        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
         fila = filas[0] if filas else None
         sku = fila.valores.get("SKU") if fila else None
         descripcion = fila.valores.get("NOMBRE") if fila else None
@@ -1926,7 +1932,7 @@ def modelos_para_informe(
     for modelo, es_new in listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new):
         if not repuestos and _es_repuesto_zk(cache, modelo):
             continue
-        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
+        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
         fila = filas[0] if filas else None
         sku = fila.valores.get("SKU") if fila else None
         descripcion = fila.valores.get("NOMBRE") if fila else None
