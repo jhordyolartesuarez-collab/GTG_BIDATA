@@ -6,7 +6,8 @@ import { useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 
-const SONDEO_MS = 4000
+// 2,5 s (2026-10-19): con `/vivo` ya barato (lee las carpetas una vez por cambio), la foto de otro llega antes.
+const SONDEO_MS = 2500
 const LATIDO_MS = 20000
 
 export function usePackingEnVivo(prefijo: string, numero: string): Record<string, string[]> {

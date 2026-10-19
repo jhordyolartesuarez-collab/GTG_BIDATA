@@ -233,7 +233,8 @@ async def informe_marketing_editado(prefijo: str, numero: int, request: Request,
 
 
 # Tiempo real simple (2026-10-12): sondeo liviano, no SSE -- ver `estado_en_vivo`.
-_rate_vivo = Depends(rate_limit("fotos_fuentes_vivo", limit=60, window_seconds=60))
+# 120: el sondeo cada 2,5 s (24/min) desde dos pestañas o equipos de la misma persona, más el latido de presencia.
+_rate_vivo = Depends(rate_limit("fotos_fuentes_vivo", limit=120, window_seconds=60))
 
 
 @router.get("/packing/{prefijo}/{numero}/vivo", dependencies=[_rate_vivo])
@@ -270,8 +271,8 @@ def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_ca
 async def enviar_chat_packing(prefijo: str, numero: int, request: Request, tareas: BackgroundTasks,
                               user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     body = await request.json()
-    mensaje = packing_chat.enviar(
-        settings, prefijo, numero, usuario=user["username"],
+    mensaje = await run_in_threadpool(
+        packing_chat.enviar, settings, prefijo, numero, usuario=user["username"],
         texto=str(body.get("texto") or ""), modelo=str(body.get("modelo") or "") or None,
     )
     # El push sale después de responder: quien escribe no espera a los celulares.
@@ -315,7 +316,7 @@ async def resolver_codigos_independiente(request: Request, _=Depends(require_cal
                                           settings: Settings = Depends(get_settings)):
     body = await request.json()
     codigos = [str(c) for c in (body.get("codigos") or [])]
-    return success_response({"resultados": fotos.resolver_codigos_independiente(settings, codigos)})
+    return success_response({"resultados": await run_in_threadpool(fotos.resolver_codigos_independiente, settings, codigos)})
 
 
 @router.get("/candado/{modelo}", dependencies=[_rate])
@@ -363,8 +364,8 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
     """Veredicto de calidad del modelo (CONFORME / OBSERVACION). Quién revisó
     sale de la sesión (`user`), nunca del cuerpo del pedido."""
     body = await request.json()
-    estado = fotos.guardar_veredicto(
-        settings, _modo(modo), modelo,
+    estado = await run_in_threadpool(
+        fotos.guardar_veredicto, settings, _modo(modo), modelo,
         veredicto=str(body.get("veredicto") or ""),
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
@@ -375,7 +376,7 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
     # administradores. Ya fuera del candado del guardado y a mejor esfuerzo
     # (nunca lo hace fallar); una sola vez por packing.
     if _modo(modo) == "PACKING" and prefijo and numero is not None:
-        informe.avisar_si_revision_completa(settings, prefijo, numero)
+        await run_in_threadpool(informe.avisar_si_revision_completa, settings, prefijo, numero)
     return success_response(estado)
 
 
@@ -385,8 +386,8 @@ async def guardar_medidas(modo: str, modelo: str, request: Request, prefijo: str
                            user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Peso y medidas del modelo; en packing deja el Excel del packing al día."""
     body = await request.json()
-    return success_response(fotos.guardar_medidas(
-        settings, _modo(modo), modelo,
+    return success_response(await run_in_threadpool(
+        fotos.guardar_medidas, settings, _modo(modo), modelo,
         peso_kg=body.get("peso_kg"), medidas=body.get("medidas"), usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
@@ -396,8 +397,8 @@ async def guardar_observaciones(modo: str, modelo: str, request: Request, prefij
                                  numero: int | None = None, device_id: str = Depends(get_current_device_id),
                                  settings: Settings = Depends(get_settings)):
     body = await request.json()
-    return success_response(fotos.guardar_observaciones(
-        settings, _modo(modo), modelo,
+    return success_response(await run_in_threadpool(
+        fotos.guardar_observaciones, settings, _modo(modo), modelo,
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
@@ -439,8 +440,10 @@ async def agregar(modo: str, modelo: str, tipo: str, request: Request, categoria
                    device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("Foto demasiado grande.")
-    return success_response(fotos.agregar(
-        settings, _modo(modo), modelo, tipo, await request.body(),
+    # En un hilo (2026-10-19): recomprimir la foto y escribirla en la carpeta de red dentro del
+    # handler async frenaba al servidor ENTERO -- a todos los usuarios -- mientras duraba.
+    return success_response(await run_in_threadpool(
+        fotos.agregar, settings, _modo(modo), modelo, tipo, await request.body(),
         prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria, motivo=motivo, foto_id=foto_id,
     ))
 
@@ -529,8 +532,8 @@ async def guardar_corregida(modo: str, modelo: str, tipo: str, indice: int, requ
     # foto entre medio).
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("Foto demasiado grande.")
-    return success_response(fotos.guardar_corregida(
-        settings, _modo(modo), modelo, tipo, indice, await request.body(),
+    return success_response(await run_in_threadpool(
+        fotos.guardar_corregida, settings, _modo(modo), modelo, tipo, indice, await request.body(),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
@@ -543,8 +546,8 @@ async def importar_manual_pdf(modo: str, modelo: str, request: Request, prefijo:
                                settings: Settings = Depends(get_settings)):
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("PDF demasiado grande.")
-    return success_response(fotos.importar_manual_pdf(
-        settings, _modo(modo), modelo, await request.body(),
+    return success_response(await run_in_threadpool(
+        fotos.importar_manual_pdf, settings, _modo(modo), modelo, await request.body(),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
@@ -554,8 +557,8 @@ async def guardar_nota_espec(modo: str, modelo: str, request: Request, prefijo: 
                               numero: int | None = None, device_id: str = Depends(get_current_device_id),
                               settings: Settings = Depends(get_settings)):
     body = await request.json()
-    return success_response(fotos.guardar_nota_espec(
-        settings, _modo(modo), modelo, sin_placa=bool(body.get("sin_placa")), nota=str(body.get("nota") or ""),
+    return success_response(await run_in_threadpool(
+        fotos.guardar_nota_espec, settings, _modo(modo), modelo, sin_placa=bool(body.get("sin_placa")), nota=str(body.get("nota") or ""),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 

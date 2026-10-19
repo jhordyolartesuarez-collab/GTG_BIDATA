@@ -23,6 +23,7 @@ import { TarjetaComparacion } from './CatalogoPackingGrid'
 import { ObservacionChips } from './ObservacionChips'
 import type { SubidaEvidencia } from './useSubidaEvidencia'
 import { useAvisarRevisando } from './usePackingEnVivo'
+import { reducirFoto } from './reducirFoto'
 import { BotonCasoObservacion } from '../casos/BotonCasoObservacion'
 
 // Misma clave (por prefijo) que usan `useResumenCatalogo`/`CatalogoPackingGrid`.
@@ -408,11 +409,14 @@ export function HojaRevision({
       <input
         ref={archivoRef} type="file" accept="image/*" capture="environment" multiple hidden
         onChange={(e) => {
-          Array.from(e.target.files ?? []).forEach((file) => subida.encolar(
-            t.modelo, Math.random().toString(36).slice(2), file, grupoArchivo.current,
-            grupoArchivo.current === 'OBS' ? motivoFoto.current : undefined,
-          ))
+          const files = Array.from(e.target.files ?? [])
+          const grupo = grupoArchivo.current
+          const motivo = grupo === 'OBS' ? motivoFoto.current : undefined
           e.target.value = ''
+          void (async () => {
+            // De a una y en orden, cada una reducida antes de entrar a la cola (ver `reducirFoto`).
+            for (const file of files) subida.encolar(t.modelo, Math.random().toString(36).slice(2), await reducirFoto(file), grupo, motivo)
+          })()
         }}
       />
       {camara && createPortal(
