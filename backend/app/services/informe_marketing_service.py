@@ -10,17 +10,22 @@ collage de fotos a todo el ancho con huecos blancos finos y debajo "Nota: ...".
 El bloque se centra verticalmente, igual que Word. Quien lo recibe separa las
 hojas tal cual salen, así que cada una se entiende sola.
 
-El collage reparte las fotos del modelo (Producto, la evidencia de la observación (OBS), Especificaciones y
-Manual; hasta 9 por hoja) en filas de hasta 3, de igual altura dentro de cada fila y
+El collage reparte las fotos del producto (Producto, Especificaciones y Manual;
+hasta 9 por hoja) en filas de hasta 3, de igual altura dentro de cada fila y
 sin deformarlas: si no caben a todo el ancho, se recorta como máximo un 20 %
 del alto de cada foto y, si aún no basta, se reduce parejo. Nada de fondos
 grises ni de fotos pequeñas flotando.
 
-Ninguna foto se descarta (2026-10-05): si un modelo tiene más de 9 fotos de
-Producto / evidencia / Especificaciones, las sobrantes siguen en hojas de
-continuación del mismo modelo ("hoja 2 de 3", con la misma nota), repartidas
-parejo. Las páginas del Manual (escaneos de papel, hasta 40) solo rellenan los
-huecos libres de la primera hoja, nunca crean hojas nuevas.
+Con observación (2026-10-19): arriba el producto completo SIN la evidencia
+(hasta 6 fotos) y debajo "OBSERVACIÓN" con solo sus fotos de evidencia (OBS;
+en revisiones viejas, las de Producto salvo la "Llegó") y enseguida la nota,
+así quien recibe la hoja distingue el producto del defecto.
+
+Ninguna foto se descarta (2026-10-05): si un modelo tiene más fotos de las que
+caben, las sobrantes siguen en hojas de continuación del mismo modelo ("hoja 2
+de 3", con la misma nota), repartidas parejo. Las páginas del Manual (escaneos
+de papel, hasta 40) solo rellenan los huecos libres de la primera hoja, nunca
+crean hojas nuevas.
 
 Vista previa editable (2026-10-07): antes de descargar, la interfaz muestra
 cada hoja tal cual saldrá (`vista_previa`, misma maqueta que el PDF: `_maquetar`)
@@ -87,6 +92,9 @@ _BASE_PACKING = _px(595.3 - 506.9)
 
 _HUECO = 10  # px entre fotos
 _MAX_FOTOS = 9
+_MAX_FOTOS_CON_OBS = 6  # producto, cuando debajo va la observación
+_MAX_EVIDENCIA = 4  # fotos de evidencia por hoja
+_PARTE_EVIDENCIA = 0.35  # del alto para fotos, lo que puede ocupar la evidencia (el producto manda)
 _FOTOS_POR_FILA = (3, 2, 4, 5, 6)  # en orden de preferencia: la primera que no pierda área frente a otra
 _RECORTE_MAX = 0.2  # parte del alto de cada foto que se puede recortar
 _ALTO_SIN_FOTOS = 200
@@ -118,7 +126,7 @@ class _Hoja:
     es_new: bool
     veredicto: Optional[str]
     notas: list[str]
-    fotos: list[Path]
+    fotos: list[Path]  # el producto, sin la evidencia
     areas: list[str]
     sin_data: bool = False  # el modelo no existe en BD_PRODUCTOS (solo se calcula en el informe ID)
     parte: int = 1   # hoja de continuación (1 = la primera del modelo)
@@ -128,6 +136,7 @@ class _Hoja:
     encabezado: Optional[str] = None
     etiqueta: Optional[str] = None
     notas_editadas: Optional[list[str]] = None  # líneas completas, con su "Nota: "
+    evidencia: list[Path] = field(default_factory=list)  # fotos de la observación, en su sección
 
     @property
     def encabezado_original(self) -> str:
@@ -208,31 +217,36 @@ def sin_data(settings: Settings, modelo: str) -> bool:
         return True
 
 
-def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = ()) -> list[_Hoja]:
-    tarjetas = ff.modelos_para_informe(settings, prefijo, numero, solo_new=False)
+def _recolectar(
+    settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = (), repuestos: bool = False,
+) -> list[_Hoja]:
+    tarjetas = ff.modelos_para_informe(settings, prefijo, numero, solo_new=False, repuestos=repuestos)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
     hojas: list[_Hoja] = []
     for t in tarjetas:
         root = base / t["modelo"]
         obs = t["observaciones"]
-        # Producto ("Llegó") primero, enseguida la evidencia de la observación y
-        # después el resto. `fromkeys`: en revisiones viejas la evidencia ES ALLI.
-        alli = ff._rutas_mostrar(root, "ALLI")
+        # El producto sin ninguna evidencia (tampoco la de otras áreas) y, aparte, la
+        # evidencia de la observación (en revisiones viejas ES Producto salvo la "Llegó").
+        con_obs = obs.get("veredicto") == "OBSERVACION"
         chips_area = [c for c in obs.get("chips") or [] if c.endswith(tuple(f"({a})" for a in areas))] if areas else None
-        evidencia = ff.fotos_evidencia(root, chips_area) if obs.get("veredicto") == "OBSERVACION" else []
-        espec = ff._rutas_mostrar(root, "ESPEC")
-        fotos = [r for r in dict.fromkeys(alli[:1] + evidencia + alli[1:] + espec) if ic._dentro_de_bigdata(settings, r)]
+        toda_la_evidencia = set(ff.fotos_evidencia(root)) if con_obs else set()
+        evidencia = [r for r in ff.fotos_evidencia(root, chips_area) if ic._dentro_de_bigdata(settings, r)] if con_obs else []
+        producto = ff._rutas_mostrar(root, "ALLI") + ff._rutas_mostrar(root, "ESPEC")
+        fotos = [r for r in producto if r not in toda_la_evidencia and ic._dentro_de_bigdata(settings, r)]
         # El Manual solo rellena los huecos de la primera hoja (ver el docstring).
-        if len(fotos) < _MAX_FOTOS:
+        cupo = _MAX_FOTOS_CON_OBS if evidencia else _MAX_FOTOS
+        if len(fotos) < cupo:
             manual = ff._rutas_mostrar(root, "MAN")
-            fotos += [r for r in manual if ic._dentro_de_bigdata(settings, r)][: _MAX_FOTOS - len(fotos)]
+            fotos += [r for r in manual if ic._dentro_de_bigdata(settings, r)][: cupo - len(fotos)]
         # Un modelo que no es NEW solo entra si hay algo que contar de él (fotos o revisión).
-        if not (t["es_new"] or fotos or obs.get("veredicto")):
+        if not (t["es_new"] or fotos or evidencia or obs.get("veredicto")):
             continue
         hojas.append(_Hoja(
             sin_data=sin_data(settings, t["modelo"]) if "ID" in areas else False,
             modelo=t["modelo"], sku=t["sku"] or "", es_new=t["es_new"],
             veredicto=obs.get("veredicto"), notas=_notas(obs, areas), fotos=fotos, areas=_areas(obs),
+            evidencia=evidencia,
         ))
     return hojas
 
@@ -240,14 +254,18 @@ def _recolectar(settings: Settings, prefijo: str, numero: int, areas: tuple[str,
 # --- Collage ---------------------------------------------------------------
 
 def _dividir(h: _Hoja) -> list[_Hoja]:
-    """Una hoja por cada `_MAX_FOTOS` fotos, repartidas parejo (10 = 5 + 5, no
-    9 + 1); cada una con la misma nota para que se entienda sola."""
-    hojas = max(1, -(-len(h.fotos) // _MAX_FOTOS))
+    """Las hojas que hagan falta para que quepan el producto (`_MAX_FOTOS`, o
+    `_MAX_FOTOS_CON_OBS` con observación) y la evidencia (`_MAX_EVIDENCIA`), cada
+    lista repartida parejo (10 = 5 + 5, no 9 + 1); cada hoja con la misma nota
+    para que se entienda sola."""
+    cupo = _MAX_FOTOS_CON_OBS if h.evidencia else _MAX_FOTOS
+    hojas = max(1, -(-len(h.fotos) // cupo), -(-len(h.evidencia) // _MAX_EVIDENCIA))
     if hojas == 1:
         return [h]
-    por_hoja = -(-len(h.fotos) // hojas)
+    por_hoja, ev_por_hoja = -(-len(h.fotos) // hojas), -(-len(h.evidencia) // hojas)
     return [
-        replace(h, fotos=h.fotos[i * por_hoja:(i + 1) * por_hoja], parte=i + 1, partes=hojas)
+        replace(h, fotos=h.fotos[i * por_hoja:(i + 1) * por_hoja],
+                evidencia=h.evidencia[i * ev_por_hoja:(i + 1) * ev_por_hoja], parte=i + 1, partes=hojas)
         for i in range(hojas)
     ]
 
@@ -368,7 +386,7 @@ _MEDIR = ImageDraw.Draw(Image.new("RGB", (1, 1)))  # solo para medir texto
 
 @dataclass
 class _Texto:
-    clave: str  # titulo, subtitulo, encabezado, etiqueta, hoja, nota, sin_fotos, pie, parcial
+    clave: str  # titulo, subtitulo, encabezado, etiqueta, hoja, nota, sin_fotos, observacion, pie, parcial
     texto: str
     x: float
     y: float
@@ -407,10 +425,18 @@ def _maquetar(
     else:
         alto_max = min(_ALTO_COLLAGE, ALTO - 2 * _MARGEN_Y - fijo)
 
+    # Con observación: debajo del producto, "OBSERVACIÓN" y su evidencia. Primero la
+    # evidencia (hasta `_PARTE_EVIDENCIA` del alto); el producto se queda con el resto.
+    evidencia, alto_ev, sep_ev = [], 0, 0
+    if h.evidencia:
+        sep_ev = _SEP_COLLAGE_NOTA + _SEP_MODELO_COLLAGE  # del producto a la etiqueta, y de ella a las fotos
+        alto_max -= sep_ev
+        evidencia, alto_ev = _collage(h.evidencia, _ANCHO_UTIL, round(alto_max * _PARTE_EVIDENCIA) if h.fotos else alto_max)
+        alto_max -= alto_ev
     fotos, alto_collage = _collage(h.fotos, _ANCHO_UTIL, alto_max)
-    alto_collage = alto_collage or _ALTO_SIN_FOTOS
+    alto_collage = alto_collage or (0 if h.evidencia else _ALTO_SIN_FOTOS)
     if not primera:
-        bloque = fijo + alto_collage
+        bloque = fijo + alto_collage + sep_ev + alto_ev
         arriba = min(max(_CENTRO_Y - bloque // 2, _MARGEN_Y), ALTO - _MARGEN_Y - bloque)
         base_modelo = arriba + _ASCENSO
 
@@ -429,11 +455,18 @@ def _maquetar(
         textos.append(_Texto("hoja", f"(hoja {h.parte} de {h.partes})", x, base_modelo, "ls", _TAM_TEXTO, _GRIS))
 
     y_collage = base_modelo + _SEP_MODELO_COLLAGE
-    if not fotos:
+    if not fotos and not h.evidencia:
         textos.append(_Texto("sin_fotos", "Sin fotos de este modelo", ANCHO // 2, y_collage + alto_collage // 2,
                              "mm", _TAM_TEXTO, _GRIS))
 
-    y_nota = y_collage + alto_collage + _SEP_COLLAGE_NOTA
+    y_fin = y_collage + alto_collage
+    y_ev = 0
+    if h.evidencia:
+        y_etiqueta = y_fin + _SEP_COLLAGE_NOTA
+        textos.append(_Texto("observacion", "OBSERVACIÓN", _MARGEN_X, y_etiqueta, "ls", _TAM_TEXTO, _AMBAR))
+        y_ev = y_etiqueta + _SEP_MODELO_COLLAGE
+        y_fin = y_ev + alto_ev
+    y_nota = y_fin + _SEP_COLLAGE_NOTA
     for i, (j, texto_linea) in enumerate(lineas_nota):
         textos.append(_Texto("nota", texto_linea, _MARGEN_X, y_nota + i * _INTERLINEA, "ls", _TAM_TEXTO, _NEGRO, nota=j))
 
@@ -443,7 +476,8 @@ def _maquetar(
         textos.append(_Texto("parcial", "INFORME PARCIAL", ANCHO - _MARGEN_X, 56, "rs", _px(11), _AMBAR))
     return _Maqueta(
         textos=textos,
-        fotos=[(r, t, (_MARGEN_X + x, y_collage + y, w, a)) for r, t, (x, y, w, a) in fotos],
+        fotos=[(r, t, (_MARGEN_X + x, y_collage + y, w, a)) for r, t, (x, y, w, a) in fotos]
+        + [(r, t, (_MARGEN_X + x, y_ev + y, w, a)) for r, t, (x, y, w, a) in evidencia],
         notas_recortadas=recortadas,
     )
 
@@ -593,13 +627,14 @@ class _Preparado:
 
 def _preparar(
     settings: Settings, prefijo: str, numero: int, area: Optional[str], textos: Optional[TextosInforme],
+    repuestos: bool = False,
 ) -> _Preparado:
     areas = tuple(dict.fromkeys(a.strip().upper() for a in (area or "").split(",") if a.strip()))
     for a in areas:
         if a not in AREAS:
             raise ff.FotoFuenteError(f"Área desconocida '{a}'.")
     try:
-        hojas = _recolectar(settings, prefijo, numero, areas)
+        hojas = _recolectar(settings, prefijo, numero, areas, repuestos)
     except DomainError as exc:
         exc.mensaje = ic._sin_rutas(exc.mensaje)
         exc.args = (exc.mensaje,)
@@ -619,6 +654,7 @@ def _preparar(
                 # Un modelo que solo entra por ser nuevo / sin data no arrastra notas de otras áreas.
                 if h.veredicto == "OBSERVACION" and "ID" not in h.areas or not h.notas:
                     h.notas = ["sin observación de ID"]
+                    h.evidencia = []  # ni la sección de evidencia
         if not hojas:
             raise ff.FotoFuenteNoEncontradaError(f"Ningún modelo de este packing tiene observaciones de {' ni '.join(areas)}.")
 
@@ -648,7 +684,7 @@ def _maquetas(p: _Preparado, numero: int) -> Iterable[tuple[_Hoja, _Maqueta]]:
 
 def construir_informe(
     settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
-    textos: Optional[TextosInforme] = None, calidad: Optional[str] = None,
+    textos: Optional[TextosInforme] = None, calidad: Optional[str] = None, repuestos: bool = False,
 ) -> "InformeMarketing":
     """`area`: una o varias áreas separadas por coma (CCA / BIDATA / ID, p. ej.
     "CCA,BIDATA"): solo los modelos con observaciones de esas áreas. Sin
@@ -656,7 +692,7 @@ def construir_informe(
     `calidad`: original (por defecto, byte a byte como siempre), medio o bajo
     -- ver `informe_peso` (fotos más livianas, nunca un ZIP)."""
     perfil = informe_peso.perfil(calidad)
-    p = _preparar(settings, prefijo, numero, area, textos)
+    p = _preparar(settings, prefijo, numero, area, textos, repuestos)
 
     def paginas():
         for _h, m in _maquetas(p, numero):
@@ -680,13 +716,15 @@ _MUESTRA_PESO = 8  # fotos que se recomprimen para estimar el peso de medio y ba
 _FONDO_BYTES = {"original": 230_000, "medio": 130_000, "bajo": 80_000}  # texto de cada página, medido en informes reales
 
 
-def opciones_peso(settings: Settings, prefijo: str, numero: int, area: Optional[str] = None) -> list[dict]:
+def opciones_peso(
+    settings: Settings, prefijo: str, numero: int, area: Optional[str] = None, repuestos: bool = False,
+) -> list[dict]:
     """Peso aproximado de cada versión del informe, sin armar el PDF: la original
     suma los bytes reales de las fotos que lleva; medio y bajo se estiman
     recomprimiendo una muestra de esas fotos. Solo se listan las versiones
     más livianas que la original."""
-    p = _preparar(settings, prefijo, numero, area, None)
-    rutas = list(dict.fromkeys(r for h in p.hojas for r in h.fotos[:_MAX_FOTOS]))
+    p = _preparar(settings, prefijo, numero, area, None, repuestos)
+    rutas = list(dict.fromkeys(r for h in p.hojas for r in h.fotos[:_MAX_FOTOS] + h.evidencia))
     pesos: dict[Path, int] = {}
     for r in rutas:
         try:
@@ -735,12 +773,12 @@ def _color(c: tuple[int, int, int]) -> str:
 
 def vista_previa(
     settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
-    textos: Optional[TextosInforme] = None,
+    textos: Optional[TextosInforme] = None, repuestos: bool = False,
 ) -> dict:
     """Cada hoja tal cual saldrá en el PDF (misma maqueta), con los textos
     editables y sus valores originales. Sin rutas: las fotos van como
     (tipo, índice, versión) del modelo, para la miniatura de siempre."""
-    p = _preparar(settings, prefijo, numero, area, textos)
+    p = _preparar(settings, prefijo, numero, area, textos, repuestos)
     base = settings.BIGDATA_DIR / "PACKING" / p.packing_id
     refs: dict[str, dict[Path, dict]] = {}
     paginas, modelos = [], {}

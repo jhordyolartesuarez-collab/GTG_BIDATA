@@ -25,11 +25,13 @@ import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerS
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
+import { ControlPackingTablero } from './ControlPackingTablero'
 import { useAvisarRevisando } from './usePackingEnVivo'
 import { useVolver } from '../../utils/useVolver'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { ObservacionChips } from './ObservacionChips'
 import { GRUPOS_CAMARA } from './reglasFotos'
+import { reducirFoto } from './reducirFoto'
 import { grabacionSoportada } from '../../components/camera/useGrabadorVideo'
 
 // Producto primero: es lo que más se fotografía. Las reglas de cada tipo (lo que se ve bajo las pestañas
@@ -102,6 +104,13 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
   const [searchParams, setSearchParams] = useSearchParams()
   // "Todos" es el valor de siempre; solo `?nuevos=1` filtra a los modelos NEW.
   const todos = searchParams.get('nuevos') !== '1'
+  // Repuestos (2026-10-19): fuera de la revisión y de los informes salvo `?repuestos=1`.
+  const repuestos = searchParams.get('repuestos') === '1'
+  const elegirRepuestos = (valor: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (valor) params.set('repuestos', '1'); else params.delete('repuestos')
+    setSearchParams(params, { replace: true })
+  }
   const elegirTodos = (valor: boolean) => {
     const params = new URLSearchParams(searchParams)
     if (valor) params.delete('nuevos'); else params.set('nuevos', '1')
@@ -110,16 +119,19 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 
   if (!confirmado) {
     return (
-      <section className="card-surface flex flex-col gap-3">
-        <PackingPrefijoNumero prefijo={prefijo} numero={numero} onPrefijoChange={setPrefijo} onNumeroChange={setNumero} disabled={false} />
-        <button
-          type="button" className="btn-secondary self-start"
-          disabled={!prefijo.trim() || !numero.trim()}
-          onClick={() => onConfirmar(prefijo.trim(), numero.trim())}
-        >
-          Buscar modelos
-        </button>
-      </section>
+      <>
+        <section className="card-surface flex flex-col gap-3">
+          <PackingPrefijoNumero prefijo={prefijo} numero={numero} onPrefijoChange={setPrefijo} onNumeroChange={setNumero} disabled={false} />
+          <button
+            type="button" className="btn-secondary self-start"
+            disabled={!prefijo.trim() || !numero.trim()}
+            onClick={() => onConfirmar(prefijo.trim(), numero.trim())}
+          >
+            Buscar modelos
+          </button>
+        </section>
+        <ControlPackingTablero onAbrir={onConfirmar} />
+      </>
     )
   }
 
@@ -137,7 +149,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         <button
           type="button" className="btn-secondary inline-flex items-center"
           onClick={() => window.open(
-            `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
+            `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}${repuestos ? '&repuestos=1' : ''}`,
             '_blank',
           )}
         >
@@ -147,7 +159,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         <button
           type="button" className="btn-secondary inline-flex items-center"
           onClick={() => window.open(
-            `/fotos-fuentes/comparacion/ventana?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}`,
+            `/fotos-fuentes/comparacion/ventana?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}${repuestos ? '&repuestos=1' : ''}`,
             '_blank',
           )}
         >
@@ -157,7 +169,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
       </div>
       <CatalogoPackingGrid
         prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}
-        onAbrir={onAbrir} onVerTodos={elegirTodos}
+        onAbrir={onAbrir} onVerTodos={elegirTodos} repuestos={repuestos} onRepuestos={elegirRepuestos}
       />
     </section>
   )
@@ -673,9 +685,11 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   const encolarVideo = (id: string, video: Blob) => {
     setCola((prev) => [...prev, { id, file: video, url: URL.createObjectURL(video), grupo: 'ALLI', video: true, esperaCorregida: false, estado: 'pendiente' }])
   }
-  const encolarArchivos = (files: FileList | null) => {
+  // De a una y en orden (el orden importa para el PDF), cada una reducida antes de entrar a la cola.
+  const encolarArchivos = async (files: FileList | null) => {
     if (!files) return
-    Array.from(files).forEach((file) => encolar(nuevoId(), file, grupoActivo))
+    const grupo = grupoActivo
+    for (const file of Array.from(files)) encolar(nuevoId(), await reducirFoto(file), grupo)
   }
   const adjuntarCorregida = (id: string, corregida: File) => {
     setCola((prev) => prev.map((it) => (it.id === id ? { ...it, corregida } : it)))
@@ -972,7 +986,7 @@ export function FotosFuentesPage() {
   const prefijoUrl = searchParams.get('prefijo') ?? ''
   const numeroUrl = searchParams.get('numero') ?? ''
   const modeloUrl = searchParams.get('modelo')
-  useDocumentTitle(modeloUrl ? `Fotos de fuentes -- ${modeloUrl}` : 'Fotos de fuentes')
+  useDocumentTitle(modeloUrl ? `Control Packing UL -- ${modeloUrl}` : 'Control Packing UL')
 
   // Sin ningún parámetro (entrada desde el menú): si hay un packing
   // confirmado antes, reabrirlo directamente -- una sola vez, nunca en loop.
@@ -1017,7 +1031,7 @@ export function FotosFuentesPage() {
       : { modo: 'independiente' }
     return (
       <div className="mx-auto flex max-w-xl flex-col gap-3">
-        <h1 className="page-title">Fotos de fuentes -- {modeloUrl}</h1>
+        <h1 className="page-title">Control Packing UL -- {modeloUrl}</h1>
         <CapturaPanel params={params} modelo={modeloUrl} onCerrar={volver} />
       </div>
     )
@@ -1027,15 +1041,16 @@ export function FotosFuentesPage() {
   // usa todo el ancho disponible (tarjetas grandes, 2 imágenes lado a lado)
   // -- CapturaPanel (arriba) se queda en max-w-xl, y el selector/formulario
   // de packing sin confirmar todavía tampoco necesita el ancho extra.
-  const grillaAncha = modo === 'packing' && prefijoUrl !== '' && numeroUrl !== ''
+  // Sin packing confirmado, el ancho es para el control de packings (Control Packing UL).
+  const grillaAncha = modo === 'packing'
 
   return (
     <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="page-title">Fotos de fuentes</h1>
+        <h1 className="page-title">Control Packing UL</h1>
         <Link to="/fotos-fuentes/casos" className="btn-secondary text-sm">📋 Casos</Link>
       </div>
-      {!grillaAncha && (
+      {modo === 'independiente' && (
         <p className="text-sm text-[var(--color-text-muted)]">
           Sube fotos del producto para el catálogo, por packing o por Modelo/SKU directo.
         </p>

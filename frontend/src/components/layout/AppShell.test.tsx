@@ -149,7 +149,7 @@ describe('AppShell -- menú agrupado (T8: plan de conexión de pantallas)', () =
 })
 
 describe('AppShell -- menú filtrado por rol (Tanda A: CONTROL_CALIDAD)', () => {
-  it('CONTROL_CALIDAD ve solo Buscar, Fotos de fuentes y Ayuda -- nada de Dashboard, Avanzado ni el resto', async () => {
+  it('CONTROL_CALIDAD ve solo Buscar, Control Packing UL y Ayuda -- nada de Dashboard, Avanzado ni el resto', async () => {
     vi.mocked(authApi.status).mockResolvedValue({ auth_enabled: true, authenticated: true })
     vi.mocked(authApi.me).mockResolvedValue({ username: 'calidad', role: 'CONTROL_CALIDAD' })
     vi.mocked(statusApi.technicalStatus).mockResolvedValue({
@@ -158,7 +158,7 @@ describe('AppShell -- menú filtrado por rol (Tanda A: CONTROL_CALIDAD)', () => 
     renderShell()
 
     expect(await screen.findByRole('link', { name: 'Buscar productos' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Fotos de fuentes' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Control Packing UL' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Ayuda' })).toBeInTheDocument()
 
     expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()

@@ -110,8 +110,10 @@ export function FotosFuentesPlantillaPage() {
   const modelo = searchParams.get('modelo')
   // "Todos" es el valor de siempre; solo `?nuevos=1` filtra a los modelos NEW.
   const todos = searchParams.get('nuevos') !== '1'
+  // Repuestos (2026-10-19): fuera de la revisión y de los informes salvo `?repuestos=1`.
+  const repuestos = searchParams.get('repuestos') === '1'
   useDocumentTitle(
-    modelo ? `Fotos de fuentes -- ${modelo}` : prefijo && numero ? `Fotos de fuentes -- ${prefijo}-${numero}` : 'Fotos de fuentes',
+    modelo ? `Control Packing UL -- ${modelo}` : prefijo && numero ? `Control Packing UL -- ${prefijo}-${numero}` : 'Control Packing UL',
   )
 
   // QC-A: filtro "Solo pendientes" (sin veredicto). Afecta a las HOJAS (lista,
@@ -119,7 +121,7 @@ export function FotosFuentesPlantillaPage() {
   // recorriendo el packing completo.
   const soloPendientes = searchParams.get('pendientes') === '1'
 
-  const resumen = useResumenCatalogo(prefijo, numero, todos)
+  const resumen = useResumenCatalogo(prefijo, numero, todos, repuestos)
   const { catalogo } = resumen
   const todasLasTarjetas = resumen.tarjetas
   const tarjetas = useMemo(
@@ -192,6 +194,12 @@ export function FotosFuentesPlantillaPage() {
     scrollGuardado.current = 0
     if (areaRef.current) areaRef.current.scrollTop = 0
     setPaginaActual(0)
+  }
+
+  const elegirRepuestos = (valor: boolean) => {
+    const params = new URLSearchParams(searchParams)
+    if (valor) params.set('repuestos', '1'); else params.delete('repuestos')
+    setSearchParams(params, { replace: true })
   }
 
   const elegirSoloPendientes = (valor: boolean) => {
@@ -311,13 +319,13 @@ export function FotosFuentesPlantillaPage() {
   // consulta falla o no hay nada más liviano, se baja la original de siempre.
   const sacarResumenCalidad = () => armarDescarga(async () => {
     let opciones: OpcionPesoInforme[] | undefined
-    try { opciones = await opcionesPesoInforme(prefijo, Number(numero), 'calidad', { todos }) } catch { opciones = undefined }
+    try { opciones = await opcionesPesoInforme(prefijo, Number(numero), 'calidad', { todos, repuestos }) } catch { opciones = undefined }
     if (opciones && opciones.length > 1) { setPesosResumen(opciones); return }
-    await descargarInformePacking(prefijo, Number(numero), todos)
+    await descargarInformePacking(prefijo, Number(numero), todos, 'original', repuestos)
   })
   const bajarResumenCalidad = (calidad: CalidadInforme) => {
     setPesosResumen(null)
-    void armarDescarga(() => descargarInformePacking(prefijo, Number(numero), todos, calidad))
+    void armarDescarga(() => descargarInformePacking(prefijo, Number(numero), todos, calidad, repuestos))
   }
 
   const alternarPantallaCompleta = () => {
@@ -560,6 +568,7 @@ export function FotosFuentesPlantillaPage() {
         <MenuMas
           abierto={menu === 'mas'} onCambiar={(v) => setMenu(v ? 'mas' : null)}
           todos={todos} onTodos={elegirTodos} onAtajos={() => setAtajosAbiertos(true)}
+          repuestos={{ activo: repuestos, cantidad: resumen.cantidadRepuestos, onCambiar: elegirRepuestos }}
           soloPendientes={soloPendientes} onSoloPendientes={elegirSoloPendientes}
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
@@ -605,7 +614,7 @@ export function FotosFuentesPlantillaPage() {
       )}
       {informeAbierto && (
         <VistaPreviaInforme
-          prefijo={prefijo} numero={Number(numero)} areas={informeAbierto}
+          prefijo={prefijo} numero={Number(numero)} areas={informeAbierto} repuestos={repuestos}
           titulo={tituloInforme(informeAbierto)}
           onCerrar={() => setInformeAbierto(null)}
         />
@@ -657,7 +666,7 @@ export function FotosFuentesPlantillaPage() {
           >
             {modelo ? (
               <div className="mx-auto my-4 flex max-w-xl flex-col gap-3 rounded bg-[var(--color-surface)] p-4 text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
-                <h1 className="page-title">Fotos de fuentes -- {modelo}</h1>
+                <h1 className="page-title">Control Packing UL -- {modelo}</h1>
                 <CapturaPanel params={params} modelo={modelo} onCerrar={volverAPaginas} />
               </div>
             ) : (

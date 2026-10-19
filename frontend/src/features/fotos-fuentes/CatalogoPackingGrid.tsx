@@ -219,6 +219,23 @@ export function FiltroSoloNuevosTabs({ todos, onChange }: { todos: boolean; onCh
   )
 }
 
+/** Repuestos (2026-10-19): los revisa importaciones, no calidad -- fuera del visor salvo "Incluir repuestos". */
+function quitarRepuestos(tarjetas: TarjetaCatalogo[], repuestos: boolean) {
+  return repuestos ? tarjetas : tarjetas.filter((t) => !t.es_repuesto)
+}
+
+/** Solo aparece si el packing tiene repuestos. */
+export function BotonRepuestos({ cantidad, repuestos, onChange }: {
+  cantidad: number; repuestos: boolean; onChange: (repuestos: boolean) => void
+}) {
+  if (cantidad === 0) return null
+  return (
+    <button type="button" className="btn-secondary" aria-pressed={repuestos} onClick={() => onChange(!repuestos)}>
+      {repuestos ? `Ocultar repuestos (${cantidad})` : `Incluir repuestos (${cantidad})`}
+    </button>
+  )
+}
+
 const GRID_CLASE_POR_DEFECTO = 'grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3'
 
 /** Error de carga del catálogo + "Ver Todos" -- compartido por la grilla y
@@ -248,8 +265,10 @@ export function CatalogoErrorBlock({ error, sinNew, todos, onRetry, onVerTodos }
  * más columnas (más ancho disponible en ventana propia). */
 export function CatalogoPackingGrid({
   prefijo, numero, todos, onAbrir, onVerTodos, gridClassName = GRID_CLASE_POR_DEFECTO, gridStyle, mostrarResumen = true,
+  repuestos = false, onRepuestos,
 }: {
   prefijo: string; numero: string; todos: boolean
+  repuestos?: boolean; onRepuestos?: (repuestos: boolean) => void
   onAbrir: (modelo: string) => void
   /** Botón "Ver Todos" en el banner de error cuando `!todos` -- ver comentario abajo. */
   onVerTodos: (todos: boolean) => void
@@ -272,7 +291,9 @@ export function CatalogoPackingGrid({
   // Lo que hacen los demás se ve solo: refresca el catálogo si cambió y marca quién revisa qué.
   const revisando = usePackingEnVivo(prefijo, numero)
 
-  const tarjetas = catalogo.data?.tarjetas ?? []
+  const todasLasTarjetas = catalogo.data?.tarjetas ?? []
+  const cantidadRepuestos = todasLasTarjetas.filter((t) => t.es_repuesto).length
+  const tarjetas = quitarRepuestos(todasLasTarjetas, repuestos)
   // El resumen (listos/parciales/sin fuentes) siempre describe el packing
   // completo, no el filtro de búsqueda -- por eso se calcula sobre
   // `tarjetas`, nunca sobre `tarjetasFiltradas`.
@@ -284,7 +305,7 @@ export function CatalogoPackingGrid({
   return (
     <div className="flex flex-col gap-3">
       {catalogo.isLoading && <LoadingBlock label="Buscando modelos…" />}
-      {catalogo.data && tarjetas.length > 0 && (
+      {catalogo.data && todasLasTarjetas.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <input
             type="search"
@@ -299,6 +320,7 @@ export function CatalogoPackingGrid({
               {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
             </p>
           )}
+          {onRepuestos && <BotonRepuestos cantidad={cantidadRepuestos} repuestos={repuestos} onChange={onRepuestos} />}
         </div>
       )}
       {catalogo.error && (
@@ -341,13 +363,14 @@ export function CatalogoPackingGrid({
  * búsqueda de la grilla (ese vive dentro de `CatalogoPackingGrid`, no acá):
  * las flechas navegan el packing completo (NEW o todos, según `todos`),
  * nunca un subconjunto que puede cambiar mientras se escribe. */
-export function useResumenCatalogo(prefijo: string, numero: string, todos: boolean) {
+export function useResumenCatalogo(prefijo: string, numero: string, todos: boolean, repuestos = false) {
   const catalogo = useQuery({
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
     queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
   })
   const revisando = usePackingEnVivo(prefijo, numero)
-  const tarjetas = catalogo.data?.tarjetas ?? []
+  const todasLasTarjetas = catalogo.data?.tarjetas ?? []
+  const tarjetas = quitarRepuestos(todasLasTarjetas, repuestos)
   return {
     /** Tiempo real: {modelo: [otros usuarios que lo tienen abierto]}. */
     revisando,
@@ -355,6 +378,8 @@ export function useResumenCatalogo(prefijo: string, numero: string, todos: boole
     parciales: tarjetas.filter((t) => t.estado === 'ambar').length,
     sinFuentes: tarjetas.filter((t) => t.estado === 'rojo').length,
     total: tarjetas.length,
+    /** Repuestos del packing (se vean o no). */
+    cantidadRepuestos: todasLasTarjetas.filter((t) => t.es_repuesto).length,
     modelos: tarjetas.map((t) => t.modelo),
     /** Visor en ventana propia: pinta una hoja por tarjeta y maneja su
      * propio estado de carga/error con `CatalogoErrorBlock`. */

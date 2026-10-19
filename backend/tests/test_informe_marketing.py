@@ -197,7 +197,9 @@ def test_la_evidencia_de_la_observacion_va_en_su_carpeta_y_sale_tras_el_producto
     assert [p.parent.parent.name for p in ff.fotos_evidencia(root)] == ["OBS"]
     assert "doble cinta" in (root / "OBS" / "observacion.txt").read_text(encoding="utf-8")
     hoja = next(h for h in marketing._recolectar(s, "P2026", 1) if h.modelo == "MOD-A")
-    assert [p.parent.parent.name for p in hoja.fotos] == ["ALLI", "OBS", "ALLI"]
+    # 2026-10-19: el producto completo, sin la evidencia; la evidencia en su propia sección.
+    assert [p.parent.parent.name for p in hoja.fotos] == ["ALLI", "ALLI"]
+    assert [p.parent.parent.name for p in hoja.evidencia] == ["OBS"]
     assert set(ff.resolver_fuentes_bigdata(s, "MOD-A")["archivos"]) == {"MAN", "ESPEC", "ALLI"}  # OBS nunca va a Copilot
 
     ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="CONFORME", chips=[], texto="", usuario="MLUIS", **q)
@@ -254,9 +256,10 @@ def test_detalle_por_motivo_separa_areas_fotos_y_lo_que_llega_a_copilot(cfg, tmp
         "Observación de caja (CCA): Maletín abierto, tapa doblada en 3 de 3 cajas revisadas",
     ]
     assert marketing._notas(obs, ("CCA",)) == ["Observación de caja (CCA): Maletín abierto, tapa doblada en 3 de 3 cajas revisadas"]
-    # Informe de CCA: solo la foto del maletín (además de Producto).
+    # Informe de CCA: de evidencia solo la foto del maletín; la de ID no se cuela entre las del producto.
     hoja = marketing._recolectar(s, "P2026", 1, ("CCA",))[0]
-    assert [p.parent.parent.name for p in hoja.fotos] == ["ALLI", "OBS"] and hoja.fotos[1].name == "002.jpg"
+    assert [p.parent.parent.name for p in hoja.fotos] == ["ALLI"]
+    assert [(p.parent.parent.name, p.name) for p in hoja.evidencia] == [("OBS", "002.jpg")]
     # Copilot: solo lo del producto, con su detalle; nada del maletín.
     assert prompt(obs) == ["Observaciones de calidad al recibir: Diferencia de Diseño (ID): Etiqueta con adhesivo, antes con encastre"]
     txt = (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A" / "OBS" / "observacion.txt").read_text(encoding="utf-8")
@@ -278,13 +281,15 @@ def test_mas_de_nueve_fotos_siguen_en_hojas_de_continuacion_del_mismo_modelo(cfg
 
     inf = marketing.construir_informe(s, "P2026", 1)
 
-    assert inf.paginas == 3  # MOD-A: 12 fotos = 6 + 6 en dos hojas; MOD-B, una
+    # MOD-A: 7 de producto (hasta 6 por hoja con observación) y 5 de evidencia (hasta 4) -> dos hojas,
+    # cada lista repartida parejo: 4 + 3 de producto y 3 + 2 de evidencia. MOD-B, una.
+    assert inf.paginas == 3
     lector = PdfReader(io.BytesIO(inf.pdf))
     assert len(lector.pages) == 3
-    assert len(lector.pages[0].images) == 1 + 6 and len(lector.pages[1].images) == 1 + 6
+    assert len(lector.pages[0].images) == 1 + 4 + 3 and len(lector.pages[1].images) == 1 + 3 + 2
     hojas = [h for h in marketing._dividir(next(x for x in marketing._recolectar(s, "P2026", 1) if x.modelo == "MOD-A"))]
     assert [(h.parte, h.partes) for h in hojas] == [(1, 2), (2, 2)]
-    assert sum(len(h.fotos) for h in hojas) == 12  # ni una menos
+    assert sum(len(h.fotos) + len(h.evidencia) for h in hojas) == 12  # ni una menos
 
 
 def test_el_manual_solo_rellena_los_huecos_de_la_primera_hoja(cfg, tmp_path):  # noqa: F811
@@ -340,8 +345,15 @@ def test_vista_previa_es_la_misma_maqueta_que_el_pdf_y_sin_rutas(cfg, tmp_path, 
     assert _textos_de(primera, "encabezado") == ["Modelo: MOD-A - SKU: 24001"]
     assert _textos_de(primera, "nota") == ["Nota: Caja Rota (CCA): Caja golpeada"]
     assert _textos_de(primera, "parcial") == ["INFORME PARCIAL"]
-    # Fotos por (tipo, índice, versión): Producto primero, enseguida la evidencia (OBS).
-    assert [(f["tipo"], f["indice"]) for f in primera["fotos"]][:2] == [("ALLI", 0), ("OBS", 0)]
+    # Fotos por (tipo, índice, versión): el producto completo arriba y, debajo de "OBSERVACIÓN",
+    # solo la evidencia (OBS) y enseguida la nota.
+    assert [(f["tipo"], f["indice"]) for f in primera["fotos"]] == [("ALLI", 0), ("ALLI", 1), ("ALLI", 2), ("OBS", 0)]
+    etiqueta = next(t for t in primera["textos"] if t["clave"] == "observacion")
+    nota = next(t for t in primera["textos"] if t["clave"] == "nota")
+    producto, evidencia = primera["fotos"][:3], primera["fotos"][3]
+    assert etiqueta["texto"] == "OBSERVACIÓN"
+    assert max(f["y"] + f["h"] for f in producto) < etiqueta["y"] < evidencia["y"]
+    assert evidencia["y"] + evidencia["h"] < nota["y"]
     assert all(f["v"] for f in primera["fotos"])
     assert str(tmp_path) not in json.dumps(vista) and "BIGDATA" not in json.dumps(vista)
 

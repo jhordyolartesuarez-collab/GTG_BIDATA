@@ -79,7 +79,7 @@ describe('FotosFuentesPlantillaPage', () => {
 
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
 
-    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await screen.findByText('Control Packing UL -- MOD-A')
     expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, true)
 
     // "Volver" (dentro de CapturaPanel) regresa a las hojas, misma ventana.
@@ -199,7 +199,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     expect(paginaEscrita()).toBe('1')
 
     await user.keyboard('{ArrowRight}{Enter}')
-    await screen.findByText('Fotos de fuentes -- MOD-B')
+    await screen.findByText('Control Packing UL -- MOD-B')
   })
 
   it('Escape desde un modelo vuelve a las hojas en la MISMA posición de scroll', async () => {
@@ -208,7 +208,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     area.scrollTop = 340
 
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
-    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await screen.findByText('Control Packing UL -- MOD-A')
     area.scrollTop = 0 // el contenido corto de un modelo no tiene scroll propio
 
     await user.keyboard('{Escape}')
@@ -220,7 +220,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     const user = await abrirVisor()
 
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
-    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await screen.findByText('Control Packing UL -- MOD-A')
 
     expect(screen.getByText('1 de 3')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Modelo anterior' })).toBeDisabled()
@@ -228,7 +228,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     expect(screen.queryByRole('button', { name: 'Alejar' })).not.toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('Saltar a un modelo'), 'MOD-C')
-    await screen.findByText('Fotos de fuentes -- MOD-C')
+    await screen.findByText('Control Packing UL -- MOD-C')
     expect(screen.getByText('3 de 3')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Modelo siguiente' })).toBeDisabled()
   })
@@ -236,20 +236,20 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
   it('con un modelo abierto, ← / → cambian de modelo y Escape vuelve a las hojas', async () => {
     const user = await abrirVisor()
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
-    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await screen.findByText('Control Packing UL -- MOD-A')
 
     await user.keyboard('{ArrowRight}')
-    await screen.findByText('Fotos de fuentes -- MOD-B')
+    await screen.findByText('Control Packing UL -- MOD-B')
 
     await user.keyboard('{Escape}')
     await screen.findByLabelText('Página 1 de 3')
-    expect(screen.queryByText(/Fotos de fuentes --/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Control Packing UL --/)).not.toBeInTheDocument()
   })
 
   it('con un modal abierto (p. ej. la cámara), ←/→ no cambian de modelo -- evita perder tomas en curso', async () => {
     const user = await abrirVisor()
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
-    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await screen.findByText('Control Packing UL -- MOD-A')
 
     // Simula un modal abierto ENCIMA (la cámara real es `aria-modal="true"`;
     // no hace falta montarla de verdad para probar la guardia del listener).
@@ -258,8 +258,8 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     document.body.appendChild(modal)
     try {
       await user.keyboard('{ArrowRight}')
-      expect(screen.queryByText('Fotos de fuentes -- MOD-B')).not.toBeInTheDocument()
-      screen.getByText('Fotos de fuentes -- MOD-A')
+      expect(screen.queryByText('Control Packing UL -- MOD-B')).not.toBeInTheDocument()
+      screen.getByText('Control Packing UL -- MOD-A')
     } finally {
       modal.remove()
     }
@@ -301,12 +301,12 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
   it('Escape cierra el menú ⋮ sin tocar el modelo abierto', async () => {
     const user = await abrirVisor()
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
-    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await screen.findByText('Control Packing UL -- MOD-A')
 
     await user.click(screen.getByRole('button', { name: 'Más opciones' }))
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
-    screen.getByText('Fotos de fuentes -- MOD-A')
+    screen.getByText('Control Packing UL -- MOD-A')
   })
 
   it('Ctrl+F abre el buscador, resalta las hojas que coinciden y salta entre ellas (Enter, Shift+Enter, ↑, Escape)', async () => {
@@ -364,7 +364,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     expect(imprimir).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
-    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await screen.findByText('Control Packing UL -- MOD-A')
     expect(screen.queryByRole('button', { name: 'Imprimir' })).not.toBeInTheDocument()
   })
 
@@ -387,7 +387,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     await user.click(within(dialogo).getByRole('radio', { name: /Bajo · ≈ 30,0 MB/ }))
     await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar este PDF' }))
 
-    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [], undefined, 'bajo'))
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [], undefined, 'bajo', false))
   })
 
   it('Descargar ofrece los tres informes: cada uno abre primero la vista previa y se baja desde ahí', async () => {
@@ -401,10 +401,10 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Informe CCA y BIDATA' }))
     const dialogo = await screen.findByRole('dialog', { name: 'Vista previa: Informe CCA y BIDATA' })
     await within(dialogo).findByRole('img', { name: 'Hoja 1 de 2: MOD-A' })
-    expect(api.vistaPreviaInforme).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], {}, expect.anything())
+    expect(api.vistaPreviaInforme).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], {}, expect.anything(), false)
     expect(api.descargarInformeMarketing).not.toHaveBeenCalled() // nada se baja sin ver la vista previa
     await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar este PDF' }))
-    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA']))
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, ['CCA', 'BIDATA'], undefined, 'original', false))
     await user.click(within(dialogo).getByRole('button', { name: 'Cerrar' }))
     expect(screen.queryByRole('dialog', { name: /Vista previa/ })).not.toBeInTheDocument()
 
@@ -413,7 +413,7 @@ describe('FotosFuentesPlantillaPage -- visor tipo PDF', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Informe ID (marketing)' }))
     const otro = await screen.findByRole('dialog', { name: 'Vista previa: Informe ID (marketing)' })
     expect(await within(otro).findByRole('alert')).toHaveTextContent('Ningún modelo de este packing tiene observaciones de ID.')
-    expect(api.vistaPreviaInforme).toHaveBeenLastCalledWith('P2026', 1, ['ID'], {}, expect.anything())
+    expect(api.vistaPreviaInforme).toHaveBeenLastCalledWith('P2026', 1, ['ID'], {}, expect.anything(), false)
   })
 
   it('Pantalla completa solo aparece si el navegador la soporta y pide pantalla completa del marco', async () => {
@@ -611,7 +611,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
       { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'ALLI', foto, undefined, undefined, expect.any(String),
     ))
     await waitFor(() => expect(vi.mocked(api.catalogoPacking).mock.calls.length).toBeGreaterThan(llamadasCatalogo))
-    expect(screen.queryByText(/Fotos de fuentes --/)).not.toBeInTheDocument() // nunca se abrió el modelo
+    expect(screen.queryByText(/Control Packing UL --/)).not.toBeInTheDocument() // nunca se abrió el modelo
   })
 
   it('la foto de evidencia de la observación sube a su propia carpeta (OBS), no a Producto', async () => {
@@ -712,7 +712,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     const dialogo = await screen.findByRole('dialog', { name: 'Vista previa: Informe completo' })
     await user.click(await within(dialogo).findByRole('button', { name: '⬇ Descargar este PDF' }))
 
-    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [])
+    expect(api.descargarInformeMarketing).toHaveBeenCalledWith('P2026', 1, [], undefined, 'original', false)
     expect(api.descargarInformePacking).not.toHaveBeenCalled()
     expect(within(dialogo).getByRole('button', { name: 'Armando el PDF…' })).toBeDisabled() // sin doble clic
     await act(async () => { terminar() })
@@ -728,7 +728,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     expect(screen.queryByRole('menuitem', { name: /^Informe/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('menuitem', { name: /Resumen de calidad/ }))
 
-    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true))
+    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true, 'original', false))
     expect(api.descargarInformeMarketing).not.toHaveBeenCalled()
   })
 
@@ -747,7 +747,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await user.click(within(dialogo).getByRole('radio', { name: /Medio/ }))
     await user.click(within(dialogo).getByRole('button', { name: '⬇ Descargar' }))
 
-    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true, 'medio'))
+    await waitFor(() => expect(api.descargarInformePacking).toHaveBeenCalledWith('P2026', 1, true, 'medio', false))
   })
 
   it('al revisar la última hoja pendiente avisa que terminó y ofrece sacar el informe', async () => {

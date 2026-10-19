@@ -12,12 +12,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Respons
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.api.deps import get_current_device_id, require_calidad_o_admin
+from app.api.deps import get_current_device_id, require_admin, require_calidad_o_admin
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AuthorizationError
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.notification import PushSubscriptionRequest
+from app.services import control_packing_service as control_packing
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
@@ -149,24 +150,26 @@ def resultado_trabajo(tid: str, user=Depends(require_calidad_o_admin)):
 
 @router.get("/packing/{prefijo}/{numero}/informe", dependencies=[_rate_informe])
 async def informe_calidad(prefijo: str, numero: int, request: Request, todos: bool = False, calidad: str | None = None,
+                          repuestos: bool = False,
                           user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Informe PDF de control de calidad del packing (QC-B), de solo lectura --
     ver `informe_calidad_service`. Con modelos pendientes sale marcado
-    PARCIAL (portada, pie de cada página y nombre del archivo)."""
+    PARCIAL (portada, pie de cada página y nombre del archivo). Sin repuestos
+    salvo `repuestos=true` (ver `foto_fuentes_service.es_repuesto`)."""
     return await _responder(request, user, lambda: _pdf(
-        informe.construir_informe(settings, prefijo, numero, todos=todos, calidad=calidad)))
+        informe.construir_informe(settings, prefijo, numero, todos=todos, calidad=calidad, repuestos=repuestos)))
 
 
 @router.get("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_packing(prefijo: str, numero: int, request: Request, area: str | None = None,
-                                    calidad: str | None = None,
+                                    calidad: str | None = None, repuestos: bool = False,
                                     user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """PDF horizontal "Producto nuevo & observaciones" para marketing: una
     página por modelo -- ver `informe_marketing_service`. `area` (CCA /
     BIDATA / ID, o varias separadas por coma) deja solo los modelos con
     observaciones de esas áreas."""
     return await _responder(request, user, lambda: _pdf(
-        informe_marketing.construir_informe(settings, prefijo, numero, area=area, calidad=calidad)))
+        informe_marketing.construir_informe(settings, prefijo, numero, area=area, calidad=calidad, repuestos=repuestos)))
 
 
 _MAX_TEXTOS_BYTES = 1024 * 1024  # lo legítimo son pocos KB por modelo
@@ -190,17 +193,17 @@ async def _textos_del_cuerpo(request: Request) -> informe_marketing.TextosInform
 @router.get("/packing/{prefijo}/{numero}/informe-opciones", dependencies=[_rate_informe])
 async def opciones_peso_informe(prefijo: str, numero: int, request: Request,
                                 informe_: str = Query("marketing", alias="informe"),
-                                area: str | None = None, todos: bool = False,
+                                area: str | None = None, todos: bool = False, repuestos: bool = False,
                                 user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Versiones ofrecidas para descargar un informe y lo que pesaría cada una
     (original / medio / bajo, solo las más livianas que la original) -- ver
     `informe_peso`. Solo lectura: no arma ni guarda el PDF."""
     if informe_ == "calidad":
         def calcular():
-            return informe.opciones_peso(settings, prefijo, numero, todos=todos)
+            return informe.opciones_peso(settings, prefijo, numero, todos=todos, repuestos=repuestos)
     elif informe_ == "marketing":
         def calcular():
-            return informe_marketing.opciones_peso(settings, prefijo, numero, area=area)
+            return informe_marketing.opciones_peso(settings, prefijo, numero, area=area, repuestos=repuestos)
     else:
         raise FotoFuenteError(f"Informe desconocido '{informe_}'.")
     return await _responder(request, user, lambda: success_response({"opciones": calcular()}))
@@ -208,28 +211,30 @@ async def opciones_peso_informe(prefijo: str, numero: int, request: Request,
 
 @router.post("/packing/{prefijo}/{numero}/informe-marketing/vista-previa", dependencies=[_rate_vista_previa])
 async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Request, area: str | None = None,
+                                         repuestos: bool = False,
                                          user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Cada hoja del informe tal cual saldrá (misma maqueta que el PDF), con los
     textos editables. Cuerpo opcional `{"textos": {...}}` con lo editado; nunca
     se guarda nada (ver `informe_marketing_service.vista_previa`)."""
     textos = await _textos_del_cuerpo(request)
     return await _responder(request, user, lambda: success_response(
-        informe_marketing.vista_previa(settings, prefijo, numero, area=area, textos=textos)))
+        informe_marketing.vista_previa(settings, prefijo, numero, area=area, textos=textos, repuestos=repuestos)))
 
 
 @router.post("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_editado(prefijo: str, numero: int, request: Request, area: str | None = None,
-                                    calidad: str | None = None,
+                                    calidad: str | None = None, repuestos: bool = False,
                                     user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """El mismo PDF que el GET, con los textos editados en la vista previa
     (`{"textos": {...}}`). Lo editado solo va en este PDF: no cambia nada guardado."""
     textos = await _textos_del_cuerpo(request)
     return await _responder(request, user, lambda: _pdf(informe_marketing.construir_informe(
-        settings, prefijo, numero, area=area, textos=textos, calidad=calidad)))
+        settings, prefijo, numero, area=area, textos=textos, calidad=calidad, repuestos=repuestos)))
 
 
 # Tiempo real simple (2026-10-12): sondeo liviano, no SSE -- ver `estado_en_vivo`.
-_rate_vivo = Depends(rate_limit("fotos_fuentes_vivo", limit=60, window_seconds=60))
+# 120: el sondeo cada 2,5 s (24/min) desde dos pestañas o equipos de la misma persona, más el latido de presencia.
+_rate_vivo = Depends(rate_limit("fotos_fuentes_vivo", limit=120, window_seconds=60))
 
 
 @router.get("/packing/{prefijo}/{numero}/vivo", dependencies=[_rate_vivo])
@@ -266,8 +271,8 @@ def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_ca
 async def enviar_chat_packing(prefijo: str, numero: int, request: Request, tareas: BackgroundTasks,
                               user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     body = await request.json()
-    mensaje = packing_chat.enviar(
-        settings, prefijo, numero, usuario=user["username"],
+    mensaje = await run_in_threadpool(
+        packing_chat.enviar, settings, prefijo, numero, usuario=user["username"],
         texto=str(body.get("texto") or ""), modelo=str(body.get("modelo") or "") or None,
     )
     # El push sale después de responder: quien escribe no espera a los celulares.
@@ -311,7 +316,7 @@ async def resolver_codigos_independiente(request: Request, _=Depends(require_cal
                                           settings: Settings = Depends(get_settings)):
     body = await request.json()
     codigos = [str(c) for c in (body.get("codigos") or [])]
-    return success_response({"resultados": fotos.resolver_codigos_independiente(settings, codigos)})
+    return success_response({"resultados": await run_in_threadpool(fotos.resolver_codigos_independiente, settings, codigos)})
 
 
 @router.get("/candado/{modelo}", dependencies=[_rate])
@@ -359,8 +364,8 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
     """Veredicto de calidad del modelo (CONFORME / OBSERVACION). Quién revisó
     sale de la sesión (`user`), nunca del cuerpo del pedido."""
     body = await request.json()
-    estado = fotos.guardar_veredicto(
-        settings, _modo(modo), modelo,
+    estado = await run_in_threadpool(
+        fotos.guardar_veredicto, settings, _modo(modo), modelo,
         veredicto=str(body.get("veredicto") or ""),
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
@@ -371,7 +376,7 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
     # administradores. Ya fuera del candado del guardado y a mejor esfuerzo
     # (nunca lo hace fallar); una sola vez por packing.
     if _modo(modo) == "PACKING" and prefijo and numero is not None:
-        informe.avisar_si_revision_completa(settings, prefijo, numero)
+        await run_in_threadpool(informe.avisar_si_revision_completa, settings, prefijo, numero)
     return success_response(estado)
 
 
@@ -381,8 +386,8 @@ async def guardar_medidas(modo: str, modelo: str, request: Request, prefijo: str
                            user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Peso y medidas del modelo; en packing deja el Excel del packing al día."""
     body = await request.json()
-    return success_response(fotos.guardar_medidas(
-        settings, _modo(modo), modelo,
+    return success_response(await run_in_threadpool(
+        fotos.guardar_medidas, settings, _modo(modo), modelo,
         peso_kg=body.get("peso_kg"), medidas=body.get("medidas"), usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
@@ -392,8 +397,8 @@ async def guardar_observaciones(modo: str, modelo: str, request: Request, prefij
                                  numero: int | None = None, device_id: str = Depends(get_current_device_id),
                                  settings: Settings = Depends(get_settings)):
     body = await request.json()
-    return success_response(fotos.guardar_observaciones(
-        settings, _modo(modo), modelo,
+    return success_response(await run_in_threadpool(
+        fotos.guardar_observaciones, settings, _modo(modo), modelo,
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
@@ -435,8 +440,10 @@ async def agregar(modo: str, modelo: str, tipo: str, request: Request, categoria
                    device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("Foto demasiado grande.")
-    return success_response(fotos.agregar(
-        settings, _modo(modo), modelo, tipo, await request.body(),
+    # En un hilo (2026-10-19): recomprimir la foto y escribirla en la carpeta de red dentro del
+    # handler async frenaba al servidor ENTERO -- a todos los usuarios -- mientras duraba.
+    return success_response(await run_in_threadpool(
+        fotos.agregar, settings, _modo(modo), modelo, tipo, await request.body(),
         prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria, motivo=motivo, foto_id=foto_id,
     ))
 
@@ -525,8 +532,8 @@ async def guardar_corregida(modo: str, modelo: str, tipo: str, indice: int, requ
     # foto entre medio).
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("Foto demasiado grande.")
-    return success_response(fotos.guardar_corregida(
-        settings, _modo(modo), modelo, tipo, indice, await request.body(),
+    return success_response(await run_in_threadpool(
+        fotos.guardar_corregida, settings, _modo(modo), modelo, tipo, indice, await request.body(),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
@@ -539,8 +546,8 @@ async def importar_manual_pdf(modo: str, modelo: str, request: Request, prefijo:
                                settings: Settings = Depends(get_settings)):
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("PDF demasiado grande.")
-    return success_response(fotos.importar_manual_pdf(
-        settings, _modo(modo), modelo, await request.body(),
+    return success_response(await run_in_threadpool(
+        fotos.importar_manual_pdf, settings, _modo(modo), modelo, await request.body(),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
@@ -550,7 +557,21 @@ async def guardar_nota_espec(modo: str, modelo: str, request: Request, prefijo: 
                               numero: int | None = None, device_id: str = Depends(get_current_device_id),
                               settings: Settings = Depends(get_settings)):
     body = await request.json()
-    return success_response(fotos.guardar_nota_espec(
-        settings, _modo(modo), modelo, sin_placa=bool(body.get("sin_placa")), nota=str(body.get("nota") or ""),
+    return success_response(await run_in_threadpool(
+        fotos.guardar_nota_espec, settings, _modo(modo), modelo, sin_placa=bool(body.get("sin_placa")), nota=str(body.get("nota") or ""),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
+
+
+# Control Packing UL (2026-10-19): el dashboard que reemplaza al Excel de control.
+@router.get("/control", dependencies=[_rate])
+def control_packings(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    return success_response({"packings": control_packing.tablero(settings), "estados": list(control_packing.ESTADOS)})
+
+
+@router.post("/control/{packing_id}/estado", dependencies=[_rate])
+def elegir_estado_packing(packing_id: str, estado: str | None = None, user=Depends(require_admin),
+                          settings: Settings = Depends(get_settings)):
+    """Estado elegido a mano; sin `estado`, vuelve al que calcula el sistema."""
+    control_packing.elegir_estado(settings, packing_id, estado or None, user["username"])
+    return success_response({"ok": True})

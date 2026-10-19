@@ -103,7 +103,7 @@ function Vista({ ventana }: { ventana: boolean }) {
   const prefijo = searchParams.get('prefijo') ?? ''
   const numero = searchParams.get('numero') ?? ''
   const todos = searchParams.get('nuevos') !== '1'
-  const resumen = useResumenCatalogo(prefijo, numero, todos)
+  const resumen = useResumenCatalogo(prefijo, numero, todos, searchParams.get('repuestos') === '1')
   const [vista, setVista] = useState<VistaFoto | null>(null)
 
   const modelos = resumen.modelos

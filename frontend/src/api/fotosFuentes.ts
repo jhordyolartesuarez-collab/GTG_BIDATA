@@ -169,6 +169,8 @@ export interface TarjetaCatalogo {
    * nuevos" siempre es `true` (es lo que la filtra); en "Todos" distingue
    * cuáles son nuevos de los que no. */
   es_new: boolean
+  /** Repuesto ("-SP-" o FAMILIA de repuestos en ZK): calidad no lo revisa, el visor lo oculta. */
+  es_repuesto?: boolean
   /** Conteo por tipo de la última captura (packing o independiente) -- 0 si
    * nunca se capturó. */
   man: number
@@ -291,21 +293,26 @@ export interface OpcionPesoInforme {
 /** Lo que pesaría cada versión del informe; solo vienen las más livianas que la original. */
 export const opcionesPesoInforme = async (
   prefijo: string, numero: number, informe: 'marketing' | 'calidad',
-  { areas = [], todos = false }: { areas?: AreaInforme[]; todos?: boolean } = {}, signal?: AbortSignal,
+  { areas = [], todos = false, repuestos = false }: { areas?: AreaInforme[]; todos?: boolean; repuestos?: boolean } = {},
+  signal?: AbortSignal,
 ) =>
   (await apiRequest<{ opciones: OpcionPesoInforme[] }>(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-opciones`,
-    { query: { informe, ...(areas.length ? { area: areas.join(',') } : {}), ...(todos ? { todos: 'true' } : {}) }, signal, enSegundoPlano: true },
+    { query: { informe, ...(areas.length ? { area: areas.join(',') } : {}), ...(todos ? { todos: 'true' } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
+      signal, enSegundoPlano: true },
   )).opciones
 
 /** QC-B: informe PDF de control de calidad del packing (portada, observaciones
  * con evidencia, conformes y pendientes). Con hojas pendientes el servidor lo
  * marca PARCIAL (portada, pie de cada página y nombre del archivo). `todos`:
  * mismo alcance que la vista (solo NEW o todos los modelos). */
-export const descargarInformePacking = (prefijo: string, numero: number, todos: boolean, calidad: CalidadInforme = 'original') =>
+export const descargarInformePacking = (
+  prefijo: string, numero: number, todos: boolean, calidad: CalidadInforme = 'original', repuestos = false,
+) =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe`,
-    { ...(todos ? { todos: 'true' } : {}), ...(calidad !== 'original' ? { calidad } : {}) }, `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+    { ...(todos ? { todos: 'true' } : {}), ...(calidad !== 'original' ? { calidad } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
+    `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
   )
 
 export type AreaInforme = 'CCA' | 'BIDATA' | 'ID'
@@ -323,10 +330,11 @@ export interface TextosInforme {
  * sin ellas, completo. `textos`: lo editado en la vista previa. */
 export const descargarInformeMarketing = (
   prefijo: string, numero: number, areas: AreaInforme[] = [], textos?: TextosInforme, calidad: CalidadInforme = 'original',
+  repuestos = false,
 ) =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing`,
-    { ...(areas.length ? { area: areas.join(',') } : {}), ...(calidad !== 'original' ? { calidad } : {}) },
+    { ...(areas.length ? { area: areas.join(',') } : {}), ...(calidad !== 'original' ? { calidad } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
     `Informe_marketing_${prefijo}-${numero}${areas.map((a) => `_${a}`).join('')}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
     textos === undefined ? undefined : { textos },
   )
@@ -335,7 +343,7 @@ export const descargarInformeMarketing = (
  * como en el PDF: "ms" centrado sobre la línea base, "ls" a la izquierda, "rs" a la
  * derecha, "mm" centrado en el medio. */
 export interface TextoHoja {
-  clave: 'titulo' | 'subtitulo' | 'encabezado' | 'etiqueta' | 'hoja' | 'nota' | 'sin_fotos' | 'pie' | 'parcial'
+  clave: 'titulo' | 'subtitulo' | 'encabezado' | 'etiqueta' | 'hoja' | 'nota' | 'sin_fotos' | 'observacion' | 'pie' | 'parcial'
   texto: string
   x: number
   y: number
@@ -381,10 +389,11 @@ export interface VistaPreviaInforme {
 
 /** Cada hoja tal cual saldrá en el PDF (misma maqueta del servidor), con los textos editados. */
 export const vistaPreviaInforme = (
-  prefijo: string, numero: number, areas: AreaInforme[], textos: TextosInforme, signal?: AbortSignal,
+  prefijo: string, numero: number, areas: AreaInforme[], textos: TextosInforme, signal?: AbortSignal, repuestos = false,
 ) =>
   apiRequest<VistaPreviaInforme>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing/vista-previa`, {
-    method: 'POST', query: areas.length ? { area: areas.join(',') } : undefined, body: { textos }, signal, enSegundoPlano: true,
+    method: 'POST', query: { ...(areas.length ? { area: areas.join(',') } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
+    body: { textos }, signal, enSegundoPlano: true,
   })
 
 /** Excel de pesos y medidas del packing (uno por packing, siempre al día). */
@@ -558,3 +567,31 @@ export const obtenerClavePush = () => apiRequest<{ public_key: string }>('/api/f
 
 export const registrarPushChat = (subscription: PushSubscriptionJSON) =>
   apiRequest<{ ok: boolean }>('/api/fotos-fuentes/push/suscripcion', { method: 'POST', body: subscription })
+
+/** Control Packing UL (2026-10-19): una fila por packing del dashboard de control. */
+export interface PackingControl {
+  packing_id: string
+  prefijo: string
+  numero: number
+  emp: string | null
+  proveedor: string | null
+  /** Tiene carpeta en BIGDATA: estado, avance, fecha y supervisor salen del visor. */
+  en_sistema: boolean
+  origen: 'GTG BIDATA' | 'Revisión importada' | null
+  estado: string
+  /** Elegido a mano por un administrador; manda sobre el calculado. */
+  estado_manual: string | null
+  revisados: number | null
+  total: number | null
+  fecha_descarga: string | null
+  supervisor: string | null
+}
+
+export const controlPackings = () =>
+  apiRequest<{ packings: PackingControl[]; estados: string[] }>('/api/fotos-fuentes/control')
+
+/** `null`: vuelve al estado que calcula el sistema (o al importado). Solo administradores. */
+export const elegirEstadoPacking = (packingId: string, estado: string | null) =>
+  apiRequest<{ ok: boolean }>(`/api/fotos-fuentes/control/${encodeURIComponent(packingId)}/estado`, {
+    method: 'POST', query: estado ? { estado } : undefined,
+  })

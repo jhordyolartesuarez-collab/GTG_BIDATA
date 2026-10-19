@@ -1379,6 +1379,40 @@ def test_estado_en_vivo_cambia_la_firma_y_muestra_quien_revisa(cfg, tmp_path):
         presencia.salir("P2026-1", "AB-71", "ANA")
 
 
+def test_vivo_reusa_la_lectura_y_una_foto_nueva_llega_al_instante_con_su_miniatura(cfg, monkeypatch):
+    """2026-10-19 (fotos lentas): `/vivo` lee las carpetas una vez por cambio, no en cada
+    sondeo; una foto subida cambia la firma enseguida; algo copiado a mano se ve al vencer
+    el tope; y la miniatura de la foto nueva queda en la caché local sin releer la red."""
+    import time
+
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-72", "ALLI", _jpg("red"), prefijo="2026", numero=1)
+    lecturas = []
+    original = ff._vivo_modelo
+    monkeypatch.setattr(ff, "_vivo_modelo", lambda c: (lecturas.append(c), original(c))[1])
+
+    primera = ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"]
+    assert ff.estado_en_vivo(s, "2026", 1, "LUIS")["firma"] == primera
+    assert len(lecturas) == 1  # el segundo sondeo (otro usuario) no volvió a leer
+
+    ff.agregar(s, "PACKING", "AB-72", "ALLI", _jpg("green"), prefijo="2026", numero=1)
+    assert ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] != primera
+
+    # Copiado a mano, sin pasar por la app: aparece al vencer el tope.
+    (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-73" / "ALLI" / "originales").mkdir(parents=True)
+    tras_subir = ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"]
+    monkeypatch.setattr(ff, "_VIVO_TOPE_S", 0)
+    time.sleep(0.01)
+    assert ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] != tras_subir
+
+    # La miniatura ya está en la caché local: se sirve sin abrir la foto de la red.
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and len(list((s.DATA_DIR / "cache_miniaturas").rglob("*.jpg"))) < 4:
+        time.sleep(0.05)
+    monkeypatch.setattr(ff, "_generar_miniatura", lambda *a: pytest.fail("releyó la foto de la red"))
+    assert ff.obtener_miniatura(s, "PACKING", "AB-72", "ALLI", 1, prefijo="2026", numero=1)
+
+
 def test_presencia_caduca_sola():
     from app.services import fotos_fuentes_presencia as presencia
 
