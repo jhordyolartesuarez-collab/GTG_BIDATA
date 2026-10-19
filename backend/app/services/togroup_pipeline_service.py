@@ -410,6 +410,9 @@ class _FilaPacking:
     prefijo_real_crudo: str
     new: bool
     modelo: str
+    #: EMP y PROVEE de la fila (Control Packing UL); vacíos si la hoja no los trae.
+    emp: str = ""
+    proveedor: str = ""
 
 
 @functools.lru_cache(maxsize=1)
@@ -451,6 +454,7 @@ def _leer_filas_packing_cacheado(
         idx_desc_pck = idx.get("Nª DESC PCK")  # opcional, igual que en el script original
         idx_new = idx.get("NEW")
         idx_modelo = idx[modelo_col]
+        idx_emp, idx_prov = idx.get("EMP"), idx.get("PROVEE")
 
         filas: list[_FilaPacking] = []
         for fila in rows_iter:
@@ -474,12 +478,33 @@ def _leer_filas_packing_cacheado(
             modelo = str(fila[idx_modelo] if idx_modelo < len(fila) else "" or "").strip()
             if not modelo or modelo.lower() == "nan":
                 continue
+            def texto(i):
+                return str(fila[i] or "").strip() if i is not None and i < len(fila) else ""
+
             filas.append(_FilaPacking(
                 pck=pck, tiene_desc_pck=tiene_desc_pck, prefijo_real_crudo=prefijo_real_crudo, new=new, modelo=modelo,
+                emp=texto(idx_emp), proveedor=texto(idx_prov),
             ))
         return tiene_columna_new, tuple(filas)
     finally:
         wb.close()
+
+
+def packings_del_excel(pipeline_dir: Path) -> dict[str, tuple[str, str]]:
+    """Cada packing del Excel de packings ("P2026-90") con el EMP y PROVEE de su
+    primera fila -- mismo archivo ya leído y cacheado que `resolver_modelos_packing_con_new`."""
+    cfg = _leer_config_packings(pipeline_dir)
+    source_excel = cfg["source_excel"]
+    st = source_excel.stat()
+    _new, filas = _leer_filas_packing_cacheado(
+        source_excel, st.st_mtime_ns, st.st_size, cfg["sheet"], cfg["header_row"], cfg["modelo_col"],
+    )
+    packings: dict[str, tuple[str, str]] = {}
+    for f in filas:
+        prefijo = f.prefijo_real_crudo.strip().lstrip("Pp")
+        if prefijo:
+            packings.setdefault(f"P{prefijo}-{f.pck}", (f.emp, f.proveedor))
+    return packings
 
 
 def resolver_modelos_packing_con_new(

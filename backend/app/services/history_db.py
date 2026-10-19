@@ -711,6 +711,22 @@ CREATE TABLE IF NOT EXISTS caso_evidencias (
     FOREIGN KEY (caso_id) REFERENCES casos(id)
 );
 CREATE INDEX IF NOT EXISTS idx_caso_evidencias_caso ON caso_evidencias(caso_id, id);
+
+-- Control Packing UL (2026-10-19, ver control_packing_service): lo que el sistema no
+-- sabe de un packing. `estado_importado`/`fecha_descarga`/`supervisor`: fila del Excel
+-- "Control Packing 2026" (scripts/importar_control_packing.py). `estado_manual`: el
+-- elegido en el dashboard por un administrador; NULL = el que calcula el sistema.
+CREATE TABLE IF NOT EXISTS control_packing (
+    packing_id TEXT PRIMARY KEY,       -- "P2026-90"
+    emp TEXT,
+    proveedor TEXT,
+    estado_importado TEXT,
+    fecha_descarga TEXT,               -- AAAA-MM-DD
+    supervisor TEXT,
+    estado_manual TEXT,
+    actualizado_por TEXT,
+    actualizado_at TEXT
+);
 """
 
 

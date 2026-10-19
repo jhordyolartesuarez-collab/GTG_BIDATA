@@ -81,7 +81,7 @@ function Lista({ enVentana }: { enVentana: boolean }) {
   return (
     <div className="flex flex-col gap-3">
       <header className="flex flex-wrap items-center gap-2">
-        <h1 className="page-title">Casos de Fotos de fuentes</h1>
+        <h1 className="page-title">Casos de Control Packing UL</h1>
         {!enVentana && (
           <button type="button" className="btn-secondary ml-auto text-sm" onClick={() => api.abrirEnVentanaPropia('/fotos-fuentes/casos/ventana')}>
             ↗ Abrir en ventana propia

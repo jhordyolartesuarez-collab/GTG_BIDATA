@@ -113,7 +113,7 @@ export function FotosFuentesPlantillaPage() {
   // Repuestos (2026-10-19): fuera de la revisión y de los informes salvo `?repuestos=1`.
   const repuestos = searchParams.get('repuestos') === '1'
   useDocumentTitle(
-    modelo ? `Fotos de fuentes -- ${modelo}` : prefijo && numero ? `Fotos de fuentes -- ${prefijo}-${numero}` : 'Fotos de fuentes',
+    modelo ? `Control Packing UL -- ${modelo}` : prefijo && numero ? `Control Packing UL -- ${prefijo}-${numero}` : 'Control Packing UL',
   )
 
   // QC-A: filtro "Solo pendientes" (sin veredicto). Afecta a las HOJAS (lista,
@@ -666,7 +666,7 @@ export function FotosFuentesPlantillaPage() {
           >
             {modelo ? (
               <div className="mx-auto my-4 flex max-w-xl flex-col gap-3 rounded bg-[var(--color-surface)] p-4 text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
-                <h1 className="page-title">Fotos de fuentes -- {modelo}</h1>
+                <h1 className="page-title">Control Packing UL -- {modelo}</h1>
                 <CapturaPanel params={params} modelo={modelo} onCerrar={volverAPaginas} />
               </div>
             ) : (

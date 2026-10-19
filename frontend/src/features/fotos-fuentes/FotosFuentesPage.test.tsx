@@ -118,7 +118,7 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await user.click(screen.getByRole('button', { name: 'Identificar' }))
 
     await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-1' }))
-    await screen.findByText('Fotos de fuentes -- MOD-1')
+    await screen.findByText('Control Packing UL -- MOD-1')
 
     // Grupo activo ANTES de agregar el archivo -- ya no hay un <select> por
     // foto para elegirlo después. `findBy`: CapturaPanel todavía está
@@ -139,7 +139,7 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
       { modo: 'independiente' }, 'MOD-1', 'ALLI', archivo,
     ))
     expect(api.liberarCandado).not.toHaveBeenCalled()
-    await screen.findByText('Fotos de fuentes -- MOD-1')
+    await screen.findByText('Control Packing UL -- MOD-1')
 
     await user.click(screen.getByRole('button', { name: 'Terminar' }))
     await waitFor(() => expect(api.liberarCandado).toHaveBeenCalledWith('MOD-1'))
@@ -164,7 +164,7 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await user.type(screen.getByPlaceholderText('Modelo o SKU'), '99887')
     await user.click(screen.getByRole('button', { name: 'Identificar' }))
     await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-2' }))
-    await screen.findByText('Fotos de fuentes -- MOD-2')
+    await screen.findByText('Control Packing UL -- MOD-2')
     await screen.findByRole('tab', { name: 'Manual' }) // espera a que CapturaPanel termine de cargar `verEstado`
 
     const inputGaleria = container.querySelector('input[type="file"][accept="image/*"]:not([capture])')
@@ -346,7 +346,7 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     // resto de la tarjeta (modelo/descripción/SKU/contadores) sí.
     await user.click(screen.getByRole('button', { name: /MOD-A/ }))
 
-    await screen.findByText('Fotos de fuentes -- MOD-A')
+    await screen.findByText('Control Packing UL -- MOD-A')
     expect(api.catalogoPacking).toHaveBeenCalledWith('P2026', 1, true)
   })
 
