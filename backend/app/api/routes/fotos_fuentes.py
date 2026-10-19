@@ -12,12 +12,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Respons
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 
-from app.api.deps import get_current_device_id, require_calidad_o_admin
+from app.api.deps import get_current_device_id, require_admin, require_calidad_o_admin
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AuthorizationError
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.notification import PushSubscriptionRequest
+from app.services import control_packing_service as control_packing
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
@@ -557,3 +558,17 @@ async def guardar_nota_espec(modo: str, modelo: str, request: Request, prefijo: 
         settings, _modo(modo), modelo, sin_placa=bool(body.get("sin_placa")), nota=str(body.get("nota") or ""),
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
+
+
+# Control Packing UL (2026-10-19): el dashboard que reemplaza al Excel de control.
+@router.get("/control", dependencies=[_rate])
+def control_packings(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    return success_response({"packings": control_packing.tablero(settings), "estados": list(control_packing.ESTADOS)})
+
+
+@router.post("/control/{packing_id}/estado", dependencies=[_rate])
+def elegir_estado_packing(packing_id: str, estado: str | None = None, user=Depends(require_admin),
+                          settings: Settings = Depends(get_settings)):
+    """Estado elegido a mano; sin `estado`, vuelve al que calcula el sistema."""
+    control_packing.elegir_estado(settings, packing_id, estado or None, user["username"])
+    return success_response({"ok": True})

@@ -567,3 +567,31 @@ export const obtenerClavePush = () => apiRequest<{ public_key: string }>('/api/f
 
 export const registrarPushChat = (subscription: PushSubscriptionJSON) =>
   apiRequest<{ ok: boolean }>('/api/fotos-fuentes/push/suscripcion', { method: 'POST', body: subscription })
+
+/** Control Packing UL (2026-10-19): una fila por packing del dashboard de control. */
+export interface PackingControl {
+  packing_id: string
+  prefijo: string
+  numero: number
+  emp: string | null
+  proveedor: string | null
+  /** Tiene carpeta en BIGDATA: estado, avance, fecha y supervisor salen del visor. */
+  en_sistema: boolean
+  origen: 'GTG BIDATA' | 'Revisión importada' | null
+  estado: string
+  /** Elegido a mano por un administrador; manda sobre el calculado. */
+  estado_manual: string | null
+  revisados: number | null
+  total: number | null
+  fecha_descarga: string | null
+  supervisor: string | null
+}
+
+export const controlPackings = () =>
+  apiRequest<{ packings: PackingControl[]; estados: string[] }>('/api/fotos-fuentes/control')
+
+/** `null`: vuelve al estado que calcula el sistema (o al importado). Solo administradores. */
+export const elegirEstadoPacking = (packingId: string, estado: string | null) =>
+  apiRequest<{ ok: boolean }>(`/api/fotos-fuentes/control/${encodeURIComponent(packingId)}/estado`, {
+    method: 'POST', query: estado ? { estado } : undefined,
+  })

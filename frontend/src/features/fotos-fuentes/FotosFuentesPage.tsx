@@ -25,6 +25,7 @@ import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerS
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
+import { ControlPackingTablero } from './ControlPackingTablero'
 import { useAvisarRevisando } from './usePackingEnVivo'
 import { useVolver } from '../../utils/useVolver'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
@@ -117,16 +118,19 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 
   if (!confirmado) {
     return (
-      <section className="card-surface flex flex-col gap-3">
-        <PackingPrefijoNumero prefijo={prefijo} numero={numero} onPrefijoChange={setPrefijo} onNumeroChange={setNumero} disabled={false} />
-        <button
-          type="button" className="btn-secondary self-start"
-          disabled={!prefijo.trim() || !numero.trim()}
-          onClick={() => onConfirmar(prefijo.trim(), numero.trim())}
-        >
-          Buscar modelos
-        </button>
-      </section>
+      <>
+        <section className="card-surface flex flex-col gap-3">
+          <PackingPrefijoNumero prefijo={prefijo} numero={numero} onPrefijoChange={setPrefijo} onNumeroChange={setNumero} disabled={false} />
+          <button
+            type="button" className="btn-secondary self-start"
+            disabled={!prefijo.trim() || !numero.trim()}
+            onClick={() => onConfirmar(prefijo.trim(), numero.trim())}
+          >
+            Buscar modelos
+          </button>
+        </section>
+        <ControlPackingTablero onAbrir={onConfirmar} />
+      </>
     )
   }
 
@@ -979,7 +983,7 @@ export function FotosFuentesPage() {
   const prefijoUrl = searchParams.get('prefijo') ?? ''
   const numeroUrl = searchParams.get('numero') ?? ''
   const modeloUrl = searchParams.get('modelo')
-  useDocumentTitle(modeloUrl ? `Fotos de fuentes -- ${modeloUrl}` : 'Fotos de fuentes')
+  useDocumentTitle(modeloUrl ? `Control Packing UL -- ${modeloUrl}` : 'Control Packing UL')
 
   // Sin ningún parámetro (entrada desde el menú): si hay un packing
   // confirmado antes, reabrirlo directamente -- una sola vez, nunca en loop.
@@ -1024,7 +1028,7 @@ export function FotosFuentesPage() {
       : { modo: 'independiente' }
     return (
       <div className="mx-auto flex max-w-xl flex-col gap-3">
-        <h1 className="page-title">Fotos de fuentes -- {modeloUrl}</h1>
+        <h1 className="page-title">Control Packing UL -- {modeloUrl}</h1>
         <CapturaPanel params={params} modelo={modeloUrl} onCerrar={volver} />
       </div>
     )
@@ -1034,15 +1038,16 @@ export function FotosFuentesPage() {
   // usa todo el ancho disponible (tarjetas grandes, 2 imágenes lado a lado)
   // -- CapturaPanel (arriba) se queda en max-w-xl, y el selector/formulario
   // de packing sin confirmar todavía tampoco necesita el ancho extra.
-  const grillaAncha = modo === 'packing' && prefijoUrl !== '' && numeroUrl !== ''
+  // Sin packing confirmado, el ancho es para el control de packings (Control Packing UL).
+  const grillaAncha = modo === 'packing'
 
   return (
     <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="page-title">Fotos de fuentes</h1>
+        <h1 className="page-title">Control Packing UL</h1>
         <Link to="/fotos-fuentes/casos" className="btn-secondary text-sm">📋 Casos</Link>
       </div>
-      {!grillaAncha && (
+      {modo === 'independiente' && (
         <p className="text-sm text-[var(--color-text-muted)]">
           Sube fotos del producto para el catálogo, por packing o por Modelo/SKU directo.
         </p>
