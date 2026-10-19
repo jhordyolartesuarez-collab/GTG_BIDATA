@@ -364,7 +364,13 @@ def fila_chat_por_id(id_conversacion: str) -> Selector:
         nombre="fila_chat_por_id",
         proposito=f"Fila de la lista de chats para la conversación {id_conversacion}.",
         candidatos=(
-            Candidato("css", f'a[href$="/chat/conversation/{valor}"]'),
+            # 2026-10-19: el botón "Más" es HERMANO del `<a>`, no hijo (157
+            # fallos "No se encontró el botón Más" en el log) -- la fila es el
+            # padre directo del `<a>` (hoy `fui-SplitNavItem`). Se sube por XPath
+            # desde el mismo `<a>` que el bot ya encontraba: el intento con
+            # `div.fui-SplitNavItem:has(...)` no encontró la fila en la ventana
+            # del bot (2 fallos 2026-10-19) aunque sí en un Chrome normal.
+            Candidato("xpath", f'//a[contains(@href, "/chat/conversation/{valor}")]/..'),
         ),
         error=(
             f"No se encontró en la lista de chats la conversación {id_conversacion} -- puede que ya "
