@@ -461,7 +461,7 @@ def _identidad_zk(settings: Settings, modelo: str) -> tuple[Optional[str], Optio
         from app.utils.normalization import normalize_modelo
 
         filas = zk_consulta_service.get_consulta_cache(settings).filas_por_codigo_total_zk.get(
-            normalize_modelo(modelo).normalized, [])
+            normalize_modelo(modelo.replace("∕", "/")).normalized, [])  # ver foto_fuentes_service._BARRA
     except Exception:  # noqa: BLE001 -- sin ZK el caso se abre igual, sin esos datos
         return None, None
     if not filas:
