@@ -97,7 +97,7 @@ def test_eliminar_chat_hace_hover_y_clickea_mas_y_eliminar_en_orden(monkeypatch)
     # clickeable en reposo) -- después, clic en "Más" y clic en "Eliminar",
     # en ese orden exacto.
     assert eventos == [
-        ("driver.find_fila", f'a[href$="/chat/conversation/{UUID_VALIDO}"]'),
+        ("driver.find_fila", f'//a[contains(@href, "/chat/conversation/{UUID_VALIDO}")]/..'),
         ("action_chain", (("move_to_element", fila),)),
         ("click:mas",),
         ("driver.find_opcion_eliminar", '//*[@role="menuitem"][normalize-space()="Eliminar"]'),

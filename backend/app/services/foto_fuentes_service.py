@@ -2021,3 +2021,45 @@ def resolver_fuentes_bigdata(settings: Settings, modelo: str) -> Optional[dict]:
         # prompt); las agrega o no `construir_prompt_determinista` según versión.
         "observaciones": _leer_observaciones(root),
     }
+
+
+# --- Consumido por copilot_bridge_service (auto-respuesta de auditoría) ------
+
+def _fotos_del_equipo(settings: Settings, modelo: str) -> tuple[Optional[Path], list[Path]]:
+    captura = ultima_captura(settings, modelo)
+    if captura is None:
+        return None, []
+    root = captura["root"]
+    # OBS (evidencia de daños) no entra: no describe el producto.
+    return root, [p for tipo in TIPOS for p in _rutas_mostrar(root, tipo)]
+
+
+def hay_fotos_del_equipo(settings: Settings, modelo: str) -> bool:
+    """¿La última captura del modelo (Control Packing UL o independiente) tiene alguna foto?"""
+    return bool(_fotos_del_equipo(settings, modelo)[1])
+
+
+#: Lado mayor de cada página -- placas y etiquetas siguen legibles y un modelo
+#: con 40 fotos no decodifica 40 originales de 12 MP en memoria a la vez.
+_LADO_MAX_PDF_EQUIPO = 2000
+
+
+@_con_candado
+def pdf_fotos_del_equipo(settings: Settings, modelo: str) -> Optional[Path]:
+    """TODAS las fotos de la última captura (MAN, ESPEC, ALLI, en ese orden) en
+    UN PDF `<MODELO>_FOTOS_EQUIPO.pdf` dentro de la captura. Se rearma en cada
+    llamada (las fotos pudieron cambiar desde la anterior). `None` sin fotos."""
+    modelo = _validar_modelo(modelo)
+    root, fotos = _fotos_del_equipo(settings, modelo)
+    if root is None or not fotos:
+        return None
+    imgs = []
+    for p in fotos:
+        img = _a_rgb(Image.open(p))
+        img.thumbnail((_LADO_MAX_PDF_EQUIPO, _LADO_MAX_PDF_EQUIPO))
+        imgs.append(img)
+    buf = io.BytesIO()
+    imgs[0].save(buf, "PDF", save_all=True, append_images=imgs[1:], resolution=150)
+    destino = root / f"{modelo}_FOTOS_EQUIPO.pdf"
+    _reemplazar(destino, buf.getvalue())
+    return destino

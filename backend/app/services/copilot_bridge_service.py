@@ -1177,7 +1177,7 @@ def _aplicar_respuesta(
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
             _estado(worker_id).reservado_para = (batch_id, codigo_ingresado)
-            if _debe_responder_auditoria_por_fotos(settings, conn, batch_id, codigo_ingresado):
+            if _debe_responder_auditoria_por_fotos(settings, conn, batch_id, codigo_ingresado, modelo):
                 # Sin notificación: nadie tiene que intervenir. La reserva se
                 # mantiene -- el coordinador reanuda ESTE item en el próximo tick.
                 _marcar_auditoria_para_reanudar(
@@ -1323,12 +1323,15 @@ AUTO_FOTOS_MARCADOR = "[AUTO-FOTOS]"
 #: prevalecen -- desde 2026-10-02 pueden llegar junto a la imagen/ESPEC del portal
 #: (`_A.*`, `_ESPEC_UNIDO.pdf`), que no ganan nada. Producto distinto en las fotos
 #: = error de captura (caso TABLI2078, packing 85): vuelve al humano.
+#: 2026-10-19: la respuesta lleva adjunto `<MODELO>_FOTOS_EQUIPO.pdf` (todas
+#: las fotos de Control Packing UL, armado al reanudar -- ver
+#: `_conducir_reanudacion_auditoria`).
 AUTO_FOTOS_RESPUESTA = (
-    f"{AUTO_FOTOS_MARCADOR} Decide según las fotos que nuestro equipo tomó del producto físico al recibirlo "
-    "(adjuntos terminados en _ALLI.pdf = producto y _ESPEC.pdf = placa/etiqueta): prevalecen sobre las "
-    "especificaciones en texto, el manual, la descripción y cualquier otra imagen. Si el dato en conflicto "
-    "no se ve en esas fotos, o si muestran un producto distinto, responde de nuevo únicamente con la línea "
-    "AUDITORIA."
+    f"{AUTO_FOTOS_MARCADOR} Te adjunto en un PDF (terminado en _FOTOS_EQUIPO.pdf) todas las fotos que nuestro "
+    "equipo tomó del producto físico al recibirlo: manual, placa/etiqueta y producto. Decide según esas "
+    "fotos: prevalecen sobre las especificaciones en texto, el manual del portal, la descripción y cualquier "
+    "otra imagen. Si con ellas ves el dato en conflicto, responde con la ficha completa. Si el dato no se ve "
+    "en esas fotos, o si muestran un producto distinto, responde de nuevo únicamente con la línea AUDITORIA."
 )
 
 
@@ -1354,27 +1357,44 @@ def _marcar_auditoria_para_reanudar(
 
 
 def _debe_responder_auditoria_por_fotos(
-    settings: Settings, conn, batch_id: str, codigo_ingresado: str,
+    settings: Settings, conn, batch_id: str, codigo_ingresado: str, modelo: Optional[str],
 ) -> bool:
-    """Setting encendido + captura BIGDATA con ESPEC o ALLI ya guardada en
-    `fuentes_json` (no se recalcula) + PRIMERA auditoría del item (la recién
-    insertada). Una segunda siempre va al humano: nunca hay bucle automático
-    (incidente TG10911576)."""
+    """Setting encendido + el modelo tiene HOY fotos del equipo (Control
+    Packing UL, última captura -- nunca el `fuentes_json` congelado al
+    preparar: por eso nunca disparaba, 0 de 51 el 2026-10-02) + PRIMERA
+    auditoría del item (la recién insertada). Una segunda siempre va al
+    humano: nunca hay bucle automático (incidente TG10911576)."""
     if not settings.TOGROUP_AUTO_AUDITORIA_FOTOS:
         return False
     if len(history_db.list_togroup_item_audits(conn, batch_id, codigo_ingresado)) != 1:
         return False
     item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
-    if item is None or not item["fuentes_json"] or not item["copilot_chat_url"]:
+    if item is None or not item["copilot_chat_url"] or not modelo:
         return False  # sin conversación no hay nada que reanudar
+    from app.services import foto_fuentes_service  # perezoso: importa togroup_pipeline_service
     try:
-        fuentes = json.loads(item["fuentes_json"])
-    except ValueError:
+        return foto_fuentes_service.hay_fotos_del_equipo(settings, modelo)
+    except Exception:  # noqa: BLE001 -- modelo inválido/carpeta de red caída: va al humano
         return False
-    return any(
-        (fuentes.get(k) or {}).get("origen") == attachments.ORIGEN_BIGDATA and (fuentes.get(k) or {}).get("encontrada")
-        for k in ("espec", "imagen")
+
+
+def _adjuntar_fotos_del_equipo(settings: Settings, driver: CopilotDriverPort, modelo: str) -> None:
+    """Adjunta `<MODELO>_FOTOS_EQUIPO.pdf` (todas las fotos de la última
+    captura) al composer, con las mismas verificaciones que el envío inicial
+    (`resolver_adjunto_seguro` + `_adjuntar_todo_o_nada`). Sin fotos -> error:
+    la respuesta automática las nombra, nunca sale sin ellas."""
+    from app.services import foto_fuentes_service  # perezoso: importa togroup_pipeline_service
+    pdf = foto_fuentes_service.pdf_fotos_del_equipo(settings, modelo)
+    if pdf is None:
+        raise TogroupCopilotItemEstadoInvalidoError(
+            "El modelo ya no tiene fotos del equipo -- la respuesta automática no se envía."
+        )
+    adjunto = attachments.resolver_adjunto_seguro(
+        settings, modelo=modelo, ruta_relativa=str(pdf.relative_to(settings.BIGDATA_DIR)),
+        extensiones_permitidas=attachments.EXTENSIONES_MANUAL, tipo="fotos_equipo",
+        regla_seleccion="MODELO_FOTOS_EQUIPO.pdf", origen=attachments.ORIGEN_BIGDATA,
     )
+    _adjuntar_todo_o_nada(driver, [adjunto])
 
 
 def enviar_correccion_manual(
@@ -1485,6 +1505,11 @@ def _conducir_reanudacion_auditoria(
                 raise TogroupCopilotItemEstadoInvalidoError(
                     "La conversación reabierta no tiene ningún mensaje de usuario -- no se envía nada."
                 )
+            # Respuesta automática por fotos: el PDF va adjunto. Subirlo no
+            # envía nada todavía -- si falla, cae abajo y la auditoría vuelve
+            # al humano (nunca se reintenta sola).
+            if respuesta.startswith(AUTO_FOTOS_MARCADOR):
+                _adjuntar_fotos_del_equipo(settings, st.driver, modelo or "")
         except Exception as exc:
             # Nada se envió -- seguro volver a ESPERANDO_AUDITORIA. La
             # respuesta ya quedó guardada en togroup_item_audits (se
