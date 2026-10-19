@@ -31,6 +31,7 @@ import { useVolver } from '../../utils/useVolver'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { ObservacionChips } from './ObservacionChips'
 import { GRUPOS_CAMARA } from './reglasFotos'
+import { reducirFoto } from './reducirFoto'
 import { grabacionSoportada } from '../../components/camera/useGrabadorVideo'
 
 // Producto primero: es lo que más se fotografía. Las reglas de cada tipo (lo que se ve bajo las pestañas
@@ -684,9 +685,11 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   const encolarVideo = (id: string, video: Blob) => {
     setCola((prev) => [...prev, { id, file: video, url: URL.createObjectURL(video), grupo: 'ALLI', video: true, esperaCorregida: false, estado: 'pendiente' }])
   }
-  const encolarArchivos = (files: FileList | null) => {
+  // De a una y en orden (el orden importa para el PDF), cada una reducida antes de entrar a la cola.
+  const encolarArchivos = async (files: FileList | null) => {
     if (!files) return
-    Array.from(files).forEach((file) => encolar(nuevoId(), file, grupoActivo))
+    const grupo = grupoActivo
+    for (const file of Array.from(files)) encolar(nuevoId(), await reducirFoto(file), grupo)
   }
   const adjuntarCorregida = (id: string, corregida: File) => {
     setCola((prev) => prev.map((it) => (it.id === id ? { ...it, corregida } : it)))

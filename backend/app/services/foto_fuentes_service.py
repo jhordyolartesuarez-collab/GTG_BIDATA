@@ -19,6 +19,7 @@ que se le suma una foto "ganaría" si se comparara mtime).
 """
 from __future__ import annotations
 
+import asyncio
 import difflib
 import functools
 import io
@@ -26,7 +27,9 @@ import json
 import os
 import re
 import threading
+import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -87,6 +90,9 @@ _PREFIJO_OK = re.compile(r"^[A-Za-z0-9]{1,20}$")
 # primero sin error -- mismo riesgo en el leer-modificar-escribir de
 # `clasificacion.json` y en `_rearmar_pdf` concurrente.
 _LOCK = threading.Lock()
+#: Sube con cada cambio hecho bajo `_LOCK`: `estado_en_vivo` vuelve a leer las
+#: carpetas solo cuando cambió (o venció su tope), en vez de en cada sondeo.
+_generacion = 0
 
 
 def _con_candado(func):
@@ -95,8 +101,12 @@ def _con_candado(func):
     que un candado por modelo; el cuerpo de estas funciones es rápido)."""
     @functools.wraps(func)
     def envoltorio(*args, **kwargs):
+        global _generacion
         with _LOCK:
-            return func(*args, **kwargs)
+            try:
+                return func(*args, **kwargs)
+            finally:
+                _generacion += 1
     return envoltorio
 
 
@@ -917,7 +927,6 @@ def guardar_nota_espec(
 
 # --- Subida / borrado / import PDF / estado ---------------------------------
 
-@_con_candado
 def agregar(
     settings: Settings, modo: str, modelo: str, tipo: str, datos: bytes, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
@@ -925,7 +934,28 @@ def agregar(
 ) -> dict:
     """`motivo` (solo OBS): el motivo de observación del que es evidencia esta foto.
     `foto_id`: el identificador que eligió el cliente -- si ya se guardó una foto con él, no se
-    guarda otra: se devuelve la misma posición (reintento tras una respuesta perdida)."""
+    guarda otra: se devuelve la misma posición (reintento tras una respuesta perdida).
+
+    2026-10-19 (fotos lentas): decodificar y recomprimir la foto y leer el estado de la
+    captura en la carpeta de red quedan FUERA del candado global -- antes cada subida tenía
+    a todas las demás esperando por eso. Bajo el candado solo queda elegir el número y escribir."""
+    jpg = _normalizar(datos)
+    root, indice, nueva = _agregar_normalizada(
+        settings, modo, modelo, tipo, jpg, prefijo=prefijo, numero=numero, device_id=device_id,
+        categoria=categoria, motivo=motivo, foto_id=foto_id,
+    )
+    if nueva:
+        _precalentar_en_segundo_plano(settings, *nueva, jpg)
+    return {**_estado_capturas(root), "indice_agregado": indice}
+
+
+@_con_candado
+def _agregar_normalizada(
+    settings: Settings, modo: str, modelo: str, tipo: str, jpg: bytes, *,
+    prefijo: Optional[str], numero: Optional[int], device_id: Optional[str],
+    categoria: Optional[str], motivo: Optional[str], foto_id: Optional[str],
+) -> tuple[Path, int, Optional[tuple[Path, os.stat_result]]]:
+    """(captura, posición de la foto, (archivo nuevo, su stat) -- None si era un reintento ya guardado)."""
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     modelo = _validar_modelo(modelo)
     foto_id = _foto_id_valido(foto_id)
@@ -934,7 +964,7 @@ def agregar(
         # ocurre segundos después de subir, antes de que nadie la vea ni la mueva.
         ya = _id_ya_subido(root, f"{tipo}:{foto_id}", lambda n: (_originales(root, tipo) / n).is_file())
         if ya:
-            return {**_estado_capturas(root), "indice_agregado": [p.name for p in _fotos(root, tipo)].index(ya)}
+            return root, [p.name for p in _fotos(root, tipo)].index(ya), None
     if _importado_marker(root, tipo).exists():
         raise FotoFuenteError("Ya se importó un PDF para esta fuente; elimínalo antes de tomar fotos.")
     if categoria is not None and categoria not in CATEGORIAS_ESPEC:
@@ -943,13 +973,14 @@ def agregar(
         motivo = _CHIPS_RENOMBRADOS.get(motivo, motivo)
         if tipo != "OBS" or motivo not in OBSERVACIONES_CHIPS:
             raise FotoFuenteError("Motivo de evidencia desconocido.")
-    jpg = _normalizar(datos)
     fotos = _fotos(root, tipo)
     if len(fotos) >= _MAX_FOTOS:
         raise FotoFuenteError(f"Máximo {_MAX_FOTOS} fotos por fuente.")
     n = int(fotos[-1].stem) + 1 if fotos else 1
     nombre = f"{n:03d}.jpg"
-    _reemplazar(_originales(root, tipo) / nombre, jpg)
+    destino = _originales(root, tipo) / nombre
+    _reemplazar(destino, jpg)
+    st = destino.stat()  # bajo el candado: es ESTE archivo, nadie lo movió todavía
     _marcar_pdf_pendiente(root, modelo, tipo)
     if tipo == "ESPEC" and categoria:
         clasif = _leer_clasificacion(root)
@@ -965,8 +996,7 @@ def agregar(
     # índice es el que corresponde a `nombre`, no un conteo aparte.
     if foto_id:
         _recordar_id(root, f"{tipo}:{foto_id}", nombre)
-    indice_agregado = [p.name for p in _fotos(root, tipo)].index(nombre)
-    return {**_estado_capturas(root), "indice_agregado": indice_agregado}
+    return root, [p.name for p in _fotos(root, tipo)].index(nombre), (destino, st)
 
 
 @_con_candado
@@ -1124,11 +1154,24 @@ def mover_a_grupo(
     return _estado_capturas(root)
 
 
-@_con_candado
 def guardar_corregida(
     settings: Settings, modo: str, modelo: str, tipo: str, indice: int, datos: bytes, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
 ) -> dict:
+    """Ver `_guardar_corregida_normalizada`; recomprimir y leer el estado, fuera del candado (ver `agregar`)."""
+    jpg = _normalizar(datos)
+    root, ruta, st = _guardar_corregida_normalizada(
+        settings, modo, modelo, tipo, indice, jpg, prefijo=prefijo, numero=numero, device_id=device_id,
+    )
+    _precalentar_en_segundo_plano(settings, ruta, st, jpg)
+    return _estado_capturas(root)
+
+
+@_con_candado
+def _guardar_corregida_normalizada(
+    settings: Settings, modo: str, modelo: str, tipo: str, indice: int, jpg: bytes, *,
+    prefijo: Optional[str], numero: Optional[int], device_id: Optional[str],
+) -> tuple[Path, Path, os.stat_result]:
     """Fase 2 (escáner en vivo): versión con corrección de perspectiva/
     contraste de una foto YA subida con `agregar` (mismo `indice` que
     devolvió esa llamada, `indice_agregado`). Nunca reemplaza el original en
@@ -1139,10 +1182,10 @@ def guardar_corregida(
     fotos = _fotos(root, tipo)
     if not 0 <= indice < len(fotos):
         raise FotoFuenteError("Foto inexistente.")
-    jpg = _normalizar(datos)
-    _reemplazar(_corregida_path(root, tipo, fotos[indice].name), jpg)
+    destino = _corregida_path(root, tipo, fotos[indice].name)
+    _reemplazar(destino, jpg)
     _marcar_pdf_pendiente(root, modelo, tipo)
-    return _estado_capturas(root)
+    return root, destino, destino.stat()
 
 
 @_con_candado
@@ -1213,7 +1256,9 @@ async def agregar_video(
             ext = _extension_video(f.read(12))
         if ext is None:
             raise FotoFuenteError("El archivo no es un video MP4, MOV o WebM.")
-        with _LOCK:
+
+        @_con_candado
+        def guardar() -> None:
             videos = _videos(root)
             if len(videos) >= _MAX_VIDEOS:
                 raise FotoFuenteError(f"Máximo {_MAX_VIDEOS} videos por modelo.")
@@ -1221,7 +1266,10 @@ async def agregar_video(
             os.replace(tmp, carpeta / f"{n:03d}{ext}")
             if foto_id:
                 _recordar_id(root, f"VIDEO:{foto_id}", f"{n:03d}{ext}")
-            return _estado_capturas(root)
+
+        # En un hilo: esperar el candado dentro del handler async frenaba al servidor entero.
+        await asyncio.to_thread(guardar)
+        return await asyncio.to_thread(_estado_capturas, root)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -1330,10 +1378,7 @@ def _miniatura_desde(ruta: Path, lado: int, cache_dir: Optional[Path] = None) ->
 def _miniatura_en_memoria(ruta: str, _mtime_ns: int, _tamano: int, lado: int, cache_dir: Optional[Path] = None) -> bytes:
     if cache_dir is None:
         return _generar_miniatura(Path(ruta), lado)
-    import hashlib
-
-    clave = hashlib.sha1(f"{ruta}|{_mtime_ns}|{_tamano}|{lado}".encode("utf-8")).hexdigest()
-    archivo = cache_dir / clave[:2] / f"{clave}.jpg"
+    archivo = _archivo_en_cache(cache_dir, f"{ruta}|{_mtime_ns}|{_tamano}|{lado}")
     try:
         return archivo.read_bytes()
     except OSError:
@@ -1341,13 +1386,24 @@ def _miniatura_en_memoria(ruta: str, _mtime_ns: int, _tamano: int, lado: int, ca
     datos = _generar_miniatura(Path(ruta), lado)
     # ponytail: sin limpieza, ~16 KB por foto (unos 10 MB por packing); borrar la carpeta si algún día pesa.
     try:
-        archivo.parent.mkdir(parents=True, exist_ok=True)
-        tmp = archivo.with_name(f"{clave}.{threading.get_ident()}.tmp")
-        tmp.write_bytes(datos)
-        os.replace(tmp, archivo)
+        _escribir_en_cache(archivo, datos)
     except OSError:
         pass  # la caché nunca impide servir la miniatura
     return datos
+
+
+def _archivo_en_cache(carpeta: Path, clave: str) -> Path:
+    import hashlib
+
+    h = hashlib.sha1(clave.encode("utf-8")).hexdigest()
+    return carpeta / h[:2] / f"{h}.jpg"
+
+
+def _escribir_en_cache(archivo: Path, datos: bytes) -> None:
+    archivo.parent.mkdir(parents=True, exist_ok=True)
+    tmp = archivo.with_name(f"{archivo.stem}.{threading.get_ident()}.tmp")
+    tmp.write_bytes(datos)
+    os.replace(tmp, archivo)
 
 
 def _cache_miniaturas(settings: Settings) -> Path:
@@ -1360,21 +1416,18 @@ def copia_local(settings: Settings, ruta: Path) -> Path:
     PDF de un packing grande lleva 200 MB de fotos. `precalentar_miniaturas` la
     deja lista al abrir el packing; si no está, se copia ahora. Ante cualquier
     error devuelve la original: la copia nunca impide armar el informe."""
-    import hashlib
-
     try:
-        st = ruta.stat()
-        clave = hashlib.sha1(f"{ruta}|{st.st_mtime_ns}|{st.st_size}".encode("utf-8")).hexdigest()
-        archivo = settings.DATA_DIR / "cache_fotos" / clave[:2] / f"{clave}.jpg"
+        archivo = _archivo_copia_local(settings, ruta, ruta.stat())
         if not archivo.is_file():
             # ponytail: sin limpieza, ~200 MB por packing grande; borrar la carpeta si algún día pesa.
-            archivo.parent.mkdir(parents=True, exist_ok=True)
-            tmp = archivo.with_name(f"{clave}.{threading.get_ident()}.tmp")
-            tmp.write_bytes(ruta.read_bytes())
-            os.replace(tmp, archivo)
+            _escribir_en_cache(archivo, ruta.read_bytes())
         return archivo
     except OSError:
         return ruta
+
+
+def _archivo_copia_local(settings: Settings, ruta: Path, st: os.stat_result) -> Path:
+    return _archivo_en_cache(settings.DATA_DIR / "cache_fotos", f"{ruta}|{st.st_mtime_ns}|{st.st_size}")
 
 
 _PRECALENTADO: dict[str, float] = {}
@@ -1417,8 +1470,34 @@ def precalentar_miniaturas(settings: Settings, prefijo: str, numero: int) -> Non
     threading.Thread(target=trabajo, name=f"miniaturas-{packing}", daemon=True).start()
 
 
-def _generar_miniatura(ruta: Path, lado: int) -> bytes:
-    img = Image.open(ruta)
+def _precalentar_en_segundo_plano(settings: Settings, ruta: Path, st: os.stat_result, jpg: bytes) -> None:
+    """Una foto recién guardada (2026-10-19): sus miniaturas y su copia local quedan
+    listas apenas llega, así quien la abra después -- en otro celular o en la PC, en el
+    visor o el informe -- no espera a la carpeta de red. Sale de los bytes que ya están en
+    memoria con la identidad (`st`) tomada al escribirla: nunca vuelve a abrir el archivo
+    de la red, así no choca con un borrar/mover que llegue justo después (WinError 32)."""
+    def trabajo() -> None:
+        cache = _cache_miniaturas(settings)
+        try:
+            for lado in (_MINIATURA_LADO, _MINIATURA_CATALOGO_LADO):
+                clave = f"{ruta}|{st.st_mtime_ns}|{st.st_size}|{lado}"
+                _escribir_en_cache(_archivo_en_cache(cache, clave), _generar_miniatura(jpg, lado))
+            _escribir_en_cache(_archivo_copia_local(settings, ruta, st), jpg)
+        except Exception:  # noqa: BLE001 -- es solo un adelanto: si falla, se arma al pedirla
+            pass
+
+    threading.Thread(target=trabajo, name="miniatura-nueva", daemon=True).start()
+
+
+def _generar_miniatura(fuente: "Path | bytes", lado: int) -> bytes:
+    """`fuente`: el archivo, o sus bytes ya en memoria (foto recién subida)."""
+    # `with`: el archivo se suelta al terminar. Abierto hasta que lo juntara el recolector,
+    # un borrar/mover en Windows fallaba con WinError 32.
+    with Image.open(io.BytesIO(fuente) if isinstance(fuente, bytes) else fuente) as original:
+        return _reducir(original, lado)
+
+
+def _reducir(img: Image.Image, lado: int) -> bytes:
     if img.format == "JPEG":
         # `thumbnail()` sobre la foto TODAVÍA SIN CARGAR deja que el
         # decodificador JPEG la lea ya reducida (draft 1/2, 1/4, 1/8) en vez de
@@ -1755,8 +1834,8 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
 
     with history_db.session(settings.META_DB_PATH) as conn:
         casos = casos_service.casos_abiertos_del_packing(conn, _packing_carpeta_id(prefijo, numero))
-    tarjetas = []
-    for modelo, es_new in modelos_con_new:
+
+    def tarjeta(modelo: str, es_new: bool) -> dict:
         filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(modelo).normalized, [])
         fila = filas[0] if filas else None
         sku = fila.valores.get("SKU") if fila else None
@@ -1767,7 +1846,6 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
         # comportamiento sin cambios desde Fase 4). Sin ninguna captura, los
         # 3 quedan en 0.
         captura = ultima_captura(settings, modelo)
-        conteos = _estado_capturas(captura["root"]) if captura else None
         # Fase 5: color + observaciones de la mesa de revisión de calidad --
         # a propósito sobre la captura de ESTE packing puntual, no la última
         # captura de arriba (ver docstring de `foto_llegada`/`_estado_color`).
@@ -1775,6 +1853,8 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
         # en 0, sin observaciones) -- no hace falta chequear existencia antes.
         root_packing = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo
         conteos_packing = _estado_capturas(root_packing)
+        # Casi siempre la última captura ES la de este packing: no se lee dos veces.
+        conteos = (conteos_packing if captura["root"] == root_packing else _estado_capturas(captura["root"])) if captura else None
         # Fase 6: una sola resolución de cada ruta -- `tiene_*` Y la versión
         # de la URL immutable (`referencia_v`/`llegada_v`) salen de la MISMA
         # ruta ya resuelta, nunca de dos llamadas separadas a
@@ -1783,7 +1863,7 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
         rutas_llegada = fotos_llegada(settings, prefijo, numero, modelo)
         ruta_referencia = rutas_referencia[0] if rutas_referencia else None
         ruta_llegada = rutas_llegada[0] if rutas_llegada else None
-        tarjetas.append({
+        return {
             "modelo": modelo,
             "sku": str(sku).strip() if sku is not None else None,
             "descripcion": str(descripcion).strip() if descripcion is not None else None,
@@ -1808,7 +1888,11 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
             "alli": conteos["ALLI"]["fotos"] if conteos else 0,
             "video": conteos["VIDEO"]["videos"] if conteos else 0,
-        })
+        }
+
+    # Todos los modelos a la vez (2026-10-19): cada uno son decenas de consultas a la carpeta
+    # de red, uno detrás del otro el catálogo tardaba ~2,7 s (mediana medida).
+    tarjetas = list(_hilos().map(lambda m: tarjeta(*m), modelos_con_new))
     tarjetas.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
     return tarjetas
 
@@ -1859,29 +1943,55 @@ def estado_en_vivo(settings: Settings, prefijo: str, numero: int, usuario: str) 
     from app.services import fotos_fuentes_presencia as presencia
 
     packing = _packing_carpeta_id(prefijo, numero)
-    base = settings.BIGDATA_DIR / "PACKING" / packing
     otros = {
         m: [u for u in usuarios if u != usuario] for m, usuarios in presencia.revisando(packing).items()
     }
-    modelos: dict = {}
-    try:
-        carpetas = sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
-    except OSError:
-        carpetas = []
-    for carpeta in carpetas:
-        conteos = _estado_capturas(carpeta)
-        obs = conteos["observaciones"]
-        modelos[carpeta.name] = {
-            "fotos": {t: conteos[t]["fotos"] for t in TIPOS},
-            "versiones_alli": conteos["ALLI"]["versiones"],
-            "veredicto": obs.get("veredicto"),
-            "revisado_por": obs.get("revisado_por"),
-            "revisado_at": obs.get("revisado_at"),
-        }
-    firma = hashlib.sha1(json.dumps(modelos, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+    # 2026-10-19: leer las carpetas de la red costaba ~1,2 s y cada persona lo repetía cada
+    # pocos segundos (el pedido más costoso del servidor, medido). Ahora la firma se recalcula
+    # solo si algo cambió por la app (`_generacion`) o pasó `_VIVO_TOPE_S` (algo copiado a mano),
+    # y una sola vez para todos los que miran el mismo packing.
+    base = str(settings.BIGDATA_DIR / "PACKING" / packing)
+    with _VIVO_LOCKS.setdefault(base, threading.Lock()):
+        generacion, instante, firma = _VIVO.get(base, (None, 0.0, ""))
+        if generacion != _generacion or time.monotonic() - instante > _VIVO_TOPE_S:
+            generacion = _generacion  # antes de leer: un cambio mientras tanto obliga a releer
+            modelos = dict(_hilos().map(_vivo_modelo, _carpetas_packing(Path(base))))
+            firma = hashlib.sha1(json.dumps(modelos, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+            _VIVO[base] = (generacion, time.monotonic(), firma)
     return {
         "firma": firma,
         "revisando": {m: u for m, u in otros.items() if u},
+    }
+
+
+_VIVO: dict[str, tuple[Optional[int], float, str]] = {}  # carpeta del packing -> (generación, instante, firma)
+_VIVO_LOCKS: dict[str, threading.Lock] = {}
+_VIVO_TOPE_S = 15
+
+
+@functools.lru_cache(maxsize=1)
+def _hilos() -> ThreadPoolExecutor:
+    """Hilos para leer muchas carpetas de la red a la vez: cada consulta espera a la red,
+    no a la CPU, así que 8 a la vez tardan casi lo mismo que una."""
+    return ThreadPoolExecutor(8, thread_name_prefix="fotos-red")
+
+
+def _carpetas_packing(base: Path) -> list[Path]:
+    try:
+        return sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
+    except OSError:
+        return []
+
+
+def _vivo_modelo(carpeta: Path) -> tuple[str, dict]:
+    conteos = _estado_capturas(carpeta)
+    obs = conteos["observaciones"]
+    return carpeta.name, {
+        "fotos": {t: conteos[t]["fotos"] for t in TIPOS},
+        "versiones_alli": conteos["ALLI"]["versiones"],
+        "veredicto": obs.get("veredicto"),
+        "revisado_por": obs.get("revisado_por"),
+        "revisado_at": obs.get("revisado_at"),
     }
 
 

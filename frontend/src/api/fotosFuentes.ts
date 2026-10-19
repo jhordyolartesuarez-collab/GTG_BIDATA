@@ -343,7 +343,7 @@ export const descargarInformeMarketing = (
  * como en el PDF: "ms" centrado sobre la línea base, "ls" a la izquierda, "rs" a la
  * derecha, "mm" centrado en el medio. */
 export interface TextoHoja {
-  clave: 'titulo' | 'subtitulo' | 'encabezado' | 'etiqueta' | 'hoja' | 'nota' | 'sin_fotos' | 'pie' | 'parcial'
+  clave: 'titulo' | 'subtitulo' | 'encabezado' | 'etiqueta' | 'hoja' | 'nota' | 'sin_fotos' | 'observacion' | 'pie' | 'parcial'
   texto: string
   x: number
   y: number
