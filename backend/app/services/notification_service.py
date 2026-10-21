@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import uuid
 from datetime import datetime
 from typing import Optional
 
+import requests
 from pywebpush import WebPushException, webpush
 
 from app.core.config import Settings
@@ -219,8 +221,20 @@ def push_equipo(settings: Settings, conn: sqlite3.Connection, titulo: str, mensa
     _push(settings, conn, subs, json.dumps({"titulo": titulo, "mensaje": mensaje, "enlace": enlace}))
 
 
+# Incidente 2026-10-21: `webpush` sin `timeout` espera para siempre un endpoint que no responde, y `_push` corre
+# con la transaccion de escritura de quien llamo abierta (INSERT de la notificacion sin confirmar) -> toda la base
+# auxiliar quedo bloqueada 5 h (todo POST 504 por "database is locked"). El tope por envio y el presupuesto total
+# acotan cuanto tiempo puede retener el candado una red caida.
+PUSH_TIMEOUT_S = 4
+PUSH_PRESUPUESTO_S = 10
+
+
 def _push(settings: Settings, conn: sqlite3.Connection, subs: list, payload: str) -> None:
+    limite = time.monotonic() + PUSH_PRESUPUESTO_S
     for sub in subs:
+        if time.monotonic() > limite:
+            logger.warning("Push: presupuesto de %s s agotado, se omiten las suscripciones restantes", PUSH_PRESUPUESTO_S)
+            break
         try:
             webpush(
                 subscription_info={
@@ -230,6 +244,7 @@ def _push(settings: Settings, conn: sqlite3.Connection, subs: list, payload: str
                 data=payload,
                 vapid_private_key=settings.VAPID_PRIVATE_KEY,
                 vapid_claims={"sub": "mailto:admin@gtg-bidata.local"},
+                timeout=PUSH_TIMEOUT_S,
             )
         except WebPushException as exc:
             status = exc.status_code
@@ -237,3 +252,5 @@ def _push(settings: Settings, conn: sqlite3.Connection, subs: list, payload: str
                 borrar_suscripcion(conn, sub["endpoint"])
             else:
                 logger.warning("Push a %s falló (%s): %s", sub["endpoint"], status, exc)
+        except requests.RequestException as exc:  # red caida / sin respuesta: mejor esfuerzo, nunca revierte la notificacion
+            logger.warning("Push a %s sin respuesta (%s)", sub["endpoint"], type(exc).__name__)
