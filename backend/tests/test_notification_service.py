@@ -151,6 +151,17 @@ def test_enviar_no_poda_suscripcion_por_error_transitorio(db):
     assert len(restantes) == 1
 
 
+def test_enviar_con_push_colgado_no_retiene_el_candado_ni_pierde_la_notificacion(db):
+    import requests
+    with history_db.session(db) as conn:
+        notification_service.guardar_suscripcion(conn, "https://push.example/colgada", "p", "a")
+        with patch("app.services.notification_service.webpush",
+                    side_effect=requests.exceptions.ReadTimeout("sin respuesta")) as mock_webpush:
+            notification_service.enviar(_settings_dummy(), conn, "TIPO", "mensaje")
+        assert mock_webpush.call_args.kwargs["timeout"] == notification_service.PUSH_TIMEOUT_S
+        assert len(notification_service.listar(conn)) == 1
+
+
 def _settings_dummy():
     class _S:
         VAPID_PRIVATE_KEY = "clave-de-prueba"
