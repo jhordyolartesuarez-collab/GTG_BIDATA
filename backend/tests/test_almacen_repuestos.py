@@ -246,8 +246,24 @@ def test_api_solicitante_consulta_pide_y_ve_su_campana(api):
     assert api("JSERNA").post(f"/api/almacen/solicitudes/{sid}/acciones/aprobar", json={}).status_code == 200
     assert api("TECNICO1").get("/api/notifications").status_code == 200
     # El rol SOLICITANTE no alcanza nada más del sistema.
-    assert api("TECNICO1").get("/api/casos").status_code == 403
-    assert api("TECNICO1").get("/api/products").status_code == 403
+    for ruta in ("/api/casos", "/api/products", "/api/dashboard/summary", "/api/drafts", "/api/exports",
+                 "/api/fotos-fuentes/push/clave", "/api/notifications/vapid-public-key", "/api/history/operations"):
+        assert api("TECNICO1").get(ruta).status_code == 403, ruta
+
+
+def test_el_chat_del_packing_nunca_avisa_a_un_solicitante(s, monkeypatch):
+    enviados = []
+    monkeypatch.setattr(notification_service, "_push", lambda _s, _c, subs, _p: enviados.extend(x["usuario"] for x in subs))
+    with history_db.session(s.META_DB_PATH) as conn:
+        for usuario, rol in (("TECNICO1", "SOLICITANTE"), ("MLUIS", "CONTROL_CALIDAD"), ("JOLARTE", "ADMINISTRADOR")):
+            notification_service.guardar_suscripcion(conn, f"https://push/{usuario}", "p", "a", usuario, rol)
+        notification_service.push_equipo(s, conn, "Packing", "hola", "/x", excluir_usuario="JOLARTE")
+    assert enviados == ["MLUIS"]
+
+
+def test_linea_mal_formada_es_400_no_500(s):
+    with pytest.raises(alm.AlmacenError, match="código y cantidad"):
+        _pedir(s, lineas=["abc"])
 
 
 def test_api_errores_de_dominio_con_codigo_estable(api):

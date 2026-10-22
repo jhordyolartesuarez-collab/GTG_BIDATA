@@ -468,10 +468,12 @@ def crear_solicitud(settings: Settings, user: dict, datos: dict) -> tuple[dict, 
         raise AlmacenError(f"Máximo {_MAX_LINEAS} repuestos por solicitud.")
     pedidas: dict[str, int] = {}
     for linea in lineas:
-        codigo = str((linea or {}).get("codigo") or "").strip()
+        if not isinstance(linea, dict):
+            raise AlmacenError("Cada repuesto pedido lleva código y cantidad.")
+        codigo = str(linea.get("codigo") or "").strip()
         if codigo in pedidas:
             raise AlmacenError(f"El repuesto {codigo} está dos veces.")
-        pedidas[codigo] = _cantidad((linea or {}).get("cantidad"))
+        pedidas[codigo] = _cantidad(linea.get("cantidad"))
     mensaje = _texto(datos.get("mensaje"), "el mensaje", maximo=_MAX_TEXTO)
     avisos, ahora = Avisos(), _ahora()
     with history_db.session(settings.META_DB_PATH) as conn:

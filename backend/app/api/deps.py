@@ -145,7 +145,7 @@ def require_permiso(permiso: str):
         with history_db.session(settings.META_DB_PATH) as conn:
             permitido = permisos_service.tiene(conn, user["username"], permiso)
         if not permitido:
-            raise AuthorizationError(f"Esta acción requiere el permiso {permiso}.")
+            raise AuthorizationError("No tienes la autoridad para esta acción.")
         return user
 
     return _dependencia
