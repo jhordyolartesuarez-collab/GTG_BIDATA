@@ -8,7 +8,7 @@ Uso (desde la raíz del proyecto):
     backend\\.venv\\Scripts\\python.exe backend\\scripts\\cargar_almacen_repuestos.py REPUESTOS_MIGRACION
     backend\\.venv\\Scripts\\python.exe backend\\scripts\\cargar_almacen_repuestos.py REPUESTOS_MIGRACION --aplicar
 La carpeta debe tener 2026_INVENTARIO_ALMACEN_DE_REPUESTOS.xlsm, I_O_ALDIA.xlsm y
-ERRORES_MIGRACION_REPUESTOS.xlsx (con tus decisiones). Los Excel solo se leen.
+ERRORES_MIGRACION_REPUESTOS.xlsx (o su versión _RESUELTO, que manda si existe). Los Excel solo se leen.
 """
 from __future__ import annotations
 
@@ -25,6 +25,12 @@ from app.services import history_db  # noqa: E402
 from app.services import almacen_repuestos_migracion as mig  # noqa: E402
 
 
+def _errores(carpeta: Path) -> Path:
+    """La versión RESUELTO (decisiones + CORRECCIONES) si existe; si no, la generada."""
+    resuelto = carpeta / "ERRORES_MIGRACION_REPUESTOS_RESUELTO.xlsx"
+    return resuelto if resuelto.exists() else carpeta / "ERRORES_MIGRACION_REPUESTOS.xlsx"
+
+
 def _ensayar(origen: Path, carpeta: Path, fecha_corte: str) -> tuple[mig.Informe, list[str]]:
     with tempfile.TemporaryDirectory() as tmp:
         copia = Path(tmp) / "ensayo.sqlite3"
@@ -34,14 +40,14 @@ def _ensayar(origen: Path, carpeta: Path, fecha_corte: str) -> tuple[mig.Informe
         conn = history_db.connect(copia)
         try:
             informe = _cargar(conn, carpeta, fecha_corte)
-            return informe, mig.contrastar(conn, carpeta / "ERRORES_MIGRACION_REPUESTOS.xlsx")
+            return informe, mig.contrastar(conn, _errores(carpeta))
         finally:
             conn.close()
 
 
 def _cargar(conn, carpeta: Path, fecha_corte: str) -> mig.Informe:
     return mig.cargar(conn, carpeta / "2026_INVENTARIO_ALMACEN_DE_REPUESTOS.xlsm", carpeta / "I_O_ALDIA.xlsm",
-                      carpeta / "ERRORES_MIGRACION_REPUESTOS.xlsx", fecha_corte=fecha_corte)
+                      _errores(carpeta), fecha_corte=fecha_corte)
 
 
 def main() -> None:
@@ -54,7 +60,7 @@ def main() -> None:
 
     base = get_settings().META_DB_PATH
     informe, diferencias = _ensayar(base, args.carpeta, args.fecha_corte)
-    print("=== ENSAYO sobre una copia de la base (la real no se tocó) ===")
+    print(f"=== ENSAYO sobre una copia de la base (la real no se tocó) · decisiones: {_errores(args.carpeta).name} ===")
     print(informe.texto() if args.detalle else "\n".join(informe.texto().split("\n")[:5]))
     for titulo, filas in (("Omitidos", informe.omitidos), ("Bloqueantes", informe.bloqueantes)):
         for motivo, n in sorted(mig.agrupar(filas).items(), key=lambda x: -x[1]):

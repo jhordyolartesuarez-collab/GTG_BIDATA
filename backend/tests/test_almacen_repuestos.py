@@ -270,3 +270,23 @@ def test_api_errores_de_dominio_con_codigo_estable(api):
     r = api("JSERNA").post("/api/almacen/salidas", json=_salida(cantidad=50))
     assert r.status_code == 409 and r.json()["errors"][0]["codigo"] == "ALMACEN_CONFLICTO"
     assert api("JSERNA").get("/api/almacen/repuestos/999/kardex").status_code == 404
+
+
+def test_correcciones_de_la_carga_inicial_sin_tocar_los_excel(tmp_path):
+    import openpyxl
+    from app.services import almacen_repuestos_migracion as mig
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "CORRECCIONES"
+    ws.append(["TABLA", "FILA", "CAMPO", "VALOR", "MOTIVO"])
+    for fila in (["Tabla6", 169, "SKU/ID", 23206, ""], ["Tabla6", 170, "_DESCARTAR", 1, ""],
+                 ["Tabla5", "NUEVA:1", "Descripción", "ACEITE", ""], ["Tabla5", "NUEVA:1", "SKU/ID", 100677, ""],
+                 ["Tabla2", 34, "CODIGO_DESTINO", 100677, ""]):
+        ws.append(fila)
+    wb.save(tmp_path / "e.xlsx")
+    tablas = {"Tabla6": [{"_fila": 169, "SKU/ID": "SSS"}, {"_fila": 170}], "Tabla5": [], "Tabla2": [{"_fila": 34}]}
+    mig._corregir(tablas, tmp_path / "e.xlsx")
+    assert tablas["Tabla6"] == [{"_fila": 169, "SKU/ID": 23206}, {"_fila": 170, "_DESCARTAR": 1}]
+    assert tablas["Tabla5"] == [{"_fila": "NUEVA:1", "DESCRIPCION": "ACEITE", "SKU/ID": 100677}]
+    assert tablas["Tabla2"][0]["CODIGO_DESTINO"] == 100677
+    assert mig._descripcion({"DESCRIPCION": "#N/A"}) == ""

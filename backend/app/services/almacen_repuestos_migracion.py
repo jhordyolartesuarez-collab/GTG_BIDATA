@@ -59,7 +59,8 @@ def _norm(valor: Any) -> str:
 
 def _descripcion(fila: dict) -> str:
     """Como está en el Excel (con tildes y Ñ), solo sin espacios de más y en mayúsculas."""
-    return re.sub(r"\s+", " ", str(fila.get("DESCRIPCION") or "")).strip().upper()
+    texto = re.sub(r"\s+", " ", str(fila.get("DESCRIPCION") or "")).strip().upper()
+    return "" if texto in ("#N/A", "0", "NONE") else texto  # BUSCARV fallido o celda en 0: no es descripción
 
 
 def _tablas(path: Path) -> dict[str, list[dict]]:
@@ -111,6 +112,33 @@ def _mapeo_motivos(errores: Path) -> dict[str, str]:
     return mapa
 
 
+def _corregir(tablas: dict[str, list[dict]], errores: Path) -> None:
+    """Hoja CORRECCIONES del Excel de errores (TABLA, FILA, CAMPO, VALOR, MOTIVO): corrige
+    filas de las tablas leídas SIN tocar los Excel originales. FILA = fila de Excel, o
+    "NUEVA:<n>" para agregar una fila; CAMPO "_DESCARTAR" = no cargar la fila;
+    "CODIGO_DESTINO" = código final de un movimiento (sin pasar por el mapeo de IDs)."""
+    try:
+        filas = _hoja(errores, "CORRECCIONES")
+    except KeyError:
+        return
+    nuevas: dict[tuple, dict] = {}
+    for tabla, fila, campo, valor, *_ in filas:
+        if not tabla:
+            continue
+        destino = tablas[tabla]
+        if str(fila).startswith("NUEVA"):
+            if (tabla, fila) not in nuevas:
+                nuevas[(tabla, fila)] = {"_fila": str(fila)}
+                destino.append(nuevas[(tabla, fila)])
+            fila_actual = nuevas[(tabla, fila)]
+        else:
+            encontradas = [f for f in destino if f["_fila"] == int(fila)]
+            if len(encontradas) != 1:
+                raise ValueError(f"CORRECCIONES: no existe la fila {fila} en {tabla}.")
+            fila_actual = encontradas[0]
+        fila_actual[campo if campo.startswith("_") or campo == "CODIGO_DESTINO" else _norm(campo)] = valor
+
+
 def _referencia(texto: Any, extra: Any) -> tuple[str, Optional[str], Optional[str]]:
     crudo = re.sub(r"\s+", "", str(texto or "")).upper()
     m = _REF.match(crudo)
@@ -126,6 +154,8 @@ def cargar(conn: sqlite3.Connection, inventario: Path, io: Path, errores: Path, 
         raise RuntimeError("La base ya tiene repuestos: la carga inicial se hace una sola vez.")
     inf, ahora = Informe(), datetime.now().isoformat(timespec="seconds")
     t26, tio = _tablas(inventario), _tablas(io)
+    _corregir({**{n: t26[n] for n in ("Tabla5", "Tabla6")},
+               **{n: tio[n] for n in ("Tabla28", "Tabla2", "Tabla2810", "Tabla29")}}, errores)
     mapa_ids, mapa_mot = _mapeo_ids(errores), _mapeo_motivos(errores)
 
     def alta(codigo: str, sku: Optional[str], fila: dict, ubicacion: str) -> None:
@@ -159,7 +189,7 @@ def cargar(conn: sqlite3.Connection, inventario: Path, io: Path, errores: Path, 
         destino.append(f"{texto} · {dato!r} fila {fila['_fila']}, físico {fisico!r}")
 
     vistos: set[str] = set()
-    for fila in t26["Tabla6"]:
+    for fila in (f for f in t26["Tabla6"] if not f.get("_DESCARTAR")):
         sku = fila.get("SKU/ID")
         if not isinstance(sku, int):
             problema("REPUESTOS_CON_SKU: SKU no válido", fila, sku)
@@ -171,7 +201,7 @@ def cargar(conn: sqlite3.Connection, inventario: Path, io: Path, errores: Path, 
                 fila["DESCRIPCION"] = f"SIN DESCRIPCIÓN EN EL EXCEL (SKU {sku})"
                 inf.omitidos.append(f"REPUESTOS_CON_SKU: se carga sin descripción, completarla en el sistema · SKU {sku}")
             alta(str(sku), str(sku), fila, "UBICACION")
-    for fila in t26["Tabla5"]:
+    for fila in (f for f in t26["Tabla5"] if not f.get("_DESCARTAR")):
         ident = fila.get("SKU/ID")
         if not isinstance(ident, int) or not _descripcion(fila):
             if ident is not None or _descripcion(fila):
@@ -185,13 +215,16 @@ def cargar(conn: sqlite3.Connection, inventario: Path, io: Path, errores: Path, 
 
     # Movimientos de I_O_ALDIA
     def movimientos(tabla: str, col: str, tipo: str, sin_sku: bool) -> None:
-        for fila in tio[tabla]:
+        for fila in (f for f in tio[tabla] if not f.get("_DESCARTAR")):
             ident, cant = fila.get(col), fila.get("CANT")
             fecha = _fecha(fila.get("FECHA SALIDA", fila.get("FECHA INGRESO")))
             if ident is None and cant is None and not fecha:
                 continue
             donde = f"I_O_ALDIA {tabla} fila {fila['_fila']} ({ident})"
-            codigo = str(mapa_ids.get(ident, "")) if sin_sku else str(ident)
+            if fila.get("CODIGO_DESTINO"):
+                codigo = str(fila["CODIGO_DESTINO"])
+            else:
+                codigo = str(mapa_ids.get(ident, "")) if sin_sku else str(ident)
             if not codigo or codigo not in vistos:
                 inf.bloqueantes.append(f"Movimiento sin repuesto de destino (confirmar MAPEO_ID_SIN_SKU o el código) · {donde}")
                 continue
