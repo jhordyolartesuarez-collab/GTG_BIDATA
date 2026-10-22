@@ -31,12 +31,23 @@ def _errores(carpeta: Path) -> Path:
     return resuelto if resuelto.exists() else carpeta / "ERRORES_MIGRACION_REPUESTOS.xlsx"
 
 
+def copiar_base(origen: Path, copia: Path) -> None:
+    """Copia consistente aunque el backend esté escribiendo. `with sqlite3.connect()` NO
+    cierra la conexión (solo confirma): en Windows el archivo quedaba tomado y no se podía
+    borrar el temporal (WinError 32). Se cierran a mano."""
+    fuente, destino = sqlite3.connect(origen), sqlite3.connect(copia)
+    try:
+        fuente.backup(destino)
+    finally:
+        destino.close()
+        fuente.close()
+
+
 def _ensayar(origen: Path, carpeta: Path, fecha_corte: str) -> tuple[mig.Informe, list[str]]:
     with tempfile.TemporaryDirectory() as tmp:
         copia = Path(tmp) / "ensayo.sqlite3"
         if origen.exists():
-            with sqlite3.connect(origen) as fuente, sqlite3.connect(copia) as destino:
-                fuente.backup(destino)  # copia consistente aunque el backend esté escribiendo
+            copiar_base(origen, copia)
         conn = history_db.connect(copia)
         try:
             informe = _cargar(conn, carpeta, fecha_corte)

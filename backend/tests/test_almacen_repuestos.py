@@ -290,3 +290,18 @@ def test_correcciones_de_la_carga_inicial_sin_tocar_los_excel(tmp_path):
     assert tablas["Tabla5"] == [{"_fila": "NUEVA:1", "DESCRIPCION": "ACEITE", "SKU/ID": 100677}]
     assert tablas["Tabla2"][0]["CODIGO_DESTINO"] == 100677
     assert mig._descripcion({"DESCRIPCION": "#N/A"}) == ""
+
+
+def test_la_copia_del_ensayo_se_puede_borrar_al_terminar(s, tmp_path):
+    """WinError 32 real (2026-10-22): la copia quedaba abierta y el temporal no se borraba."""
+    import importlib.util
+    ruta = __import__("pathlib").Path(__file__).resolve().parents[1] / "scripts" / "cargar_almacen_repuestos.py"
+    spec = importlib.util.spec_from_file_location("cargar_almacen_repuestos", ruta)
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    copia = tmp_path / "copia.sqlite3"
+    script.copiar_base(s.META_DB_PATH, copia)
+    conn = sqlite3.connect(copia)
+    assert conn.execute("SELECT COUNT(*) FROM repuestos").fetchone()[0] == 2
+    conn.close()
+    copia.unlink()  # falla en Windows si alguna conexión siguiera abierta
