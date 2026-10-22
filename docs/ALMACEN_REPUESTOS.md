@@ -57,10 +57,16 @@ omitidos y bloqueantes, contraste con `STOCK_CALCULADO` del Excel de errores; ca
 bloqueantes, una sola vez y con la palabra CONFIRMAR. Lógica en `almacen_repuestos_migracion.py`. Los IDs
 sin SKU de I_O_ALDIA se traducen con `MAPEO_ID_SIN_SKU` (CONFIRMA = SI, o confianza ALTA sin un NO).
 
-Ensayo del 2026-10-22 con los Excel sin decisiones: 1.913 repuestos, 1.898 inventarios iniciales, 162
-salidas y 12 ingresos; 22 bloqueantes (13 movimientos sin destino seguro, 5 filas sin SKU con stock y sin
-descripción, 2 SKU duplicados, el SKU "SSS", el saldo negativo de 23134). Todos están en
-`ERRORES_MIGRACION_REPUESTOS.xlsx`.
+Correcciones sin tocar los Excel originales: hoja `CORRECCIONES` (TABLA, FILA, CAMPO, VALOR, MOTIVO; FILA
+`NUEVA:<n>` agrega una fila, CAMPO `_DESCARTAR` la omite, `CODIGO_DESTINO` fija el repuesto de un movimiento).
+Si existe `ERRORES_MIGRACION_REPUESTOS_RESUELTO.xlsx`, manda sobre el generado.
+
+Resuelto el 2026-10-22 (162 correcciones): 'SSS' = SKU 23206 (misma fila en I_O); 103 descripciones #N/A
+desde TOTAL_ZK; duplicados 23144 y 21331 sumados; 4 SKU con el físico 2026 ya descontado usan el físico de
+I_O (eso quitaba el negativo de 23134); 5 filas sin SKU sin descripción recuperadas por ubicación y cantidad;
+4 repuestos de I_O ausentes en 2026 creados (100674-100677) y 2 SKU de ZK que salieron sin estar en el
+catálogo (19637, 28238); años 2025 tipeados. Ensayo: 1.925 repuestos, 173 salidas, 13 ingresos, 0
+bloqueantes. La hoja `RECONTAR` lista 21 repuestos para verificar en el estante al arrancar.
 
 ## Pendiente (fase 4 del plan)
 
