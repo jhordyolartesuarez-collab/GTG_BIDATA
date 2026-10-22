@@ -1,7 +1,7 @@
 """Notificaciones in-app + push real (fase 2026-09-04).
 
-Desde la Fase 4 (2026-10-06) el router exige `require_calidad_o_admin`
-(registrado en `main.py`) y cada persona ve y toca SOLO lo suyo
+Desde la Fase 4 (2026-10-06) el router exige sesión (desde 2026-10-22
+`require_usuario`, que suma el rol SOLICITANTE del almacén de repuestos) y cada persona ve y toca SOLO lo suyo
 (`notification_service._filtro_destinatario`): un administrador, las globales
 de administración + las suyas; el equipo de calidad, solo las suyas
 (menciones y avisos de casos). Las rutas de push de ESTE router siguen siendo
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.api.deps import require_admin, require_calidad_o_admin
+from app.api.deps import require_admin, require_usuario
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
@@ -31,7 +31,7 @@ _rate = Depends(rate_limit("notifications", limit=60, window_seconds=60))
 
 
 @router.get("", dependencies=[_rate])
-def listar(user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+def listar(user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
     with history_db.session(settings.META_DB_PATH) as conn:
         filas = notification_service.listar(conn, usuario=user["username"], rol=user["role"])
     return success_response(NotificationListResponse(
@@ -47,14 +47,14 @@ def listar(user=Depends(require_calidad_o_admin), settings: Settings = Depends(g
 
 
 @router.post("/{id}/leer", dependencies=[_rate])
-def marcar_leida(id: str, user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+def marcar_leida(id: str, user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
     with history_db.session(settings.META_DB_PATH) as conn:
         notification_service.marcar_leida(conn, id, usuario=user["username"], rol=user["role"])
     return success_response({"ok": True})
 
 
 @router.post("/{id}/descartar", dependencies=[_rate])
-def descartar(id: str, user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+def descartar(id: str, user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
     # POST, no DELETE: mismo criterio que /push-unsubscribe (ver comentario
     # abajo) -- `allow_methods` de CORS queda acotado a GET/POST/PATCH.
     with history_db.session(settings.META_DB_PATH) as conn:

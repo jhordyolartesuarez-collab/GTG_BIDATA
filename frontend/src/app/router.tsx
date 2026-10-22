@@ -26,6 +26,7 @@ import { HelpPage } from '../features/help/HelpPage'
 import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { LoadingBlock } from '../components/feedback/StateViews'
+import { ROLES_ALMACEN } from '../features/auth/rutas'
 
 // Cargadas de forma diferida (React.lazy): son las 3 únicas páginas que
 // importan AG Grid Community (~460 KB gzip) -- así el bundle principal
@@ -54,6 +55,13 @@ const ComparacionModeloPage = lazy(() =>
 const ComparacionModeloVentanaPage = lazy(() =>
   import('../features/fotos-fuentes/ComparacionModeloPage').then((m) => ({ default: m.ComparacionModeloVentanaPage })),
 )
+// Almacén de repuestos (2026-10-22): diferido, una página por vista.
+const ConsultaPage = lazy(() => import('../features/almacen/ConsultaPage').then((m) => ({ default: m.ConsultaPage })))
+const SolicitudesPage = lazy(() => import('../features/almacen/SolicitudesPage').then((m) => ({ default: m.SolicitudesPage })))
+const NuevaSolicitudPage = lazy(() => import('../features/almacen/NuevaSolicitudPage').then((m) => ({ default: m.NuevaSolicitudPage })))
+const SolicitudPage = lazy(() => import('../features/almacen/SolicitudPage').then((m) => ({ default: m.SolicitudPage })))
+const KardexPage = lazy(() => import('../features/almacen/KardexPage').then((m) => ({ default: m.KardexPage })))
+const IOPage = lazy(() => import('../features/almacen/IOPage').then((m) => ({ default: m.IOPage })))
 const CasoDetallePage = lazy(() => import('../features/casos/CasoDetallePage').then((m) => ({ default: m.CasoDetallePage })))
 const CasoVentanaPage = lazy(() => import('../features/casos/CasoDetallePage').then((m) => ({ default: m.CasoVentanaPage })))
 
@@ -358,10 +366,27 @@ const router = createBrowserRouter([
       </ProtectedRouteSinShell>
     ),
   },
+  // Almacén de repuestos (2026-10-22, docs/ALMACEN_REPUESTOS.md): todos los roles; lo
+  // que cada uno puede registrar o atender lo valida el backend en cada acción.
+  ...([
+    ['/almacen', <ConsultaPage />],
+    ['/almacen/solicitudes', <SolicitudesPage />],
+    ['/almacen/solicitudes/nueva', <NuevaSolicitudPage />],
+    ['/almacen/solicitudes/:id', <SolicitudPage />],
+    ['/almacen/kardex/:codigo', <KardexPage />],
+    ['/almacen/io', <IOPage />],
+  ] as const).map(([path, pagina]) => ({
+    path,
+    element: (
+      <ProtectedRoute roles={ROLES_ALMACEN}>
+        <LazyPage>{pagina}</LazyPage>
+      </ProtectedRoute>
+    ),
+  })),
   {
     path: '/cuenta/contrasena',
     element: (
-      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
+      <ProtectedRoute roles={ROLES_ALMACEN}>
         <ChangePasswordPage />
       </ProtectedRoute>
     ),

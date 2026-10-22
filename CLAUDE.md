@@ -160,6 +160,12 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Almacén de repuestos (2026-10-22): rama `claude/almacen-repuestos`, SIN DESPLEGAR.** Consulta / Kardex / I/O /
+solicitudes con chat, todo en la base auxiliar (nunca XLSM ni ZK). Stock = suma del kardex; kardex, chat y código
+de repuesto protegidos por triggers. Rol nuevo `SOLICITANTE` (solo almacén) y permiso `ALMACEN_REPUESTOS` (JSERNA).
+Carga inicial con ensayo (`CARGAR_ALMACEN_REPUESTOS.cmd`), bloqueada hasta resolver el Excel de errores. Detalle y
+decisiones por defecto: docs/ALMACEN_REPUESTOS.md.
+
 **Vista previa editable de informes (`fcbd006`) + actualizador de un clic (`7996118`) (2026-10-07): COMMITEADO, SIN DESPLEGAR.** Los tres
 informes del boton de descarga del visor abren `VistaPreviaInforme`: misma maqueta que el PDF
 (`informe_marketing_service._maquetar`/`_dibujar`), titulo/subtitulo y por modelo encabezado/etiqueta/notas

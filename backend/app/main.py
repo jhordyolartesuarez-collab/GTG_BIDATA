@@ -15,9 +15,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.deps import require_admin, require_calidad_o_admin
+from app.api.deps import require_admin, require_calidad_o_admin, require_usuario
 from app.api.routes import (
-    actualizar_data, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, zk_import,
+    actualizar_data, almacen_repuestos, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -273,8 +273,9 @@ app.include_router(status.router, dependencies=[Depends(require_admin)])
 # (2026-10-06) también el equipo de calidad, pero cada uno ve SOLO las suyas
 # (menciones y avisos de los casos); las de administración siguen siendo solo
 # de administradores y las rutas de push de administración exigen
-# `require_admin` dentro del propio router.
-app.include_router(notifications.router, dependencies=[Depends(require_calidad_o_admin)])
+# `require_admin` dentro del propio router. Desde 2026-10-22 también el rol
+# SOLICITANTE (avisos de sus solicitudes de repuestos).
+app.include_router(notifications.router, dependencies=[Depends(require_usuario)])
 app.include_router(drafts.router, dependencies=[Depends(require_admin)])
 # CONTROL_CALIDAD (equipo de calidad) alimenta este router entero -- es su
 # única función además de la ficha en lectura (ver app/api/deps.py). La
@@ -285,6 +286,9 @@ app.include_router(fotos_fuentes.router, dependencies=[Depends(require_calidad_o
 # mismos usuarios que fotos-fuentes; las autoridades (AUTORIDAD_CASOS,
 # INFORMES_OT) las valida `casos_service` en cada acción.
 app.include_router(casos.router, dependencies=[Depends(require_calidad_o_admin)])
+# Almacén de repuestos (2026-10-22): todos consultan y piden; registrar exige el permiso
+# ALMACEN_REPUESTOS, que revalida el servicio en cada acción.
+app.include_router(almacen_repuestos.router, dependencies=[Depends(require_usuario)])
 
 
 @app.get("/")

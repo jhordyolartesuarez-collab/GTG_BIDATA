@@ -119,6 +119,18 @@ def require_calidad_o_admin(user=Depends(require_authenticated_user)):
     return user
 
 
+#: SOLICITANTE (2026-10-22): técnicos y personal de otras áreas. Solo alcanza el
+#: almacén de repuestos (consultar y pedir) y su campana -- ningún otro router.
+ROLES_TODOS = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE")
+
+
+def require_usuario(user=Depends(require_authenticated_user)):
+    """Cualquier rol del sistema: almacén de repuestos y notificaciones propias."""
+    if user["role"] not in ROLES_TODOS:
+        raise AuthorizationError("Tu usuario no tiene un rol válido para este recurso.")
+    return user
+
+
 def require_permiso(permiso: str):
     """Permiso funcional (ver permisos_service): autoridad DENTRO de una
     función que el rol ya alcanza. Se usa SUMADO a la dependencia de rol de
@@ -133,7 +145,7 @@ def require_permiso(permiso: str):
         with history_db.session(settings.META_DB_PATH) as conn:
             permitido = permisos_service.tiene(conn, user["username"], permiso)
         if not permitido:
-            raise AuthorizationError("Esta decisión requiere la autoridad final de los casos de Fotos de fuentes.")
+            raise AuthorizationError("No tienes la autoridad para esta acción.")
         return user
 
     return _dependencia

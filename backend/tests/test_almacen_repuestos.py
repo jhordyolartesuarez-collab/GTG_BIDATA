@@ -1,0 +1,272 @@
+"""Almacén de repuestos (2026-10-22, docs/ALMACEN_REPUESTOS.md).
+
+Todo sobre una base auxiliar en tmp_path. Equipo: JSERNA (encargado, permiso
+ALMACEN_REPUESTOS), MLUIS (calidad), TECNICO1 (rol SOLICITANTE), JOLARTE (admin).
+"""
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.deps import get_current_user, verify_device
+from app.core.config import Settings, get_settings
+from app.core.exceptions import AuthorizationError
+from app.main import app as fastapi_app
+from app.services import almacen_repuestos_service as alm
+from app.services import auth_service, history_db, notification_service, permisos_service
+
+EQUIPO = {
+    "JSERNA": ("CONTROL_CALIDAD", ["ALMACEN_REPUESTOS"]),
+    "MLUIS": ("CONTROL_CALIDAD", []),
+    "TECNICO1": ("SOLICITANTE", []),
+    "JOLARTE": ("ADMINISTRADOR", []),
+}
+
+
+def u(nombre: str) -> dict:
+    return {"username": nombre, "role": EQUIPO[nombre][0]}
+
+
+@pytest.fixture
+def s(tmp_path) -> Settings:
+    excel, zk = tmp_path / "excel.xlsm", tmp_path / "zk.xlsx"
+    excel.write_bytes(b"x")
+    zk.write_bytes(b"x")  # ZK ilegible: el almacén funciona igual, sin modelo
+    settings = Settings(EXCEL_PATH=excel, ZK_PATH=zk, META_DB_PATH=tmp_path / "meta.sqlite3",
+                        SESSION_SECRET="pytest", AUTH_ENABLED=True)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        for nombre, (rol, permisos) in EQUIPO.items():
+            auth_service.create_user(conn, username=nombre, password="Clave-Larga-1", role=rol)
+            for permiso in permisos:
+                permisos_service.otorgar(conn, nombre, permiso, por="pytest")
+    alm.alta(settings, u("JSERNA"), {"sku": "22749", "descripcion": "MUELA P/ESMERIL MD-200A", "estante": "2"})
+    alm.alta(settings, u("JSERNA"), {"descripcion": "POLEA DEL CENTRO P/ ZJQ4116"})  # sin SKU -> 100001
+    alm.registrar_ingreso(settings, u("JSERNA"), {"codigo": "22749", "cantidad": 5, "motivo": "COMPRA"})
+    alm.registrar_ingreso(settings, u("JSERNA"), {"codigo": "100001", "cantidad": 2, "motivo": "COMPRA"})
+    return settings
+
+
+def _saldos(s):
+    return {r["codigo"]: (r["saldo"], r["disponible"]) for r in alm.listar_repuestos(s)}
+
+
+def _salida(**extra):
+    return {"codigo": "22749", "cantidad": 2, "motivo": "GARANTIA", "ref_tipo": "TK", "ref_numero": "tk 6123",
+            "solicitante": "TECNICO1", **extra}
+
+
+def _pedir(s, quien="TECNICO1", cantidad=2, **extra):
+    datos = {"area": "POST VENTA", "motivo": "GARANTIA", "ref_tipo": "TK", "ref_numero": "6123",
+             "lineas": [{"codigo": "22749", "cantidad": cantidad}], **extra}
+    solicitud, _ = alm.crear_solicitud(s, u(quien), datos)
+    return solicitud
+
+
+def _avisos(s, usuario):
+    with history_db.session(s.META_DB_PATH) as conn:
+        return [dict(f) for f in notification_service.listar(conn, usuario=usuario, rol=EQUIPO[usuario][0])]
+
+
+# --- catálogo y kardex ------------------------------------------------------------
+
+def test_stock_es_la_suma_del_kardex_y_el_codigo_sin_sku_es_correlativo(s):
+    assert _saldos(s) == {"22749": (5, 5), "100001": (2, 2)}
+    alm.registrar_salida(s, u("JSERNA"), _salida())
+    k = alm.kardex(s, "22749")
+    assert k["repuesto"]["saldo"] == 3
+    assert [(m["tipo"], m["cantidad"], m["saldo_despues"]) for m in k["movimientos"]] == [("SALIDA", -2, 3), ("INGRESO", 5, 5)]
+    assert k["movimientos"][0]["ref_numero"] == "TK6123"  # "tk 6123" normalizado
+
+
+def test_kardex_inmutable_y_codigo_congelado_en_la_base(s):
+    with history_db.session(s.META_DB_PATH) as conn:
+        with pytest.raises(sqlite3.IntegrityError, match="no se edita"):
+            conn.execute("UPDATE repuesto_movimientos SET cantidad = 99")
+        with pytest.raises(sqlite3.IntegrityError, match="no se borra"):
+            conn.execute("DELETE FROM repuesto_movimientos")
+        with pytest.raises(sqlite3.IntegrityError, match="no cambia nunca"):
+            conn.execute("UPDATE repuestos SET codigo = '1' WHERE codigo = '100001'")
+
+
+def test_nunca_stock_negativo_y_nada_queda_a_medias(s):
+    with pytest.raises(alm.AlmacenConflictoError, match="Stock insuficiente"):
+        alm.registrar_salida(s, u("JSERNA"), _salida(cantidad=6))
+    assert _saldos(s)["22749"] == (5, 5)  # la salida rechazada no dejó rastro
+    assert len(alm.kardex(s, "22749")["movimientos"]) == 1
+
+
+@pytest.mark.parametrize("cambio, mensaje", [
+    ({"ref_tipo": "NOTA", "ref_numero": None}, "nota"),
+    ({"ref_numero": "61a"}, "Número de TK"),
+    ({"motivo": "SEÑOR SEGUNDO"}, "Motivo no válido"),
+    ({"solicitante": " "}, "quién lo recibe"),
+    ({"cantidad": 0}, "entero mayor que 0"),
+    ({"fecha": "2999-01-01"}, "futura"),
+])
+def test_salida_exige_referencia_motivo_y_datos_validos(s, cambio, mensaje):
+    with pytest.raises(alm.AlmacenError, match=mensaje):
+        alm.registrar_salida(s, u("JSERNA"), _salida(**cambio))
+
+
+def test_solo_el_encargado_registra(s):
+    for quien in ("MLUIS", "TECNICO1", "JOLARTE"):
+        with pytest.raises(AuthorizationError):
+            alm.registrar_salida(s, u(quien), _salida())
+        with pytest.raises(AuthorizationError):
+            alm.alta(s, u(quien), {"descripcion": "X"})
+
+
+def test_anulacion_revierte_a_la_vista_y_solo_una_vez(s):
+    mov = alm.registrar_salida(s, u("JSERNA"), _salida())
+    alm.anular(s, u("JSERNA"), mov["id"], "Se tipeó mal el SKU")
+    assert _saldos(s)["22749"] == (5, 5)
+    with pytest.raises(alm.AlmacenConflictoError, match="ya está anulado"):
+        alm.anular(s, u("JSERNA"), mov["id"], "otra vez")
+    tipos = [m["tipo"] for m in alm.kardex(s, "22749")["movimientos"]]
+    assert tipos == ["ANULACION", "SALIDA", "INGRESO"]
+
+
+def test_ajuste_con_signo_y_nota_obligatoria(s):
+    with pytest.raises(alm.AlmacenError, match="motivo del ajuste"):
+        alm.registrar_ajuste(s, u("JSERNA"), {"codigo": "100001", "cantidad": -1})
+    alm.registrar_ajuste(s, u("JSERNA"), {"codigo": "100001", "cantidad": -1, "nota": "Reconteo: 1 roto"})
+    assert _saldos(s)["100001"] == (1, 1)
+
+
+def test_editar_ficha_queda_auditado_y_baja_impide_moverlo(s):
+    alm.editar(s, u("JSERNA"), "100001", {"estante": "5", "fila": "2", "activo": False})
+    with history_db.session(s.META_DB_PATH) as conn:
+        (cambio,) = conn.execute("SELECT * FROM repuesto_cambios").fetchall()
+    assert cambio["usuario"] == "JSERNA" and '"estante": [null, "5"]' in cambio["cambios_json"]
+    with pytest.raises(alm.AlmacenError, match="dado de baja"):
+        alm.registrar_ingreso(s, u("JSERNA"), {"codigo": "100001", "cantidad": 1, "motivo": "COMPRA"})
+
+
+# --- solicitudes ----------------------------------------------------------------
+
+def test_flujo_completo_reserva_entrega_y_devolucion(s):
+    sol = _pedir(s, cantidad=3)
+    assert sol["estado"] == "ENVIADA" and sol["acciones"] == ["CANCELAR"]
+    assert [a["mensaje"] for a in _avisos(s, "JSERNA")] == ["TECNICO1 pide 1 repuesto(s) · TK6123"]
+
+    vista_jserna = alm.detalle(s, u("JSERNA"), sol["id"])
+    assert vista_jserna["acciones"] == ["APROBAR", "RECHAZAR"]
+    sol, _ = alm.ejecutar(s, u("JSERNA"), sol["id"], "APROBAR", {"cantidades": {"22749": 2}})
+    assert sol["estado"] == "APROBADA"
+    assert _saldos(s)["22749"] == (5, 3)  # 2 reservados, el stock aún no baja
+    with pytest.raises(alm.AlmacenConflictoError, match="disponible"):
+        alm.registrar_salida(s, u("JSERNA"), _salida(cantidad=4))  # pisaría la reserva
+
+    sol, _ = alm.ejecutar(s, u("JSERNA"), sol["id"], "ENTREGAR", {})
+    assert sol["estado"] == "ENTREGADA" and _saldos(s)["22749"] == (3, 3)
+    salida = alm.kardex(s, "22749")["movimientos"][0]
+    assert (salida["tipo"], salida["cantidad"], salida["solicitud_id"], salida["solicitante"]) == \
+        ("SALIDA", -2, sol["id"], "TECNICO1")
+
+    with pytest.raises(alm.AlmacenError, match="se entregaron 2"):
+        alm.ejecutar(s, u("JSERNA"), sol["id"], "DEVOLVER", {"codigo": "22749", "cantidad": 3})
+    alm.ejecutar(s, u("JSERNA"), sol["id"], "DEVOLVER", {"codigo": "22749", "cantidad": 1, "comentario": "sobró"})
+    assert _saldos(s)["22749"] == (4, 4)
+    eventos = [m["texto"] for m in alm.mensajes(s, u("TECNICO1"), sol["id"]) if m["tipo"] == "EVENTO"]
+    assert len(eventos) == 4 and eventos[1].startswith("Aprobó en parte")
+
+
+def test_no_se_pide_mas_de_lo_disponible_ni_sin_referencia_valida_para_el_area(s):
+    with pytest.raises(alm.AlmacenConflictoError, match="hay 5 disponible"):
+        _pedir(s, cantidad=6)
+    with pytest.raises(alm.AlmacenError, match="Tipo de referencia no válido"):
+        _pedir(s, area="SERVICIO TECNICO")  # Servicio Técnico usa OT
+    sol = _pedir(s, area="OTRA AREA", ref_tipo="NOTA", ref_numero=None, nota="Para el taller de Ate")
+    assert sol["ref_tipo"] == "NOTA" and sol["ref_numero"] is None
+
+
+def test_rechazo_no_mueve_stock_y_avisa_con_motivo(s):
+    sol = _pedir(s)
+    with pytest.raises(alm.AlmacenError, match="motivo del rechazo"):
+        alm.ejecutar(s, u("JSERNA"), sol["id"], "RECHAZAR", {})
+    sol, avisos = alm.ejecutar(s, u("JSERNA"), sol["id"], "RECHAZAR", {"comentario": "No es garantía"})
+    assert sol["estado"] == "RECHAZADA" and _saldos(s)["22749"] == (5, 5)
+    assert _avisos(s, "TECNICO1")[0]["mensaje"] == "JSERNA rechazó tu solicitud: No es garantía"
+    assert [p[0] for p in avisos.push] == ["TECNICO1"]
+
+
+def test_cada_uno_ve_solo_lo_suyo_y_el_estado_se_revalida(s):
+    sol = _pedir(s)
+    with pytest.raises(alm.AlmacenNoEncontradoError):
+        alm.detalle(s, u("MLUIS"), sol["id"])
+    assert alm.listar_solicitudes(s, u("MLUIS"), todas=True) == []
+    assert len(alm.listar_solicitudes(s, u("JSERNA"), todas=True)) == 1
+    with pytest.raises(AuthorizationError):
+        alm.ejecutar(s, u("TECNICO1"), sol["id"], "APROBAR", {})
+    alm.ejecutar(s, u("TECNICO1"), sol["id"], "CANCELAR", {})
+    with pytest.raises(alm.AlmacenConflictoError, match="No se puede aprobar"):
+        alm.ejecutar(s, u("JSERNA"), sol["id"], "APROBAR", {})
+
+
+def test_chat_avisa_a_la_otra_parte(s):
+    sol = _pedir(s)
+    alm.enviar_mensaje(s, u("JSERNA"), sol["id"], "¿Es para el MD-200A de la tienda?")
+    _, avisos = alm.enviar_mensaje(s, u("TECNICO1"), sol["id"], "Sí, el de Cangallo")
+    assert [p[0] for p in avisos.push] == ["JSERNA"]
+    textos = [m["texto"] for m in alm.mensajes(s, u("JSERNA"), sol["id"]) if m["tipo"] == "MENSAJE"]
+    assert textos == ["¿Es para el MD-200A de la tienda?", "Sí, el de Cangallo"]
+    assert _avisos(s, "TECNICO1")[0]["enlace"] == f"/almacen/solicitudes/{sol['id']}"
+
+
+# --- API ---------------------------------------------------------------------------
+
+@pytest.fixture
+def api(s):
+    previos = dict(fastapi_app.dependency_overrides)
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    fastapi_app.dependency_overrides[verify_device] = lambda: None
+    quien = {"nombre": "TECNICO1"}
+    fastapi_app.dependency_overrides[get_current_user] = lambda: u(quien["nombre"])
+    client = TestClient(fastapi_app, base_url="http://127.0.0.1")
+
+    def como(nombre):
+        quien["nombre"] = nombre
+        return client
+    yield como
+    fastapi_app.dependency_overrides.clear()
+    fastapi_app.dependency_overrides.update(previos)
+
+
+def test_api_solicitante_consulta_pide_y_ve_su_campana(api):
+    r = api("TECNICO1").get("/api/almacen/repuestos")
+    assert r.status_code == 200 and {x["codigo"] for x in r.json()["data"]["repuestos"]} == {"22749", "100001"}
+    r = api("TECNICO1").post("/api/almacen/solicitudes", json={
+        "area": "CALIDAD", "motivo": "GARANTIA", "ref_tipo": "OT", "ref_numero": "2045",
+        "lineas": [{"codigo": "100001", "cantidad": 1}]})
+    assert r.status_code == 200, r.text
+    sid = r.json()["data"]["solicitud"]["id"]
+    assert api("TECNICO1").post("/api/almacen/salidas", json=_salida()).status_code == 403
+    assert api("JSERNA").post(f"/api/almacen/solicitudes/{sid}/acciones/aprobar", json={}).status_code == 200
+    assert api("TECNICO1").get("/api/notifications").status_code == 200
+    # El rol SOLICITANTE no alcanza nada más del sistema.
+    for ruta in ("/api/casos", "/api/products", "/api/dashboard/summary", "/api/drafts", "/api/exports",
+                 "/api/fotos-fuentes/push/clave", "/api/notifications/vapid-public-key", "/api/history/operations"):
+        assert api("TECNICO1").get(ruta).status_code == 403, ruta
+
+
+def test_el_chat_del_packing_nunca_avisa_a_un_solicitante(s, monkeypatch):
+    enviados = []
+    monkeypatch.setattr(notification_service, "_push", lambda _s, _c, subs, _p: enviados.extend(x["usuario"] for x in subs))
+    with history_db.session(s.META_DB_PATH) as conn:
+        for usuario, rol in (("TECNICO1", "SOLICITANTE"), ("MLUIS", "CONTROL_CALIDAD"), ("JOLARTE", "ADMINISTRADOR")):
+            notification_service.guardar_suscripcion(conn, f"https://push/{usuario}", "p", "a", usuario, rol)
+        notification_service.push_equipo(s, conn, "Packing", "hola", "/x", excluir_usuario="JOLARTE")
+    assert enviados == ["MLUIS"]
+
+
+def test_linea_mal_formada_es_400_no_500(s):
+    with pytest.raises(alm.AlmacenError, match="código y cantidad"):
+        _pedir(s, lineas=["abc"])
+
+
+def test_api_errores_de_dominio_con_codigo_estable(api):
+    r = api("JSERNA").post("/api/almacen/salidas", json=_salida(cantidad=50))
+    assert r.status_code == 409 and r.json()["errors"][0]["codigo"] == "ALMACEN_CONFLICTO"
+    assert api("JSERNA").get("/api/almacen/repuestos/999/kardex").status_code == 404

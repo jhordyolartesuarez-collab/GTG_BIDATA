@@ -727,6 +727,100 @@ CREATE TABLE IF NOT EXISTS control_packing (
     actualizado_por TEXT,
     actualizado_at TEXT
 );
+
+-- Almacén de repuestos (2026-10-22, docs/ALMACEN_REPUESTOS.md): reemplaza los Excel
+-- 2026_INVENTARIO_ALMACEN_DE_REPUESTOS / I_O_ALDIA. Nunca toca el XLSM ni el ZK. El
+-- stock NO se guarda: es la suma del kardex (`repuesto_movimientos`).
+CREATE TABLE IF NOT EXISTS repuestos (
+    codigo TEXT PRIMARY KEY,           -- SKU real o ID sin SKU (100001...), congelado al crearlo
+    sku TEXT UNIQUE,                   -- NULL = repuesto sin SKU
+    descripcion TEXT NOT NULL,
+    unidad TEXT NOT NULL DEFAULT 'UND',
+    estante TEXT,
+    fila TEXT,
+    activo INTEGER NOT NULL DEFAULT 1,
+    creado_por TEXT NOT NULL,
+    creado_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS repuestos_codigo_congelado BEFORE UPDATE OF codigo, sku ON repuestos
+BEGIN SELECT RAISE(ABORT, 'El código de un repuesto no cambia nunca.'); END;
+CREATE TRIGGER IF NOT EXISTS repuestos_sin_borrar BEFORE DELETE ON repuestos
+BEGIN SELECT RAISE(ABORT, 'Un repuesto no se borra: se da de baja.'); END;
+
+-- Cambios de ficha (descripción, unidad, ubicación, baja): auditoría, nunca se edita.
+CREATE TABLE IF NOT EXISTS repuesto_cambios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT NOT NULL REFERENCES repuestos(codigo),
+    usuario TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    cambios_json TEXT NOT NULL         -- {"campo": [antes, despues]}
+);
+
+-- Kardex: inmutable (los triggers lo garantizan en la base, no solo el código). Un error
+-- se corrige con una ANULACION (`anula_id`) o un AJUSTE. `cantidad` con signo.
+CREATE TABLE IF NOT EXISTS repuesto_movimientos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT NOT NULL REFERENCES repuestos(codigo),
+    tipo TEXT NOT NULL CHECK (tipo IN
+        ('INVENTARIO_INICIAL', 'INGRESO', 'SALIDA', 'AJUSTE', 'ANULACION', 'DEVOLUCION')),
+    cantidad INTEGER NOT NULL CHECK (cantidad != 0),
+    fecha TEXT NOT NULL,               -- AAAA-MM-DD del hecho (puede ser anterior al registro)
+    motivo TEXT,
+    ref_tipo TEXT CHECK (ref_tipo IN ('TK', 'OT', 'PR', 'NOTA')),
+    ref_numero TEXT,                   -- "TK6123"; NULL con NOTA
+    nota TEXT,
+    solicitante TEXT,
+    solicitud_id INTEGER REFERENCES repuesto_solicitudes(id),
+    anula_id INTEGER UNIQUE REFERENCES repuesto_movimientos(id),
+    origen TEXT,                       -- 'MIGRACION' en la carga inicial
+    registrado_por TEXT NOT NULL,
+    registrado_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_repuesto_movimientos_codigo ON repuesto_movimientos(codigo, fecha, id);
+CREATE TRIGGER IF NOT EXISTS repuesto_movimientos_sin_editar BEFORE UPDATE ON repuesto_movimientos
+BEGIN SELECT RAISE(ABORT, 'El kardex no se edita: registra una anulación o un ajuste.'); END;
+CREATE TRIGGER IF NOT EXISTS repuesto_movimientos_sin_borrar BEFORE DELETE ON repuesto_movimientos
+BEGIN SELECT RAISE(ABORT, 'El kardex no se borra: registra una anulación o un ajuste.'); END;
+
+-- Solicitudes de repuestos con su chat. ENVIADA -> APROBADA | RECHAZADA | CANCELADA;
+-- APROBADA -> ENTREGADA (genera las SALIDAS) | RECHAZADA | CANCELADA. Lo aprobado y
+-- aún no entregado queda reservado (no disponible para otra solicitud).
+CREATE TABLE IF NOT EXISTS repuesto_solicitudes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    solicitante TEXT NOT NULL,
+    area TEXT NOT NULL,
+    motivo TEXT NOT NULL,
+    ref_tipo TEXT NOT NULL CHECK (ref_tipo IN ('TK', 'OT', 'PR', 'NOTA')),
+    ref_numero TEXT,
+    nota TEXT,
+    estado TEXT NOT NULL,
+    atendido_por TEXT,
+    creado_at TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_repuesto_solicitudes_estado ON repuesto_solicitudes(estado, id);
+CREATE TABLE IF NOT EXISTS repuesto_solicitud_lineas (
+    solicitud_id INTEGER NOT NULL REFERENCES repuesto_solicitudes(id),
+    codigo TEXT NOT NULL REFERENCES repuestos(codigo),
+    cantidad_pedida INTEGER NOT NULL CHECK (cantidad_pedida > 0),
+    cantidad_aprobada INTEGER CHECK (cantidad_aprobada >= 0),
+    PRIMARY KEY (solicitud_id, codigo)
+);
+-- Chat de cada solicitud. tipo EVENTO = cambio de estado escrito por el sistema
+-- (queda como auditoría en la misma conversación). Nunca se edita ni se borra.
+CREATE TABLE IF NOT EXISTS repuesto_mensajes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    solicitud_id INTEGER NOT NULL REFERENCES repuesto_solicitudes(id),
+    tipo TEXT NOT NULL DEFAULT 'MENSAJE' CHECK (tipo IN ('MENSAJE', 'EVENTO')),
+    usuario TEXT NOT NULL,
+    texto TEXT NOT NULL,
+    creado_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_repuesto_mensajes ON repuesto_mensajes(solicitud_id, id);
+CREATE TRIGGER IF NOT EXISTS repuesto_mensajes_sin_editar BEFORE UPDATE ON repuesto_mensajes
+BEGIN SELECT RAISE(ABORT, 'Un mensaje no se edita.'); END;
+CREATE TRIGGER IF NOT EXISTS repuesto_mensajes_sin_borrar BEFORE DELETE ON repuesto_mensajes
+BEGIN SELECT RAISE(ABORT, 'Un mensaje no se borra.'); END;
 """
 
 
