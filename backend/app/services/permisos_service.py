@@ -27,6 +27,10 @@ PERMISOS: dict[str, str] = {
         "la aplicada, el número de Orden de Trabajo del otro sistema (o que el caso no lleva OT) y "
         "envía el informe al visto bueno."
     ),
+    "ALMACEN_REPUESTOS": (
+        "Encargado del almacén de repuestos (JSERNA, 2026-10-22): registra ingresos, salidas, ajustes, "
+        "anulaciones y altas de repuestos, y atiende (aprueba, rechaza, entrega) las solicitudes."
+    ),
 }
 
 

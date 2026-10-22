@@ -1,0 +1,107 @@
+// Consulta del almacén de repuestos: buscar por código, SKU, modelo (del ZK) o
+// descripción, ver lo disponible y armar una solicitud. Todos los roles.
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import * as api from '../../api/almacen'
+import type { Repuesto } from '../../api/almacen'
+import { StatusBadge } from '../../components/common/StatusBadge'
+import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { CLAVE_CARRITO, type ItemCarrito, ubicacion, usePersistente } from './comun'
+
+const POR_PAGINA = 60
+
+function coincide(r: Repuesto, palabras: string[]): boolean {
+  const texto = [r.codigo, r.sku, r.modelo, r.descripcion].filter(Boolean).join(' ').toLowerCase()
+  return palabras.every((p) => texto.includes(p))
+}
+
+export function ConsultaPage() {
+  useDocumentTitle('Almacén de repuestos')
+  const [buscar, setBuscar] = useState('')
+  const [soloConStock, setSoloConStock] = useState(true)
+  const [limite, setLimite] = useState(POR_PAGINA)
+  const [carrito, setCarrito] = usePersistente<ItemCarrito[]>(CLAVE_CARRITO, [])
+  const query = useQuery({ queryKey: ['almacen', 'repuestos'], queryFn: ({ signal }) => api.listarRepuestos(signal) })
+
+  const filtrados = useMemo(() => {
+    const palabras = buscar.toLowerCase().split(/\s+/).filter(Boolean)
+    return (query.data?.repuestos ?? []).filter(
+      (r) => r.activo && (!soloConStock || r.disponible > 0) && coincide(r, palabras),
+    )
+  }, [query.data, buscar, soloConStock])
+
+  const enCarrito = new Set(carrito.map((i) => i.codigo))
+  const agregar = (r: Repuesto) =>
+    setCarrito((prev) => (prev.some((i) => i.codigo === r.codigo) ? prev : [...prev, { codigo: r.codigo, descripcion: r.descripcion, cantidad: 1 }]))
+
+  return (
+    <div className="page-shell flex flex-col gap-3">
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 className="page-title">Almacén de repuestos</h1>
+        {carrito.length > 0 && (
+          <Link to="/almacen/solicitudes/nueva" className="btn-primary ml-auto text-sm">
+            Pedir {carrito.length} repuesto{carrito.length === 1 ? '' : 's'} →
+          </Link>
+        )}
+      </header>
+      <p className="text-sm text-[var(--color-text-muted)]">
+        Busca el repuesto, agrégalo a tu pedido y envíalo al encargado del almacén con tu TK, OT o una nota.
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">Buscar
+          <input type="search" autoFocus className="input-field text-base" placeholder="Código, SKU, modelo o descripción…"
+            value={buscar} onChange={(e) => { setBuscar(e.target.value); setLimite(POR_PAGINA) }} />
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={soloConStock} onChange={(e) => setSoloConStock(e.target.checked)} />
+          Solo con disponible
+        </label>
+      </div>
+
+      {query.isPending ? (
+        <LoadingBlock label="Cargando repuestos…" />
+      ) : query.isError ? (
+        <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />
+      ) : filtrados.length === 0 ? (
+        <EmptyState title="Sin resultados" description="Prueba con otra palabra o quita «Solo con disponible»." />
+      ) : (
+        <>
+          <p className="text-xs text-[var(--color-text-muted)]">{filtrados.length} repuesto(s)</p>
+          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+            {filtrados.slice(0, limite).map((r) => (
+              <li key={r.codigo} className="card-surface flex flex-col gap-1 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link to={`/almacen/kardex/${encodeURIComponent(r.codigo)}`} className="font-semibold underline-offset-2 hover:underline">
+                    {r.codigo}
+                  </Link>
+                  {r.modelo && <span className="text-sm text-[var(--color-text-muted)]">{r.modelo}</span>}
+                  {!r.sku && <StatusBadge label="sin SKU" tone="neutral" />}
+                  {r.estado_zk && r.estado_zk !== 'VIGENTE' && <StatusBadge label={r.estado_zk.toLowerCase()} tone="warning" />}
+                  <span className="ml-auto">
+                    <StatusBadge label={`${r.disponible} ${r.unidad}`} tone={r.disponible > 0 ? 'success' : 'danger'} />
+                  </span>
+                </div>
+                <p className="text-sm">{r.descripcion}</p>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-muted)]">
+                  <span>Ubicación {ubicacion(r)}</span>
+                  {r.reservado > 0 && <span>· {r.reservado} reservado(s) de {r.saldo}</span>}
+                  <button type="button" className="btn-secondary ml-auto px-2 text-xs" disabled={r.disponible <= 0 || enCarrito.has(r.codigo)}
+                    onClick={() => agregar(r)}>
+                    {enCarrito.has(r.codigo) ? '✓ En tu pedido' : '+ Pedir'}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {filtrados.length > limite && (
+            <button type="button" className="btn-secondary self-center text-sm" onClick={() => setLimite((n) => n + POR_PAGINA)}>
+              Mostrar más ({filtrados.length - limite} restantes)
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

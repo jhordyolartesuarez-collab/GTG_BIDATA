@@ -213,10 +213,12 @@ def enviar(settings: Settings, conn: sqlite3.Connection, tipo: str, mensaje: str
 def push_equipo(settings: Settings, conn: sqlite3.Connection, titulo: str, mensaje: str, enlace: str,
                 *, excluir_usuario: str) -> None:
     """Push a TODOS los dispositivos suscritos (equipo y administradores)
-    menos los de `excluir_usuario` -- el chat del packing. Sin notificación
+    menos los de `excluir_usuario` -- el chat del packing. Nunca a un SOLICITANTE
+    (técnicos de otras áreas, solo almacén de repuestos). Sin notificación
     in-app: el mensaje ya vive en el chat."""
     subs = conn.execute(
-        "SELECT * FROM web_push_subscriptions WHERE usuario IS NULL OR usuario != ?", (excluir_usuario,),
+        "SELECT * FROM web_push_subscriptions WHERE (usuario IS NULL OR usuario != ?) "
+        "AND (rol IS NULL OR rol IN ('ADMINISTRADOR', 'CONTROL_CALIDAD'))", (excluir_usuario,),
     ).fetchall()
     _push(settings, conn, subs, json.dumps({"titulo": titulo, "mensaje": mensaje, "enlace": enlace}))
 

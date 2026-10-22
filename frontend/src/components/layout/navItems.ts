@@ -1,3 +1,5 @@
+import { ROLES_ALMACEN } from '../../features/auth/rutas'
+
 export interface NavItem {
   to: string
   label: string
@@ -35,8 +37,11 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦' },
   { to: '/fotos-fuentes', label: 'Control Packing UL', icon: '📷', roles: ROLES_TODOS },
   { to: '/fotos-fuentes/casos', label: 'Casos', icon: '📋', roles: ROLES_TODOS },
+  { to: '/almacen', label: 'Almacén de repuestos', icon: '🔧', roles: ROLES_ALMACEN },
+  { to: '/almacen/solicitudes', label: 'Solicitudes de repuestos', icon: '💬', roles: ROLES_ALMACEN },
+  { to: '/almacen/io', label: 'Kardex e I/O', icon: '📒', roles: ROLES_ALMACEN },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'avanzado' },
-  { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_TODOS },
+  { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_ALMACEN },
   { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'avanzado' },
 ]

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@
 import { useNavigate } from 'react-router-dom'
 import * as notificationsApi from '../../api/notifications'
 import * as fotosFuentesApi from '../../api/fotosFuentes'
+import * as almacenApi from '../../api/almacen'
 import type { Notification, NotificationList } from '../../api/notifications'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { StatusBadge } from '../common/StatusBadge'
@@ -27,7 +28,12 @@ function fecha(valor: string): string {
  * decisión); las de administración siguen siendo solo de ADMINISTRADOR. El
  * push de calidad se activa por la suscripción de Fotos de fuentes (la de
  * administración exige ese rol). */
-export function NotificationBell({ enabled = true, esAdministrador = true }: { enabled?: boolean; esAdministrador?: boolean }) {
+export function NotificationBell({ enabled = true, esAdministrador = true, esSolicitante = false }: {
+  enabled?: boolean
+  esAdministrador?: boolean
+  /** Rol SOLICITANTE (almacén de repuestos): se suscribe por la ruta del almacén. */
+  esSolicitante?: boolean
+}) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [abierto, setAbierto] = useState(false)
@@ -60,6 +66,11 @@ export function NotificationBell({ enabled = true, esAdministrador = true }: { e
 
   const activarPush = useMutation({
     mutationFn: async () => {
+      if (esSolicitante) {
+        const { public_key } = await almacenApi.obtenerClavePush()
+        await almacenApi.registrarPush(await suscribirPush(public_key))
+        return
+      }
       if (!esAdministrador) {
         const { public_key } = await fotosFuentesApi.obtenerClavePush()
         await fotosFuentesApi.registrarPushChat(await suscribirPush(public_key))

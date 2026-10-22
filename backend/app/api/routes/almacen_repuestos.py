@@ -1,0 +1,151 @@
+"""Almacén de repuestos (2026-10-22, docs/ALMACEN_REPUESTOS.md).
+
+Todo el router exige sesión con cualquier rol (`require_usuario`, registrado en
+main.py): consultar y pedir es para todos. Registrar movimientos y atender
+solicitudes lo revalida `almacen_repuestos_service` con el permiso funcional
+ALMACEN_REPUESTOS. El usuario de cada acción es SIEMPRE el de la sesión.
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends
+from pydantic import BaseModel, Field
+
+from app.api.deps import require_usuario
+from app.core.config import Settings, get_settings
+from app.core.rate_limit import rate_limit
+from app.core.response import success_response
+from app.models.notification import PushSubscriptionRequest
+from app.services import almacen_repuestos_service as almacen
+from app.services import history_db, notification_service
+
+router = APIRouter(prefix="/api/almacen", tags=["almacen"])
+
+_rate = Depends(rate_limit("almacen", limit=240, window_seconds=60))
+
+
+class TextoRequest(BaseModel):
+    texto: str = Field(min_length=1, max_length=1000)
+
+
+class AnularRequest(BaseModel):
+    nota: str = Field(min_length=1, max_length=1000)
+
+
+class AccionRequest(BaseModel):
+    comentario: Optional[str] = None
+    cantidades: Optional[dict[str, int]] = None
+    codigo: Optional[str] = None
+    cantidad: Optional[int] = None
+
+
+@router.get("/catalogos", dependencies=[_rate])
+def catalogos(user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    return success_response(almacen.catalogos(settings, user))
+
+
+@router.get("/repuestos", dependencies=[_rate])
+def repuestos(settings: Settings = Depends(get_settings)):
+    return success_response({"repuestos": almacen.listar_repuestos(settings)})
+
+
+@router.post("/repuestos", dependencies=[_rate])
+def alta(body: dict[str, Any], user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    return success_response(almacen.alta(settings, user, body))
+
+
+@router.get("/repuestos/{codigo}/kardex", dependencies=[_rate])
+def kardex(codigo: str, settings: Settings = Depends(get_settings)):
+    return success_response(almacen.kardex(settings, codigo))
+
+
+@router.post("/repuestos/{codigo}", dependencies=[_rate])  # POST, no PATCH: convención del proyecto
+def editar(codigo: str, body: dict[str, Any], user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    return success_response(almacen.editar(settings, user, codigo, body))
+
+
+@router.get("/movimientos", dependencies=[_rate])
+def movimientos(desde: Optional[str] = None, hasta: Optional[str] = None, tipo: Optional[str] = None,
+                buscar: Optional[str] = None, settings: Settings = Depends(get_settings)):
+    return success_response({"movimientos": almacen.movimientos(settings, desde=desde, hasta=hasta, tipo=tipo,
+                                                                buscar=buscar)})
+
+
+@router.post("/ingresos", dependencies=[_rate])
+def ingreso(body: dict[str, Any], user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    return success_response(almacen.registrar_ingreso(settings, user, body))
+
+
+@router.post("/salidas", dependencies=[_rate])
+def salida(body: dict[str, Any], user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    return success_response(almacen.registrar_salida(settings, user, body))
+
+
+@router.post("/ajustes", dependencies=[_rate])
+def ajuste(body: dict[str, Any], user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    return success_response(almacen.registrar_ajuste(settings, user, body))
+
+
+@router.post("/movimientos/{movimiento_id}/anular", dependencies=[_rate])
+def anular(movimiento_id: int, body: AnularRequest, user=Depends(require_usuario),
+           settings: Settings = Depends(get_settings)):
+    return success_response(almacen.anular(settings, user, movimiento_id, body.nota))
+
+
+@router.get("/solicitudes", dependencies=[_rate])
+def solicitudes(estado: Optional[str] = None, todas: bool = False, user=Depends(require_usuario),
+                settings: Settings = Depends(get_settings)):
+    return success_response({"solicitudes": almacen.listar_solicitudes(settings, user, estado=estado, todas=todas)})
+
+
+@router.post("/solicitudes", dependencies=[_rate])
+def crear_solicitud(body: dict[str, Any], background: BackgroundTasks, user=Depends(require_usuario),
+                    settings: Settings = Depends(get_settings)):
+    solicitud, avisos = almacen.crear_solicitud(settings, user, body)
+    background.add_task(avisos.enviar_push, settings)
+    return success_response({"solicitud": solicitud})
+
+
+@router.get("/solicitudes/{solicitud_id}", dependencies=[_rate])
+def detalle(solicitud_id: int, user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    return success_response({"solicitud": almacen.detalle(settings, user, solicitud_id)})
+
+
+@router.post("/solicitudes/{solicitud_id}/acciones/{accion}", dependencies=[_rate])
+def accion(solicitud_id: int, accion: str, body: AccionRequest, background: BackgroundTasks,
+           user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    solicitud, avisos = almacen.ejecutar(settings, user, solicitud_id, accion, body.model_dump(exclude_none=True))
+    background.add_task(avisos.enviar_push, settings)
+    return success_response({"solicitud": solicitud})
+
+
+@router.get("/solicitudes/{solicitud_id}/mensajes", dependencies=[_rate])
+def mensajes(solicitud_id: int, desde: int = 0, user=Depends(require_usuario),
+             settings: Settings = Depends(get_settings)):
+    return success_response({"mensajes": almacen.mensajes(settings, user, solicitud_id, desde)})
+
+
+@router.post("/solicitudes/{solicitud_id}/mensajes", dependencies=[_rate])
+def enviar_mensaje(solicitud_id: int, body: TextoRequest, background: BackgroundTasks,
+                   user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    mensaje, avisos = almacen.enviar_mensaje(settings, user, solicitud_id, body.texto)
+    background.add_task(avisos.enviar_push, settings)
+    return success_response({"mensaje": mensaje})
+
+
+@router.get("/push/clave", dependencies=[_rate])
+def clave_push(settings: Settings = Depends(get_settings)):
+    return success_response({"public_key": settings.VAPID_PUBLIC_KEY})
+
+
+@router.post("/push/suscripcion", dependencies=[_rate])
+def suscribir_push(body: PushSubscriptionRequest, user=Depends(require_usuario),
+                   settings: Settings = Depends(get_settings)):
+    """Avisos de solicitudes en este dispositivo (rol SOLICITANTE; los demás roles ya se
+    suscriben por su propia ruta). Solo recibe lo dirigido a su usuario."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notification_service.guardar_suscripcion(
+            conn, body.endpoint, body.keys.p256dh, body.keys.auth, user["username"], user["role"],
+        )
+    return success_response({"ok": True})
