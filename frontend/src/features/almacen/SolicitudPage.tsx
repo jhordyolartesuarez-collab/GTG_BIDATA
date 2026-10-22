@@ -168,7 +168,7 @@ function Chat({ solicitudId }: { solicitudId: number }) {
     },
   })
   const cantidad = mensajes.data?.mensajes.length ?? 0
-  useEffect(() => fin.current?.scrollIntoView({ block: 'nearest' }), [cantidad])
+  useEffect(() => { fin.current?.scrollIntoView({ block: 'nearest' }) }, [cantidad])
 
   return (
     <section className="card-surface flex max-h-[80vh] flex-col gap-2 p-3" aria-label="Chat con el almacén">
