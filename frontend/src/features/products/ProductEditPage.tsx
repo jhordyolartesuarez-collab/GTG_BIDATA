@@ -23,50 +23,7 @@ import { DryRunPanel } from '../../components/audit/DryRunPanel'
 import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from '../../components/technical-sheet/TechnicalSheetPreview'
 import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
 import type { Product } from '../../types/api'
-
-// Nombres lógicos alineados con backend/app/utils/editable_columns.py --
-// nunca se inventan aquí, deben coincidir letra por letra con lo que el
-// backend espera en `filas`.
-const SINGLE_FIELDS = [
-  ['modelo', 'Modelo'],
-  ['sku', 'SKU'],
-  ['descripcion', 'Descripción'],
-  ['marca', 'Marca'],
-  ['codigo_familia', 'Código familia'],
-  ['familia', 'Familia'],
-  ['codigo_subfamilia', 'Código subfamilia'],
-  ['subfamilia', 'Subfamilia'],
-  ['lnegocio', 'L. Negocio'],
-  ['orden', 'Orden'],
-] as const
-
-const TEXT_FIELDS = [
-  ['aplicacion', 'Aplicación'],
-  ['recomendaciones', 'Recomendaciones'],
-  ['observaciones', 'Observaciones'],
-] as const
-
-function buildInitialForm(producto: Product | null): Record<string, string> {
-  if (!producto) return {}
-  const form: Record<string, string> = {}
-  for (const [name] of SINGLE_FIELDS) {
-    const value = (producto as unknown as Record<string, unknown>)[name === 'lnegocio' ? 'l_negocio' : name]
-    form[name] = value == null ? '' : String(value)
-  }
-  for (const [name] of TEXT_FIELDS) {
-    const value = (producto as unknown as Record<string, unknown>)[name]
-    form[name] = value == null ? '' : String(value)
-  }
-  for (const item of producto.especificaciones) {
-    form[`campo${item.numero}`] = item.campo ?? ''
-    form[`valor${item.numero}`] = item.valor ?? ''
-  }
-  for (const item of producto.caracteristicas) {
-    form[`carac${item.numero}`] = item.carac ?? ''
-    if (item.valor_header) form[`valorpunto${item.numero}`] = item.valor ?? ''
-  }
-  return form
-}
+import { buildInitialForm, SINGLE_FIELDS, TEXT_FIELDS } from '../../utils/productForm'
 
 function useProductoActual(modelo: string | null) {
   return useQuery({

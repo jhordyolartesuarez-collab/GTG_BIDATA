@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthContext'
 import { onApiError } from '../../api/apiErrorEvents'
@@ -7,11 +7,14 @@ import { describeApiError } from '../feedback/StateViews'
 import { recolectarHallazgos } from './hallazgos'
 import { crearMotor, type Motor } from './motor'
 import { esPersonaje, PERSONAJE_POR_DEFECTO, type PersonajeId } from './personajes'
+import { ChatClaude } from './ChatClaude'
 import './Mascota.css'
 
 /** Permiso funcional que la muestra (piloto, docs/MASCOTA.md). Se otorga con
  * `OTORGAR_PERMISO_MASCOTA.cmd`; sin él, este componente no monta nada. */
 export const PERMISO_MASCOTA = 'MASCOTA'
+/** Modo Claude (fase 3, solo JOLARTE): el menú de la mascota ofrece el chat. */
+export const PERMISO_MASCOTA_CLAUDE = 'MASCOTA_CLAUDE'
 
 const clavePersonaje = (username: string) => `gtg_mascota_personaje_${username}`
 
@@ -35,10 +38,20 @@ export function Mascota() {
   const { user } = useAuth()
   const [oculta, setOculta] = useState(false)
   if (!user?.permisos?.includes(PERMISO_MASCOTA) || oculta) return null
-  return <MascotaActiva username={user.username} setOculta={setOculta} />
+  return (
+    <MascotaActiva
+      username={user.username}
+      setOculta={setOculta}
+      puedeClaude={user.permisos.includes(PERMISO_MASCOTA_CLAUDE)}
+    />
+  )
 }
 
-function MascotaActiva({ username, setOculta }: { username: string; setOculta: Dispatch<SetStateAction<boolean>> }) {
+function MascotaActiva({ username, setOculta, puedeClaude }: {
+  username: string
+  setOculta: Dispatch<SetStateAction<boolean>>
+  puedeClaude: boolean
+}) {
   const { pathname, search } = useLocation()
   // useNavigate puede cambiar de identidad entre renders: el motor (creado una vez) lo lee de un ref.
   const navigate = useNavigate()
@@ -52,6 +65,9 @@ function MascotaActiva({ username, setOculta }: { username: string; setOculta: D
   const globo = useRef<HTMLDivElement>(null)
   const insignia = useRef<HTMLDivElement>(null)
   const motor = useRef<Motor | null>(null)
+  const [chat, setChat] = useState(false)
+  // Estable: el chat lo usa en un efecto de limpieza y no debe dispararse en cada render.
+  const alTrabajar = useCallback((paso: string | null) => motor.current?.trabajar(paso), [])
 
   useEffect(() => {
     if (!mascota.current || !raiz.current || !sombra.current || !globo.current || !insignia.current) return
@@ -71,6 +87,8 @@ function MascotaActiva({ username, setOculta }: { username: string; setOculta: D
         },
         alOcultar: () => setOculta(true),
         navegar: (ruta) => navegar.current(ruta),
+        puedeClaude,
+        abrirChat: () => setChat(true),
       },
     )
     motor.current = m
@@ -88,7 +106,7 @@ function MascotaActiva({ username, setOculta }: { username: string; setOculta: D
       m.destruir()
       motor.current = null
     }
-  }, [username, setOculta])
+  }, [username, setOculta, puedeClaude])
 
   // Cada pantalla que se abre, se revisa sola (también otro producto en el mismo editor).
   useEffect(() => {
@@ -105,6 +123,7 @@ function MascotaActiva({ username, setOculta }: { username: string; setOculta: D
       </div>
       <div ref={insignia} className="mascota-insignia" hidden aria-hidden="true" />
       <div ref={globo} className="mascota-globo" hidden aria-live="polite" />
+      {chat && puedeClaude && <ChatClaude onCerrar={() => setChat(false)} onTrabajando={alTrabajar} />}
     </div>
   )
 }

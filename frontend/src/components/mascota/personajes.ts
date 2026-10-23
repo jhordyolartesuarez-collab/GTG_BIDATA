@@ -17,6 +17,8 @@ export interface Personaje {
   ojoArriba: number
   boca: [number, number, number]
   bocaColor: string
+  /** Separación y altura de las cejas (solo se ven en la cara maquiavélica del modo Claude). */
+  cejas: [number, number]
   pivotes: Record<'cabeza' | 'orejaI' | 'orejaD' | 'cola' | 'brazoI' | 'brazoD', Punto>
   svg: string
 }
@@ -37,7 +39,7 @@ const OJOS_GRANDES = (cx: number, cy: number, rx: number, ry: number, pupila: nu
 
 export const PERSONAJES: Record<PersonajeId, Personaje> = {
   pulpo: {
-    nombre: 'Pulpo', especie: 'pulpo', andar: 'tentaculos', elasticidad: 1.4, paleta: 'pulpo', ojoArriba: -45, boca: [0, -29, .9], bocaColor: 'var(--m2)',
+    nombre: 'Pulpo', especie: 'pulpo', andar: 'tentaculos', elasticidad: 1.4, paleta: 'pulpo', ojoArriba: -45, boca: [0, -29, .9], bocaColor: 'var(--m2)', cejas: [7.5, -47],
     pivotes: { cabeza: [0, -26], orejaI: [0, -66], orejaD: [0, -66], cola: [0, 0], brazoI: [-16, -28], brazoD: [16, -28] },
     svg: `
       <g class="p-cola"></g><g class="p-pieI"></g><g class="p-pieD"></g>
@@ -57,7 +59,7 @@ export const PERSONAJES: Record<PersonajeId, Personaje> = {
       </g>`,
   },
   bit: {
-    nombre: 'Bit', especie: 'robot', andar: 'patas', elasticidad: .7, paleta: 'bit', ojoArriba: -54, boca: [0, -42, 1], bocaColor: 'var(--mascota-brillo)',
+    nombre: 'Bit', especie: 'robot', andar: 'patas', elasticidad: .7, paleta: 'bit', ojoArriba: -54, boca: [0, -42, 1], bocaColor: 'var(--mascota-brillo)', cejas: [7, -56],
     pivotes: { cabeza: [0, -34], orejaI: [0, -62], orejaD: [0, -62], cola: [0, 0], brazoI: [-17, -28], brazoD: [17, -28] },
     svg: `
       <g class="p-cola"></g>
@@ -82,7 +84,7 @@ export const PERSONAJES: Record<PersonajeId, Personaje> = {
       </g>`,
   },
   lupa: {
-    nombre: 'Lupa', especie: 'búho detective', andar: 'patas', elasticidad: 1, paleta: 'lupa', ojoArriba: -50.5, boca: [0, -31, .55], bocaColor: 'var(--m2)',
+    nombre: 'Lupa', especie: 'búho detective', andar: 'patas', elasticidad: 1, paleta: 'lupa', ojoArriba: -50.5, boca: [0, -31, .55], bocaColor: 'var(--m2)', cejas: [8, -53],
     pivotes: { cabeza: [0, -38], orejaI: [-14, -50], orejaD: [14, -50], cola: [0, -6], brazoI: [-18, -36], brazoD: [18, -36] },
     svg: `
       <path class="p-cola" d="M-7,-8 L0,3 L7,-8 Z" fill="var(--m2)"/>
@@ -108,7 +110,7 @@ export const PERSONAJES: Record<PersonajeId, Personaje> = {
       </g>`,
   },
   miso: {
-    nombre: 'Miso', especie: 'gato', andar: 'patas', elasticidad: 1.1, paleta: 'miso', ojoArriba: -52, boca: [0, -37, 1], bocaColor: 'var(--m2)',
+    nombre: 'Miso', especie: 'gato', andar: 'patas', elasticidad: 1.1, paleta: 'miso', ojoArriba: -52, boca: [0, -37, 1], bocaColor: 'var(--m2)', cejas: [7, -53.5],
     pivotes: { cabeza: [0, -32], orejaI: [-9, -55], orejaD: [9, -55], cola: [-12, -12], brazoI: [-11, -26], brazoD: [11, -26] },
     svg: `
       <path class="p-cola" d="M-12,-12 C-27,-14 -31,-30 -24,-41" stroke="var(--m2)" stroke-width="5" fill="none" stroke-linecap="round"/>
@@ -133,7 +135,7 @@ export const PERSONAJES: Record<PersonajeId, Personaje> = {
       </g>`,
   },
   gota: {
-    nombre: 'Gota', especie: 'slime', andar: 'saltos', elasticidad: 1.9, paleta: 'gota', ojoArriba: -30, boca: [0, -15, 1], bocaColor: 'var(--m2)',
+    nombre: 'Gota', especie: 'slime', andar: 'saltos', elasticidad: 1.9, paleta: 'gota', ojoArriba: -30, boca: [0, -15, 1], bocaColor: 'var(--m2)', cejas: [8, -32],
     pivotes: { cabeza: [0, -20], orejaI: [0, -49], orejaD: [0, -49], cola: [0, 0], brazoI: [-21, -20], brazoD: [21, -20] },
     svg: `
       <g class="p-cola"></g><g class="p-pieI"></g><g class="p-pieD"></g>
@@ -156,7 +158,7 @@ export const PERSONAJES: Record<PersonajeId, Personaje> = {
 export const PERSONAJE_POR_DEFECTO: PersonajeId = 'bit'
 export const esPersonaje = (v: unknown): v is PersonajeId => typeof v === 'string' && v in PERSONAJES
 
-export type Expresion = 'neutral' | 'feliz' | 'curiosa' | 'alerta' | 'preocupada' | 'dormida'
+export type Expresion = 'neutral' | 'feliz' | 'curiosa' | 'alerta' | 'preocupada' | 'dormida' | 'maquiavelica'
 
 export function trazoBoca(e: Expresion, [x, y, k]: [number, number, number]): string {
   switch (e) {
@@ -165,6 +167,19 @@ export function trazoBoca(e: Expresion, [x, y, k]: [number, number, number]): st
     case 'preocupada': return `M${x - 4 * k},${y + 2 * k} Q${x},${y - 2 * k} ${x + 4 * k},${y + 2 * k}`
     case 'curiosa': return `M${x - 3 * k},${y + 1.2 * k} Q${x + .5 * k},${y - .8 * k} ${x + 3.5 * k},${y + .2 * k}`
     case 'dormida': return `M${x - 2 * k},${y + k} L${x + 2 * k},${y + k}`
+    case 'maquiavelica': return `M${x - 4 * k},${y + .3 * k} Q${x - .5 * k},${y + 2.6 * k} ${x + 4.5 * k},${y - 2 * k}`
     default: return `M${x - 3 * k},${y} Q${x},${y + 2.6 * k} ${x + 3 * k},${y}`
   }
 }
+
+/** Cejas en pico (cara maquiavélica): el motor las agrega a la cabeza del personaje. */
+export function trazoCejas([dx, y]: [number, number]): string {
+  return `M${-dx - 5},${y - 1.5} L${-dx + 4},${y + 1.5} M${dx + 5},${y - 1.5} L${dx - 4},${y + 1.5}`
+}
+
+/** Laptop del modo Claude, de espaldas a quien mira: la tapa tapa la parte baja del cuerpo. */
+export const LAPTOP = `
+  <ellipse cx="0" cy="-30" rx="17" ry="9" fill="var(--mascota-brillo)" opacity=".18"/>
+  <rect x="-16" y="-20" width="32" height="19" rx="2.5" fill="#3a3f45" stroke="#1f2327" stroke-width="1.2"/>
+  <text x="0" y="-8.5" text-anchor="middle" font-family="ui-monospace, monospace" font-size="7" font-weight="700" fill="var(--mascota-brillo)">&lt;/&gt;</text>
+  <rect x="-19" y="-1.5" width="38" height="2.5" rx="1.2" fill="#2a2e33"/>`

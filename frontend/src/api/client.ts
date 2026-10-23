@@ -47,6 +47,8 @@ interface RequestOptions {
   query?: object
   /** Informes lentos: ver `fetchConEspera`. */
   enSegundoPlano?: boolean
+  /** Con `enSegundoPlano`: recibe el cuerpo de cada respuesta 202 mientras espera (p. ej. el paso en curso). */
+  alAvanzar?: (datos: unknown) => void
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -76,7 +78,7 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
  * Netlify corta a los 26 s (HTTP 504) y un informe tarda más con el servidor ocupado.
  * Con la cabecera el servidor responde 202 al instante y aquí se pregunta cada 2 s
  * hasta tener la respuesta de siempre (PDF o JSON, o su error). */
-export async function fetchConEspera(url: string, init: RequestInit): Promise<Response> {
+export async function fetchConEspera(url: string, init: RequestInit, alAvanzar?: (datos: unknown) => void): Promise<Response> {
   const headers = new Headers(init.headers)
   headers.set('X-En-Segundo-Plano', '1')
   let response = await fetch(url, { ...init, headers })
@@ -88,6 +90,7 @@ export async function fetchConEspera(url: string, init: RequestInit): Promise<Re
       init.signal?.addEventListener('abort', () => { clearTimeout(espera); reject(init.signal?.reason) }, { once: true })
     })
     response = await fetch(consulta, { credentials: 'include', signal: init.signal })
+    if (response.status === 202 && alAvanzar) alAvanzar((await response.clone().json()).data)
   }
   return response
 }
@@ -109,7 +112,7 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
   const url = buildUrl(path, options.query)
   let response: Response
   try {
-    response = await (options.enSegundoPlano ? fetchConEspera : fetch)(url, {
+    response = await (options.enSegundoPlano ? (u: string, i: RequestInit) => fetchConEspera(u, i, options.alAvanzar) : fetch)(url, {
       method: options.method ?? 'GET',
       credentials: 'include', // envía/recibe la cookie de sesión HttpOnly
       headers:

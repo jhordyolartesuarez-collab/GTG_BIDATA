@@ -71,7 +71,27 @@ mascota lo explique al llegar; en Campo/Valor salta a la pareja que el editor ya
 muestro las 5 más importantes"); la insignia cuenta todas. Cambiar de producto en el editor también dispara la
 revisión (la ruta es la misma; cambia la consulta).
 
-## Fase 3 (pendiente): modo Claude, solo JOLARTE — excepción autorizada
+## Fase 3A (rama `claude/mascota-fase3a`): chat con Claude que lee y propone
+
+- **Quién y cuándo.** Permiso funcional `MASCOTA_CLAUDE` (solo JOLARTE, `OTORGAR_PERMISO_MASCOTA.cmd`), además de
+  `MASCOTA_CLAUDE=true` y `ANTHROPIC_API_KEY` en el `.env` del servidor (apagado por defecto). El menú de la
+  mascota ofrece "Modo Claude"; abrirlo pide la contraseña actual y da una sesión de 30 minutos, solo en memoria.
+- **Backend.** `mascota_claude_service.py` + `routes/mascota.py` (`/api/mascota/claude/estado|sesion|turno|trabajos`).
+  Modelo `claude-opus-5-5` (`MASCOTA_CLAUDE_MODELO`), esfuerzo `medium`, caché automática del prefijo y respaldo
+  del servidor si el modelo declina (`fallbacks="default"`). SDK `anthropic==1.12.1` en `requirements.txt`.
+- **Herramientas de Claude.** Solo lectura con los mismos servicios de la interfaz (`buscar_producto`,
+  `listar_productos`, `resumen_general`) y `proponer_edicion`, que valida el producto y los campos (nunca
+  MODELO/SKU ni CI/CJ/CK/CL) y no guarda nada. Un error de herramienta vuelve a Claude para que corrija.
+- **Propuestas.** El chat las muestra con antes → después. "Revisar en el editor" las carga en el MISMO borrador
+  del editor (encima de lo que hubiera sin guardar de ese producto) y abre el editor: guardar sigue siendo la
+  vista previa y el guardado de siempre. Este modo no tiene ningún camino de escritura propio.
+- **Turnos largos.** Van por `trabajos_en_segundo_plano` (corte de 26 s de Netlify); mientras esperan, la consulta
+  trae el paso en curso y la mascota lo narra con la laptop y cara maquiavélica.
+- **Bitácora.** `logs/mascota_claude.jsonl`: pregunta, herramientas usadas, propuestas y tokens de cada turno.
+- **Conversación** en memoria del servidor (2 h, 40 turnos); el chat guarda lo visible y el borrador en
+  sessionStorage para que una recarga no lo pierda.
+
+## Fases 3B y 3C (pendientes): modo Claude, solo JOLARTE — excepción autorizada
 
 Jhordy autorizó (2026-10-23) un modo "un yo" para su usuario: abre un chat con la mascota (el Pulpo saca la
 laptop y se pone maquiavélico a programar), le da una tarea y Claude (API) trabaja. Puede tocar producción para

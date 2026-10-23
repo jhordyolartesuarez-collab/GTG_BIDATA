@@ -18,7 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.api.deps import require_admin, require_calidad_o_admin, require_usuario
 from app.api.routes import (
     actualizar_data, almacen_repuestos, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, zk_import,
-    history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
+    history, mascota, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
 from app.core.compresion_json import CompresionJSONMiddleware
@@ -289,6 +289,9 @@ app.include_router(casos.router, dependencies=[Depends(require_calidad_o_admin)]
 # Almacén de repuestos (2026-10-22): todos consultan y piden; registrar exige el permiso
 # ALMACEN_REPUESTOS, que revalida el servicio en cada acción.
 app.include_router(almacen_repuestos.router, dependencies=[Depends(require_usuario)])
+# Modo Claude de la mascota (fase 3A, docs/MASCOTA.md): ADMINISTRADOR + permiso MASCOTA_CLAUDE en cada
+# ruta, apagado con MASCOTA_CLAUDE=false. Solo lee y propone; no escribe nada.
+app.include_router(mascota.router, dependencies=[Depends(require_admin)])
 
 
 @app.get("/")
