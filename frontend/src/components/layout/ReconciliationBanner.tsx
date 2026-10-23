@@ -51,6 +51,9 @@ export function ReconciliationBanner() {
   }
 
   if (!query.data?.bloqueo_activo) return null
+  const revisar = query.data.operacion_bloqueante
+    ? `/administracion/conciliacion/${encodeURIComponent(query.data.operacion_bloqueante)}`
+    : '/administracion/conciliacion'
 
   return (
     <div
@@ -58,6 +61,7 @@ export function ReconciliationBanner() {
       data-mascota-aviso="Hay una operación pendiente de revisión"
       data-mascota-gravedad="alta"
       data-mascota-detalle="Los guardados nuevos están bloqueados hasta revisarla. Toca «Revisar operación»."
+      data-mascota-ir={revisar}
       className="flex flex-wrap items-center gap-2 border-b border-[var(--color-danger)] bg-[var(--color-danger-bg)] px-4 py-2 text-sm text-[var(--color-danger)]"
     >
       <span className="font-medium">
@@ -65,11 +69,7 @@ export function ReconciliationBanner() {
         guardados están temporalmente bloqueados.
       </span>
       <Link
-        to={
-          query.data.operacion_bloqueante
-            ? `/administracion/conciliacion/${encodeURIComponent(query.data.operacion_bloqueante)}`
-            : '/administracion/conciliacion'
-        }
+        to={revisar}
         className="min-h-[32px] rounded-md border border-current px-2.5 py-1 font-medium"
       >
         Revisar operación

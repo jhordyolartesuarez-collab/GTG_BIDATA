@@ -69,42 +69,61 @@ class FiltroPendiente:
     #:                    eliminó. Como FILTRO sí existe en todas partes.
     #:   "estado"      -> VIGENTE / FT.WEB / completo…: ya tienen su tarjeta.
     grupo: str
+    #: Campo del editor de producto donde se corrige (el `id` del input en
+    #: ProductEditPage): lo usa "Llévame a corregirlo" de la mascota
+    #: (docs/MASCOTA.md). None = no se corrige a mano (calculado o estado).
+    #: Para la familia Campo/Valor apunta a la primera pareja; el editor salta
+    #: a la que tenga el error marcado.
+    campo_editor: Optional[str] = None
 
 
 #: Orden de presentación. Es también el orden en que la interfaz pinta los
 #: contadores de cada agrupación.
 CATALOGO: tuple[FiltroPendiente, ...] = (
     FiltroPendiente("aplicacion", "Pendientes de Aplicación",
-                    "La columna Aplicación está vacía.", "advertencia", "seccion"),
+                    "La columna Aplicación está vacía.", "advertencia", "seccion",
+                    campo_editor="aplicacion"),
     FiltroPendiente("recomendaciones", "Pendientes de Recomendaciones",
-                    "La columna Recomendaciones está vacía.", "advertencia", "seccion"),
+                    "La columna Recomendaciones está vacía.", "advertencia", "seccion",
+                    campo_editor="recomendaciones"),
     FiltroPendiente("observaciones", "Pendientes de Observaciones",
-                    "La columna Observaciones está vacía.", "advertencia", "seccion"),
+                    "La columna Observaciones está vacía.", "advertencia", "seccion",
+                    campo_editor="observaciones"),
     FiltroPendiente("accesorios", "Pendientes de Accesorios",
-                    "Valor.1 (accesorios) está vacío.", "advertencia", "seccion"),
+                    "Valor.1 (accesorios) está vacío.", "advertencia", "seccion",
+                    campo_editor="valorpunto1"),
     FiltroPendiente("medidas", "Pendientes de Medidas",
-                    "Valor.2 (medidas) está vacío.", "advertencia", "seccion"),
+                    "Valor.2 (medidas) está vacío.", "advertencia", "seccion",
+                    campo_editor="valorpunto2"),
     FiltroPendiente("peso", "Pendientes de Peso",
-                    "Valor.3 (peso) está vacío.", "advertencia", "seccion"),
+                    "Valor.3 (peso) está vacío.", "advertencia", "seccion",
+                    campo_editor="valorpunto3"),
     FiltroPendiente("empaque", "Pendientes de Empaque",
-                    "Valor.4 (empaque) está vacío.", "advertencia", "seccion"),
+                    "Valor.4 (empaque) está vacío.", "advertencia", "seccion",
+                    campo_editor="valorpunto4"),
     FiltroPendiente("avance_pendiente", "AVANCE desactualizado",
                     "El AVANCE almacenado no coincide con el que proponen las reglas vigentes.",
                     "advertencia", "seccion"),
     FiltroPendiente("especificaciones", "Pendientes de Especificaciones",
-                    "El producto no tiene ninguna pareja Campo/Valor completa.", "error", "campo_valor"),
+                    "El producto no tiene ninguna pareja Campo/Valor completa.", "error", "campo_valor",
+                    campo_editor="campo1"),
     FiltroPendiente("campo_sin_valor", "Campo sin Valor",
-                    "Alguna columna Campo tiene contenido y su Valor está vacío.", "error", "campo_valor"),
+                    "Alguna columna Campo tiene contenido y su Valor está vacío.", "error", "campo_valor",
+                    campo_editor="campo1"),
     FiltroPendiente("valor_sin_campo", "Valor sin Campo",
-                    "Alguna columna Valor tiene contenido y su Campo está vacío.", "error", "campo_valor"),
+                    "Alguna columna Valor tiene contenido y su Campo está vacío.", "error", "campo_valor",
+                    campo_editor="campo1"),
     FiltroPendiente("sin_especificaciones", "Sin especificaciones",
-                    "El producto no tiene ninguna pareja Campo/Valor completa.", "error", "campo_valor"),
+                    "El producto no tiene ninguna pareja Campo/Valor completa.", "error", "campo_valor",
+                    campo_editor="campo1"),
     FiltroPendiente("hueco_intermedio", "Hueco intermedio",
                     "Hay una pareja Campo/Valor vacía antes de otra posterior con datos.",
-                    "error", "campo_valor"),
+                    "error", "campo_valor",
+                    campo_editor="campo1"),
     FiltroPendiente("con_advertencias", "Con advertencias",
                     "Alguna pareja Carac/Valor está a medias (informativo, no bloquea).",
-                    "advertencia", "campo_valor"),
+                    "advertencia", "campo_valor",
+                    campo_editor="carac1"),
     FiltroPendiente("ft_web_no", "FT. WEB = NO",
                     "La columna FT. WEB almacenada vale NO.", "estado", "estado"),
     FiltroPendiente("vigente", "VIGENTE",

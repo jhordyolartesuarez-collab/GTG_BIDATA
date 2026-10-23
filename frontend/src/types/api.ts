@@ -180,6 +180,8 @@ export interface PendingFilterDef {
    * (ya tiene su desglose propio) o 'estado' (ya tiene su tarjeta). */
   grupo: 'seccion' | 'campo_valor' | 'estado'
   alias_de: string | null
+  /** `id` del input del editor donde se corrige; null si no se corrige a mano. */
+  campo_editor?: string | null
 }
 
 export interface GroupPending {

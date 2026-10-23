@@ -27,6 +27,15 @@ describe('recolectarHallazgos', () => {
       ['baja', ''],
     ])
     expect(hallazgos[2].titulo).toBe('Tienes 2 avisos sin leer')
+    expect(hallazgos[1].enfocable).toBe(true)
+  })
+
+  it('solo lleva a rutas internas de la app (fase 2)', () => {
+    document.body.innerHTML = `
+      <div data-mascota-aviso="interno" data-mascota-ir="/productos/editar?modelo=A&pendiente=peso"></div>
+      <div data-mascota-aviso="externo" data-mascota-ir="https://otro.sitio"></div>
+      <div data-mascota-aviso="protocolo relativo" data-mascota-ir="//otro.sitio"></div>`
+    expect(recolectarHallazgos().map((h) => h.ir)).toEqual(['/productos/editar?modelo=A&pendiente=peso', undefined, undefined])
   })
 })
 

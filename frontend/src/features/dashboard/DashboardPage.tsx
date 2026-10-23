@@ -48,6 +48,7 @@ function Card({
       data-mascota-aviso={aviso}
       data-mascota-gravedad={aviso ? 'media' : undefined}
       data-mascota-detalle={aviso ? 'Tócala para ver el listado filtrado.' : undefined}
+      data-mascota-ir={aviso ? to : undefined}
     >
       <p className="text-2xl font-semibold tracking-tight">{value}</p>
       <p className="mt-1 text-sm text-[var(--color-text-muted)]">{label}</p>

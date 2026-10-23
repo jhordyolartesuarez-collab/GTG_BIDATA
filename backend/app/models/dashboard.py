@@ -144,6 +144,8 @@ class PendingFilterDef(BaseModel):
     grupo: str
     #: Ids que son sinónimo EXACTO de este (misma regla, otro nombre).
     alias_de: Optional[str] = None
+    #: Campo del editor de producto donde se corrige (ver pending_flags).
+    campo_editor: Optional[str] = None
 
 
 class GroupPending(BaseModel):

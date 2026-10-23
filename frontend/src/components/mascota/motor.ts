@@ -25,6 +25,8 @@ export interface OpcionesMascota {
   recolectar: () => Hallazgo[]
   alElegirPersonaje: (id: PersonajeId) => void
   alOcultar: () => void
+  /** Navega dentro de la app; solo se llama cuando el usuario toca "Llévame a corregirlo". */
+  navegar: (ruta: string) => void
 }
 
 export interface Motor {
@@ -40,6 +42,7 @@ interface Pt { x: number; y: number }
 const U = 66 / 80 // px por unidad del SVG
 const GRAVEDAD = 2400 // px/s²
 const DORMIR_TRAS_MS = 120_000
+const MAX_POR_RONDA = 5 // una pantalla con 50 filas con error no es una ronda de 50 globos
 const MODALES = 'dialog[open], [aria-modal="true"], .visor-marco, .visor-oscuro'
 const PERCHAS = 'h1, h2, .card-surface, .table-shell, table, form, fieldset, details, [role="alert"], [data-mascota-aviso], .btn-primary, .btn-secondary'
 const ANIMO: Record<Expresion, string> = {
@@ -532,13 +535,22 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     h.elemento.classList.add('mascota-objetivo')
     P.objetivo = h.elemento
     h.elemento.style.setProperty('--mascota-gravedad', COLOR_GRAVEDAD[h.gravedad])
-    preguntar(h.titulo, h.texto, h.gravedad, enRonda
-      ? [['Siguiente', 'siguiente', true], ['Ya lo vi', 'visto'], ['Ahora no', 'parar']]
-      : [['Entendido', 'siguiente', true], ['Ya lo vi', 'visto']])
+    const llevar: Boton | null = h.ir ? ['Llévame a corregirlo', 'ir', true] : h.enfocable ? ['Llévame al campo', 'enfocar', true] : null
+    const seguir: Boton = enRonda ? ['Siguiente', 'siguiente', !llevar] : ['Entendido', 'siguiente', !llevar]
+    preguntar(h.titulo, h.texto, h.gravedad, [
+      ...(llevar ? [llevar] : []), seguir, ['Ya lo vi', 'visto'], ...(enRonda ? [['Ahora no', 'parar'] as Boton] : []),
+    ])
     let v: string
     try { v = await elegir(id, automatica ? 12 : 20) } finally { h.elemento.classList.remove('mascota-objetivo'); P.objetivo = null }
     callar()
     P.brazos = 'quieta'; P.senala = null; P.miraA = null
+    // Las dos acciones nacen de un toque del usuario en el globo: la mascota sola nunca navega ni enfoca.
+    if (v === 'ir' && h.ir) { op.navegar(h.ir); return 'parar' }
+    if (v === 'enfocar') {
+      h.elemento.scrollIntoView({ block: 'center', behavior: reducir ? 'auto' : 'smooth' })
+      h.elemento.focus({ preventScroll: true })
+      return 'parar'
+    }
     if (v === 'visto') {
       descartados.add(h.clave)
       expresion('feliz'); P.brazos = 'saluda'; decir('¡gracias!', 1); chispas()
@@ -554,14 +566,20 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     // espera a que la pantalla termine de cargar (esqueletos de carga), como mucho 6 s
     for (let i = 0; i < 15 && document.querySelector('#contenido .skeleton-loading'); i++) await esperar(.4, id)
     await esperar(automatica ? .8 : .1, id)
-    const pendientes = op.recolectar().filter((h) => !descartados.has(h.clave))
-    insigniaCon(pendientes.length)
+    const todos = op.recolectar().filter((h) => !descartados.has(h.clave))
+    const pendientes = todos.slice(0, MAX_POR_RONDA)
+    insigniaCon(todos.length)
     if (!pendientes.length) {
       if (!automatica) { expresion('feliz'); decir('Todo en orden en esta pantalla', 2.2); chispas(); saltar(-600); await esperar(2.2, id) }
       return enReposo()
     }
     expresion('curiosa')
-    decir(pendientes.length === 1 ? 'Encontré algo para revisar' : `Encontré ${pendientes.length} cosas para revisar`, 1.4)
+    decir(
+      todos.length === 1 ? 'Encontré algo para revisar'
+        : todos.length > MAX_POR_RONDA ? `Encontré ${todos.length}: te muestro las ${MAX_POR_RONDA} más importantes`
+          : `Encontré ${todos.length} cosas para revisar`,
+      1.6,
+    )
     P.miraA = P.x - 100; await esperar(.45, id); P.miraA = P.x + 100; await esperar(.45, id); P.miraA = null
     for (const h of pendientes) {
       if ((await inspeccionar(h, id, true, automatica)) === 'parar') break

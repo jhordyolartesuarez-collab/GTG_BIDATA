@@ -50,20 +50,25 @@ describe('buildCreateFromZkUrl', () => {
 describe('parseProductEditSearch', () => {
   it('lee el modelo cuando está presente', () => {
     const params = new URLSearchParams('modelo=8100B-S%2F24')
-    expect(parseProductEditSearch(params)).toEqual({ modelo: '8100B-S/24' })
+    expect(parseProductEditSearch(params)).toEqual({ modelo: '8100B-S/24', pendiente: null })
   })
 
   it('devuelve null si falta el parámetro', () => {
-    expect(parseProductEditSearch(new URLSearchParams(''))).toEqual({ modelo: null })
+    expect(parseProductEditSearch(new URLSearchParams(''))).toEqual({ modelo: null, pendiente: null })
   })
 
   it('devuelve null si el parámetro está vacío', () => {
-    expect(parseProductEditSearch(new URLSearchParams('modelo='))).toEqual({ modelo: null })
+    expect(parseProductEditSearch(new URLSearchParams('modelo='))).toEqual({ modelo: null, pendiente: null })
   })
 
   it('es el inverso de buildProductEditUrl para un modelo con barra', () => {
     const url = buildProductEditUrl('8100B-S/24')
     const search = url.split('?')[1]
-    expect(parseProductEditSearch(new URLSearchParams(search))).toEqual({ modelo: '8100B-S/24' })
+    expect(parseProductEditSearch(new URLSearchParams(search))).toEqual({ modelo: '8100B-S/24', pendiente: null })
+  })
+
+  it('lleva y trae el pendiente a corregir (mascota, "Llévame a corregirlo")', () => {
+    const search = buildProductEditUrl('8100B-S/24', 'peso').split('?')[1]
+    expect(parseProductEditSearch(new URLSearchParams(search))).toEqual({ modelo: '8100B-S/24', pendiente: 'peso' })
   })
 })

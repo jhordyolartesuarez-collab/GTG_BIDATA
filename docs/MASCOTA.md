@@ -48,10 +48,28 @@ recargar). Arrastrarla: se balancea; soltarla con impulso: rebota y puede quedar
 Despliegue: reconstruir el frontend (por `ACTUALIZAR_DESDE_GITHUB.cmd`), reiniciar el backend (el permiso nuevo
 vive en el catálogo del backend) y correr `OTORGAR_PERMISO_MASCOTA.cmd`.
 
-## Fase 2 (pendiente): "Llévame a corregirlo"
+## Fase 2 (rama `claude/mascota-fase2`): "Llévame a corregirlo"
 
-Para errores de DATOS: un botón en el globo que abre el editor existente con el campo marcado. El guardado sigue
-por el pipeline de siempre (vista previa, respaldo, verificación) con el clic del usuario.
+Para errores de DATOS. El globo ofrece un botón más; los dos nacen de un toque del usuario, la mascota sola nunca
+navega ni enfoca:
+- **"Llévame a corregirlo"** cuando el aviso trae `data-mascota-ir` (solo rutas internas que empiezan con `/`):
+  navega ahí. Hoy: cada fila del Listado de productos con algo que se corrige a mano (lo que el usuario filtró o,
+  sin filtro, su primer error), la tarjeta "Errores Campo/Valor" y el banner de conciliación.
+- **"Llévame al campo"** cuando lo señalado es un campo de la misma pantalla (`aria-invalid`): lo enfoca.
+
+**Qué campo.** El catálogo de pendientes del backend (`pending_flags.CATALOGO`) trae `campo_editor`: el `id` del
+input del editor donde se corrige cada pendiente (Aplicación, Recomendaciones, Observaciones, Valor.1-4, primera
+pareja Campo/Valor, primer Carac). Lo calculado (AVANCE) y los estados no tienen. La interfaz no decide esa
+relación: la lee de `/api/dashboard/filtros`.
+
+**Editor.** `buildProductEditUrl(modelo, pendiente)` agrega `?pendiente=<id>`. `ProductEditPage` abre la sección
+del campo, lo enfoca y lo marca con `data-mascota-aviso` ("Aquí: …", con la definición del catálogo) para que la
+mascota lo explique al llegar; en Campo/Valor salta a la pareja que el editor ya marca como inválida (ahora con
+`aria-invalid`, antes solo en rojo). El guardado sigue por el pipeline de siempre con el clic del usuario.
+
+**Rondas cortas.** Una pantalla con muchas filas con error muestra las 5 más importantes ("Encontré N: te
+muestro las 5 más importantes"); la insignia cuenta todas. Cambiar de producto en el editor también dispara la
+revisión (la ruta es la misma; cambia la consulta).
 
 ## Fase 3 (pendiente): modo Claude, solo JOLARTE — excepción autorizada
 
