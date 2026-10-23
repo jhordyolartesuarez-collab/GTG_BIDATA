@@ -674,7 +674,7 @@ def catalogo_filtros() -> list[PendingFilterDef]:
     return [
         PendingFilterDef(
             id=f.id, etiqueta=f.etiqueta, tooltip=f.tooltip, severidad=f.severidad, grupo=f.grupo,
-            alias_de=pending_flags.ALIAS.get(f.id),
+            alias_de=pending_flags.ALIAS.get(f.id), campo_editor=f.campo_editor,
         )
         for f in pending_flags.CATALOGO
     ]

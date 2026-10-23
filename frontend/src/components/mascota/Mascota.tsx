@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthContext'
 import { onApiError } from '../../api/apiErrorEvents'
 import type { ApiClientError } from '../../api/client'
@@ -39,7 +39,13 @@ export function Mascota() {
 }
 
 function MascotaActiva({ username, setOculta }: { username: string; setOculta: Dispatch<SetStateAction<boolean>> }) {
-  const { pathname } = useLocation()
+  const { pathname, search } = useLocation()
+  // useNavigate puede cambiar de identidad entre renders: el motor (creado una vez) lo lee de un ref.
+  const navigate = useNavigate()
+  const navegar = useRef(navigate)
+  useEffect(() => {
+    navegar.current = navigate
+  }, [navigate])
   const mascota = useRef<HTMLDivElement>(null)
   const raiz = useRef<SVGGElement>(null)
   const sombra = useRef<SVGEllipseElement>(null)
@@ -64,6 +70,7 @@ function MascotaActiva({ username, setOculta }: { username: string; setOculta: D
           }
         },
         alOcultar: () => setOculta(true),
+        navegar: (ruta) => navegar.current(ruta),
       },
     )
     motor.current = m
@@ -83,10 +90,10 @@ function MascotaActiva({ username, setOculta }: { username: string; setOculta: D
     }
   }, [username, setOculta])
 
-  // Cada pantalla que se abre, se revisa sola.
+  // Cada pantalla que se abre, se revisa sola (también otro producto en el mismo editor).
   useEffect(() => {
     motor.current?.revisar(true)
-  }, [pathname])
+  }, [pathname, search])
 
   return (
     <div className="mascota-capa">

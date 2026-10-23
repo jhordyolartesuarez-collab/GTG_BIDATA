@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
+import * as dashboardApi from '../../api/dashboard'
 import { useAuth } from '../auth/AuthContext'
 import { parseProductEditSearch, buildProductEditUrl } from '../../utils/productRoutes'
 import { useVolver } from '../../utils/useVolver'
@@ -134,7 +135,7 @@ function Field({
 
 export function ProductEditPage() {
   const [searchParams] = useSearchParams()
-  const { modelo } = parseProductEditSearch(searchParams)
+  const { modelo, pendiente } = parseProductEditSearch(searchParams)
 
   if (!modelo) {
     return (
@@ -149,10 +150,51 @@ export function ProductEditPage() {
   // edición de un producto nunca debe sobrevivir al cambiar de Modelo. Con
   // esto el formulario/paneles nacen limpios en cada producto sin necesitar
   // un efecto que los reinicie a mano.
-  return <ProductEditPageInner key={modelo} modelo={modelo} />
+  return <ProductEditPageInner key={modelo} modelo={modelo} pendiente={pendiente} />
 }
 
-function ProductEditPageInner({ modelo }: { modelo: string }) {
+/** "Llévame a corregirlo" (mascota, docs/MASCOTA.md): con `?pendiente=<id>` abre
+ * la sección del campo donde se corrige ese pendiente, lo enfoca y lo deja marcado
+ * para que la mascota explique qué falta. El campo sale del catálogo del servidor
+ * (`campo_editor`); aquí no se decide nada. En Campo/Valor salta a la pareja que el
+ * editor ya marcó como inválida, si hay una. */
+function useLlevarAlPendiente(pendiente: string | null, producto: Product | null) {
+  const catalogo = useQuery({
+    queryKey: ['dashboard', 'filtros'],
+    queryFn: ({ signal }) => dashboardApi.catalogoFiltros(signal),
+    staleTime: Infinity,
+    enabled: pendiente !== null,
+  })
+  const def = catalogo.data?.find((f) => f.id === pendiente)
+  useEffect(() => {
+    const campo = def?.campo_editor
+    if (!producto || !def || !campo) return
+    let destino: HTMLElement | null = null
+    const t = setTimeout(() => {
+      destino =
+        (campo.startsWith('campo') ? document.querySelector<HTMLElement>('[id^="campo"][aria-invalid="true"]') : null) ??
+        document.getElementById(campo)
+      if (!destino) return
+      const seccion = destino.closest('details')
+      if (seccion) seccion.open = true
+      destino.dataset.mascotaAviso = `Aquí: ${def.etiqueta}`
+      destino.dataset.mascotaDetalle = def.tooltip
+      destino.dataset.mascotaGravedad = def.severidad === 'error' ? 'media' : 'baja'
+      destino.scrollIntoView({ block: 'center' })
+      destino.focus({ preventScroll: true })
+    }, 50)
+    return () => {
+      clearTimeout(t)
+      if (destino) {
+        delete destino.dataset.mascotaAviso
+        delete destino.dataset.mascotaDetalle
+        delete destino.dataset.mascotaGravedad
+      }
+    }
+  }, [producto, def])
+}
+
+function ProductEditPageInner({ modelo, pendiente }: { modelo: string; pendiente: string | null }) {
   useDocumentTitle(`Editar ${modelo}`)
   const navigate = useNavigate()
   const volver = useVolver()
@@ -160,6 +202,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
   const queryClient = useQueryClient()
   const query = useProductoActual(modelo)
   const producto = query.data?.producto ?? null
+  useLlevarAlPendiente(pendiente, producto)
   const workspace = useSearchWorkspace()
   const [guardado, setGuardado] = useState(false)
   const [borradorGuardado, setBorradorGuardado] = useState(false)
@@ -496,6 +539,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
                 <span className="text-xs text-[var(--color-text-muted)]">#{item.numero}</span>
                 <input
                   id={`campo${item.numero}`}
+                  aria-invalid={error || undefined}
                   aria-label={`${item.campo_header} (pareja ${item.numero})`}
                   value={campo}
                   onChange={(e) => setField(`campo${item.numero}`, e.target.value)}
@@ -503,6 +547,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
                   className={`rounded-md border px-2 py-1.5 text-sm ${error ? 'border-[var(--color-danger)]' : 'border-[var(--color-border)]'} bg-transparent`}
                 />
                 <input
+                  aria-invalid={error || undefined}
                   aria-label={`${item.valor_header} (pareja ${item.numero})`}
                   value={valor}
                   onChange={(e) => setField(`valor${item.numero}`, e.target.value)}
@@ -540,6 +585,7 @@ function ProductEditPageInner({ modelo }: { modelo: string }) {
               />
               {item.valor_header && (
                 <input
+                  id={`valorpunto${item.numero}`}
                   aria-label={item.valor_header}
                   value={effectiveForm[`valorpunto${item.numero}`] ?? ''}
                   onChange={(e) => setField(`valorpunto${item.numero}`, e.target.value)}
