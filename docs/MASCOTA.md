@@ -1,0 +1,69 @@
+# Mascota de la interfaz (2026-10-23)
+
+Pedido de Jhordy: una mascota curiosa que recorre GTG.BIDATA sin estorbar y ayuda a cada usuario a detectar
+errores de su rol. Maqueta aprobada: https://claude.ai/artifact/Q59dNznqtXoYy3bBZiKeYQ (solo para verla, no es
+código del repo).
+
+## Decisiones
+
+- Piloto **solo para JOLARTE**: permiso funcional `MASCOTA` (`permisos_service.PERMISOS`), otorgado con
+  `OTORGAR_PERMISO_MASCOTA.cmd`. Abrírsela a otra persona = `permisos_usuario.py USUARIO --otorgar MASCOTA`,
+  sin tocar código.
+- Cada usuario elige su personaje (Pulpo, Bit, Lupa, Miso, Gota) tocando la mascota; se recuerda por usuario en
+  `localStorage` (`gtg_mascota_personaje_<usuario>`, por dispositivo). Por defecto, Bit. Jhordy usa el Pulpo.
+- La revisión arranca sola en cada pantalla que se abre.
+
+## Fase 1 (esta rama): ver, señalar, explicar
+
+`frontend/src/components/mascota/`: `Mascota.tsx` (montaje, permiso, rutas, errores de API), `motor.ts` (física
+y comportamiento), `personajes.ts` (SVG), `hallazgos.ts` (qué señala), `Mascota.css`.
+
+**Qué señala.** Nunca decide por su cuenta qué es un error: junta lo que la interfaz ya marca, así cada rol ve
+lo suyo y ninguna regla de negocio (AVANCE, VIGENTE, FT.WEB, pendientes) se repite en otro lugar.
+1. `data-mascota-aviso` (+ `data-mascota-gravedad` alta/media/baja, `data-mascota-detalle`): aviso declarado a
+   propósito por una pantalla, con cifras del backend. Hoy: banner de conciliación (alta) y de mantenimiento,
+   campana con avisos sin leer (baja), tarjeta "Errores Campo/Valor" del dashboard (media).
+2. `#contenido [role="alert"]`: un error que la pantalla ya muestra (alta).
+3. `#contenido [aria-invalid="true"]`: un campo ya marcado como inválido (media).
+4. Errores de la API (`api/apiErrorEvents.ts`, emitido por `client.ts`): todo lo que no es GET, más sin conexión
+   y 5xx. El texto sale de `describeApiError`, el traductor que ya existía: no hay traducción nueva. El mismo
+   error se explica una vez por minuto.
+
+Para que una pantalla nueva aparezca en la revisión basta con un `role="alert"` o un `data-mascota-aviso`.
+
+**Garantías.**
+- Solo lee la página: no hace clic, no escribe en campos, no llama a la API, no guarda nada en el servidor.
+- Capa fija `z-index: 15` con `pointer-events: none`: por debajo de la cabecera, el menú móvil y todo modal.
+  Solo el cuerpo y el globo reciben toques. Camina solo sobre el contenido, nunca sobre el menú lateral.
+- Se esconde ante `dialog[open]`, `[aria-modal="true"]`, `.visor-marco`, `.visor-oscuro` (diálogos, cámara,
+  visores, menú móvil). Si pasas el mouse apurado junto a ella, se aparta de un salto.
+- No desplaza la página por su cuenta: si un error está fuera de la vista, pregunta "Mostrármelo".
+- Se pausa con la pestaña oculta; se duerme a los 2 minutos sin actividad.
+- Con "reducir movimiento" no camina ni salta: aparece directo donde señala.
+- Cualquier excepción del motor la apaga en silencio (`console.warn`), nunca rompe la app.
+
+**Interacción.** Tocarla: corazones y menú (revisar esta pantalla, cambiar de personaje, dormir, ocultar hasta
+recargar). Arrastrarla: se balancea; soltarla con impulso: rebota y puede quedar sobre una tarjeta.
+
+Despliegue: reconstruir el frontend (por `ACTUALIZAR_DESDE_GITHUB.cmd`), reiniciar el backend (el permiso nuevo
+vive en el catálogo del backend) y correr `OTORGAR_PERMISO_MASCOTA.cmd`.
+
+## Fase 2 (pendiente): "Llévame a corregirlo"
+
+Para errores de DATOS: un botón en el globo que abre el editor existente con el campo marcado. El guardado sigue
+por el pipeline de siempre (vista previa, respaldo, verificación) con el clic del usuario.
+
+## Fase 3 (pendiente): modo Claude, solo JOLARTE — excepción autorizada
+
+Jhordy autorizó (2026-10-23) un modo "un yo" para su usuario: abre un chat con la mascota (el Pulpo saca la
+laptop y se pone maquiavélico a programar), le da una tarea y Claude (API) trabaja. Puede tocar producción para
+editar, **siempre con un clic de JOLARTE por cada cambio real**, que es el "paso explícito autorizado" de
+CLAUDE.md sección 1:
+- Datos: Claude propone el cambio -> entra por el pipeline de guardado (vista previa, respaldo) -> "Aplicar".
+- Código: Claude trabaja en un clon aparte (nunca en la carpeta productiva), corre pruebas, abre PR ->
+  "Aprobar y desplegar" = merge + `ACTUALIZAR_DESDE_GITHUB.cmd` (respaldo y vuelta atrás). Avisa si hay gente
+  trabajando antes de reiniciar.
+- Nunca: resolver conciliaciones, inventar VIGENTE, tocar CI, reiniciar sin el clic, correr sin reautenticarse.
+- Permiso aparte (`MASCOTA_CLAUDE`), claves solo en el `.env` del servidor y apagadas por defecto, interruptor
+  de apagado y bitácora de todo lo propuesto y aplicado.
+El resto de usuarios conserva la mascota en modo normal (fase 1 y 2).

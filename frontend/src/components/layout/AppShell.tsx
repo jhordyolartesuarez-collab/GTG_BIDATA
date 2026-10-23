@@ -8,6 +8,7 @@ import { InstallPwaButton } from '../pwa/InstallPwaButton'
 import { NotificationBell } from './NotificationBell'
 import { ReconciliationBanner } from './ReconciliationBanner'
 import { Logo } from '../brand/Logo'
+import { Mascota } from '../mascota/Mascota'
 import { useDraftsSync } from '../../features/search/useDraftsSync'
 import * as statusApi from '../../api/status'
 
@@ -218,6 +219,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </main>
       </div>
+
+      <Mascota />
     </div>
   )
 }

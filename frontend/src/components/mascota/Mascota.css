@@ -1,0 +1,160 @@
+/* Mascota (docs/MASCOTA.md). Capa fija con z-index 15: por encima del
+   contenido, por DEBAJO de la cabecera (20), el menú móvil (30) y todo modal
+   (40-60), así nunca tapa un diálogo aunque el motor no alcance a esconderse.
+   La capa no recibe toques; solo el cuerpo y el globo. */
+
+.mascota-capa {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  pointer-events: none;
+  overflow: hidden;
+
+  /* Colores de los personajes: son personajes, no interfaz, así que no
+     cambian con el tema (sí la sombra, el globo y los colores de estado). */
+  --mascota-ojo: #fffdf7;
+  --mascota-pupila: #231f1a;
+  --mascota-mejilla: #e79a83;
+  --mascota-pico: #e3a23b;
+  --mascota-brillo: #5ee3cb;
+  --mascota-hoja: #5bb36b;
+  --mascota-pulpo-1: #d06f98;
+  --mascota-pulpo-2: #8a3560;
+  --mascota-pulpo-3: #f7cfe0;
+  --mascota-bit-1: #c4ccd3;
+  --mascota-bit-2: #56636e;
+  --mascota-bit-3: #1f2a33;
+  --mascota-lupa-1: #9a7b5c;
+  --mascota-lupa-2: #4e3a28;
+  --mascota-lupa-3: #efe2c9;
+  --mascota-miso-1: #e8a65a;
+  --mascota-miso-2: #8f5a22;
+  --mascota-miso-3: #fbe6c8;
+  --mascota-gota-1: #86d0ab;
+  --mascota-gota-2: #3b8a63;
+  --mascota-gota-3: #d4f3e2;
+}
+
+.mascota {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 66px;
+  height: 70px;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity 0.25s;
+  will-change: transform;
+}
+/* No encontró un hueco libre: deja ver y tocar lo que tiene debajo. */
+.mascota.transparente {
+  opacity: 0.3;
+  pointer-events: none;
+}
+/* Después de .transparente a propósito: con un diálogo abierto desaparece del todo. */
+.mascota.oculta {
+  opacity: 0;
+  pointer-events: none;
+}
+.mascota svg {
+  width: 66px;
+  height: 70px;
+  overflow: visible;
+  display: block;
+}
+.mascota-sombra {
+  fill: color-mix(in srgb, var(--color-text) 18%, transparent);
+}
+
+.mascota-globo {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 7px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--color-text) 16%, transparent);
+  pointer-events: none;
+}
+.mascota-globo.pregunta {
+  pointer-events: auto;
+  border: 1.5px solid var(--mascota-gravedad, var(--color-border));
+}
+.mascota-globo strong {
+  display: block;
+  margin-bottom: 2px;
+}
+.mascota-botones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mascota-insignia {
+  position: absolute;
+  left: 0;
+  top: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Lo que señala: un contorno que late, sin mover ni cambiar el elemento. */
+.mascota-objetivo {
+  outline: 2px solid var(--mascota-gravedad, var(--color-danger));
+  outline-offset: 3px;
+  animation: mascota-late 1.1s ease-out infinite;
+}
+@keyframes mascota-late {
+  0% { box-shadow: 0 0 0 0 var(--mascota-gravedad, var(--color-danger)); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}
+
+.mascota-fx {
+  position: absolute;
+  pointer-events: none;
+}
+.mascota-fx.polvo {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-border);
+  animation: mascota-polvo 0.5s ease-out forwards;
+}
+.mascota-fx.corazon {
+  color: var(--mascota-mejilla);
+  font-size: 17px;
+  animation: mascota-sube 1s ease-out forwards;
+}
+.mascota-fx.zeta {
+  color: var(--color-text-muted);
+  font: 600 14px var(--font-serif);
+  animation: mascota-zeta 2s ease-out forwards;
+}
+.mascota-fx.chispa {
+  color: var(--color-accent-gold);
+  font-size: 15px;
+  animation: mascota-chispa 0.7s ease-out forwards;
+}
+@keyframes mascota-polvo { to { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; } }
+@keyframes mascota-sube { to { transform: translateY(-40px) scale(1.4); opacity: 0; } }
+@keyframes mascota-zeta { to { transform: translate(18px, -38px) scale(1.5); opacity: 0; } }
+@keyframes mascota-chispa {
+  from { transform: scale(0.4); }
+  to { transform: translate(var(--dx), var(--dy)) scale(1.2) rotate(90deg); opacity: 0; }
+}

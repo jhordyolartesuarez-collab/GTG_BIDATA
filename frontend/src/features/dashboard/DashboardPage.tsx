@@ -24,11 +24,14 @@ function Card({
   value,
   to,
   tone,
+  aviso,
 }: {
   label: string
   value: string | number
   to?: string
   tone?: 'danger' | 'warning' | 'success' | 'default'
+  /** Lo que la mascota explica al señalar esta tarjeta (docs/MASCOTA.md). */
+  aviso?: string
 }) {
   const toneClass =
     tone === 'danger'
@@ -40,7 +43,12 @@ function Card({
           : 'text-[var(--color-text)]'
 
   const content = (
-    <div className={`card-surface ${to ? 'interactive-card' : ''} ${toneClass}`}>
+    <div
+      className={`card-surface ${to ? 'interactive-card' : ''} ${toneClass}`}
+      data-mascota-aviso={aviso}
+      data-mascota-gravedad={aviso ? 'media' : undefined}
+      data-mascota-detalle={aviso ? 'Tócala para ver el listado filtrado.' : undefined}
+    >
       <p className="text-2xl font-semibold tracking-tight">{value}</p>
       <p className="mt-1 text-sm text-[var(--color-text-muted)]">{label}</p>
     </div>
@@ -511,6 +519,11 @@ export function DashboardPage() {
           label="Errores Campo/Valor (productos)"
           value={s.productos_con_errores_campo_valor.toLocaleString('es')}
           tone="danger"
+          aviso={
+            s.productos_con_errores_campo_valor > 0
+              ? `${s.productos_con_errores_campo_valor.toLocaleString('es')} productos con errores Campo/Valor`
+              : undefined
+          }
           to={urlListado({ con_errores: true })}
         />
         <Card

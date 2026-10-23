@@ -1,0 +1,53 @@
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { recolectarHallazgos } from './hallazgos'
+import { Mascota } from './Mascota'
+import { useAuth } from '../../features/auth/AuthContext'
+
+vi.mock('../../features/auth/AuthContext', () => ({ useAuth: vi.fn() }))
+
+describe('recolectarHallazgos', () => {
+  afterEach(() => { document.body.innerHTML = '' })
+
+  it('junta solo lo que la pantalla ya marca, ordenado por gravedad, y salta lo oculto y lo propio', () => {
+    document.body.innerHTML = `
+      <button data-mascota-aviso="Tienes 2 avisos sin leer" data-mascota-gravedad="baja">campana</button>
+      <main id="contenido">
+        <label for="cant">Cantidad</label><input id="cant" aria-invalid="true">
+        <p role="alert">No se pudo guardar: el modelo ya existe.</p>
+        <div hidden><p role="alert">Error viejo escondido</p></div>
+        <div class="mascota-capa"><p role="alert">globo de la mascota</p></div>
+      </main>
+      <p role="alert">Fuera del contenido: no cuenta</p>`
+    const hallazgos = recolectarHallazgos()
+    expect(hallazgos.map((h) => [h.gravedad, h.texto])).toEqual([
+      ['alta', 'No se pudo guardar: el modelo ya existe.'],
+      ['media', 'Revisa «Cantidad».'],
+      ['baja', ''],
+    ])
+    expect(hallazgos[2].titulo).toBe('Tienes 2 avisos sin leer')
+  })
+})
+
+describe('Mascota', () => {
+  const conUsuario = (permisos: string[]) =>
+    vi.mocked(useAuth).mockReturnValue({
+      user: { username: 'JOLARTE', role: 'ADMINISTRADOR', permisos },
+      loading: false, login: vi.fn(), logout: vi.fn(),
+    })
+  const pintar = () => render(<MemoryRouter><Mascota /></MemoryRouter>)
+
+  it('sin el permiso MASCOTA no monta nada', () => {
+    conUsuario([])
+    const { container } = pintar()
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('con el permiso aparece en una capa que no recibe toques', () => {
+    conUsuario(['MASCOTA'])
+    pintar()
+    const mascota = screen.getByRole('img', { name: /Mascota/ })
+    expect(mascota.closest('.mascota-capa')).not.toBeNull()
+  })
+})

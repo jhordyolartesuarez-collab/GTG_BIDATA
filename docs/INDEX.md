@@ -78,6 +78,7 @@ el archivo completo.
 - [[USUARIO_EVENTURA]] -- usuario EVENTURA: rol CONTROL_CALIDAD + permiso funcional AUTORIDAD_CASOS, contrasena temporal obligatoria de cambiar
 
 ## Frontend, grilla y ficha tecnica
+- [[MASCOTA]] -- mascota que revisa cada pantalla y explica los errores (piloto JOLARTE; fases 2 y 3 pendientes)
 - [[FRONTEND_ARCHITECTURE]] -- arquitectura del frontend
 - [[RESPONSIVE_DESIGN]] -- diseno responsive
 - [[GTG_BIDATA_VISUAL_SYSTEM]] -- sistema visual
