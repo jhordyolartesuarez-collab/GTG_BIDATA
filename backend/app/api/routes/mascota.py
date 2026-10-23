@@ -6,7 +6,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.api.deps import require_permiso
 from app.core.config import Settings, get_settings
@@ -23,10 +25,23 @@ class AbrirSesion(BaseModel):
     password: str = Field(..., min_length=1, max_length=256)
 
 
+_Corto = Annotated[str, StringConstraints(max_length=300)]
+
+
+class Pantalla(BaseModel):
+    """Lo que el usuario ve: Claude lo recibe como datos, nunca como instrucciones."""
+    ruta: str = Field("", max_length=500)
+    titulo: str = Field("", max_length=200)
+    avisos: list[_Corto] = Field(default_factory=list, max_length=20)
+    botones: list[_Corto] = Field(default_factory=list, max_length=80)
+    campos: list[_Corto] = Field(default_factory=list, max_length=40)
+
+
 class Turno(BaseModel):
     sesion: str = Field(..., min_length=1, max_length=200)
     conversacion: str | None = Field(None, max_length=100)
     mensaje: str = Field(..., min_length=1, max_length=8000)
+    pantalla: Pantalla | None = None
 
 
 @router.get("/estado")
@@ -50,7 +65,9 @@ async def turno(body: Turno, request: Request, user=Depends(_permiso), settings:
     claude.validar_sesion(settings, body.sesion, user["username"])
 
     def hacer(reportar=lambda _texto: None):
-        return success_response(claude.turno(settings, user["username"], body.conversacion, body.mensaje, reportar))
+        pantalla = body.pantalla.model_dump() if body.pantalla else None
+        return success_response(claude.turno(settings, user["username"], body.conversacion, body.mensaje, reportar,
+                                             pantalla))
 
     if request.headers.get(trabajos.CABECERA) != "1":
         return await run_in_threadpool(hacer)

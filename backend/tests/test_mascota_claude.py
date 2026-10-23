@@ -167,3 +167,33 @@ def test_por_http_permiso_contrasena_y_segundo_plano(s, catalogo, monkeypatch):
     finally:
         fastapi_app.dependency_overrides.clear()
         fastapi_app.dependency_overrides.update(previos)
+
+
+def test_lleva_a_la_pantalla_y_ve_lo_que_ve_el_usuario(s, catalogo, monkeypatch):
+    """"Llévame al control packing del 88": navega con los filtros en la URL; la pantalla viaja como datos."""
+    falso = ClaudeFalso([
+        _resp([_uso("u1", "navegar", {"ruta": "/fotos-fuentes?modo=packing&prefijo=P2026&numero=88"}),
+               _uso("u2", "senalar", {"texto": "Buscar modelos", "explicacion": "Aquí abres otro packing."})], "tool_use"),
+        _resp([SimpleNamespace(type="text", text="Listo, te llevé al packing P2026-88.")], "end_turn"),
+    ])
+    monkeypatch.setattr(claude, "_cliente", lambda _s: falso)
+    pantalla = {"ruta": "/", "titulo": "Dashboard", "avisos": ["Hay una operación pendiente de revisión"],
+                "botones": ["Reintentar"], "campos": []}
+
+    r = claude.turno(s, "JOLARTE", None, "llévame al control packing del 88", lambda _t: None, pantalla)
+
+    assert r["acciones"] == [
+        {"tipo": "navegar", "ruta": "/fotos-fuentes?modo=packing&prefijo=P2026&numero=88"},
+        {"tipo": "senalar", "texto": "Buscar modelos", "explicacion": "Aquí abres otro packing."},
+    ]
+    pregunta = falso.pedidos[0]["messages"][0]["content"]
+    assert pregunta.startswith("<pantalla>\nruta: /\ntítulo: Dashboard") and pregunta.endswith("llévame al control packing del 88")
+    assert "/fotos-fuentes" in falso.pedidos[0]["system"]  # conoce el catálogo de pantallas
+
+
+@pytest.mark.parametrize("ruta", ["//otro.sitio", "https://otro.sitio", "/no-existe", "javascript:alert(1)", "/historial/../x"])
+def test_solo_navega_a_pantallas_de_la_app(s, ruta):
+    conv = {"acciones_turno": []}
+    uso = _uso("u1", "navegar", {"ruta": ruta})
+    assert claude._ejecutar(s, uso, conv)["is_error"] is True
+    assert conv["acciones_turno"] == []
