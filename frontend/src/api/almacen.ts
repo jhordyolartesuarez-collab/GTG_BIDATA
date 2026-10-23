@@ -2,6 +2,7 @@
 // puede hacer lo decide el servidor (`es_almacen`, `acciones`) y lo revalida en
 // cada pedido: la interfaz solo muestra eso.
 import { apiRequest } from './client'
+import { descargarBinario } from './fotosFuentes'
 
 export interface Repuesto {
   codigo: string
@@ -116,6 +117,10 @@ export const obtenerCatalogos = (signal?: AbortSignal) => apiRequest<Catalogos>(
 
 export const listarRepuestos = (signal?: AbortSignal) =>
   apiRequest<{ repuestos: Repuesto[] }>('/api/almacen/repuestos', { signal })
+
+/** Excel con los repuestos indicados, en ese orden (lo que la Consulta muestra filtrado). */
+export const descargarExcelRepuestos = (codigos: string[]) =>
+  descargarBinario('/api/almacen/excel', undefined, 'almacen_repuestos.xlsx', { codigos })
 
 export const obtenerKardex = (codigo: string, signal?: AbortSignal) =>
   apiRequest<{ repuesto: Repuesto; movimientos: Movimiento[] }>(

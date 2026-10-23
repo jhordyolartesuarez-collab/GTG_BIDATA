@@ -281,6 +281,19 @@ def test_linea_mal_formada_es_400_no_500(s):
         _pedir(s, lineas=["abc"])
 
 
+def test_api_excel_respeta_el_filtro_y_su_orden(api):
+    import io
+
+    import openpyxl
+    r = api("TECNICO1").post("/api/almacen/excel", json={"codigos": ["100001", "noexiste", "22749"]})
+    assert r.status_code == 200, r.text
+    ws = openpyxl.load_workbook(io.BytesIO(r.content)).active
+    filas = list(ws.iter_rows(values_only=True))
+    assert filas[0][:4] == ("CODIGO", "SKU", "MODELO", "DESCRIPCION")
+    assert [f[0] for f in filas[1:]] == ["100001", "22749"]
+    assert filas[1][1] == "SIN SKU"
+
+
 def test_api_errores_de_dominio_con_codigo_estable(api):
     r = api("JSERNA").post("/api/almacen/salidas", json=_salida(cantidad=50))
     assert r.status_code == 409 and r.json()["errors"][0]["codigo"] == "ALMACEN_CONFLICTO"
