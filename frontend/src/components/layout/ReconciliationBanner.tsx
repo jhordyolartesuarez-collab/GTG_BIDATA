@@ -33,6 +33,9 @@ export function ReconciliationBanner() {
     return (
       <div
         role="status"
+        data-mascota-aviso="Mantenimiento en curso"
+        data-mascota-gravedad="media"
+        data-mascota-detalle="Los guardados reales están bloqueados un rato. Puedes seguir consultando."
         className="flex flex-wrap items-center gap-2 border-b border-[var(--color-info)] bg-[var(--color-info-bg)] px-4 py-2 text-sm text-[var(--color-info)]"
       >
         <span className="font-medium">
@@ -52,6 +55,9 @@ export function ReconciliationBanner() {
   return (
     <div
       role="status"
+      data-mascota-aviso="Hay una operación pendiente de revisión"
+      data-mascota-gravedad="alta"
+      data-mascota-detalle="Los guardados nuevos están bloqueados hasta revisarla. Toca «Revisar operación»."
       className="flex flex-wrap items-center gap-2 border-b border-[var(--color-danger)] bg-[var(--color-danger-bg)] px-4 py-2 text-sm text-[var(--color-danger)]"
     >
       <span className="font-medium">

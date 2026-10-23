@@ -160,6 +160,13 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Mascota (2026-10-23): fase 1 en la rama `claude/mascota`, SIN DESPLEGAR.** Piloto solo JOLARTE (permiso funcional
+`MASCOTA`). Revisa cada pantalla y senala lo que la interfaz ya marca (`role="alert"`, `aria-invalid`,
+`data-mascota-aviso`) y los errores de la API; nunca decide por su cuenta que es un error ni reimplementa reglas, solo
+lee. Fase 3 (pendiente) = excepcion autorizada por Jhordy: modo Claude solo para JOLARTE que puede tocar produccion,
+pero siempre con un clic suyo por cada cambio real, via pipeline de guardado o PR + ACTUALIZAR_DESDE_GITHUB.cmd.
+Detalle y limites: docs/MASCOTA.md.
+
 **Almacén de repuestos (2026-10-22): rama `claude/almacen-repuestos`, SIN DESPLEGAR.** Consulta / Kardex / I/O /
 solicitudes con chat, todo en la base auxiliar (nunca XLSM ni ZK). Stock = suma del kardex; kardex, chat y código
 de repuesto protegidos por triggers. Rol nuevo `SOLICITANTE` (solo almacén) y permiso `ALMACEN_REPUESTOS` (JSERNA).

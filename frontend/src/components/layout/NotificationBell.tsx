@@ -93,6 +93,9 @@ export function NotificationBell({ enabled = true, esAdministrador = true, esSol
         onClick={() => setAbierto((v) => !v)}
         aria-label="Notificaciones"
         aria-expanded={abierto}
+        data-mascota-aviso={datos.no_leidas > 0 ? `Tienes ${datos.no_leidas} ${datos.no_leidas === 1 ? 'aviso' : 'avisos'} sin leer` : undefined}
+        data-mascota-gravedad="baja"
+        data-mascota-detalle="Están en la campana de arriba."
         className="relative rounded-md p-2 text-lg hover:bg-[var(--color-neutral-bg)]"
       >
         🔔

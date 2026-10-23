@@ -31,6 +31,10 @@ PERMISOS: dict[str, str] = {
         "Encargado del almacén de repuestos (JSERNA, 2026-10-22): registra ingresos, salidas, ajustes, "
         "anulaciones y altas de repuestos, y atiende (aprueba, rechaza, entrega) las solicitudes."
     ),
+    "MASCOTA": (
+        "Mascota de la interfaz (piloto, 2026-10-23; ver docs/MASCOTA.md): ve la mascota que revisa cada "
+        "pantalla y explica los errores que la propia pantalla ya muestra. Solo lee: no guarda ni llama a la API."
+    ),
 }
 
 

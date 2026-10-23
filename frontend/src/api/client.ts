@@ -1,6 +1,7 @@
 // Cliente HTTP centralizado. Nunca se llama a fetch() directamente desde un
 // componente ni se hardcodea la URL base en varios lugares -- todo pasa por
 // aquí (sección 13 del encargo).
+import { emitApiError } from './apiErrorEvents'
 import { emitUnauthenticated } from './authEvents'
 
 // En producción (build de origen único, ver docs/SINGLE_ORIGIN_ARCHITECTURE.md)
@@ -127,11 +128,13 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
     })
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err
-    throw new ApiClientError(
+    const sinConexion = new ApiClientError(
       0,
       'SIN_CONEXION',
       'No se pudo conectar con el backend. Verifica que esté en ejecución.',
     )
+    emitApiError(sinConexion, options.method ?? 'GET')
+    throw sinConexion
   }
 
   let envelope: ApiEnvelope<T> | null = null
@@ -156,9 +159,12 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
       }
       throw new ApiClientError(response.status, codigo, mensaje, envelope?.request_id)
     }
-    if (response.status === 403)
-      throw new ForbiddenError(response.status, codigo, mensaje, envelope?.request_id)
-    throw new ApiClientError(response.status, codigo, mensaje, envelope?.request_id)
+    const error =
+      response.status === 403
+        ? new ForbiddenError(response.status, codigo, mensaje, envelope?.request_id)
+        : new ApiClientError(response.status, codigo, mensaje, envelope?.request_id)
+    emitApiError(error, options.method ?? 'GET')
+    throw error
   }
 
   if (!envelope) {
