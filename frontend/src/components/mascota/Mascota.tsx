@@ -8,6 +8,7 @@ import { recolectarHallazgos } from './hallazgos'
 import { crearMotor, type Motor } from './motor'
 import { esPersonaje, PERSONAJE_POR_DEFECTO, type PersonajeId } from './personajes'
 import { ChatClaude } from './ChatClaude'
+import type { AccionClaude } from '../../api/mascotaClaude'
 import './Mascota.css'
 
 /** Permiso funcional que la muestra (piloto, docs/MASCOTA.md). Se otorga con
@@ -68,6 +69,7 @@ function MascotaActiva({ username, setOculta, puedeClaude }: {
   const [chat, setChat] = useState(false)
   // Estable: el chat lo usa en un efecto de limpieza y no debe dispararse en cada render.
   const alTrabajar = useCallback((paso: string | null) => motor.current?.trabajar(paso), [])
+  const alGuiar = useCallback((acciones: AccionClaude[]) => motor.current?.guiar(acciones), [])
 
   useEffect(() => {
     if (!mascota.current || !raiz.current || !sombra.current || !globo.current || !insignia.current) return
@@ -123,7 +125,7 @@ function MascotaActiva({ username, setOculta, puedeClaude }: {
       </div>
       <div ref={insignia} className="mascota-insignia" hidden aria-hidden="true" />
       <div ref={globo} className="mascota-globo" hidden aria-live="polite" />
-      {chat && puedeClaude && <ChatClaude onCerrar={() => setChat(false)} onTrabajando={alTrabajar} />}
+      {chat && puedeClaude && <ChatClaude onCerrar={() => setChat(false)} onTrabajando={alTrabajar} onAcciones={alGuiar} />}
     </div>
   )
 }

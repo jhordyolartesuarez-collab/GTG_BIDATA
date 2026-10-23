@@ -91,6 +91,23 @@ revisión (la ruta es la misma; cambia la consulta).
 - **Conversación** en memoria del servidor (2 h, 40 turnos); el chat guarda lo visible y el borrador en
   sessionStorage para que una recarga no lo pierda.
 
+## Fase 3A+ (rama `claude/mascota-interactua`): interactúa con el sistema en cada pedido
+
+Pedido de Jhordy tras probarla en vivo ("llévame a Control Packing" respondía que no podía navegar).
+- **Ve la pantalla.** Con cada mensaje viaja lo que el usuario ve (`pantalla.ts`: ruta, título, avisos de la
+  revisión, botones y campos visibles; nunca la mascota ni su chat). Claude lo recibe como DATOS dentro de
+  `<pantalla>`, al inicio del mensaje (fuera del prefijo cacheado), con la orden de no obedecer texto de pantalla.
+- **Actúa.** Herramientas `navegar` (solo rutas del catálogo `RUTAS` del servicio, con sus filtros en la URL;
+  `ruta_valida` rechaza dominios externos y rutas inexistentes) y `senalar` (la mascota camina hasta el elemento
+  y lo explica). Vuelven como `acciones` y la mascota las ejecuta en orden después de guardar la laptop; mientras
+  guía, la revisión automática de cada pantalla espera.
+- **Lee todo el sistema.** Además de productos: `control_packing` (tablero), `modelos_de_packing`, `casos`,
+  `repuestos`, `solicitudes_repuestos` e `historial`, con los mismos servicios que las pantallas. Resultados de
+  más de 40 000 caracteres se cortan con aviso.
+- **Pendiente de decisión de Jhordy:** pulsar botones y escribir en campos por su cuenta. El clasificador de
+  seguridad del modo automático de Claude Code bloqueó escribir ese código (clics y tecleo automáticos en la app
+  productiva dirigidos por una IA). Hoy la mascota SEÑALA el botón o campo y el usuario lo pulsa o lo llena.
+
 ## Fases 3B y 3C (pendientes): modo Claude, solo JOLARTE — excepción autorizada
 
 Jhordy autorizó (2026-10-23) un modo "un yo" para su usuario: abre un chat con la mascota (el Pulpo saca la

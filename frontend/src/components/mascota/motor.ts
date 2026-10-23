@@ -10,6 +10,8 @@
  * app 60 veces por segundo. */
 import { LAPTOP, PERSONAJES, TENTACULOS, trazoBoca, trazoCejas, type Expresion, type Personaje, type PersonajeId } from './personajes'
 import type { Gravedad, Hallazgo } from './hallazgos'
+import type { AccionClaude } from '../../api/mascotaClaude'
+import { buscarElemento } from './pantalla'
 
 export interface ElementosMascota {
   mascota: HTMLDivElement
@@ -37,6 +39,8 @@ export interface Motor {
   avisarError: (titulo: string, texto: string) => void
   /** Modo Claude: con un paso, saca la laptop y lo narra; con null, la guarda y celebra. */
   trabajar: (paso: string | null) => void
+  /** Modo Claude: ejecuta en orden lo que Claude decidió hacer en la pantalla (navegar, señalar). */
+  guiar: (acciones: AccionClaude[]) => void
   destruir: () => void
 }
 
@@ -73,6 +77,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   let vivo = true
   let raf = 0
   let turno = 0 // cada acción nueva cancela la anterior
+  let guiando = false // modo Claude guiando: la revisión automática de cada pantalla espera
   let resolverEleccion: ((v: string) => void) | null = null
   let globoHasta = 0
   let perchasCache: { t: number; els: Element[] } = { t: 0, els: [] }
@@ -616,6 +621,54 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     enReposo()
   }
 
+  /** Modo Claude: navega y señala en orden. Mientras guía, la revisión automática de cada pantalla
+   * espera (si no, al navegar cancelaría el resto de la guía). */
+  async function guiar(id: number, acciones: AccionClaude[]) {
+    P.ocupada = true
+    guiando = true
+    try {
+      for (const a of acciones) {
+        if (a.tipo === 'navegar') {
+          decir('¡Vamos!', 1.2)
+          op.navegar(a.ruta)
+          await esperar(.7, id)
+          for (let i = 0; i < 15 && document.querySelector('#contenido .skeleton-loading'); i++) await esperar(.4, id)
+          continue
+        }
+        const el = buscarElemento(a.texto)
+        if (!el) {
+          expresion('preocupada')
+          decir(`No encontré «${a.texto}» en tu pantalla`, 2.4)
+          await esperar(2.4, id)
+          continue
+        }
+        if (fueraDeVista(el)) {
+          el.scrollIntoView({ block: 'center', behavior: reducir ? 'auto' : 'smooth' })
+          await esperar(.7, id)
+        }
+        const b = rect(el)
+        expresion('curiosa')
+        const preferido = b.left + Math.min(b.width * .75, b.width - 20)
+        await irA(sitioLibre(el, preferido) ?? preferido, el, id, true)
+        const r = rect(el)
+        P.senala = { x: r.left + Math.min(50, r.width / 2), y: r.top + r.height / 2 }
+        P.miraA = P.senala.x
+        P.brazos = 'senala'
+        P.objetivo = el
+        el.classList.add('mascota-objetivo')
+        el.style.setProperty('--mascota-gravedad', 'var(--color-info)')
+        expresion('feliz')
+        preguntar(a.texto, a.explicacion, 'baja', [['Entendido', 'ok', true]])
+        try { await elegir(id, 20) } finally { el.classList.remove('mascota-objetivo'); P.objetivo = null }
+        callar()
+        P.brazos = 'quieta'; P.senala = null; P.miraA = null
+      }
+    } finally {
+      guiando = false
+    }
+    enReposo()
+  }
+
   async function avisoDeError(id: number, titulo: string, texto: string) {
     P.ocupada = true
     if (P.dormida) despertar(false)
@@ -842,7 +895,8 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   enReposo()
 
   return {
-    revisar: (automatica) => { if (vivo) actuar((id) => ronda(id, automatica)) },
+    revisar: (automatica) => { if (vivo && !(automatica && guiando)) actuar((id) => ronda(id, automatica)) },
+    guiar: (acciones) => { if (vivo && acciones.length) actuar((id) => guiar(id, acciones)) },
     avisarError: (titulo, texto) => { if (vivo) actuar((id) => avisoDeError(id, titulo, texto)) },
     trabajar: (paso) => {
       if (!vivo) return

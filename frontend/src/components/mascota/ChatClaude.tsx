@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import * as claudeApi from '../../api/mascotaClaude'
 import * as productsApi from '../../api/products'
 import { ApiClientError } from '../../api/client'
@@ -8,7 +8,8 @@ import { describeApiError } from '../feedback/StateViews'
 import { getSearchWorkspace, saveLocalChanges } from '../../features/search/searchWorkspace'
 import { buildInitialForm } from '../../utils/productForm'
 import { buildProductEditUrl } from '../../utils/productRoutes'
-import type { PropuestaClaude } from '../../api/mascotaClaude'
+import type { AccionClaude, PropuestaClaude } from '../../api/mascotaClaude'
+import { capturarPantalla } from './pantalla'
 
 /** Chat del modo Claude (fase 3A, docs/MASCOTA.md). Panel NO modal, para que la
  * mascota siga a la vista trabajando con su laptop. La sesión (30 min, tras pedir
@@ -46,8 +47,14 @@ async function abrirEnEditor(p: PropuestaClaude): Promise<string> {
   return modelo
 }
 
-export function ChatClaude({ onCerrar, onTrabajando }: { onCerrar: () => void; onTrabajando: (paso: string | null) => void }) {
+export function ChatClaude({ onCerrar, onTrabajando, onAcciones }: {
+  onCerrar: () => void
+  onTrabajando: (paso: string | null) => void
+  /** Lo que Claude decidió hacer en la pantalla: la mascota lo ejecuta en orden. */
+  onAcciones: (acciones: AccionClaude[]) => void
+}) {
   const navigate = useNavigate()
+  const location = useLocation()
   const [guardado] = useState(leerGuardado)
   const [sesion, setSesion] = useState<string | null>(null)
   const [password, setPassword] = useState('')
@@ -96,13 +103,16 @@ export function ChatClaude({ onCerrar, onTrabajando }: { onCerrar: () => void; o
     setBorrador('')
     setPaso('Pensando…')
     onTrabajando('Pensando…')
+    let acciones: AccionClaude[] = []
     try {
-      const r = await claudeApi.turno({ sesion, conversacion, mensaje: texto }, (p) => {
+      const pantalla = capturarPantalla(`${location.pathname}${location.search}`)
+      const r = await claudeApi.turno({ sesion, conversacion, mensaje: texto, pantalla }, (p) => {
         setPaso(p)
         onTrabajando(p)
       })
       setConversacion(r.conversacion)
       setMensajes((m) => [...m, { de: 'claude', texto: r.respuesta, propuestas: r.propuestas }])
+      acciones = r.acciones ?? []
     } catch (err) {
       if (err instanceof ApiClientError && err.codigo === claudeApi.CODIGO_SESION) setSesion(null)
       setError(describeApiError(err))
@@ -110,6 +120,8 @@ export function ChatClaude({ onCerrar, onTrabajando }: { onCerrar: () => void; o
     } finally {
       setPaso(null)
       onTrabajando(null)
+      // Después de guardar la laptop: la mascota navega y señala lo que Claude decidió, en orden.
+      if (acciones.length) onAcciones(acciones)
     }
   }
 
