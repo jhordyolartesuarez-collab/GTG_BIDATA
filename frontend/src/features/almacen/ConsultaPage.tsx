@@ -1,4 +1,4 @@
-// Consulta del almacén de repuestos: buscar por código, SKU, modelo (del ZK) o
+// Consulta del almacén de repuestos: buscar por código, SKU, modelo, familia (del ZK) o
 // descripción, ver lo disponible y armar una solicitud. Todos los roles.
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -8,13 +8,21 @@ import type { Repuesto } from '../../api/almacen'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { normalizar } from '../fotos-fuentes/busquedaCatalogo'
 import { CLAVE_CARRITO, type ItemCarrito, ubicacion, usePersistente } from './comun'
 
 const POR_PAGINA = 60
 
-function coincide(r: Repuesto, palabras: string[]): boolean {
-  const texto = [r.codigo, r.sku, r.modelo, r.descripcion].filter(Boolean).join(' ').toLowerCase()
-  return palabras.every((p) => texto.includes(p))
+// Sin tildes ni mayúsculas, y "zj5132s" encuentra "ZJ5132-S" (se compara también sin guiones ni espacios).
+const compactar = (t: string) => t.replace(/[^a-z0-9]/g, '')
+
+function textoBuscable(r: Repuesto): string {
+  return normalizar([r.codigo, r.sku, r.modelo, r.descripcion, r.familia, r.subfamilia, r.marca].filter(Boolean).join(' '))
+}
+
+function coincide(texto: string, palabras: string[]): boolean {
+  const compacto = compactar(texto)
+  return palabras.every((p) => texto.includes(p) || (compactar(p) !== '' && compacto.includes(compactar(p))))
 }
 
 export function ConsultaPage() {
@@ -25,12 +33,13 @@ export function ConsultaPage() {
   const [carrito, setCarrito] = usePersistente<ItemCarrito[]>(CLAVE_CARRITO, [])
   const query = useQuery({ queryKey: ['almacen', 'repuestos'], queryFn: ({ signal }) => api.listarRepuestos(signal) })
 
+  const indice = useMemo(() => (query.data?.repuestos ?? []).map((r) => ({ r, texto: textoBuscable(r) })), [query.data])
   const filtrados = useMemo(() => {
-    const palabras = buscar.toLowerCase().split(/\s+/).filter(Boolean)
-    return (query.data?.repuestos ?? []).filter(
-      (r) => r.activo && (!soloConStock || r.disponible > 0) && coincide(r, palabras),
-    )
-  }, [query.data, buscar, soloConStock])
+    const palabras = normalizar(buscar).split(/\s+/).filter(Boolean)
+    return indice
+      .filter(({ r, texto }) => r.activo && (!soloConStock || r.disponible > 0) && coincide(texto, palabras))
+      .map(({ r }) => r)
+  }, [indice, buscar, soloConStock])
 
   const enCarrito = new Set(carrito.map((i) => i.codigo))
   const agregar = (r: Repuesto) =>
@@ -51,7 +60,7 @@ export function ConsultaPage() {
       </p>
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs">Buscar
-          <input type="search" autoFocus className="input-field text-base" placeholder="Código, SKU, modelo o descripción…"
+          <input type="search" autoFocus className="input-field text-base" placeholder="Código, SKU, modelo, familia o descripción…"
             value={buscar} onChange={(e) => { setBuscar(e.target.value); setLimite(POR_PAGINA) }} />
         </label>
         <label className="flex items-center gap-2 text-sm">
@@ -84,6 +93,9 @@ export function ConsultaPage() {
                   </span>
                 </div>
                 <p className="text-sm">{r.descripcion}</p>
+                {(r.subfamilia || r.familia) && (
+                  <p className="text-xs text-[var(--color-text-muted)]">{[r.subfamilia || r.familia, r.marca].filter(Boolean).join(' · ')}</p>
+                )}
                 <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-muted)]">
                   <span>Ubicación {ubicacion(r)}</span>
                   {r.reservado > 0 && <span>· {r.reservado} reservado(s) de {r.saldo}</span>}

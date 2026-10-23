@@ -25,7 +25,9 @@ auxiliar; nunca toca el XLSM ni el ZK (el ZK solo se lee para mostrar modelo y e
 
 ## Vistas
 
-- `/almacen` Consulta: buscador (código, SKU, modelo ZK, descripción), disponible, «+ Pedir».
+- `/almacen` Consulta: buscador (código, SKU, modelo ZK, familia/subfamilia/marca ZK, descripción; sin tildes y
+  sin guiones), disponible, «+ Pedir». Sin SKU, la familia sale del modelo del ZK que nombra la descripción
+  («P/ ZJ4120»): solo coincidencia exacta y solo si todo lo nombrado da la misma (`_clasificacion`).
 - `/almacen/solicitudes[/nueva|/:id]`: pedido con área, motivo y referencia; chat por solicitud (sondeo 5 s)
   con los cambios de estado escritos como EVENTO; bandeja del encargado.
 - `/almacen/io`: formularios del encargado + kardex general con filtros y anulación.

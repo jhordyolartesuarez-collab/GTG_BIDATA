@@ -18,7 +18,7 @@ vi.mock('../../api/almacen', async (original) => ({
 
 const rep = (codigo: string, extra: Partial<Repuesto> = {}): Repuesto => ({
   codigo, sku: codigo, descripcion: `REPUESTO ${codigo}`, unidad: 'UND', estante: '2', fila: '3', activo: true,
-  modelo: `MD-${codigo}`, estado_zk: 'VIGENTE', saldo: 5, reservado: 0, disponible: 5, ...extra,
+  modelo: `MD-${codigo}`, estado_zk: 'VIGENTE', familia: null, subfamilia: null, marca: null, saldo: 5, reservado: 0, disponible: 5, ...extra,
 })
 
 function pintar(pagina: React.ReactNode) {
@@ -47,6 +47,18 @@ describe('almacén de repuestos', () => {
     await userEvent.click(screen.getByRole('button', { name: '+ Pedir' }))
     expect(screen.getByRole('link', { name: /Pedir 1 repuesto/ })).toHaveAttribute('href', '/almacen/solicitudes/nueva')
     expect(JSON.parse(localStorage.getItem(CLAVE_CARRITO)!)).toEqual([{ codigo: '22749', descripcion: 'MUELA P/ESMERIL', cantidad: 1 }])
+  })
+
+  it('busca por familia sin tildes y por modelo sin guiones', async () => {
+    vi.mocked(api.listarRepuestos).mockResolvedValue({
+      repuestos: [rep('100001', { sku: null, modelo: null, descripcion: 'PIÑON P/ ZJ5132-S', subfamilia: 'Taladros de Banco', marca: 'SAFARI' }),
+        rep('22749', { descripcion: 'MUELA P/ESMERIL' })],
+    })
+    pintar(<ConsultaPage />)
+    await screen.findByText('Taladros de Banco · SAFARI')
+    await userEvent.type(screen.getByRole('searchbox'), 'pinon taladro zj5132s')
+    expect(screen.getByText('PIÑON P/ ZJ5132-S')).toBeInTheDocument()
+    expect(screen.queryByText('MUELA P/ESMERIL')).not.toBeInTheDocument()
   })
 
   it('no deja enviar sin referencia y manda la OT del área', async () => {

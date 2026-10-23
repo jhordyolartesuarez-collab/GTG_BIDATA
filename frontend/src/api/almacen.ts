@@ -13,6 +13,10 @@ export interface Repuesto {
   activo: boolean
   modelo: string | null
   estado_zk: string | null
+  // Del ZK: por su SKU o, sin SKU, por el modelo que nombra la descripción.
+  familia: string | null
+  subfamilia: string | null
+  marca: string | null
   saldo: number
   reservado: number
   disponible: number
