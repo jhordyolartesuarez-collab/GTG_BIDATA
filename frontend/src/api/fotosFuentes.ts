@@ -246,7 +246,7 @@ export const marcarRevisando = (prefijo: string, numero: number, modelo: string,
  * `descargar` de exports.ts. El nombre de archivo lo arma el servidor (ya
  * saneado) -- acá solo se toma de Content-Disposition si es seguro, si no se
  * usa `nombreAlterno`. */
-async function descargarBinario(
+export async function descargarBinario(
   ruta: string, query: Record<string, string> | undefined, nombreAlterno: string, cuerpo?: unknown,
 ): Promise<void> {
   const url = new URL(ruta, BASE_URL)
@@ -262,7 +262,7 @@ async function descargarBinario(
   if (!response.ok) {
     // El error SÍ viene en JSON (envoltorio estándar); solo el éxito es binario.
     let codigo = `HTTP_${response.status}`
-    let mensaje = `No se pudo descargar el PDF (HTTP ${response.status}).`
+    let mensaje = `No se pudo descargar el archivo (HTTP ${response.status}).`
     try {
       const primero = (await response.json())?.errors?.[0]
       if (primero) { codigo = primero.codigo ?? codigo; mensaje = primero.mensaje ?? mensaje }

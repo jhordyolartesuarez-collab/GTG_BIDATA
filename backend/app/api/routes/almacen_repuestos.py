@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from pydantic import BaseModel, Field
 
 from app.api.deps import require_usuario
@@ -48,6 +48,20 @@ def catalogos(user=Depends(require_usuario), settings: Settings = Depends(get_se
 @router.get("/repuestos", dependencies=[_rate])
 def repuestos(settings: Settings = Depends(get_settings)):
     return success_response({"repuestos": almacen.listar_repuestos(settings)})
+
+
+class ExcelRequest(BaseModel):
+    codigos: list[str] = Field(max_length=20000)
+
+
+@router.post("/excel", dependencies=[_rate])
+def excel(body: ExcelRequest, settings: Settings = Depends(get_settings)):
+    """Excel de los resultados de la Consulta (los códigos ya filtrados en el navegador)."""
+    return Response(content=almacen.excel_repuestos(settings, body.codigos), headers={
+        "Content-Disposition": 'attachment; filename="almacen_repuestos.xlsx"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @router.post("/repuestos", dependencies=[_rate])

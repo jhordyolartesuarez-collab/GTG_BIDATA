@@ -234,6 +234,33 @@ def listar_repuestos(settings: Settings) -> list[dict]:
     return [_fila_repuesto(f, zk) for f in filas]
 
 
+def excel_repuestos(settings: Settings, codigos: list[str]) -> bytes:
+    """Excel de lo que la Consulta muestra filtrado, en el mismo orden (solo lectura)."""
+    import io
+
+    import openpyxl
+
+    por_codigo = {r["codigo"]: r for r in listar_repuestos(settings)}
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "REPUESTOS"
+    ws.append(["CODIGO", "SKU", "MODELO", "DESCRIPCION", "FAMILIA", "SUBFAMILIA", "MARCA", "ESTADO ZK",
+               "UNIDAD", "ESTANTE", "FILA", "SALDO", "RESERVADO", "DISPONIBLE"])
+    for codigo in codigos:
+        r = por_codigo.get(codigo)
+        if r is None:
+            continue
+        ws.append([r["codigo"], r["sku"] or "SIN SKU", r["modelo"], r["descripcion"], r["familia"], r["subfamilia"],
+                   r["marca"], r["estado_zk"], r["unidad"], r["estante"], r["fila"],
+                   r["saldo"], r["reservado"], r["disponible"]])
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    buf = io.BytesIO()
+    wb.save(buf)
+    wb.close()
+    return buf.getvalue()
+
+
 def _repuesto(conn: sqlite3.Connection, codigo: Any) -> sqlite3.Row:
     fila = conn.execute(_SALDOS + " WHERE r.codigo = ?", (str(codigo).strip(),)).fetchone()
     if fila is None:

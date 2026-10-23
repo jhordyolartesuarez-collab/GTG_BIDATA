@@ -2,7 +2,7 @@
 // descripción, ver lo disponible y armar una solicitud. Todos los roles.
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import * as api from '../../api/almacen'
 import type { Repuesto } from '../../api/almacen'
 import { StatusBadge } from '../../components/common/StatusBadge'
@@ -41,6 +41,7 @@ export function ConsultaPage() {
       .map(({ r }) => r)
   }, [indice, buscar, soloConStock])
 
+  const excel = useMutation({ mutationFn: () => api.descargarExcelRepuestos(filtrados.map((r) => r.codigo)) })
   const enCarrito = new Set(carrito.map((i) => i.codigo))
   const agregar = (r: Repuesto) =>
     setCarrito((prev) => (prev.some((i) => i.codigo === r.codigo) ? prev : [...prev, { codigo: r.codigo, descripcion: r.descripcion, cantidad: 1 }]))
@@ -77,7 +78,13 @@ export function ConsultaPage() {
         <EmptyState title="Sin resultados" description="Prueba con otra palabra o quita «Solo con disponible»." />
       ) : (
         <>
-          <p className="text-xs text-[var(--color-text-muted)]">{filtrados.length} repuesto(s)</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs text-[var(--color-text-muted)]">{filtrados.length} repuesto(s)</p>
+            <button type="button" className="btn-secondary ml-auto px-2 text-xs" disabled={excel.isPending} onClick={() => excel.mutate()}>
+              {excel.isPending ? 'Preparando Excel…' : 'Exportar a Excel'}
+            </button>
+          </div>
+          {excel.isError && <ErrorBanner error={excel.error} />}
           <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filtrados.slice(0, limite).map((r) => (
               <li key={r.codigo} className="card-surface flex flex-col gap-1 p-3">
