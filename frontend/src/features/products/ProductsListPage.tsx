@@ -5,6 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
 import * as dashboardApi from '../../api/dashboard'
 import { buildProductEditUrl } from '../../utils/productRoutes'
+import type { ProductListItem } from '../../types/api'
 import {
   ORIGEN_DASHBOARD,
   contarFiltros,
@@ -49,6 +50,23 @@ export function ProductsListPage() {
   })
   const etiquetaPendiente = (id: string) =>
     catalogoQuery.data?.find((f) => f.id === id)?.etiqueta ?? id
+  /** Lo que la mascota señala en una fila (docs/MASCOTA.md) y adónde lleva
+   * "Llévame a corregirlo": lo que el usuario filtró o, sin filtro, el primer
+   * error que se corrige a mano. Solo banderas y catálogo del servidor. */
+  const avisoMascota = (p: ProductListItem) => {
+    const corregibles = (catalogoQuery.data ?? []).filter((f) => f.campo_editor && p.banderas?.includes(f.id))
+    const filtrados = filters.pendiente ?? []
+    const f = filtrados.length > 0
+      ? corregibles.find((c) => filtrados.includes(c.id))
+      : corregibles.find((c) => c.severidad === 'error')
+    if (!f) return {}
+    return {
+      'data-mascota-aviso': `${p.modelo}: ${f.etiqueta}`,
+      'data-mascota-gravedad': f.severidad === 'error' ? 'media' : 'baja',
+      'data-mascota-detalle': f.tooltip,
+      'data-mascota-ir': buildProductEditUrl(String(p.modelo), f.id),
+    }
+  }
 
   // La selección vive en el workspace, no en estado local: así sobrevive a
   // abrir un producto y volver, que es el mismo problema que ese módulo ya
@@ -351,6 +369,7 @@ export function ProductsListPage() {
                   <tr
                     key={p.excel_row}
                     className="border-t border-[var(--color-border)] hover:bg-[var(--color-neutral-bg)]"
+                    {...avisoMascota(p)}
                   >
                     <td className="px-2 py-2">
                       <input
@@ -411,6 +430,7 @@ export function ProductsListPage() {
               <li
                 key={p.excel_row}
                 className="card-surface"
+                {...avisoMascota(p)}
               >
                 <div className="flex items-center justify-between gap-2">
                   <label className="flex items-center gap-2 font-semibold">

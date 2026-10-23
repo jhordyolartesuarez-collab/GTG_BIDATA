@@ -48,12 +48,50 @@ recargar). Arrastrarla: se balancea; soltarla con impulso: rebota y puede quedar
 Despliegue: reconstruir el frontend (por `ACTUALIZAR_DESDE_GITHUB.cmd`), reiniciar el backend (el permiso nuevo
 vive en el catálogo del backend) y correr `OTORGAR_PERMISO_MASCOTA.cmd`.
 
-## Fase 2 (pendiente): "Llévame a corregirlo"
+## Fase 2 (rama `claude/mascota-fase2`): "Llévame a corregirlo"
 
-Para errores de DATOS: un botón en el globo que abre el editor existente con el campo marcado. El guardado sigue
-por el pipeline de siempre (vista previa, respaldo, verificación) con el clic del usuario.
+Para errores de DATOS. El globo ofrece un botón más; los dos nacen de un toque del usuario, la mascota sola nunca
+navega ni enfoca:
+- **"Llévame a corregirlo"** cuando el aviso trae `data-mascota-ir` (solo rutas internas que empiezan con `/`):
+  navega ahí. Hoy: cada fila del Listado de productos con algo que se corrige a mano (lo que el usuario filtró o,
+  sin filtro, su primer error), la tarjeta "Errores Campo/Valor" y el banner de conciliación.
+- **"Llévame al campo"** cuando lo señalado es un campo de la misma pantalla (`aria-invalid`): lo enfoca.
 
-## Fase 3 (pendiente): modo Claude, solo JOLARTE — excepción autorizada
+**Qué campo.** El catálogo de pendientes del backend (`pending_flags.CATALOGO`) trae `campo_editor`: el `id` del
+input del editor donde se corrige cada pendiente (Aplicación, Recomendaciones, Observaciones, Valor.1-4, primera
+pareja Campo/Valor, primer Carac). Lo calculado (AVANCE) y los estados no tienen. La interfaz no decide esa
+relación: la lee de `/api/dashboard/filtros`.
+
+**Editor.** `buildProductEditUrl(modelo, pendiente)` agrega `?pendiente=<id>`. `ProductEditPage` abre la sección
+del campo, lo enfoca y lo marca con `data-mascota-aviso` ("Aquí: …", con la definición del catálogo) para que la
+mascota lo explique al llegar; en Campo/Valor salta a la pareja que el editor ya marca como inválida (ahora con
+`aria-invalid`, antes solo en rojo). El guardado sigue por el pipeline de siempre con el clic del usuario.
+
+**Rondas cortas.** Una pantalla con muchas filas con error muestra las 5 más importantes ("Encontré N: te
+muestro las 5 más importantes"); la insignia cuenta todas. Cambiar de producto en el editor también dispara la
+revisión (la ruta es la misma; cambia la consulta).
+
+## Fase 3A (rama `claude/mascota-fase3a`): chat con Claude que lee y propone
+
+- **Quién y cuándo.** Permiso funcional `MASCOTA_CLAUDE` (solo JOLARTE, `OTORGAR_PERMISO_MASCOTA.cmd`), además de
+  `MASCOTA_CLAUDE=true` y `ANTHROPIC_API_KEY` en el `.env` del servidor (apagado por defecto). El menú de la
+  mascota ofrece "Modo Claude"; abrirlo pide la contraseña actual y da una sesión de 30 minutos, solo en memoria.
+- **Backend.** `mascota_claude_service.py` + `routes/mascota.py` (`/api/mascota/claude/estado|sesion|turno|trabajos`).
+  Modelo `claude-opus-5-5` (`MASCOTA_CLAUDE_MODELO`), esfuerzo `medium`, caché automática del prefijo y respaldo
+  del servidor si el modelo declina (`fallbacks="default"`). SDK `anthropic==1.12.1` en `requirements.txt`.
+- **Herramientas de Claude.** Solo lectura con los mismos servicios de la interfaz (`buscar_producto`,
+  `listar_productos`, `resumen_general`) y `proponer_edicion`, que valida el producto y los campos (nunca
+  MODELO/SKU ni CI/CJ/CK/CL) y no guarda nada. Un error de herramienta vuelve a Claude para que corrija.
+- **Propuestas.** El chat las muestra con antes → después. "Revisar en el editor" las carga en el MISMO borrador
+  del editor (encima de lo que hubiera sin guardar de ese producto) y abre el editor: guardar sigue siendo la
+  vista previa y el guardado de siempre. Este modo no tiene ningún camino de escritura propio.
+- **Turnos largos.** Van por `trabajos_en_segundo_plano` (corte de 26 s de Netlify); mientras esperan, la consulta
+  trae el paso en curso y la mascota lo narra con la laptop y cara maquiavélica.
+- **Bitácora.** `logs/mascota_claude.jsonl`: pregunta, herramientas usadas, propuestas y tokens de cada turno.
+- **Conversación** en memoria del servidor (2 h, 40 turnos); el chat guarda lo visible y el borrador en
+  sessionStorage para que una recarga no lo pierda.
+
+## Fases 3B y 3C (pendientes): modo Claude, solo JOLARTE — excepción autorizada
 
 Jhordy autorizó (2026-10-23) un modo "un yo" para su usuario: abre un chat con la mascota (el Pulpo saca la
 laptop y se pone maquiavélico a programar), le da una tarea y Claude (API) trabaja. Puede tocar producción para

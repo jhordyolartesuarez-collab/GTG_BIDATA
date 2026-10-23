@@ -146,6 +146,12 @@
   font: 600 14px var(--font-serif);
   animation: mascota-zeta 2s ease-out forwards;
 }
+.mascota-fx.codigo {
+  color: var(--color-calculated);
+  font: 700 11px ui-monospace, 'Cascadia Code', Consolas, monospace;
+  animation: mascota-codigo 1.3s ease-out forwards;
+}
+@keyframes mascota-codigo { to { transform: translate(var(--dx), -46px) scale(1.2); opacity: 0; } }
 .mascota-fx.chispa {
   color: var(--color-accent-gold);
   font-size: 15px;
@@ -157,4 +163,61 @@
 @keyframes mascota-chispa {
   from { transform: scale(0.4); }
   to { transform: translate(var(--dx), var(--dy)) scale(1.2) rotate(90deg); opacity: 0; }
+}
+
+/* Chat del modo Claude: panel lateral NO modal (la mascota sigue a la vista trabajando).
+   z-index 25: sobre la mascota y el contenido, debajo del menú móvil (30) y de todo modal. */
+.mascota-chat {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, calc(100vw - 24px));
+  height: min(560px, calc(100vh - 96px));
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--color-text) 20%, transparent);
+  pointer-events: auto; /* la capa de la mascota no recibe toques; el chat sí */
+}
+.mascota-chat-cabecera {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+.mascota-chat-mensajes {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+.mascota-chat-msj {
+  max-width: 92%;
+  padding: 8px 11px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+.mascota-chat-msj.tu {
+  align-self: flex-end;
+  background: var(--color-info-bg);
+}
+.mascota-chat-msj.claude {
+  align-self: flex-start;
+  background: var(--color-neutral-bg);
+}
+.mascota-chat-entrada {
+  display: flex;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--color-border);
 }

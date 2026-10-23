@@ -160,10 +160,13 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
-**Mascota (2026-10-23): fase 1 en la rama `claude/mascota`, SIN DESPLEGAR.** Piloto solo JOLARTE (permiso funcional
+**Mascota (2026-10-23): fases 1 (PR #55) y 2 (PR #57) mergeadas; fase 3A en `claude/mascota-fase3a`. SIN DESPLEGAR.** Piloto solo JOLARTE (permiso funcional
 `MASCOTA`). Revisa cada pantalla y senala lo que la interfaz ya marca (`role="alert"`, `aria-invalid`,
 `data-mascota-aviso`) y los errores de la API; nunca decide por su cuenta que es un error ni reimplementa reglas, solo
-lee. Fase 3 (pendiente) = excepcion autorizada por Jhordy: modo Claude solo para JOLARTE que puede tocar produccion,
+lee. Fase 2: "Llévame a corregirlo" lleva al campo del editor que indica `campo_editor` del catálogo de
+pendientes (backend, fuente única); solo navega o enfoca con un toque del usuario. Fase 3A: chat con Claude (permiso
+`MASCOTA_CLAUDE`, `MASCOTA_CLAUDE=false` por defecto, contraseña al abrir) que LEE y PROPONE; las propuestas van al
+borrador del editor de siempre, sin camino de escritura propio. Fases 3B/3C (pendientes) = excepcion autorizada por Jhordy: modo Claude solo para JOLARTE que puede tocar produccion,
 pero siempre con un clic suyo por cada cambio real, via pipeline de guardado o PR + ACTUALIZAR_DESDE_GITHUB.cmd.
 Detalle y limites: docs/MASCOTA.md.
 

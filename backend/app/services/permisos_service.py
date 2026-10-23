@@ -31,6 +31,11 @@ PERMISOS: dict[str, str] = {
         "Encargado del almacén de repuestos (JSERNA, 2026-10-22): registra ingresos, salidas, ajustes, "
         "anulaciones y altas de repuestos, y atiende (aprueba, rechaza, entrega) las solicitudes."
     ),
+    "MASCOTA_CLAUDE": (
+        "Modo Claude de la mascota (fase 3, 2026-10-23; ver docs/MASCOTA.md): chatear con Claude, que lee el "
+        "catalogo y PROPONE ediciones que el usuario revisa y guarda en el editor de siempre. Pide la contrasena "
+        "al abrirlo y ademas exige MASCOTA_CLAUDE=true y la clave de la API en el .env del servidor."
+    ),
     "MASCOTA": (
         "Mascota de la interfaz (piloto, 2026-10-23; ver docs/MASCOTA.md): ve la mascota que revisa cada "
         "pantalla y explica los errores que la propia pantalla ya muestra. Solo lee: no guarda ni llama a la API."

@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ProductEditPage } from './ProductEditPage'
 import * as productsApi from '../../api/products'
 import * as auditApi from '../../api/audit'
+import * as dashboardApi from '../../api/dashboard'
 import * as saveApi from '../../api/save'
 import { clearSearchWorkspace, getSearchWorkspace, setSearchResults } from '../search/searchWorkspace'
 import type { AuditPreviewResult } from '../../api/audit'
@@ -17,6 +18,7 @@ import type { BulkSearchResponse, Product, SingleSearchResult } from '../../type
 
 vi.mock('../../api/products')
 vi.mock('../../api/audit')
+vi.mock('../../api/dashboard')
 vi.mock('../../api/save', async (importOriginal) => {
   const real = await importOriginal<typeof saveApi>()
   return { ...real, commit: vi.fn(), REAL_SAVE_ENABLED: true }
@@ -273,5 +275,27 @@ describe('ProductEditPage — enlace al historial (T9)', () => {
 
     const link = await screen.findByRole('link', { name: 'Historial de este producto' })
     expect(link).toHaveAttribute('href', '/historial?modelo=241208')
+  })
+})
+
+describe('ProductEditPage — "Llévame a corregirlo" de la mascota (fase 2)', () => {
+  afterEach(() => vi.clearAllMocks())
+
+  it('con ?pendiente=peso abre la sección, enfoca Valor.3 y lo deja marcado para la mascota', async () => {
+    const p = producto('241208', '10006', 'DESCRIPCION')
+    p.caracteristicas = [1, 2, 3].map((numero) => ({ numero, carac_header: `Carac${numero}`, valor_header: `Valor.${numero}`, carac: 'x', valor: '' }))
+    vi.mocked(productsApi.buscarPorModelo).mockImplementation(buscarPorModeloMock({ '241208': [p] }))
+    vi.mocked(dashboardApi.catalogoFiltros).mockResolvedValue([
+      { id: 'peso', etiqueta: 'Pendientes de Peso', tooltip: 'Valor.3 (peso) está vacío.', severidad: 'advertencia',
+        grupo: 'seccion', alias_de: null, campo_editor: 'valorpunto3' },
+    ])
+
+    renderPage('/productos/editar?modelo=241208&pendiente=peso')
+
+    const campo = await screen.findByLabelText('Valor.3')
+    await waitFor(() => expect(campo).toHaveFocus())
+    expect(campo.closest('details')).toHaveAttribute('open')
+    expect(campo.dataset.mascotaAviso).toBe('Aquí: Pendientes de Peso')
+    expect(campo.dataset.mascotaDetalle).toBe('Valor.3 (peso) está vacío.')
   })
 })

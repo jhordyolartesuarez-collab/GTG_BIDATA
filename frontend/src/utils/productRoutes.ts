@@ -8,8 +8,11 @@ const PRODUCT_EDIT_PATH = '/productos/editar'
 const TECHNICAL_SHEET_PATH = '/ficha'
 const CREATE_FROM_ZK_PATH = '/productos/nuevo-desde-zk'
 
-export function buildProductEditUrl(modelo: string): string {
+/** `pendiente` (id del catálogo de pendientes): el editor abre y enfoca el
+ * campo donde se corrige -- "Llévame a corregirlo" de la mascota. */
+export function buildProductEditUrl(modelo: string, pendiente?: string): string {
   const params = new URLSearchParams({ modelo })
+  if (pendiente) params.set('pendiente', pendiente)
   return `${PRODUCT_EDIT_PATH}?${params.toString()}`
 }
 
@@ -42,7 +45,7 @@ export function buildTechnicalSheetUrl(modelo: string): string {
   return `${TECHNICAL_SHEET_PATH}?${params.toString()}`
 }
 
-export function parseProductEditSearch(searchParams: URLSearchParams): { modelo: string | null } {
+export function parseProductEditSearch(searchParams: URLSearchParams): { modelo: string | null; pendiente: string | null } {
   const modelo = searchParams.get('modelo')
-  return { modelo: modelo && modelo.trim() !== '' ? modelo : null }
+  return { modelo: modelo && modelo.trim() !== '' ? modelo : null, pendiente: searchParams.get('pendiente') || null }
 }

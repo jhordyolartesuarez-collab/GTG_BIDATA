@@ -39,6 +39,20 @@ def test_toda_bandera_del_catalogo_tiene_etiqueta_y_definicion():
         assert f.grupo in {"seccion", "campo_valor", "estado"}
 
 
+def test_campo_editor_solo_en_lo_que_se_corrige_a_mano():
+    """"Llévame a corregirlo" (docs/MASCOTA.md): cada pendiente que se corrige
+    tecleando apunta a un input real del editor; lo calculado y los estados, a nada."""
+    import re
+
+    for f in pending_flags.CATALOGO:
+        if f.grupo == "estado" or f.id == "avance_pendiente":
+            assert f.campo_editor is None, f.id
+        else:
+            assert f.campo_editor and re.fullmatch(
+                r"aplicacion|recomendaciones|observaciones|(campo|carac|valorpunto)[0-9]+", f.campo_editor
+            ), f.id
+
+
 def test_ningun_subtipo_de_campo_valor_vuelve_a_pendientes_por_seccion():
     """Guarda de la unificación del 2026-08-13.
 

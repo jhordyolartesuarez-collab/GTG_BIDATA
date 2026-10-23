@@ -8,7 +8,7 @@
  * - Cualquier excepción interna la apaga en silencio: nunca rompe la app.
  * Se mueve con DOM directo (no con estado de React) para no re-renderizar la
  * app 60 veces por segundo. */
-import { PERSONAJES, TENTACULOS, trazoBoca, type Expresion, type Personaje, type PersonajeId } from './personajes'
+import { LAPTOP, PERSONAJES, TENTACULOS, trazoBoca, trazoCejas, type Expresion, type Personaje, type PersonajeId } from './personajes'
 import type { Gravedad, Hallazgo } from './hallazgos'
 
 export interface ElementosMascota {
@@ -25,11 +25,18 @@ export interface OpcionesMascota {
   recolectar: () => Hallazgo[]
   alElegirPersonaje: (id: PersonajeId) => void
   alOcultar: () => void
+  /** Navega dentro de la app; solo se llama cuando el usuario toca "Llévame a corregirlo". */
+  navegar: (ruta: string) => void
+  /** Modo Claude (fase 3): el menú ofrece abrir el chat. */
+  puedeClaude: boolean
+  abrirChat: () => void
 }
 
 export interface Motor {
   revisar: (automatica: boolean) => void
   avisarError: (titulo: string, texto: string) => void
+  /** Modo Claude: con un paso, saca la laptop y lo narra; con null, la guarda y celebra. */
+  trabajar: (paso: string | null) => void
   destruir: () => void
 }
 
@@ -40,12 +47,15 @@ interface Pt { x: number; y: number }
 const U = 66 / 80 // px por unidad del SVG
 const GRAVEDAD = 2400 // px/s²
 const DORMIR_TRAS_MS = 120_000
+const MAX_POR_RONDA = 5 // una pantalla con 50 filas con error no es una ronda de 50 globos
 const MODALES = 'dialog[open], [aria-modal="true"], .visor-marco, .visor-oscuro'
 const PERCHAS = 'h1, h2, .card-surface, .table-shell, table, form, fieldset, details, [role="alert"], [data-mascota-aviso], .btn-primary, .btn-secondary'
 const ANIMO: Record<Expresion, string> = {
   neutral: 'var(--color-success)', feliz: 'var(--color-accent-gold)', curiosa: 'var(--color-info)',
   alerta: 'var(--color-danger)', preocupada: 'var(--color-warning)', dormida: 'var(--color-text-muted)',
+  maquiavelica: 'var(--color-calculated)',
 }
+const CODIGO = ['{ }', '</>', ';', '01', '=>', '()', '[]', '#']
 const COLOR_GRAVEDAD: Record<Gravedad, string> = { alta: 'var(--color-danger)', media: 'var(--color-warning)', baja: 'var(--color-info)' }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
@@ -72,7 +82,8 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     x: 80, y: 0, vx: 0, vy: 0, surf: null as number | null, enSuelo: false, percha: null as Element | null,
     meta: null as Meta | null, agachada: 0, mira: 1, giro: 1, giroV: 0, sqy: 1, sqyV: 0, inclina: 0, inclinaV: 0,
     fase: 0, t: 0, vuelta: 0, expr: 'neutral' as Expresion, ladeo: 0, ladeoV: 0, oreja: 0, orejaV: 0, cola: 0, colaV: 0,
-    brazoI: 0, brazoIV: 0, brazoD: 0, brazoDV: 0, brazos: 'quieta' as 'quieta' | 'senala' | 'arriba' | 'saluda' | 'rasca',
+    brazoI: 0, brazoIV: 0, brazoD: 0, brazoDV: 0, brazos: 'quieta' as 'quieta' | 'senala' | 'arriba' | 'saluda' | 'rasca' | 'teclea',
+    trabajando: false, codigoEn: 0,
     senala: null as Pt | null, miraA: null as number | null, mirar: null as Pt | null, mirarHasta: 0,
     pupX: 0, pupY: 0, parpado: 0, parpadeoEn: 2, parpadeoT: -1, temblor: 0, meneo: 10, pose: null as null | 'estira' | 'sienta',
     objetivo: null as Element | null, arrastrando: false, arrVX: 0, arrVY: 0, dormida: false, ocupada: false, oculta: false,
@@ -172,7 +183,8 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     P.expr = e
     partes.boca?.setAttribute('d', trazoBoca(e, M.boca))
     mascota.style.setProperty('--mascota-animo', ANIMO[e])
-    P.meneo = e === 'feliz' ? 28 : e === 'alerta' ? 3 : e === 'dormida' ? 0 : 10
+    P.meneo = e === 'feliz' ? 28 : e === 'alerta' ? 3 : e === 'dormida' ? 0 : e === 'maquiavelica' ? 5 : 10
+    partes.cejas?.setAttribute('visibility', e === 'maquiavelica' ? 'visible' : 'hidden')
   }
 
   /* ---------- globo ---------- */
@@ -216,11 +228,20 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   /* ---------- personaje ---------- */
   function cargarPersonaje(id: PersonajeId) {
     M = PERSONAJES[id]
-    raiz.innerHTML = M.svg // SVG estático propio (personajes.ts), nunca texto del usuario
+    // SVG estático propio (personajes.ts), nunca texto del usuario
+    raiz.innerHTML = `${M.svg}<g class="p-laptop" visibility="hidden">${LAPTOP}</g>`
     partes = {}
-    for (const n of ['cola', 'pieI', 'pieD', 'cuerpo', 'brazoI', 'brazoD', 'cabeza', 'orejaI', 'orejaD', 'pupilas', 'parpados', 'boca']) {
+    for (const n of ['cola', 'pieI', 'pieD', 'cuerpo', 'brazoI', 'brazoD', 'cabeza', 'orejaI', 'orejaD', 'pupilas', 'parpados', 'boca', 'laptop']) {
       partes[n] = raiz.querySelector<SVGElement>(`.p-${n}`)
     }
+    const cejas = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+    cejas.setAttribute('d', trazoCejas(M.cejas))
+    cejas.setAttribute('fill', 'none')
+    cejas.setAttribute('stroke', M.bocaColor)
+    cejas.setAttribute('stroke-width', '1.8')
+    cejas.setAttribute('stroke-linecap', 'round')
+    partes.cabeza?.appendChild(cejas)
+    partes.cejas = cejas
     tentaculos = [...raiz.querySelectorAll('.p-tentaculo')].map((g) => [...g.querySelectorAll('path')])
     for (const i of ['1', '2', '3']) mascota.style.setProperty(`--m${i}`, `var(--mascota-${M.paleta}-${i})`)
     partes.boca?.setAttribute('stroke', M.bocaColor)
@@ -365,6 +386,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     } else if (P.brazos === 'arriba' || P.arrastrando) { bI = 150 + Math.sin(P.t * 18) * 12; bD = -bI }
     else if (P.brazos === 'saluda') { bI = 10; bD = -135 + Math.sin(P.t * 14) * 28 }
     else if (P.brazos === 'rasca') { bI = 10; bD = -165 + Math.sin(P.t * 24) * 12 }
+    else if (P.brazos === 'teclea') { bI = 30 + Math.sin(P.t * 28) * 12; bD = -30 - Math.sin(P.t * 28 + 1.3) * 12 }
     else if (mv > 0 && !aire) { bI = Math.sin(P.fase) * 28; bD = -bI }
     else if (aire) { bI = 70; bD = -70 }
     resorte('brazoI', bI, 220, 14, dt)
@@ -384,7 +406,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     P.pupY += (oy - P.pupY) * Math.min(1, dt * 14)
     P.parpadeoEn -= dt
     if (P.parpadeoEn <= 0) { P.parpadeoT = 0; P.parpadeoEn = Math.random() < .2 ? .28 : azar(1.8, 4.5) }
-    let parpado = P.expr === 'feliz' ? .35 : 0
+    let parpado = P.expr === 'feliz' ? .35 : P.expr === 'maquiavelica' ? .42 : 0
     if (P.parpadeoT >= 0) {
       P.parpadeoT += dt
       parpado = Math.max(parpado, Math.sin(Math.min(1, P.parpadeoT / .17) * Math.PI))
@@ -450,12 +472,17 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     insignia.style.transform = `translate(${P.x + 14 * s}px, ${P.y - 74 * s + saltoY}px)`
     insignia.style.visibility = globo.hidden && !P.dormida ? 'visible' : 'hidden'
     if (P.dormida && ahora > P.zEn) { efecto('zeta', P.x + 10, P.y - 66 * s, 'z'); P.zEn = ahora + 1100 }
+    partes.laptop?.setAttribute('visibility', P.trabajando ? 'visible' : 'hidden')
+    if (P.trabajando && ahora > P.codigoEn) {
+      efecto('codigo', P.x + azar(-16, 12), P.y - 24 * s, uno(CODIGO), { '--dx': `${azar(-26, 26)}px` })
+      P.codigoEn = ahora + 320
+    }
   }
 
   /* ---------- comportamiento ---------- */
   function actuar(fn: (id: number) => Promise<unknown>) {
     const id = ++turno
-    P.meta = null; P.brazos = 'quieta'; P.senala = null; P.pose = null; P.miraA = null; P.objetivo = null
+    P.meta = null; P.brazos = 'quieta'; P.senala = null; P.pose = null; P.miraA = null; P.objetivo = null; P.trabajando = false
     if (globo.classList.contains('pregunta')) callar()
     fn(id).catch((err: unknown) => {
       // "cancelada" = la reemplazó una acción más nueva; cualquier otra cosa se avisa y la mascota queda quieta
@@ -532,13 +559,22 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     h.elemento.classList.add('mascota-objetivo')
     P.objetivo = h.elemento
     h.elemento.style.setProperty('--mascota-gravedad', COLOR_GRAVEDAD[h.gravedad])
-    preguntar(h.titulo, h.texto, h.gravedad, enRonda
-      ? [['Siguiente', 'siguiente', true], ['Ya lo vi', 'visto'], ['Ahora no', 'parar']]
-      : [['Entendido', 'siguiente', true], ['Ya lo vi', 'visto']])
+    const llevar: Boton | null = h.ir ? ['Llévame a corregirlo', 'ir', true] : h.enfocable ? ['Llévame al campo', 'enfocar', true] : null
+    const seguir: Boton = enRonda ? ['Siguiente', 'siguiente', !llevar] : ['Entendido', 'siguiente', !llevar]
+    preguntar(h.titulo, h.texto, h.gravedad, [
+      ...(llevar ? [llevar] : []), seguir, ['Ya lo vi', 'visto'], ...(enRonda ? [['Ahora no', 'parar'] as Boton] : []),
+    ])
     let v: string
     try { v = await elegir(id, automatica ? 12 : 20) } finally { h.elemento.classList.remove('mascota-objetivo'); P.objetivo = null }
     callar()
     P.brazos = 'quieta'; P.senala = null; P.miraA = null
+    // Las dos acciones nacen de un toque del usuario en el globo: la mascota sola nunca navega ni enfoca.
+    if (v === 'ir' && h.ir) { op.navegar(h.ir); return 'parar' }
+    if (v === 'enfocar') {
+      h.elemento.scrollIntoView({ block: 'center', behavior: reducir ? 'auto' : 'smooth' })
+      h.elemento.focus({ preventScroll: true })
+      return 'parar'
+    }
     if (v === 'visto') {
       descartados.add(h.clave)
       expresion('feliz'); P.brazos = 'saluda'; decir('¡gracias!', 1); chispas()
@@ -554,14 +590,20 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     // espera a que la pantalla termine de cargar (esqueletos de carga), como mucho 6 s
     for (let i = 0; i < 15 && document.querySelector('#contenido .skeleton-loading'); i++) await esperar(.4, id)
     await esperar(automatica ? .8 : .1, id)
-    const pendientes = op.recolectar().filter((h) => !descartados.has(h.clave))
-    insigniaCon(pendientes.length)
+    const todos = op.recolectar().filter((h) => !descartados.has(h.clave))
+    const pendientes = todos.slice(0, MAX_POR_RONDA)
+    insigniaCon(todos.length)
     if (!pendientes.length) {
       if (!automatica) { expresion('feliz'); decir('Todo en orden en esta pantalla', 2.2); chispas(); saltar(-600); await esperar(2.2, id) }
       return enReposo()
     }
     expresion('curiosa')
-    decir(pendientes.length === 1 ? 'Encontré algo para revisar' : `Encontré ${pendientes.length} cosas para revisar`, 1.4)
+    decir(
+      todos.length === 1 ? 'Encontré algo para revisar'
+        : todos.length > MAX_POR_RONDA ? `Encontré ${todos.length}: te muestro las ${MAX_POR_RONDA} más importantes`
+          : `Encontré ${todos.length} cosas para revisar`,
+      1.6,
+    )
     P.miraA = P.x - 100; await esperar(.45, id); P.miraA = P.x + 100; await esperar(.45, id); P.miraA = null
     for (const h of pendientes) {
       if ((await inspeccionar(h, id, true, automatica)) === 'parar') break
@@ -608,6 +650,17 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     enReposo()
   }
 
+  /** Modo Claude: sentada en un sitio libre, con la laptop, cara maquiavélica y tecleando. */
+  async function trabajando(id: number) {
+    P.ocupada = true
+    if (P.dormida) despertar(false)
+    const x = sitioLibre(null, P.x)
+    if (x !== null && Math.abs(x - P.x) > 4) await irA(x, null, id, true)
+    P.trabajando = true; P.pose = 'sienta'; P.brazos = 'teclea'
+    expresion('maquiavelica')
+    for (;;) await esperar(5, id)
+  }
+
   async function dormir(id: number) {
     P.ocupada = false; P.dormida = true; P.pose = 'sienta'
     expresion('dormida'); callar()
@@ -624,10 +677,12 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     const n = insignia.hidden ? 0 : Number(insignia.textContent)
     preguntar(`Hola, soy ${M.nombre}`, '', null, [
       [n ? `Revisar esta pantalla (${n})` : 'Revisar esta pantalla', 'revisar', true],
+      ...(op.puedeClaude ? [['Modo Claude', 'claude'] as Boton] : []),
       ['Cambiar de personaje', 'personaje'], ['Dormir', 'dormir'], ['Ocultar', 'ocultar'],
     ])
     const v = await elegir(id, 12)
     callar()
+    if (v === 'claude') { op.abrirChat(); return enReposo() }
     if (v === 'revisar') return actuar((i) => ronda(i, false))
     if (v === 'dormir') return actuar(dormir)
     if (v === 'ocultar') { op.alOcultar(); return }
@@ -684,6 +739,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     if (!toque.arrastre && Math.hypot(e.clientX - toque.x, e.clientY - toque.y) > 6) {
       toque.arrastre = true
       turno++
+      P.trabajando = false
       P.meta = null; P.ocupada = false; P.arrastrando = true; P.surf = null; P.percha = null; P.enSuelo = false; P.senala = null
       callar(); expresion('alerta'); decir('¡eh!', 1)
       despues(600, () => { if (P.arrastrando) expresion('feliz') })
@@ -788,6 +844,16 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   return {
     revisar: (automatica) => { if (vivo) actuar((id) => ronda(id, automatica)) },
     avisarError: (titulo, texto) => { if (vivo) actuar((id) => avisoDeError(id, titulo, texto)) },
+    trabajar: (paso) => {
+      if (!vivo) return
+      if (paso === null) {
+        if (!P.trabajando) return
+        actuar(async (id) => { expresion('feliz'); saltar(-520); chispas(); decir('¡Listo!', 1.4); await esperar(1.4, id); enReposo() })
+        return
+      }
+      if (!P.trabajando) actuar(trabajando)
+      decir(paso, 600)
+    },
     destruir,
   }
 }

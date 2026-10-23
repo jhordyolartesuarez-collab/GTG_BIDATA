@@ -19,3 +19,6 @@ pypdf==6.16.2
 # subdependencia real (no transitiva opcional), que config.py ya importa
 # directamente para generar/validar el par de claves.
 pywebpush==2.5.0
+# Modo Claude de la mascota (fase 3A, docs/MASCOTA.md): SDK oficial de Anthropic. Ninguna
+# dependencia equivalente instalada. Trae httpx2 (paquete distinto de httpx: conviven).
+anthropic==1.12.1

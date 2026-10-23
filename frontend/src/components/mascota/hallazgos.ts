@@ -3,8 +3,9 @@
  * La mascota NO decide qué es un error: solo junta lo que la propia interfaz
  * ya marca como tal, así cada rol ve lo suyo (cada uno ve sus pantallas) y
  * ninguna regla de negocio (AVANCE, VIGENTE, FT.WEB, pendientes) se repite aquí.
- *   1. `data-mascota-aviso` (+ `data-mascota-gravedad`, `data-mascota-detalle`):
- *      aviso que una pantalla declara a propósito, con cifras del backend.
+ *   1. `data-mascota-aviso` (+ `data-mascota-gravedad`, `data-mascota-detalle`,
+ *      `data-mascota-ir`): aviso que una pantalla declara a propósito, con cifras
+ *      del backend; `ir` es la ruta donde se corrige ("Llévame a corregirlo").
  *   2. `[role="alert"]` dentro del contenido: un error que la pantalla ya muestra.
  *   3. `[aria-invalid="true"]`: un campo que la pantalla ya marcó como inválido.
  * Función pura sobre el DOM: sin red, sin estado, sin escribir nada. */
@@ -17,6 +18,10 @@ export interface Hallazgo {
   titulo: string
   texto: string
   elemento: HTMLElement
+  /** Ruta de la app donde se corrige (fase 2, "Llévame a corregirlo"). */
+  ir?: string
+  /** Es un campo de esta misma pantalla: "Llévame al campo" lo enfoca. */
+  enfocable?: boolean
 }
 
 const ORDEN: Gravedad[] = ['alta', 'media', 'baja']
@@ -44,7 +49,10 @@ export function recolectarHallazgos(raiz: ParentNode = document): Hallazgo[] {
   const agregar = (el: HTMLElement, gravedad: Gravedad, titulo: string, texto: string) => {
     if (vistos.has(el) || el.closest('.mascota-capa') || !visible(el)) return
     vistos.add(el)
-    hallazgos.push({ clave: `${gravedad}|${titulo}|${texto}`, gravedad, titulo, texto, elemento: el })
+    // solo rutas internas de la app: nunca un enlace a otro sitio
+    const ir = el.dataset.mascotaIr?.startsWith('/') && !el.dataset.mascotaIr.startsWith('//') ? el.dataset.mascotaIr : undefined
+    const enfocable = el.matches('input, select, textarea') && !(el as HTMLInputElement).disabled
+    hallazgos.push({ clave: `${gravedad}|${titulo}|${texto}`, gravedad, titulo, texto, elemento: el, ir, enfocable })
   }
 
   raiz.querySelectorAll<HTMLElement>('[data-mascota-aviso]').forEach((el) => {

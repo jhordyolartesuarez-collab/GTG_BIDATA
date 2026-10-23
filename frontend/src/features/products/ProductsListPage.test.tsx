@@ -119,4 +119,24 @@ describe('ProductsListPage — Revisar uno por uno / Editar en grilla', () => {
 
     expect(await screen.findByText('GRILLA-DESTINO')).toBeInTheDocument()
   })
+
+  it('la fila con un error que se corrige a mano le dice a la mascota adónde llevar (fase 2)', async () => {
+    vi.mocked(dashboardApi.catalogoFiltros).mockResolvedValue([
+      { id: 'con_errores', etiqueta: 'Con errores', tooltip: 'x', severidad: 'error', grupo: 'estado', alias_de: null, campo_editor: null },
+      { id: 'campo_sin_valor', etiqueta: 'Campo sin Valor', tooltip: 'Alguna columna Campo tiene contenido y su Valor está vacío.',
+        severidad: 'error', grupo: 'campo_valor', alias_de: null, campo_editor: 'campo1' },
+    ])
+    vi.mocked(productsApi.listarProductos).mockResolvedValue(
+      pagina([{ ...item('A/1', '1'), banderas: ['con_errores', 'campo_sin_valor'] }, item('SANO', '2')]),
+    )
+    const { container } = renderPage()
+    await screen.findAllByText('A/1')
+    const marcadas = await vi.waitFor(() => {
+      const filas = container.querySelectorAll<HTMLElement>('tr[data-mascota-aviso]')
+      expect(filas).toHaveLength(1)
+      return filas
+    })
+    expect(marcadas[0].dataset.mascotaAviso).toBe('A/1: Campo sin Valor')
+    expect(marcadas[0].dataset.mascotaIr).toBe('/productos/editar?modelo=A%2F1&pendiente=campo_sin_valor')
+  })
 })
