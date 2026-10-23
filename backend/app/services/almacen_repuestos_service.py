@@ -165,23 +165,45 @@ def encargados(conn: sqlite3.Connection) -> list[str]:
 
 # --- consulta -------------------------------------------------------------------
 
-def _zk_por_sku(settings: Settings) -> dict:
-    """Modelo y estado de cada SKU desde TOTAL_ZK. A mejor esfuerzo: con el ZK caído la
-    consulta sigue funcionando, solo sin modelo."""
+def _zk(settings: Settings) -> tuple[dict, dict]:
+    """(filas por SKU, filas por CODIGO) de TOTAL_ZK. A mejor esfuerzo: con el ZK caído la
+    consulta sigue funcionando, solo sin modelo ni familia."""
     try:
-        return zk_consulta_service.get_consulta_cache(settings).filas_por_sku_total_zk
+        cache = zk_consulta_service.get_consulta_cache(settings)
+        return cache.filas_por_sku_total_zk, cache.filas_por_codigo_total_zk
     except Exception as exc:  # noqa: BLE001 -- ZK caído no rompe el almacén
         logger.warning("Almacén: ZK no disponible para modelos (%s)", type(exc).__name__)
-        return {}
+        return {}, {}
 
 
-def _zk_de(zk: dict, sku: Optional[str]) -> tuple[Optional[str], Optional[str]]:
-    filas = zk.get(normalize_sku(sku).normalized) if sku else None
+def _zk_de(por_sku: dict, sku: Optional[str]) -> tuple[Optional[str], Optional[str]]:
+    filas = por_sku.get(normalize_sku(sku).normalized) if sku else None
     if not filas:
         return None, None
     codigos = {str(f.valores.get("CODIGO") or "").strip() for f in filas}
     modelo = codigos.pop() if len(codigos) == 1 else " / ".join(sorted(codigos))
     return modelo or None, (str(filas[0].valores.get("ESTADO") or "").strip() or None)
+
+
+# Palabra con al menos un dígito ("ZJ4120", "BGS-0700"): candidata a modelo del ZK.
+_MODELO_EN_TEXTO = re.compile(r"[A-Z0-9][A-Z0-9-]*\d[A-Z0-9-]*")
+
+
+def _clasificacion(zk: tuple[dict, dict], sku: Optional[str], descripcion: str) -> dict:
+    """Familia, subfamilia y marca para el buscador. Con SKU: su fila del ZK. Sin SKU: el
+    modelo del ZK que nombra la descripción («P/ ZJ4120»), solo por coincidencia exacta y
+    solo si todo lo nombrado da el mismo valor -- nunca se adivina."""
+    por_sku, por_codigo = zk
+    if sku:
+        filas = por_sku.get(normalize_sku(sku).normalized) or []
+    else:
+        palabras = set(_MODELO_EN_TEXTO.findall((descripcion or "").upper()))
+        filas = [f for p in palabras for f in por_codigo.get(p, [])]
+    resultado = {}
+    for campo, columna in (("familia", "FAMILIA"), ("subfamilia", "SUB-FAMILIA"), ("marca", "MARCA")):
+        valores = {str(f.valores.get(columna) or "").strip() for f in filas} - {""}
+        resultado[campo] = valores.pop() if len(valores) == 1 else None
+    return resultado
 
 
 _SALDOS = """
@@ -194,19 +216,19 @@ _SALDOS = """
 """
 
 
-def _fila_repuesto(fila: sqlite3.Row, zk: dict) -> dict:
-    modelo, estado_zk = _zk_de(zk, fila["sku"])
+def _fila_repuesto(fila: sqlite3.Row, zk: tuple[dict, dict]) -> dict:
+    modelo, estado_zk = _zk_de(zk[0], fila["sku"])
     return {
         "codigo": fila["codigo"], "sku": fila["sku"], "descripcion": fila["descripcion"],
         "unidad": fila["unidad"], "estante": fila["estante"], "fila": fila["fila"], "activo": bool(fila["activo"]),
-        "modelo": modelo, "estado_zk": estado_zk,
+        "modelo": modelo, "estado_zk": estado_zk, **_clasificacion(zk, fila["sku"], fila["descripcion"]),
         "saldo": fila["saldo"], "reservado": fila["reservado"], "disponible": fila["saldo"] - fila["reservado"],
     }
 
 
 def listar_repuestos(settings: Settings) -> list[dict]:
     """Catálogo completo con saldo (~2.000 filas): el buscador filtra en el navegador."""
-    zk = _zk_por_sku(settings)
+    zk = _zk(settings)
     with history_db.session(settings.META_DB_PATH) as conn:
         filas = conn.execute(_SALDOS + " ORDER BY r.descripcion").fetchall()
     return [_fila_repuesto(f, zk) for f in filas]
@@ -235,7 +257,7 @@ def _verificar_stock(conn: sqlite3.Connection, codigo: str) -> None:
 
 def kardex(settings: Settings, codigo: str) -> dict:
     """Línea de tiempo de un repuesto con el saldo después de cada movimiento."""
-    zk = _zk_por_sku(settings)
+    zk = _zk(settings)
     with history_db.session(settings.META_DB_PATH) as conn:
         repuesto = _fila_repuesto(_repuesto(conn, codigo), zk)
         filas = conn.execute(
@@ -374,7 +396,7 @@ def alta(settings: Settings, user: dict, datos: dict) -> dict:
     if sku:
         if not sku.isdigit():
             raise AlmacenError("El SKU es numérico; si el repuesto no tiene SKU, deja el campo vacío.")
-        filas = _zk_por_sku(settings).get(normalize_sku(sku).normalized) or []
+        filas = _zk(settings)[0].get(normalize_sku(sku).normalized) or []
         if not descripcion and filas:
             descripcion = _texto(filas[0].valores.get("NOMBRE"), "la descripción", maximo=200)
     if not descripcion:

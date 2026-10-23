@@ -6,6 +6,7 @@ ALMACEN_REPUESTOS), MLUIS (calidad), TECNICO1 (rol SOLICITANTE), JOLARTE (admin)
 from __future__ import annotations
 
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -70,6 +71,20 @@ def _avisos(s, usuario):
 
 
 # --- catálogo y kardex ------------------------------------------------------------
+
+def test_familia_por_sku_o_por_el_modelo_que_nombra_la_descripcion():
+    def f(**valores):
+        return SimpleNamespace(valores=valores)
+    zk = ({"22749": [f(FAMILIA="ESMERILES", MARCA="SAFARI")]},
+          {"ZJQ4116": [f(FAMILIA="TALADROS", MARCA="SAFARI")], "EZ1": [f(FAMILIA="BOMBAS", MARCA="SAFARI")],
+           "BASE": [f(FAMILIA="NEBLINEROS")]})
+    assert alm._clasificacion(zk, "22749", "MUELA")["familia"] == "ESMERILES"
+    # sin SKU: "BASE" no tiene dígito, no cuenta como modelo
+    assert alm._clasificacion(zk, None, "BASE DE COLUMNA P/ ZJQ4116")["familia"] == "TALADROS"
+    # dos modelos con familias distintas: no se adivina; la marca sí coincide
+    assert alm._clasificacion(zk, None, "P/ ZJQ4116 Y EZ1") == {"familia": None, "subfamilia": None, "marca": "SAFARI"}
+    assert alm._clasificacion(({}, {}), None, "P/ ZJQ4116")["familia"] is None  # ZK caído
+
 
 def test_stock_es_la_suma_del_kardex_y_el_codigo_sin_sku_es_correlativo(s):
     assert _saldos(s) == {"22749": (5, 5), "100001": (2, 2)}

@@ -6,7 +6,7 @@ import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 
 // `normalize('NFD')` + quitar los diacríticos (stdlib, sin dependencia nueva)
 // es la forma estándar de comparar sin tildes en JS.
-function normalizar(texto: string): string {
+export function normalizar(texto: string): string {
   return texto
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
