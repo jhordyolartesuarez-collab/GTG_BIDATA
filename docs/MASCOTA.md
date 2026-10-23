@@ -77,7 +77,7 @@ revisión (la ruta es la misma; cambia la consulta).
   `MASCOTA_CLAUDE=true` y `ANTHROPIC_API_KEY` en el `.env` del servidor (apagado por defecto). El menú de la
   mascota ofrece "Modo Claude"; abrirlo pide la contraseña actual y da una sesión de 30 minutos, solo en memoria.
 - **Backend.** `mascota_claude_service.py` + `routes/mascota.py` (`/api/mascota/claude/estado|sesion|turno|trabajos`).
-  Modelo `claude-opus-5-5` (`MASCOTA_CLAUDE_MODELO`), esfuerzo `medium`, caché automática del prefijo y respaldo
+  Modelo `claude-sonnet-5-5` (`MASCOTA_CLAUDE_MODELO`, elegido por Jhordy; cambia sin tocar código), esfuerzo `medium`, caché automática del prefijo y respaldo
   del servidor si el modelo declina (`fallbacks="default"`). SDK `anthropic==1.12.1` en `requirements.txt`.
 - **Herramientas de Claude.** Solo lectura con los mismos servicios de la interfaz (`buscar_producto`,
   `listar_productos`, `resumen_general`) y `proponer_edicion`, que valida el producto y los campos (nunca
