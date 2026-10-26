@@ -16,7 +16,7 @@
 // el scroll siempre mide lo que se ve), con el mismo `useZoom`/`usePinchZoom`
 // de la ficha técnica. La hoja tiene un tamaño nominal fijo (HOJA_*_PX) como
 // una página de PDF -- de ahí salen "ajustar al ancho" y "ajustar a la página".
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CapturaPanel } from './FotosFuentesPage'
 import { CatalogoErrorBlock, useResumenCatalogo } from './CatalogoPackingGrid'
@@ -690,7 +690,11 @@ export function FotosFuentesPlantillaPage() {
                   </Aviso>
                 )}
                 {total > 0 && (
-                  <div className="visor-columna mx-auto flex flex-col gap-4 py-4" style={{ width: hojaAncho, zoom }}>
+                  <div
+                    className="visor-columna mx-auto flex flex-col gap-4 py-4"
+                    // `--visor-zoom`: los campos de la hoja compensan el zoom para no bajar de 16 px reales (index.css).
+                    style={{ width: hojaAncho, zoom, '--visor-zoom': zoom } as CSSProperties}
+                  >
                     {tarjetas.map((t, i) => {
                       const esActual = i === coincidenciaActual
                       const coincide = resaltadas.has(i)
