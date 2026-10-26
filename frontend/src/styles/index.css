@@ -1054,6 +1054,19 @@ aside.glass-surface {
   -webkit-backdrop-filter: blur(20px) saturate(180%);
 }
 
+/* Safari del iPhone acerca la página sola al tocar un campo con letra de menos de 16 px y no
+   vuelve a alejarla: en el visor (pestaña propia, en el navegador) pasaba con el buscador y el
+   "Página" de la píldora (14 px) y con los campos de la hoja, que son de 16 px pero la columna se
+   ve al ~85 % (`zoom`) y cuentan como 13,6. Después todo quedaba "grande", también la cámara que
+   se abre desde la hoja. En pantallas táctiles cada campo del visor mide al menos 16 px REALES:
+   dentro de la columna se divide por su zoom (`--visor-zoom`, lo pone la página; fuera vale 1).
+   Sin `maximum-scale` en el viewport: eso quitaría también el pellizco en Android. */
+@media (pointer: coarse) {
+  .visor-marco :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
+    font-size: max(1rem, calc(1rem / var(--visor-zoom, 1)));
+  }
+}
+
 /* Hojas del visor redondeadas (el marco está más arriba, junto a su regla de impresión). */
 .visor-hoja {
   border-radius: 1.5rem;
