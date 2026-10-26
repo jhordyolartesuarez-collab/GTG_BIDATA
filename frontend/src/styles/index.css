@@ -863,6 +863,11 @@ h1 {
   background: radial-gradient(70% 55% at 0% 0%, #22304b 0%, transparent 65%),
     radial-gradient(60% 55% at 100% 100%, #35243f 0%, transparent 65%), #16181d;
   color: #e9e5da;
+  /* App instalada en iPhone (status bar `black-translucent` + `viewport-fit=cover`):
+     sin esto la barra de arriba (y el botón Buscar) queda debajo de la isla
+     dinámica / la hora, sin poder tocarla. Fuera de ese caso los insets valen 0. */
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
 
 /* Imprimir el visor = una hoja por página, sin barras ni miniaturas ni
@@ -873,6 +878,7 @@ h1 {
   .visor-marco {
     position: static;
     display: block;
+    padding: 0;
     background: #fff;
   }
   .visor-marco .visor-no-imprimir {

@@ -197,7 +197,7 @@ export function ComparacionModeloPage() {
 
 export function ComparacionModeloVentanaPage() {
   return (
-    <div className="min-h-screen bg-[var(--color-bg)] px-4 py-3 text-[var(--color-text)]">
+    <div className="min-h-screen bg-[var(--color-bg)] px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] pt-[calc(0.75rem+env(safe-area-inset-top,0px))] text-[var(--color-text)]">
       <Vista ventana />
     </div>
   )
