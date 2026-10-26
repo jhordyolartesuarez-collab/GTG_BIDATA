@@ -122,12 +122,12 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
           que la sección RESPONSIVE del encargo pide evitar. */}
       <div
         ref={panelRef}
-        className="drawer-enter absolute left-0 top-0 h-full w-72 border-r border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl"
+        className="drawer-enter absolute left-0 top-0 flex h-full w-72 flex-col border-r border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl"
         role="dialog"
         aria-modal="true"
         aria-label="Menú de navegación"
       >
-        <div className="flex min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] items-center justify-between border-b border-[var(--color-border)] px-4 pt-[env(safe-area-inset-top,0px)]">
+        <div className="flex min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] shrink-0 items-center justify-between border-b border-[var(--color-border)] px-4 pt-[env(safe-area-inset-top,0px)]">
           <span className="flex items-center gap-2 font-editorial font-semibold">
             <Logo size={22} />
             Menú
@@ -136,7 +136,11 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
             ×
           </button>
         </div>
-        <NavList onNavigate={onClose} />
+        {/* Solo la lista se desplaza (el encabezado con la X queda fijo):
+            con muchas opciones visibles no cabe en la altura del celular. */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom,0px)]">
+          <NavList onNavigate={onClose} />
+        </div>
       </div>
     </div>
   )
