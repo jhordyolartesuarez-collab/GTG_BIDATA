@@ -1059,6 +1059,80 @@ aside.glass-surface {
   border-radius: 1.5rem;
 }
 
+/* Cámara (CameraCapture, 2026-10-26, pedido del usuario: ajustada a la pantalla del iPhone 15 y
+   lo más cercano a "Liquid Glass"). El marco deja la zona segura (isla dinámica arriba, barra de
+   inicio abajo, muesca de lado en horizontal): con la app instalada en iPhone la pantalla llega
+   hasta los bordes y sin esto la barra de arriba y el obturador quedaban debajo, sin poder tocarse.
+   Aquí el blur SÍ va sobre lo que flota encima del video (el video pasa por detrás todo el
+   tiempo), pero en pocas piezas y nunca animado, igual que el resto del material vidrio. */
+.camara-marco {
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  --btn-secondary-bg: rgba(255, 255, 255, 0.12);
+  --btn-secondary-border: rgba(255, 255, 255, 0.2);
+  --btn-secondary-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  animation: camara-entra 320ms var(--motion-ease-decelerate);
+}
+.camara-marco .btn-secondary {
+  border-top-color: rgba(255, 255, 255, 0.36);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+}
+/* En `components`: los colores de estado (`bg-[...]` de la guía lista, del error) siguen ganando. */
+@layer components {
+  .camara-vidrio {
+    background-color: rgba(18, 20, 24, 0.4);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-top-color: rgba(255, 255, 255, 0.34);
+    box-shadow: 0 8px 22px -10px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    backdrop-filter: blur(16px) saturate(180%);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+  }
+}
+/* Foto/Video: el cambio de opción se desliza en color, sin salto. */
+.camara-modo {
+  transition:
+    background-color 260ms var(--motion-ease-standard),
+    color 260ms var(--motion-ease-standard);
+}
+/* Obturador: se hunde al tocar y vuelve con el resorte, como el de iOS. */
+.camara-obturador {
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  transition:
+    background-color var(--motion-duration-control) var(--motion-ease-standard),
+    opacity var(--motion-duration-control) var(--motion-ease-standard),
+    transform 500ms var(--ease-resorte);
+}
+.camara-obturador:active:not(:disabled) {
+  transform: scale(0.88);
+  transition-duration: 90ms;
+  transition-timing-function: var(--motion-ease-standard);
+}
+/* Destello del disparo: se apaga suave en vez de cortar de golpe. */
+.camara-destello {
+  animation: camara-destello 220ms var(--motion-ease-decelerate) forwards;
+}
+@keyframes camara-destello {
+  from {
+    opacity: 0.85;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes camara-entra {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* Presión: se hunde rápido al tocar y vuelve con resorte al soltar. La
    transición del estado normal es la de soltar; la de :active, la de tocar. */
 :is(.btn-primary, .btn-secondary, .btn-danger) {
@@ -1139,7 +1213,7 @@ dialog[open]::backdrop {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :is(.btn-primary, .btn-secondary, .btn-danger):active:not(:disabled) {
+  :is(.btn-primary, .btn-secondary, .btn-danger, .camara-obturador):active:not(:disabled) {
     transform: none;
   }
 }
@@ -1159,6 +1233,19 @@ dialog[open]::backdrop {
   :is(header.glass-surface, .flotante, .dropdown-enter, [role='menu'], dialog, .card-surface.modal-enter) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+  }
+  .camara-marco {
+    --btn-secondary-bg: #2a2d31;
+  }
+  :is(.camara-vidrio, .camara-obturador, .camara-marco .btn-secondary) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  /* En `components`, como su regla normal: los colores de estado siguen ganando. */
+  @layer components {
+    .camara-vidrio {
+      background-color: rgba(18, 20, 24, 0.9);
+    }
   }
 }
 

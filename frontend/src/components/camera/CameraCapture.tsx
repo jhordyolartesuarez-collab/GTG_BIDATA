@@ -650,13 +650,16 @@ export function CameraCapture<T extends string>({
     >
       {/* iOS: sin playsInline+muted+autoPlay, Safari abre el reproductor a
        * pantalla completa o directamente no arranca la vista previa. */}
-      <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-cover" />
-      <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-cover" aria-hidden="true" />
+      {/* `object-contain`, no `cover`: la foto guarda el cuadro ENTERO del sensor, y con `cover` en
+       * una pantalla alta (iPhone) la vista previa lo recortaba y se veía más grande que la foto
+       * real. El canvas del escáner tiene el mismo tamaño intrínseco, así que sigue alineado. */}
+      <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-contain" />
+      <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-contain" aria-hidden="true" />
 
       {/* Arriba: una sola franja con lo que hay que saber ahora (grabando, guía de la hoja o regla). */}
       <div className="absolute left-2 right-2 top-2 flex flex-col items-start gap-1">
         {grabador.grabando ? (
-          <p className="flex items-center gap-2 rounded bg-black/70 px-2 py-1 text-sm text-white" role="timer" aria-label="Grabando">
+          <p className="camara-vidrio flex items-center gap-2 rounded px-2 py-1 text-sm text-white" role="timer" aria-label="Grabando">
             <span className="h-3 w-3 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
             {formatoTiempo(grabador.segundos)}
             {grabador.sinAudio && <span className="text-[var(--color-warning)]">· sin sonido</span>}
@@ -666,7 +669,7 @@ export function CameraCapture<T extends string>({
             {mensajeGuia && (
               <p
                 role="status"
-                className={`rounded px-2 py-1 text-sm font-medium text-white ${mensajeGuia.tono === 'ok' ? 'bg-[#15803d]/90' : 'bg-black/70'}`}
+                className={`camara-vidrio rounded px-2 py-1 text-sm font-medium text-white ${mensajeGuia.tono === 'ok' ? 'bg-[#15803d]/90' : ''}`}
               >
                 {mensajeGuia.tono === 'ok' ? '' : '● '}{mensajeGuia.texto}
               </p>
@@ -675,18 +678,18 @@ export function CameraCapture<T extends string>({
               <button
                 type="button" onClick={() => tieneConsejos && setConsejosAbiertos((v) => !v)}
                 aria-expanded={tieneConsejos ? consejosAbiertos : undefined}
-                className="max-w-full rounded bg-black/60 px-2 py-1 text-left text-xs text-white/90"
+                className="camara-vidrio max-w-full rounded px-2 py-1 text-left text-xs text-white/90"
               >
                 {textoRegla}{tieneConsejos && <span className="ml-1 font-semibold">{consejosAbiertos ? '▴' : 'ⓘ'}</span>}
               </button>
             )}
             {enModoVideo && (
-              <p className="rounded bg-black/60 px-2 py-1 text-xs text-white/90">
+              <p className="camara-vidrio rounded px-2 py-1 text-xs text-white/90">
                 Video sin límite de tiempo, con sonido: muestra el producto completo y en buen estado. Toca el círculo para empezar y para terminar.
               </p>
             )}
             {consejosAbiertos && tieneConsejos && (
-              <ul className="list-disc rounded bg-black/70 py-1 pl-6 pr-2 text-xs text-white">
+              <ul className="camara-vidrio list-disc rounded py-1 pl-6 pr-2 text-xs text-white">
                 {grupoObj!.consejos!.map((c) => <li key={c}>{c}</li>)}
               </ul>
             )}
@@ -703,7 +706,7 @@ export function CameraCapture<T extends string>({
         // Sobre la imagen (abajo a la izquierda), no en la barra: así no empuja los botones ni achica la cámara.
         <span
           role="status" title="Guardadas en el celular hasta que lleguen al servidor"
-          className={`absolute bottom-2 left-2 rounded px-2 py-1 text-xs font-medium text-white ${sinSubir.conError ? 'bg-[var(--color-danger)]' : 'bg-black/60'}`}
+          className={`camara-vidrio absolute bottom-2 left-2 rounded px-2 py-1 text-xs font-medium text-white ${sinSubir.conError ? 'bg-[var(--color-danger)]' : ''}`}
         >
           {sinSubir.conError ? `⚠ ${sinSubir.total} sin subir: toca Listo` : `⏳ ${sinSubir.total} sin subir`}
         </span>
@@ -745,7 +748,7 @@ export function CameraCapture<T extends string>({
         {camara.tieneLinterna && (
           <button
             type="button" aria-label={camara.linterna ? 'Apagar linterna' : 'Encender linterna'} aria-pressed={camara.linterna}
-            className={`btn-secondary h-11 w-11 rounded-full px-0 text-lg ${camara.linterna ? 'bg-[var(--color-accent-gold)]' : 'bg-black/60'}`}
+            className={`btn-secondary h-11 w-11 rounded-full px-0 text-lg ${camara.linterna ? 'bg-[var(--color-accent-gold)]' : ''}`}
             onClick={() => void camara.alternarLinterna()}
           >
             🔦
@@ -754,14 +757,14 @@ export function CameraCapture<T extends string>({
         {camara.hayVariasCamaras && !grabador.grabando && (
           <button
             type="button" aria-label="Cambiar de cámara" title={camara.nombreCamara}
-            className="btn-secondary h-11 w-11 rounded-full bg-black/60 px-0 text-lg"
+            className="btn-secondary h-11 w-11 rounded-full px-0 text-lg"
             onClick={() => void camara.cambiarCamara()}
           >
             🔄
           </button>
         )}
         {camara.rangoZoom && (
-          <label className="flex items-center gap-2 rounded-full bg-black/60 px-3 py-1 text-xs text-white">
+          <label className="camara-vidrio flex items-center gap-2 rounded-full px-3 py-1 text-xs text-white">
             <span aria-hidden="true">🔍</span>
             <input
               type="range" aria-label="Zoom" className="w-24"
@@ -778,7 +781,7 @@ export function CameraCapture<T extends string>({
           <div className="h-full bg-[#22c55e] transition-[width]" style={{ width: `${progresoAuto * 100}%` }} />
         </div>
       )}
-      {destello && <div className="absolute inset-0 bg-white" aria-hidden="true" />}
+      {destello && <div className="camara-destello absolute inset-0 bg-white" aria-hidden="true" />}
     </div>
   )
 
@@ -866,13 +869,13 @@ export function CameraCapture<T extends string>({
     : 'Tomar foto'
   const obturadorBloqueado = !enModoVideo && esperaHoja
   const controles = (
-    <div className="flex items-center justify-center gap-3 px-2 pb-2 pt-1">
+    <div className="flex flex-wrap items-center justify-center gap-3 px-2 pb-2 pt-1">
       {conVideo && (
-        <div role="radiogroup" aria-label="Foto o video" className="flex overflow-hidden rounded-full border border-white/40 text-sm">
+        <div role="radiogroup" aria-label="Foto o video" className="camara-vidrio flex overflow-hidden rounded-full p-0.5 text-sm">
           {(['foto', 'video'] as const).map((m) => (
             <button
               key={m} type="button" role="radio" aria-checked={modo === m} disabled={grabador.grabando}
-              className={`min-h-11 px-3 ${modo === m ? 'bg-white text-black' : 'text-white'}`}
+              className={`camara-modo min-h-10 whitespace-nowrap rounded-full px-3 ${modo === m ? 'bg-white text-black' : 'text-white'}`}
               onClick={() => setModo(m)}
             >
               {m === 'foto' ? '📷 Foto' : '🎥 Video'}
@@ -882,7 +885,7 @@ export function CameraCapture<T extends string>({
       )}
       <button
         type="button" onClick={alTocarObturador} aria-label={textoObturador} disabled={obturadorBloqueado}
-        className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-white ${
+        className={`camara-obturador flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-white ${
           enModoVideo ? 'bg-red-600/80' : obturadorBloqueado ? 'bg-white/5 opacity-50' : hojaLista && guiando ? 'bg-[#22c55e]/70' : 'bg-white/20'
         }`}
       >
@@ -900,7 +903,7 @@ export function CameraCapture<T extends string>({
   return (
     <div
       ref={containerRef} role="dialog" aria-modal="true" aria-label="Cámara"
-      className={`visor-oscuro fixed inset-0 z-50 flex bg-black text-[var(--color-text)] ${apaisadaBaja ? 'flex-row' : 'flex-col'}`}
+      className={`visor-oscuro camara-marco fixed inset-0 z-50 flex bg-black text-[var(--color-text)] ${apaisadaBaja ? 'flex-row' : 'flex-col'}`}
     >
       {vistaPrevia && (
         <button
