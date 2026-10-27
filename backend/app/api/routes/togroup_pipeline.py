@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import json
 import time
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import StreamingResponse
@@ -40,6 +41,7 @@ from app.models.togroup_pipeline import (
     TogroupReutilizarFuentesRequest,
     TogroupRepuestosTotalRequest,
     TogroupSpecsLineasRutaRequest,
+    TogroupVistaRequest,
 )
 from app.services import copilot_bridge_service as bridge
 from app.services import descripcion_solicitud_service as descripciones
@@ -87,6 +89,26 @@ def ultimo_lote(settings: Settings = Depends(get_settings)):
     # param se come "ultimo" como si fuera un batch_id (mismo patrón que
     # items-con-fuentes más abajo).
     return success_response(pipeline.obtener_ultimo_lote(settings))
+
+
+# Vista compartida entre dispositivos (2026-10-27): cada dispositivo la consulta
+# cada pocos segundos y la guarda al cambiar algo; gana el último guardado.
+@router.get("/vista", dependencies=[Depends(rate_limit("togroup-vista", limit=300, window_seconds=60))])
+def vista(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = history_db.get_togroup_vista(conn, user["username"])
+    if fila is None:
+        return success_response(None)
+    return success_response({"version": fila["version"], "estado": json.loads(fila["estado_json"])})
+
+
+@router.post("/vista", dependencies=[Depends(rate_limit("togroup-vista-guardar", limit=120, window_seconds=60))])
+def guardar_vista(body: TogroupVistaRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        version = history_db.set_togroup_vista(
+            conn, usuario=user["username"], estado_json=body.model_dump_json(), ahora=datetime.now(timezone.utc).isoformat(),
+        )
+    return success_response({"version": version})
 
 
 @router.get("/batches/{batch_id}", dependencies=[Depends(rate_limit("togroup-estado", limit=120, window_seconds=60))])
@@ -306,6 +328,14 @@ def exportar(batch_id: str, settings: Settings = Depends(get_settings)):
 )
 def fuentes(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(get_settings)):
     return success_response(pipeline.obtener_fuentes(settings, batch_id, codigo_ingresado))
+
+
+@router.post(
+    "/batches/{batch_id}/items/{codigo_ingresado}/abrir-ubicacion",
+    dependencies=[Depends(rate_limit("togroup-abrir-ubicacion", limit=20, window_seconds=60))],
+)
+def abrir_ubicacion(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.abrir_ubicacion_fuentes(settings, batch_id, codigo_ingresado))
 
 
 @router.get(

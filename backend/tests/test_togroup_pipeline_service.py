@@ -940,9 +940,10 @@ def test_observaciones_de_calidad_solo_se_agregan_al_prompt_desde_v3(tmp_path, s
     assert "Observaciones de calidad al recibir" in pipeline.construir_prompt_determinista(s, fuentes, version="custom")
 
 
-def test_captura_del_equipo_solo_con_producto_conserva_el_manual_del_portal(tmp_path, settings):
-    """2026-10-02 (packing 88): calidad fotografió solo el producto. ALLI sale
-    de BIGDATA y el manual, que la captura no trae, sigue saliendo del portal."""
+def test_portal_primero_y_bigdata_solo_si_el_portal_no_lo_tiene(tmp_path, settings):
+    """2026-10-27: primero BASURA_UI (portal), después BIGDATA. Con imagen y
+    manual en el portal, el primer prompt sale con esos aunque haya captura del
+    equipo; sin imagen en el portal, la de BIGDATA."""
     import io
 
     from PIL import Image
@@ -963,11 +964,36 @@ def test_captura_del_equipo_solo_con_producto_conserva_el_manual_del_portal(tmp_
 
     fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
 
-    assert (fuentes["imagen"]["origen"], fuentes["imagen"]["nombre_archivo"]) == ("BIGDATA", "MOD1_ALLI.pdf")
+    assert (fuentes["imagen"]["origen"], fuentes["imagen"]["nombre_archivo"]) == ("BASURA_UI", "MOD1_A.jpg")
     assert (fuentes["manual"]["origen"], fuentes["manual"]["nombre_archivo"]) == ("BASURA_UI", "MOD1_UNIDO.pdf")
     assert (fuentes["espec"]["origen"], fuentes["espec"]["encontrada"]) == ("BASURA_UI", False)
     assert (basura_ui / fuentes["manual"]["ruta_relativa"]).is_file()
+
+    (basura_ui / "MOD1_ALLI" / "MOD1_A.jpg").unlink()
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+
+    assert (fuentes["imagen"]["origen"], fuentes["imagen"]["nombre_archivo"]) == ("BIGDATA", "MOD1_ALLI.pdf")
     assert (s.BIGDATA_DIR / fuentes["imagen"]["ruta_relativa"]).is_file()
+
+
+def test_abrir_ubicacion_fuentes_selecciona_el_archivo_en_el_explorador(tmp_path, settings, monkeypatch):
+    s, basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
+    (basura_ui / "MOD1_MAN").mkdir()
+    (basura_ui / "MOD1_MAN" / "MOD1_UNIDO.pdf").write_bytes(b"%PDF-1.4")
+    fuentes = {
+        "imagen": {"encontrada": True, "origen": "BASURA_UI", "ruta_relativa": "../fuera.jpg"},
+        "manual": {"encontrada": True, "origen": "BASURA_UI", "ruta_relativa": "MOD1_MAN/MOD1_UNIDO.pdf"},
+    }
+    monkeypatch.setattr(pipeline, "obtener_fuentes", lambda *_: {"fuentes": fuentes})
+    llamadas = []
+    monkeypatch.setattr(pipeline.subprocess, "Popen", llamadas.append)
+
+    assert pipeline.abrir_ubicacion_fuentes(s, "b1", "MOD1") == {"tipo": "manual"}
+    assert llamadas == [["explorer", f"/select,{basura_ui / 'MOD1_MAN' / 'MOD1_UNIDO.pdf'}"]]
+
+    fuentes["manual"]["encontrada"] = False
+    with pytest.raises(pipeline.TogroupFuentesNoDisponiblesError):
+        pipeline.abrir_ubicacion_fuentes(s, "b1", "MOD1")
 
 
 def test_construir_fuentes_manual_faltante(tmp_path, settings):

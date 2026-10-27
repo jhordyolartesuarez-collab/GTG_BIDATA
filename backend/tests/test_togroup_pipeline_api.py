@@ -711,6 +711,20 @@ def test_batches_ultimo_no_lo_tapa_el_path_param_batch_id(togroup_client):
     assert r.json()["data"]["batch_id"] == "b_ultimo"
 
 
+def test_vista_compartida_entre_dispositivos(togroup_client):
+    """2026-10-27: lo que guarda un dispositivo es lo que lee el otro; la versión sube."""
+    tc, _settings = togroup_client
+    url = "/api/admin/togroup-pipeline/vista"
+    assert tc.get(url).json()["data"] is None
+
+    estado = {"batch": "b1", "modo": "packing", "codigos": "", "packing_prefijo": "2026",
+              "packing_numero": "95", "incluir_repuestos": False, "seleccionados": ["MOD1"]}
+    assert tc.post(url, json=estado).json()["data"] == {"version": 1}
+    assert tc.post(url, json={**estado, "seleccionados": []}).json()["data"] == {"version": 2}
+    assert tc.get(url).json()["data"] == {"version": 2, "estado": {**estado, "seleccionados": []}}
+    assert tc.post(url, json={**estado, "modo": "otro"}).status_code == 422
+
+
 # --------------------------------------------------------------------------
 # Fase 2026-09-17: SSE de sincronización entre dispositivos. Los chequeos
 # previos (autenticación, batch_id inexistente) se prueban vía HTTP normal

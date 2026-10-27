@@ -59,6 +59,25 @@ export function ultimoLote(signal?: AbortSignal) {
   return apiRequest<TogroupBatchEstado | null>(`${BASE}/batches/ultimo`, { signal })
 }
 
+export interface TogroupVista {
+  batch: string | null
+  modo: TogroupModoLote
+  codigos: string
+  packing_prefijo: string
+  packing_numero: string
+  incluir_repuestos: boolean
+  seleccionados: string[]
+}
+
+/** Vista de la página compartida entre los dispositivos del usuario (2026-10-27). */
+export function vista(signal?: AbortSignal) {
+  return apiRequest<{ version: number; estado: TogroupVista } | null>(`${BASE}/vista`, { signal })
+}
+
+export function guardarVista(estado: TogroupVista) {
+  return apiRequest<{ version: number }>(`${BASE}/vista`, { method: 'POST', body: estado })
+}
+
 export function cancelarLote(batchId: string) {
   return apiRequest<TogroupBatchEstado>(`${BASE}/batches/${encodeURIComponent(batchId)}/cancel`, {
     method: 'POST',
@@ -105,6 +124,15 @@ export function fuentesDeItem(batchId: string, codigoIngresado: string, signal?:
   return apiRequest<TogroupFuentesResponse>(
     `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/fuentes`,
     { signal },
+  )
+}
+
+/** Abre el Explorador de Windows en la PC del servidor con el archivo fuente
+ * del item seleccionado. La ruta nunca viaja al navegador. */
+export function abrirUbicacionFuentes(batchId: string, codigoIngresado: string) {
+  return apiRequest<{ tipo: string }>(
+    `${BASE}/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(codigoIngresado)}/abrir-ubicacion`,
+    { method: 'POST' },
   )
 }
 

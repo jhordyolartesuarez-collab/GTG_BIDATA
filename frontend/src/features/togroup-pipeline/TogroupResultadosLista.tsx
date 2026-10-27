@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useRef } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import * as api from '../../api/togroupPipeline'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { AuditoriaForm } from './AuditoriaForm'
@@ -120,6 +122,9 @@ export function TogroupResultadosLista(props: Props) {
 
   const angosta = usePantallaAngosta(BREAKPOINT_TABLA_PX)
   const confirm = useConfirm()
+  const abrirUbicacion = useMutation({
+    mutationFn: (codigo: string) => api.abrirUbicacionFuentes(batchId, codigo),
+  })
   const filas = items.map((it) =>
     calcularFila(it, versionAutorizada, enviarACopilot, prepararConVersion, enviarAGrilla, reintentarManual),
   )
@@ -144,7 +149,7 @@ export function TogroupResultadosLista(props: Props) {
 
   const fuentesBotones = (f: Fila) =>
     f.puedeVerFuentes ? (
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         <button
           type="button"
           className="rounded-md border border-[var(--color-border)] px-2 py-1 text-xs"
@@ -159,6 +164,17 @@ export function TogroupResultadosLista(props: Props) {
         >
           Ver prompt
         </button>
+        <button
+          type="button"
+          className={`rounded-md border border-[var(--color-border)] px-2 py-1 text-xs ${abrirUbicacion.isPending && abrirUbicacion.variables === f.it.codigo_ingresado ? 'button-loading' : ''}`}
+          title="Abre el Explorador de Windows en la PC servidora, con el archivo fuente seleccionado."
+          onClick={() => abrirUbicacion.mutate(f.it.codigo_ingresado)}
+        >
+          Abrir ubicación de archivos fuente
+        </button>
+        {abrirUbicacion.isError && abrirUbicacion.variables === f.it.codigo_ingresado && (
+          <span role="alert" className="text-xs text-[var(--color-danger)]">{abrirUbicacion.error.message}</span>
+        )}
       </div>
     ) : (
       <em className="text-xs text-[var(--color-text-muted)]">—</em>

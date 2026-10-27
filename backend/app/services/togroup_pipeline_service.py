@@ -1579,24 +1579,30 @@ def construir_fuentes(
         # este archivo), y las observaciones solo deben llegar en v3/custom,
         # nunca en v1/v2 (plantillas ya auditadas, que se quedan intactas).
         observaciones_calidad = _texto_observaciones_calidad(captura_bigdata.get("observaciones") or {})
-    # Por tipo (2026-10-02): lo que trae la última captura del equipo gana; el
-    # tipo que no trae sigue con el portal (BASURA_UI) en vez de quedar vacío
-    # -- calidad del packing 88 solo fotografió el producto (ALLI), y antes eso
-    # le quitaba a Copilot el manual del portal.
+    # Por tipo (2026-10-27, pedido de Jhordy): primero el portal (BASURA_UI, lo
+    # que dejó el scrapeo); la captura del equipo en BIGDATA solo si el portal
+    # no tiene ese tipo. Las fotos del equipo igual llegan a Copilot en la
+    # auto-auditoría (`_adjuntar_fotos_del_equipo`). Antes (2026-10-02) ganaba
+    # BIGDATA y el primer prompt salía con `<MODELO>_ALLI.pdf` de la red.
     portal = None
-    if not all(archivos.get(t) for t in ("ALLI", "MAN", "ESPEC")):
+    try:
         portal = _requerir_pipeline_configurado(settings)[0] / "BASURA_UI"
+    except TogroupPipelineNoConfiguradoError:
+        if not all(archivos.get(t) for t in ("ALLI", "MAN", "ESPEC")):
+            raise
     elegidas: dict[str, tuple] = {}
     for clave, tipo, encontrar, regla_portal in (
         ("imagen", "ALLI", _encontrar_imagen, "MODELO_A.*"),
         ("manual", "MAN", _encontrar_manual, "MODELO_UNIDO.pdf"),
         ("espec", "ESPEC", _encontrar_espec, "MODELO_ESPEC_UNIDO.pdf"),
     ):
-        if archivos.get(tipo):
+        del_portal = (*encontrar(portal, modelo), regla_portal, attachments.ORIGEN_BASURA_UI, portal) \
+            if portal is not None else (None, "", regla_portal, attachments.ORIGEN_BASURA_UI, portal)
+        if del_portal[0] is None and archivos.get(tipo):
             elegidas[clave] = (archivos[tipo], "OK", f"{modelo}_{tipo}.pdf",
                                attachments.ORIGEN_BIGDATA, settings.BIGDATA_DIR)
         else:
-            elegidas[clave] = (*encontrar(portal, modelo), regla_portal, attachments.ORIGEN_BASURA_UI, portal)
+            elegidas[clave] = del_portal
     imagen_path, imagen_obs, regla_imagen, origen_imagen, base_imagen = elegidas["imagen"]
     manual_path, manual_obs, regla_manual, origen_manual, base_manual = elegidas["manual"]
     espec_path, espec_obs, regla_espec, origen_espec, base_espec = elegidas["espec"]
@@ -1869,6 +1875,23 @@ def obtener_fuentes(settings: Settings, batch_id: str, codigo_ingresado: str) ->
         "prompt_version": item["prompt_version"],
         "preparado_en": item["preparado_en"],
     }
+
+
+def abrir_ubicacion_fuentes(settings: Settings, batch_id: str, codigo_ingresado: str) -> dict[str, str]:
+    """Abre el Explorador de Windows EN LA PC DEL SERVIDOR con el primer archivo
+    fuente del item seleccionado (imagen, si no manual, si no espec). La ruta sale
+    del `fuentes_json` guardado, nunca del cliente, y nunca vuelve en la respuesta."""
+    fuentes = obtener_fuentes(settings, batch_id, codigo_ingresado)["fuentes"]
+    for clave in ("imagen", "manual", "espec"):
+        fuente = fuentes.get(clave) or {}
+        if not fuente.get("encontrada") or not fuente.get("ruta_relativa"):
+            continue
+        base = attachments._base_dir(settings, fuente.get("origen") or attachments.ORIGEN_BASURA_UI)
+        ruta = base / fuente["ruta_relativa"]
+        if attachments._ruta_segura_dentro_de(base, ruta) and ruta.is_file():
+            subprocess.Popen(["explorer", f"/select,{ruta}"])
+            return {"tipo": clave}
+    raise TogroupFuentesNoDisponiblesError(f"'{codigo_ingresado}' no tiene archivos fuente en disco.")
 
 
 def obtener_prompt(settings: Settings, batch_id: str, codigo_ingresado: str) -> dict[str, Any]:

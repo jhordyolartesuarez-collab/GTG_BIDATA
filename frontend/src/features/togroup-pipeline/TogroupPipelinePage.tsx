@@ -25,6 +25,7 @@ import { TogroupResultadosLista } from './TogroupResultadosLista'
 import { FuentesReutilizablesCard } from './FuentesReutilizablesCard'
 import { DescripcionesWspCard } from './DescripcionesWspCard'
 import { RepuestosTotalCard } from './RepuestosTotalCard'
+import { useVistaCompartida } from './useVistaCompartida'
 import type {
   TogroupBatchItem,
   TogroupModoLote,
@@ -56,6 +57,22 @@ export function TogroupPipelinePage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
+  const { cargada: vistaCargada } = useVistaCompartida(
+    {
+      batch: batchId, modo, codigos: codigosTexto, packing_prefijo: packingPrefijo,
+      packing_numero: packingNumero, incluir_repuestos: incluirRepuestos, seleccionados: [...seleccionados],
+    },
+    (v) => {
+      setModo(v.modo)
+      setCodigosTexto(v.codigos)
+      setPackingPrefijo(v.packing_prefijo)
+      setPackingNumero(v.packing_numero)
+      setIncluirRepuestos(v.incluir_repuestos)
+      setSeleccionados(new Set(v.seleccionados))
+      if (v.batch !== batchId) setSearchParams(v.batch ? { batch: v.batch } : {}, { replace: true })
+    },
+  )
+
   const crear = useMutation({
     mutationFn: (forzarScraping?: boolean) => {
       if (modo === 'packing') {
@@ -85,10 +102,11 @@ export function TogroupPipelinePage() {
   // Pestaña abierta en frío (sin ?batch=, típicamente desde la notificación
   // de Copilot en otro dispositivo) -- adopta sola el último lote creado.
   // Se desactiva apenas batchId queda seteado, no compite con un lote nuevo.
+  // Espera a la vista compartida: si otro dispositivo ya mira un lote, gana ese.
   const ultimoLoteQuery = useQuery({
     queryKey: ['togroup-pipeline-ultimo'],
     queryFn: ({ signal }) => api.ultimoLote(signal),
-    enabled: batchId === null,
+    enabled: batchId === null && vistaCargada,
   })
   useEffect(() => {
     if (batchId === null && ultimoLoteQuery.data) {
