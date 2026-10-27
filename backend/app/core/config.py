@@ -328,6 +328,9 @@ class Settings(BaseSettings):
     # variable en vez de una constante para no tener que tocar código cuando
     # una fase futura la autorice a apagarse.
     COPILOT_HEADLESS: bool = False
+    # 2026-10-27: Chrome de Copilot sin extensiones del perfil (menos RAM).
+    # Apagado por defecto (regla 14); se enciende en el .env.
+    COPILOT_CHROME_LIVIANO: bool = False
     # --- Fase 2B.1: URL específica de conversación + adjuntos + coordinador -
     # La SPA puede tardar en publicar la URL específica mientras Copilot
     # empieza a responder; dar el mismo margen que al turno completo.

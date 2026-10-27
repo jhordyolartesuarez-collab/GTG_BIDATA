@@ -77,6 +77,7 @@ from app.core import copilot_process_lock
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.core.exceptions import (
+    DomainError,
     TogroupBatchNotFoundError,
     TogroupCopilotAdjuntoCargaFallidaError,
     TogroupCopilotAdjuntoRechazadoError,
@@ -382,15 +383,17 @@ def _navegador_listo_para_tomar_item(settings: Settings, worker_id: int) -> bool
         _descartar_driver_roto(worker_id)
         st.fallos_apertura += 1
         st.no_abrir_antes_de = time.monotonic() + ESPERA_TRAS_FALLO_APERTURA_S
+        # Texto de dominio (p. ej. perfil retenido por una ventana huérfana): dice qué hacer.
+        motivo = f" {exc.mensaje}" if isinstance(exc, DomainError) else ""
         st.ultimo_error = (
-            f"El navegador de Copilot no abrió bien ({st.fallos_apertura} vez/veces seguidas). "
+            f"El navegador de Copilot no abrió bien ({st.fallos_apertura} vez/veces seguidas).{motivo} "
             f"No se tomó ningún modelo; se reintenta en {ESPERA_TRAS_FALLO_APERTURA_S / 60:.0f} min."
         )
         if st.fallos_apertura == 1:
             with history_db.session(settings.META_DB_PATH) as conn:
                 notification_service.enviar(
                     settings, conn, "COPILOT_NAVEGADOR_NO_ABRE",
-                    f"Copilot (worker {worker_id + 1}): el navegador no abrió bien. "
+                    f"Copilot (worker {worker_id + 1}): el navegador no abrió bien.{motivo} "
                     "Ningún modelo se tomó; se reintenta solo cada 5 min.",
                     "/administracion/fichas-togroup",
                 )
