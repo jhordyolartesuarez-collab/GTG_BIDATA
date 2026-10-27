@@ -541,6 +541,15 @@ CREATE TABLE IF NOT EXISTS togroup_pipeline_dir_override (
     actualizado_por TEXT NOT NULL
 );
 
+-- Vista de Fichas TOGroup compartida entre dispositivos (2026-10-27): lote que
+-- se mira, formulario y seleccion, por usuario. `version` sube en cada guardado.
+CREATE TABLE IF NOT EXISTS togroup_vista (
+    usuario TEXT PRIMARY KEY,
+    estado_json TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    actualizado_at TEXT NOT NULL
+);
+
 -- Borradores de ficha (2026-09-19): antes vivian solo en sessionStorage de cada
 -- pestana, asi que no se veian en otro dispositivo ni sobrevivian a cerrar la
 -- pestana. Por usuario (no compartidos entre usuarios); nunca tocan el XLSM.
@@ -1966,6 +1975,20 @@ def set_togroup_pipeline_dir_override(conn: sqlite3.Connection, *, ruta: str, us
         "ruta = excluded.ruta, actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
         (ruta, ahora, usuario),
     )
+
+
+def get_togroup_vista(conn: sqlite3.Connection, usuario: str) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM togroup_vista WHERE usuario = ?", (usuario,)).fetchone()
+
+
+def set_togroup_vista(conn: sqlite3.Connection, *, usuario: str, estado_json: str, ahora: str) -> int:
+    conn.execute(
+        "INSERT INTO togroup_vista (usuario, estado_json, version, actualizado_at) VALUES (?, ?, 1, ?) "
+        "ON CONFLICT(usuario) DO UPDATE SET estado_json = excluded.estado_json, "
+        "version = togroup_vista.version + 1, actualizado_at = excluded.actualizado_at",
+        (usuario, estado_json, ahora),
+    )
+    return get_togroup_vista(conn, usuario)["version"]
 
 
 def get_bigdata_captura_lock(conn: sqlite3.Connection, modelo: str) -> Optional[sqlite3.Row]:

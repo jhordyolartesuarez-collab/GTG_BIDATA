@@ -1877,6 +1877,23 @@ def obtener_fuentes(settings: Settings, batch_id: str, codigo_ingresado: str) ->
     }
 
 
+def abrir_ubicacion_fuentes(settings: Settings, batch_id: str, codigo_ingresado: str) -> dict[str, str]:
+    """Abre el Explorador de Windows EN LA PC DEL SERVIDOR con el primer archivo
+    fuente del item seleccionado (imagen, si no manual, si no espec). La ruta sale
+    del `fuentes_json` guardado, nunca del cliente, y nunca vuelve en la respuesta."""
+    fuentes = obtener_fuentes(settings, batch_id, codigo_ingresado)["fuentes"]
+    for clave in ("imagen", "manual", "espec"):
+        fuente = fuentes.get(clave) or {}
+        if not fuente.get("encontrada") or not fuente.get("ruta_relativa"):
+            continue
+        base = attachments._base_dir(settings, fuente.get("origen") or attachments.ORIGEN_BASURA_UI)
+        ruta = base / fuente["ruta_relativa"]
+        if attachments._ruta_segura_dentro_de(base, ruta) and ruta.is_file():
+            subprocess.Popen(["explorer", f"/select,{ruta}"])
+            return {"tipo": clave}
+    raise TogroupFuentesNoDisponiblesError(f"'{codigo_ingresado}' no tiene archivos fuente en disco.")
+
+
 def obtener_prompt(settings: Settings, batch_id: str, codigo_ingresado: str) -> dict[str, Any]:
     datos = obtener_fuentes(settings, batch_id, codigo_ingresado)
     prompt = construir_prompt_determinista(settings, datos["fuentes"], version=datos["prompt_version"])

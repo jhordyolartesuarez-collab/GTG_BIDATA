@@ -5,7 +5,7 @@ de excepciones -- mismo criterio que `models/global_migration.py`.
 """
 from __future__ import annotations
 
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -342,6 +342,17 @@ class TogroupPackingRutaRequest(BaseModel):
 
 class TogroupSpecsLineasRutaRequest(BaseModel):
     ruta: str = Field(min_length=1, max_length=1000)
+
+
+class TogroupVistaRequest(BaseModel):
+    """Vista de Fichas TOGroup compartida entre los dispositivos del usuario."""
+    batch: Optional[str] = Field(default=None, max_length=64)
+    modo: Literal["modelos", "packing"] = "modelos"
+    codigos: str = Field(default="", max_length=20000)
+    packing_prefijo: str = Field(default="", max_length=20)
+    packing_numero: str = Field(default="", max_length=20)
+    incluir_repuestos: bool = False
+    seleccionados: list[str] = Field(default_factory=list, max_length=2000)
 
 
 class TogroupPipelineDirRutaRequest(BaseModel):

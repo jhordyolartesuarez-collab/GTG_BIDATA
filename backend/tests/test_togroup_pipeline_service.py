@@ -976,6 +976,26 @@ def test_portal_primero_y_bigdata_solo_si_el_portal_no_lo_tiene(tmp_path, settin
     assert (s.BIGDATA_DIR / fuentes["imagen"]["ruta_relativa"]).is_file()
 
 
+def test_abrir_ubicacion_fuentes_selecciona_el_archivo_en_el_explorador(tmp_path, settings, monkeypatch):
+    s, basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
+    (basura_ui / "MOD1_MAN").mkdir()
+    (basura_ui / "MOD1_MAN" / "MOD1_UNIDO.pdf").write_bytes(b"%PDF-1.4")
+    fuentes = {
+        "imagen": {"encontrada": True, "origen": "BASURA_UI", "ruta_relativa": "../fuera.jpg"},
+        "manual": {"encontrada": True, "origen": "BASURA_UI", "ruta_relativa": "MOD1_MAN/MOD1_UNIDO.pdf"},
+    }
+    monkeypatch.setattr(pipeline, "obtener_fuentes", lambda *_: {"fuentes": fuentes})
+    llamadas = []
+    monkeypatch.setattr(pipeline.subprocess, "Popen", llamadas.append)
+
+    assert pipeline.abrir_ubicacion_fuentes(s, "b1", "MOD1") == {"tipo": "manual"}
+    assert llamadas == [["explorer", f"/select,{basura_ui / 'MOD1_MAN' / 'MOD1_UNIDO.pdf'}"]]
+
+    fuentes["manual"]["encontrada"] = False
+    with pytest.raises(pipeline.TogroupFuentesNoDisponiblesError):
+        pipeline.abrir_ubicacion_fuentes(s, "b1", "MOD1")
+
+
 def test_construir_fuentes_manual_faltante(tmp_path, settings):
     zk_rows = [["MOD1", "SKU1", "Desc", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"]]
     s, basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
