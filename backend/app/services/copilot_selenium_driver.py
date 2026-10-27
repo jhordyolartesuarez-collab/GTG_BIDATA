@@ -36,6 +36,7 @@ from app.core.exceptions import (
     TogroupCopilotAdjuntoRechazadoError,
     TogroupCopilotComposerEstructuraInvalidaError,
     TogroupCopilotComposerNoVacioError,
+    TogroupCopilotOcupadoError,
 )
 from app.services import copilot_composer_verification as verification
 from app.services.copilot_selectors import (
@@ -174,6 +175,20 @@ def _modelo_seleccionado(driver, nombre_modelo: str) -> bool:
     return False
 
 
+def perfil_en_uso(perfil_dir: Path) -> bool:
+    """Chrome (Windows) abre `<perfil>/lockfile` sin compartir mientras está
+    vivo. Si no se puede abrir, otro Chrome ya usa el perfil: lanzar uno más solo
+    gasta RAM y falla con `DevToolsActivePort file doesn't exist`."""
+    lockfile = Path(perfil_dir) / "lockfile"
+    if not lockfile.is_file():
+        return False
+    try:
+        with open(lockfile, "ab"):
+            return False
+    except PermissionError:
+        return True
+
+
 class SeleniumCopilotDriver:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -185,6 +200,13 @@ class SeleniumCopilotDriver:
     # --- ciclo de vida -----------------------------------------------------
 
     def abrir_sesion(self) -> None:
+        # 2026-10-27: una ventana que quedó abierta (huérfana) retiene el perfil y
+        # cada intento lanzaba otro Chrome que moría con DevToolsActivePort.
+        if perfil_en_uso(self._settings.COPILOT_CHROME_PROFILE_DIR):
+            raise TogroupCopilotOcupadoError(
+                "El perfil de Copilot ya está abierto en otra ventana de Chrome que el sistema no controla. "
+                "Ciérrala (o reinicia el backend) y vuelve a intentar."
+            )
         opciones = Options()
         # Perfil DEDICADO, separado del navegador normal del usuario y del
         # perfil de TOGroup -- nunca se comparte (ver COPILOT_CHROME_PROFILE_DIR).
@@ -192,6 +214,11 @@ class SeleniumCopilotDriver:
         if self._settings.COPILOT_HEADLESS:
             opciones.add_argument("--headless=new")
         opciones.add_argument("--start-maximized")
+        if self._settings.COPILOT_CHROME_LIVIANO:
+            # Menos RAM: sin extensiones del perfil ni pantallas de primer uso.
+            opciones.add_argument("--disable-extensions")
+            opciones.add_argument("--no-first-run")
+            opciones.add_argument("--no-default-browser-check")
         # Pedido 2026-09-26: un arranque fallido (`DevToolsActivePort`, ventana
         # en blanco) no dejaba ningún rastro del motivo. Un log por perfil, solo
         # WARNING+ para que no crezca con cada consulta al DOM.
@@ -210,8 +237,14 @@ class SeleniumCopilotDriver:
         # fuera de Selenium (ver COPILOT_COMMAND_TIMEOUT_SECONDS) deja
         # cualquier comando HTTP posterior colgado sin límite, nunca una
         # excepción.
-        RemoteConnection.set_timeout(self._settings.COPILOT_COMMAND_TIMEOUT_SECONDS)
-        self._webdriver.get(self._settings.COPILOT_URL)
+        try:
+            RemoteConnection.set_timeout(self._settings.COPILOT_COMMAND_TIMEOUT_SECONDS)
+            self._webdriver.get(self._settings.COPILOT_URL)
+        except Exception:
+            # Nunca soltar un Chrome vivo: quien llama descarta este driver y la
+            # ventana quedaba huérfana reteniendo el perfil (2026-10-27).
+            self.cerrar()
+            raise
 
     def cerrar(self) -> None:
         if self._webdriver is not None:

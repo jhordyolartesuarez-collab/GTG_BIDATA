@@ -280,14 +280,18 @@ def _abrir_chrome(settings: Settings):
     servicio = Service(log_output=str(Path(settings.LOG_DIR) / "chromedriver_repuestos.log"),
                        service_args=["--log-level=WARNING"])
     d = webdriver.Chrome(options=opciones, service=servicio)
-    # Mismo motivo que en copilot_selenium_driver: una ventana cerrada a mano no
-    # debe dejar un comando colgado para siempre.
-    RemoteConnection.set_timeout(settings.COPILOT_COMMAND_TIMEOUT_SECONDS)
-    d.get(AMS_URL)
-    ams = d.current_window_handle
-    d.switch_to.new_window("tab")
-    d.get(f"{TG_BASE}/part")
-    return d, ams, d.current_window_handle
+    try:
+        # Mismo motivo que en copilot_selenium_driver: una ventana cerrada a mano no
+        # debe dejar un comando colgado para siempre.
+        RemoteConnection.set_timeout(settings.COPILOT_COMMAND_TIMEOUT_SECONDS)
+        d.get(AMS_URL)
+        ams = d.current_window_handle
+        d.switch_to.new_window("tab")
+        d.get(f"{TG_BASE}/part")
+        return d, ams, d.current_window_handle
+    except Exception:
+        d.quit()  # nunca dejar un Chrome huérfano reteniendo el perfil
+        raise
 
 
 #: Se reemplaza en las pruebas por un navegador falso.
