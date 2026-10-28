@@ -158,6 +158,7 @@ class FakeCopilotDriver:
         return self.respuestas.pop(0)
 
     def url_actual(self) -> str:
+        self._quizas_fallar("url_actual")
         return self.current_url
 
     def tiene_mensaje_usuario(self) -> bool:
@@ -305,6 +306,35 @@ def test_cerrar_perfil_sin_navegador_abierto(tmp_path):
     settings = _settings(tmp_path)
     with pytest.raises(TogroupCopilotNavegadorNoAbiertoError):
         bridge.cerrar_perfil(settings)
+
+
+def test_cerrar_perfil_con_auditoria_pendiente_y_navegador_vivo_se_rechaza(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    fake = FakeCopilotDriver()
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+    bridge.abrir_perfil(settings)
+    bridge._estado(0).reservado_para = ("b1", "TAC0501")
+
+    with pytest.raises(TogroupCopilotOcupadoError):
+        bridge.cerrar_perfil(settings)
+    assert bridge._estado(0).driver is fake
+    assert bridge._estado(0).reservado_para == ("b1", "TAC0501")
+
+
+def test_cerrar_perfil_con_auditoria_pendiente_y_ventana_cerrada_a_mano_libera(tmp_path, monkeypatch):
+    """Pedido 2026-10-28: el usuario cerró Chrome a mano y luego "Cerrar
+    navegador" -- no hay sesión que proteger, no se rechaza."""
+    settings = _settings(tmp_path)
+    fake = FakeCopilotDriver(fallar_en={"url_actual"})
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+    bridge.abrir_perfil(settings)
+    bridge._estado(0).reservado_para = ("b1", "TAC0501")
+
+    bridge.cerrar_perfil(settings)
+
+    assert bridge._estado(0).driver is None
+    assert bridge._estado(0).reservado_para is None
+    assert not bridge._estado(0).driver_lock.locked()
 
 
 def test_cerrar_perfil_no_modifica_items_ni_la_cola(tmp_path, monkeypatch):
