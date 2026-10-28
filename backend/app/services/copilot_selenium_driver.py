@@ -11,6 +11,10 @@ uno propio disperso. Nunca clics por coordenadas, nunca posiciones fijas.
 """
 from __future__ import annotations
 
+import json
+import os
+import re
+import subprocess
 import time
 from typing import Optional, Protocol
 
@@ -32,6 +36,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 from pathlib import Path
 
 from app.core.config import Settings
+from app.core.logging import get_logger
 from app.core.exceptions import (
     TogroupCopilotAdjuntoRechazadoError,
     TogroupCopilotComposerEstructuraInvalidaError,
@@ -174,6 +179,64 @@ def _modelo_seleccionado(driver, nombre_modelo: str) -> bool:
     return False
 
 
+
+_USER_DATA_DIR = re.compile(r'--user-data-dir=(?:"([^"]+)"|(\S+))')
+
+
+def _perfil_tomado(perfil: Path) -> bool:
+    """Chrome en Windows mantiene `<perfil>/lockfile` abierto en exclusiva
+    mientras vive; si se puede borrar, nadie lo tiene."""
+    try:
+        (perfil / "lockfile").unlink()
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return True
+    return False
+
+
+def cerrar_chrome_huerfano(perfil_dir: str) -> list[int]:
+    """Pedido 2026-10-28: un Chrome que el backend perdió de vista (un `quit()`
+    que falló a medias, una apertura que falló después de lanzar Chrome, un
+    reinicio del backend) sigue vivo con el perfil DEDICADO tomado, y cada
+    apertura nueva se le entrega a esa ventana vieja: chromedriver espera 60 s
+    y falla con `DevToolsActivePort file doesn't exist`. Solo se llama cuando
+    el backend no tiene navegador propio para este perfil, así que cualquier
+    Chrome principal con este `--user-data-dir` exacto es huérfano. Devuelve
+    los PID cerrados."""
+    perfil = Path(perfil_dir)
+    if os.name != "nt" or not _perfil_tomado(perfil):
+        return []
+    salida = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+         "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
+         "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"],
+        capture_output=True, text=True, timeout=30,
+    ).stdout.strip()
+    procesos = json.loads(salida) if salida else []
+    if isinstance(procesos, dict):
+        procesos = [procesos]
+    objetivo = os.path.normcase(os.path.abspath(perfil))
+    cerrados = []
+    for proc in procesos:
+        linea = proc.get("CommandLine") or ""
+        m = _USER_DATA_DIR.search(linea)
+        # `--type=` == proceso hijo (renderer, gpu...): cae con el principal.
+        if "--type=" in linea or not m:
+            continue
+        if os.path.normcase(os.path.abspath(m.group(1) or m.group(2))) != objetivo:
+            continue
+        subprocess.run(["taskkill", "/PID", str(proc["ProcessId"]), "/T", "/F"], capture_output=True, timeout=30)
+        cerrados.append(proc["ProcessId"])
+    for _ in range(20):  # el lockfile se libera cuando el proceso termina de morir
+        if not _perfil_tomado(perfil):
+            break
+        time.sleep(0.25)
+    if cerrados:
+        get_logger().warning("Copilot: se cerró un Chrome huérfano con el perfil %s (PID %s).", perfil.name, cerrados)
+    return cerrados
+
+
 class SeleniumCopilotDriver:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -201,6 +264,7 @@ class SeleniumCopilotDriver:
             log_output=str(log_dir / f"chromedriver_{Path(self._settings.COPILOT_CHROME_PROFILE_DIR).name}.log"),
             service_args=["--log-level=WARNING"],
         )
+        cerrar_chrome_huerfano(self._settings.COPILOT_CHROME_PROFILE_DIR)
         self._webdriver = webdriver.Chrome(options=opciones, service=servicio)
         # `set_timeout` es deprecado pero global y de una sola línea -- recién
         # DESPUÉS de crear el driver, porque `RemoteConnection._client_config`
