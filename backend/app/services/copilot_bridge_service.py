@@ -434,6 +434,16 @@ def abrir_perfil(settings: Settings, worker_id: int = 0) -> None:
         st.driver_lock.release()
 
 
+def _navegador_sigue_abierto(driver: CopilotDriverPort) -> bool:
+    """Si el usuario cerró la ventana de Chrome por fuera, cualquier comando
+    de Selenium falla (acotado por COPILOT_COMMAND_TIMEOUT_SECONDS)."""
+    try:
+        driver.url_actual()
+        return True
+    except Exception:  # noqa: BLE001 -- cualquier fallo == ventana muerta
+        return False
+
+
 def cerrar_perfil(settings: Settings, worker_id: int = 0) -> None:
     st = _estado(worker_id)
     if not st.driver_lock.acquire(blocking=False):
@@ -441,7 +451,7 @@ def cerrar_perfil(settings: Settings, worker_id: int = 0) -> None:
     try:
         if st.driver is None:
             raise TogroupCopilotNavegadorNoAbiertoError("No hay ningún navegador de Copilot abierto.")
-        if st.reservado_para is not None:
+        if st.reservado_para is not None and _navegador_sigue_abierto(st.driver):
             # Incidente 2026-09-14: cerrar el navegador acá destruiría la
             # MISMA sesión que una auditoría pendiente necesita reabrir tal
             # cual -- ver `_WorkerState.reservado_para`.
@@ -449,8 +459,13 @@ def cerrar_perfil(settings: Settings, worker_id: int = 0) -> None:
                 "Este worker tiene una auditoría pendiente de respuesta -- no se puede cerrar "
                 "el navegador hasta que se responda (perdería la conversación)."
             )
-        st.driver.cerrar()
-        st.driver = None
+        # Pedido 2026-10-28: si el usuario ya cerró la ventana a mano, no hay
+        # sesión que proteger -- se descarta el driver muerto y se suelta la
+        # reserva (mismo caso que un reinicio del backend, ver
+        # `reservado_para`): el item sigue en ESPERANDO_AUDITORIA con su
+        # `copilot_chat_url` y cualquier worker lo retoma cuando se responda.
+        _descartar_driver_roto(worker_id)
+        st.reservado_para = None
     finally:
         st.driver_lock.release()
 
