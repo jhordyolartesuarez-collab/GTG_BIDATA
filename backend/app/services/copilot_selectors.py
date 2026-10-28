@@ -120,6 +120,31 @@ def _normalizar_nombre_modelo(texto: str) -> str:
     return re.sub(r"\s+", " ", texto).strip().casefold()
 
 
+_SUFIJO_RAZONAMIENTO = " razonamiento profundo"
+_PALABRAS_RAZONAMIENTO = {
+    "think", "thinking", "deep", "deeper", "reasoning", "more", "longer",
+    "pensar", "pensando", "pensamiento", "razonamiento", "razonar", "profundo", "profunda", "más", "mas",
+}
+
+
+def _es_mismo_modo_razonamiento(texto: str, nombre_modelo: str) -> bool:
+    """Pedido 2026-10-28 ("la selección tiene que ser flexible"): Copilot
+    renombra el modo de razonamiento cada tanto ("Razonamiento profundo",
+    "Think", "Pensar"). El modelo (p. ej. "gpt 5.6 sol") tiene que coincidir
+    EXACTO, y el resto tiene que ser SOLO palabras de razonamiento: así un
+    calificativo distinto ("Respuesta rápida", "... Plus") nunca pasa. Solo
+    aplica si lo configurado es un modo de razonamiento profundo."""
+    esperado = _normalizar_nombre_modelo(nombre_modelo)
+    if not esperado.endswith(_SUFIJO_RAZONAMIENTO):
+        return False
+    base = esperado[: -len(_SUFIJO_RAZONAMIENTO)]
+    actual = _normalizar_nombre_modelo(texto)
+    if not actual.startswith(base + " "):
+        return False
+    resto = set(re.findall(r"\w+", actual[len(base):]))
+    return bool(resto) and resto <= _PALABRAS_RAZONAMIENTO
+
+
 def coincide_opcion_modelo(texto: str, nombre_modelo: str) -> bool:
     """Compara el nombre completo, tolerando solo diferencias tipográficas.
 
@@ -129,17 +154,18 @@ def coincide_opcion_modelo(texto: str, nombre_modelo: str) -> bool:
     esperado = _normalizar_nombre_modelo(nombre_modelo)
     lineas = [linea for linea in texto.splitlines() if linea.strip()]
     candidatos = [texto] + [" ".join(lineas[:n]) for n in range(1, min(3, len(lineas)) + 1)]
-    return any(_normalizar_nombre_modelo(c) == esperado for c in candidatos)
+    if any(_normalizar_nombre_modelo(c) == esperado for c in candidatos):
+        return True
+    # Flexible solo sobre el nombre (primera línea), nunca sobre la descripción.
+    return bool(lineas) and _es_mismo_modo_razonamiento(lineas[0], nombre_modelo)
 
 
 def coincide_modelo_seleccionado(texto: str, nombre_modelo: str) -> bool:
-    """Acepta el texto completo o la abreviatura `Think` del modo solicitado."""
-    actual = _normalizar_nombre_modelo(texto)
-    esperado = _normalizar_nombre_modelo(nombre_modelo)
-    if actual == esperado:
+    """Acepta el texto completo o cualquier etiqueta del mismo modo de
+    razonamiento (`Think`, y desde 2026-10-28 "GPT-5.6 Sol Pensar")."""
+    if _normalizar_nombre_modelo(texto) == _normalizar_nombre_modelo(nombre_modelo):
         return True
-    sufijo = " razonamiento profundo"
-    return esperado.endswith(sufijo) and actual == f"{esperado[:-len(sufijo)]} think"
+    return _es_mismo_modo_razonamiento(texto, nombre_modelo)
 
 
 MENSAJE_USUARIO_ULTIMO = Selector(
