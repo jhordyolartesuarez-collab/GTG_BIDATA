@@ -428,7 +428,9 @@ def abrir_perfil(settings: Settings, worker_id: int = 0) -> None:
             except copilot_process_lock.CopilotProcessLockOcupadoError as exc:
                 raise TogroupCopilotOcupadoError(str(exc)) from exc
     except Exception:
-        st.driver = None
+        # Si Chrome llegó a lanzarse, cerrarlo: soltarlo sin `quit()` dejaba un
+        # Chrome huérfano con el perfil tomado (pedido 2026-10-28).
+        _descartar_driver_roto(worker_id)
         raise
     finally:
         st.driver_lock.release()
