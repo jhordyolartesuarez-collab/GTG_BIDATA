@@ -22,6 +22,7 @@ def test_acepta_guiones_unicode_espacios_y_saltos_de_linea():
 
 def test_acepta_nombre_abreviado_del_boton_superior():
     assert selectors.coincide_modelo_seleccionado("GPT-5.6 Sol Think", MODELO)
+    assert selectors.coincide_modelo_seleccionado("GPT-5.6 Sol Pensar", MODELO)
     assert selectors.coincide_modelo_seleccionado("GPT 5.6 Sol Razonamiento profundo", MODELO)
 
 
@@ -33,6 +34,7 @@ def test_no_elige_respuesta_rapida_ni_otra_version():
         "GPT-5.7 Sol Razonamiento profundo", MODELO,
     )
     assert not selectors.coincide_modelo_seleccionado("GPT-5.7 Sol Think", MODELO)
+    assert not selectors.coincide_modelo_seleccionado("GPT-5.7 Sol Pensar", MODELO)
 
 
 class _Elemento:
@@ -103,3 +105,16 @@ def test_elemento_obsoleto_se_salta_sin_romper_la_busqueda():
     assert driver_module._opcion_modelo(driver, MODELO) is bueno
     assert driver_module._categoria_gpt(_Driver([_Obsoleto("")])) is None
     assert driver_module._modelo_seleccionado(_Driver([_Obsoleto("")]), MODELO) is False
+
+
+def test_seleccion_flexible_ante_cambios_de_etiqueta_del_modo():
+    """Pedido 2026-10-28: Copilot renombra el modo de razonamiento; el modelo
+    tiene que coincidir exacto, el modo basta con que sea de razonamiento."""
+    for boton in ("GPT-5.6 Sol Pensar", "GPT-5.6 Sol Thinking", "GPT 5.6 Sol Razonamiento", "GPT-5.6 Sol Deep think"):
+        assert selectors.coincide_modelo_seleccionado(boton, MODELO), boton
+    assert selectors.coincide_opcion_modelo("GPT-5.6 Sol Pensar\nPiensa más antes de responder", MODELO)
+    for ajeno in ("GPT-5.6 Sol Respuesta rápida", "GPT-5.6 Sol", "GPT-5.6 Luna Pensar", "GPT-5.7 Sol Pensar"):
+        assert not selectors.coincide_modelo_seleccionado(ajeno, MODELO), ajeno
+        assert not selectors.coincide_opcion_modelo(ajeno, MODELO), ajeno
+    # Una palabra de razonamiento en la DESCRIPCIÓN no hace pasar al modo rápido.
+    assert not selectors.coincide_opcion_modelo("GPT-5.6 Sol Respuesta rápida\nSin pensar de más", MODELO)
