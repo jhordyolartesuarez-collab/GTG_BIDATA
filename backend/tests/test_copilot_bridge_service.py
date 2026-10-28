@@ -1601,3 +1601,29 @@ def test_adjunto_ajeno_en_el_chat_nuevo_bloquea_sin_enviar(tmp_path, monkeypatch
     assert fake.enviados == []
     assert fake.adjuntados == []  # ni siquiera se subió lo propio
     assert fake.cerrado  # navegador descartado: el chip ajeno no pasa al siguiente modelo
+
+
+def test_vaciar_cola_desencola_solo_los_que_esperan_copilot(tmp_path):
+    """Pedido 2026-10-28 ("Vaciar cola"): saca de la cola sin tocar estado,
+    prompt ni fuentes; un item en otro estado queda igual."""
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _preparar_item_esperando_copilot(settings, "b2", "TAC0502", "TAC0502")
+    _preparar_item_esperando_copilot(settings, "b3", "TAC0503", "TAC0503")
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, "b1", "TAC0501", copilot_queue_enabled=1, copilot_queued_at="t")
+        history_db.update_togroup_batch_item(conn, "b2", "TAC0502", copilot_queue_enabled=1, copilot_queued_at="t")
+        history_db.update_togroup_batch_item(
+            conn, "b3", "TAC0503", copilot_queue_enabled=1, estado="LISTA_PARA_REANUDAR",
+        )
+    antes = dict(_item(settings, "b1", "TAC0501"))
+
+    assert bridge.vaciar_cola(settings, "JOLARTE") == 2
+
+    despues = dict(_item(settings, "b1", "TAC0501"))
+    assert despues["copilot_queue_enabled"] == 0 and despues["copilot_queued_at"] is None
+    assert despues["estado"] == "ESPERANDO_COPILOT"
+    assert despues["prompt_preparado"] == antes["prompt_preparado"]
+    assert despues["fuentes_json"] == antes["fuentes_json"]
+    assert _item(settings, "b3", "TAC0503")["copilot_queue_enabled"] == 1
+    assert bridge.cola_pendiente(settings)["esperando_copilot"] == 0
