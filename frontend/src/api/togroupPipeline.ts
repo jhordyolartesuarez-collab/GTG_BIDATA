@@ -313,6 +313,11 @@ export function copilotCoordinadorDetener() {
   return apiRequest<CopilotStatus>(`${COPILOT_BASE}/coordinator/stop`, { method: 'POST' })
 }
 
+/** Saca de la cola los modelos que esperan Copilot (siguen preparados). */
+export function copilotVaciarCola() {
+  return apiRequest<CopilotStatus & { desencolados: number }>(`${COPILOT_BASE}/cola/vaciar`, { method: 'POST' })
+}
+
 /** Solicitud de cambio de descripción para el grupo de WhatsApp (2026-09-29). */
 export interface DescripcionSolicitud {
   id: number

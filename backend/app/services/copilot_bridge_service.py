@@ -1759,6 +1759,16 @@ def reanudar_respondidas_sin_coordinador(settings: Settings) -> None:
     ).start()
 
 
+def vaciar_cola(settings: Settings, usuario: str) -> int:
+    """Saca de la cola los items ESPERANDO_COPILOT (ver
+    `history_db.desencolar_togroup_items_esperando_copilot`). No toca el que
+    ya se está enviando ni las auditorías respondidas (LISTA_PARA_REANUDAR)."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        n = history_db.desencolar_togroup_items_esperando_copilot(conn, ahora=_now())
+    logger.warning("Copilot: %s vació la cola (%d item(s) desencolado(s)).", usuario, n)
+    return n
+
+
 def cola_pendiente(settings: Settings) -> dict[str, int]:
     """Conteos de solo lectura para `GET /status` -- nunca dispara nada."""
     with history_db.session(settings.META_DB_PATH) as conn:

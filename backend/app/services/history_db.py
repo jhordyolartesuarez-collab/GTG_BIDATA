@@ -1929,6 +1929,18 @@ def contar_togroup_items_en_cola(conn: sqlite3.Connection, *, prompt_version_aut
     return {"lista_para_reanudar": int(lista_para_reanudar), "esperando_copilot": int(esperando_copilot)}
 
 
+def desencolar_togroup_items_esperando_copilot(conn: sqlite3.Connection, *, ahora: str) -> int:
+    """Pedido 2026-10-28 ("Vaciar cola"): saca de la cola del coordinador
+    todos los items ESPERANDO_COPILOT encolados. Un solo UPDATE: un item que
+    el coordinador ya tomó dejó de estar en ESPERANDO_COPILOT y no se toca.
+    Nunca cambia `estado`, prompt ni fuentes -- se pueden volver a encolar."""
+    return conn.execute(
+        "UPDATE togroup_batch_items SET copilot_queue_enabled = 0, copilot_queued_at = NULL, actualizado_at = ? "
+        "WHERE estado = 'ESPERANDO_COPILOT' AND copilot_queue_enabled = 1",
+        (ahora,),
+    ).rowcount
+
+
 def insert_togroup_reprocess_log(
     conn: sqlite3.Connection, *, batch_id: str, codigo_ingresado: str, usuario: str,
     ejecutado_en: str, resultado_tipo: str, resultado_resumen: Optional[str],

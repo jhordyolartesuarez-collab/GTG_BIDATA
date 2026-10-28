@@ -674,3 +674,12 @@ def copilot_coordinator_start(
 def copilot_coordinator_stop(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
     coordinator.detener()
     return success_response(bridge.estado_bridge(settings))
+
+
+@copilot_router.post(
+    "/cola/vaciar",
+    dependencies=[Depends(rate_limit("copilot-cola-vaciar", limit=10, window_seconds=60))],
+)
+def copilot_cola_vaciar(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    desencolados = bridge.vaciar_cola(settings, user["username"])
+    return success_response({**bridge.estado_bridge(settings), "desencolados": desencolados})

@@ -36,6 +36,7 @@ export function CopilotCard() {
   const detenerCoordinador = useMutation({
     mutationFn: () => api.copilotCoordinadorDetener(), onSuccess: invalidar,
   })
+  const vaciarCola = useMutation({ mutationFn: () => api.copilotVaciarCola(), onSuccess: invalidar })
   const abrirWorker = useMutation({
     mutationFn: (workerId: number) => api.copilotAbrirPerfil(workerId), onSuccess: invalidar,
   })
@@ -187,12 +188,32 @@ export function CopilotCard() {
               {detenerCoordinador.isPending ? 'Pausando…' : `Pausar cola (${estado.coordinador_n_workers} activo(s))`}
             </button>
           )}
+          {Boolean(estado?.cola_esperando_copilot) && (
+            <button
+              type="button"
+              className="rounded-md border border-[var(--color-danger)] px-3 py-1.5 text-xs text-[var(--color-danger)] disabled:opacity-50"
+              disabled={vaciarCola.isPending}
+              onClick={async () => {
+                const mensaje = `¿Sacar de la cola los ${estado?.cola_esperando_copilot} modelo(s) que esperan Copilot?
+
+` +
+                  'Siguen preparados y se pueden volver a encolar. No afecta al que ya se está enviando ni a las auditorías.'
+                if (await confirm(mensaje, { tono: 'danger' })) vaciarCola.mutate()
+              }}
+            >
+              {vaciarCola.isPending ? 'Vaciando…' : 'Vaciar cola'}
+            </button>
+          )}
         </div>
         {advertencia && !estado?.coordinador_corriendo && (
           <p className="text-xs text-[var(--color-warning)]">{advertencia}</p>
         )}
         {iniciarCoordinador.isError && <ErrorBanner error={iniciarCoordinador.error} />}
         {detenerCoordinador.isError && <ErrorBanner error={detenerCoordinador.error} />}
+        {vaciarCola.isError && <ErrorBanner error={vaciarCola.error} />}
+        {vaciarCola.isSuccess && (
+          <p className="text-xs text-[var(--color-text-muted)]">Se sacaron {vaciarCola.data.desencolados} modelo(s) de la cola.</p>
+        )}
         {estado?.coordinador_corriendo && workersQuery.data && (
           <ul className="grid gap-1 sm:grid-cols-2">
             {workersQuery.data.workers.map((w) => (
