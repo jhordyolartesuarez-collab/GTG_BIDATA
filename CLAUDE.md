@@ -160,6 +160,11 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Aprobacion de dispositivos desactivada (2026-10-29), SIN DESPLEGAR.** `DEVICE_APPROVAL_REQUIRED=false` por defecto:
+con credenciales correctas el dispositivo queda APROBADO solo y sin vencimiento (la solicitud a veces no le aparecia a
+JOLARTE). Cookie, `/dispositivos` (revocar) y recuperacion del principal siguen igual; `true` en `.env` vuelve al flujo
+anterior. Detalle: docs/DEVICE_AUTHORIZATION.md.
+
 **Mascota (2026-10-23): fases 1 (PR #55) y 2 (PR #57) mergeadas; fase 3A en `claude/mascota-fase3a`. SIN DESPLEGAR.** Piloto solo JOLARTE (permiso funcional
 `MASCOTA`). Revisa cada pantalla y senala lo que la interfaz ya marca (`role="alert"`, `aria-invalid`,
 `data-mascota-aviso`) y los errores de la API; nunca decide por su cuenta que es un error ni reimplementa reglas, solo

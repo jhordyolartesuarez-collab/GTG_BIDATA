@@ -104,11 +104,8 @@ def test_primer_ingreso_de_eventura_obliga_a_cambiar_la_contrasena(crear_usuario
     client, settings = auth_client
     temporal = _crear_eventura(crear_usuario, settings)
 
-    # Credenciales correctas en un dispositivo nuevo: queda PENDIENTE, sin sesión.
-    r = client.post("/api/auth/login", json={"username": "EVENTURA", "password": temporal})
-    assert r.status_code == 403 and r.json()["errors"][0]["codigo"] == "DISPOSITIVO_NO_AUTORIZADO"
-
-    r = login_con_dispositivo_autorizado(client, settings, "EVENTURA", temporal)  # JOLARTE lo aprueba
+    # Sin aprobación obligatoria de dispositivos (2026-10-29): entra al primer intento.
+    r = login_con_dispositivo_autorizado(client, settings, "EVENTURA", temporal)
     assert r.status_code == 200
     usuario = r.json()["data"]["user"]
     assert usuario == {"username": "EVENTURA", "role": "CONTROL_CALIDAD", "debe_cambiar_password": True,

@@ -3,6 +3,10 @@
 Credenciales correctas ya NO bastan para operar: cada dispositivo nuevo queda
 PENDIENTE hasta que el administrador lo apruebe desde su celular principal.
 
+Desde 2026-10-29 eso solo rige con `DEVICE_APPROVAL_REQUIRED=true`. Por
+defecto el dispositivo queda APROBADO al iniciar sesión, sin vencimiento (ver
+`registrar_o_verificar`); la cookie, el listado y revocar siguen igual.
+
 Identidad del dispositivo
 -------------------------
 Un token OPACO de alta entropía (`secrets.token_urlsafe(32)`, 256 bits),
@@ -184,30 +188,56 @@ def registrar_o_verificar(
     Si el dispositivo ya está aprobado y vigente -> autorizado.
     En cualquier otro caso -> se crea (o se reutiliza) una solicitud PENDIENTE
     y NO se concede sesión.
+
+    Con `DEVICE_APPROVAL_REQUIRED=false` (por defecto desde 2026-10-29) no hay
+    solicitud: el dispositivo queda APROBADO en el acto, sin vencimiento.
     """
     caducar_vencidos(conn)
     fila = get_by_token(conn, token, pepper=settings.SESSION_SECRET)
+    automatico = not settings.DEVICE_APPROVAL_REQUIRED
 
     if fila is not None:
         estado = fila["estado"]
         if estado == ESTADO_APROBADO:
-            # La actividad NO extiende la autorización: solo se anota.
-            conn.execute("UPDATE devices SET ultimo_acceso_at = ? WHERE device_id = ?",
-                         (_ahora(), fila["device_id"]))
+            # La actividad NO extiende la autorización: solo se anota. Sin
+            # aprobación obligatoria, lo aprobado antes deja de vencer.
+            sql = "UPDATE devices SET ultimo_acceso_at = ?" + (", expira_at = NULL" if automatico else "")
+            conn.execute(sql + " WHERE device_id = ?", (_ahora(), fila["device_id"]))
             return DeviceCheck(True, estado, fila["device_id"], es_principal=bool(fila["es_principal"]),
                                mensaje="Dispositivo autorizado.")
         if estado == ESTADO_PENDIENTE:
+            if automatico:
+                # Una solicitud que quedó pendiente antes del cambio se resuelve
+                # sola, conservando su identidad (candado de captura, auditoría).
+                _aprobar_automatico(conn, fila["device_id"])
+                return DeviceCheck(True, ESTADO_APROBADO, fila["device_id"], mensaje="Dispositivo autorizado.")
             return DeviceCheck(False, estado, fila["device_id"],
                                mensaje="Este dispositivo está pendiente de autorización.")
-        if estado == ESTADO_RECHAZADO:
+        if estado == ESTADO_RECHAZADO and not automatico:
             return DeviceCheck(False, estado, fila["device_id"],
                                mensaje="Este dispositivo fue rechazado por el administrador.")
-        # VENCIDO o REVOCADO: se emite una solicitud NUEVA, con token nuevo.
-        # Nunca se reutiliza la fila anterior -- una autorización vencida o
-        # revocada no debe poder "revivir" reusando su propio identificador.
+        # VENCIDO o REVOCADO (y, sin aprobación obligatoria, también
+        # RECHAZADO): se emite una solicitud NUEVA, con token nuevo. Nunca se
+        # reutiliza la fila anterior -- una autorización vencida o revocada no
+        # debe poder "revivir" reusando su propio identificador.
 
-    return _crear_solicitud(conn, username=username, settings=settings,
-                            user_agent=user_agent, ip=ip)
+    check = _crear_solicitud(conn, username=username, settings=settings,
+                             user_agent=user_agent, ip=ip)
+    if automatico:
+        _aprobar_automatico(conn, check.device_id)
+        return DeviceCheck(True, ESTADO_APROBADO, check.device_id, token_nuevo=check.token_nuevo,
+                           mensaje="Dispositivo autorizado.")
+    return check
+
+
+def _aprobar_automatico(conn, device_id: str) -> None:
+    """Sin aprobación obligatoria: APROBADO sin vencimiento, con su evento de
+    auditoría como cualquier otra aprobación."""
+    conn.execute(
+        "UPDATE devices SET estado = ?, resuelto_at = ?, resuelto_por = ?, expira_at = NULL WHERE device_id = ?",
+        (ESTADO_APROBADO, _ahora(), "automatico", device_id),
+    )
+    _registrar_evento(conn, device_id, "APROBADO", "automatico", "sin aprobación obligatoria")
 
 
 def _crear_solicitud(conn, *, username: str, settings: Settings,
