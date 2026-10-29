@@ -237,7 +237,7 @@ export function DevicesPage() {
     if (
       tipo === 'revocar' &&
       !(await confirm(
-        '¿Revocar el acceso de este dispositivo? Perderá la sesión de inmediato y tendrá que volver a pedir autorización.',
+        '¿Revocar el acceso de este dispositivo? Perderá la sesión de inmediato y tendrá que volver a iniciar sesión.',
         { tono: 'danger' },
       ))
     ) {
@@ -258,8 +258,8 @@ export function DevicesPage() {
       </div>
 
       <p className="text-sm text-[var(--color-text-muted)]">
-        Cada dispositivo nuevo necesita autorización aunque la contraseña sea correcta. Una autorización
-        dura 7 días exactos desde que se aprueba y no se renueva con el uso.
+        Con la contraseña correcta, cada dispositivo queda autorizado al iniciar sesión, sin esperar
+        aprobación. Aquí se ve quién entra desde dónde; revocar uno le cierra la sesión de inmediato.
       </p>
 
       {aviso && (

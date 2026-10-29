@@ -2,6 +2,16 @@
 
 **Estado: CERRADA.** Implementada en código el 2026-08-13, documentada retroactivamente y activada en producción el 2026-08-19 (alta del dispositivo principal + validación manual real, ver secciones 5 y 8). Backend: `backend/app/services/device_service.py`, `backend/app/api/routes/devices.py`, `backend/app/api/deps.py` (`verify_device`, `require_device_admin`). Frontend: `frontend/src/features/devices/DevicesPage.tsx`. Recuperación local: `scripts/recuperar_dispositivo_principal.py`.
 
+> **2026-10-29 — aprobación desactivada por defecto.** A pedido del usuario (la solicitud a veces no le aparecía a
+> JOLARTE y la persona quedaba sin poder entrar) se agregó `DEVICE_APPROVAL_REQUIRED` (por defecto `false`). Con
+> `false`, credenciales correctas bastan: `device_service.registrar_o_verificar` deja el dispositivo `APROBADO` en el
+> acto y sin vencimiento (`resuelto_por = 'automatico'`, evento `APROBADO`); una solicitud que quedó `PENDIENTE` se
+> aprueba conservando su `device_id`; un aprobado anterior deja de vencer en su siguiente inicio de sesión; un
+> `RECHAZADO`/`REVOCADO`/`VENCIDO` entra como dispositivo nuevo. Siguen igual la cookie de dispositivo (identidad del
+> candado de captura de fuentes), `verify_device` por petición, `/dispositivos` (listar, renombrar, revocar = cerrar su
+> sesión) y la recuperación del principal. `DEVICE_APPROVAL_REQUIRED=true` en el `.env` devuelve el flujo descrito
+> abajo, sin cambios.
+
 ## 1. Qué resuelve
 
 Desde esta fase, credenciales correctas ya **no bastan** para operar: cada dispositivo nuevo (identificado por una cookie `HttpOnly` opaca, `secrets.token_urlsafe(32)`, nunca IP/User-Agent) queda `PENDIENTE` hasta que el administrador lo aprueba **desde su propio dispositivo principal**. Estados: `PENDIENTE`, `APROBADO` (vence a los `DEVICE_APPROVAL_DAYS` días, 7 por defecto, fijado al aprobar y no renovado por actividad), `RECHAZADO`, `VENCIDO`, `REVOCADO`.

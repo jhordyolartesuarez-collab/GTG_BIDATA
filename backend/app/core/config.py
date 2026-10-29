@@ -166,6 +166,12 @@ class Settings(BaseSettings):
 
     # Autorización de dispositivos (fase 2026-08-13).
     DEVICE_COOKIE_NAME: str = "gtg_device"
+    #: Si un dispositivo nuevo debe esperar a que JOLARTE lo apruebe desde su
+    #: principal. Apagado desde 2026-10-29 a pedido del usuario (la solicitud a
+    #: veces no le aparecía a JOLARTE y dejaba a la persona sin poder entrar):
+    #: con credenciales correctas el dispositivo queda APROBADO solo y sin
+    #: vencimiento. `true` en el `.env` devuelve el flujo de aprobación de antes.
+    DEVICE_APPROVAL_REQUIRED: bool = False
     #: Duración EXACTA de la autorización, desde el momento de aprobarla. La
     #: actividad posterior NO la extiende (requisito explícito).
     DEVICE_APPROVAL_DAYS: int = 7

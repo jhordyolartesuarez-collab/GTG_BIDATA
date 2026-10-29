@@ -23,7 +23,12 @@ def db(tmp_path):
 
 @pytest.fixture
 def settings_aislado(settings, tmp_path, db):
-    return settings.model_copy(update={"META_DB_PATH": db, "SESSION_SECRET": "pepper-de-prueba"})
+    # Este archivo ejercita el flujo de aprobación, que desde 2026-10-29 solo
+    # rige con `DEVICE_APPROVAL_REQUIRED=true` (el modo por defecto, sin
+    # aprobación, se prueba al final).
+    return settings.model_copy(update={
+        "META_DB_PATH": db, "SESSION_SECRET": "pepper-de-prueba", "DEVICE_APPROVAL_REQUIRED": True,
+    })
 
 
 def _solicitar(conn, settings, ua=UA_CELULAR, token=None):
@@ -508,3 +513,60 @@ def test_solo_jolarte_puede_administrar_dispositivos(settings_aislado):
     # Sin dispositivo: no.
     assert device_service.puede_administrar_dispositivos(
         None, history_db.ADMIN_USERNAME, settings_aislado) is False
+
+
+# --------------------------------------------------------------------------
+# Sin aprobación obligatoria (DEVICE_APPROVAL_REQUIRED=false, por defecto
+# desde 2026-10-29): credenciales correctas bastan.
+# --------------------------------------------------------------------------
+
+@pytest.fixture
+def sin_aprobacion(settings_aislado):
+    return settings_aislado.model_copy(update={"DEVICE_APPROVAL_REQUIRED": False})
+
+
+def test_por_defecto_no_se_exige_aprobacion():
+    from app.core.config import Settings
+
+    assert Settings.model_fields["DEVICE_APPROVAL_REQUIRED"].default is False
+
+
+def test_sin_aprobacion_un_dispositivo_nuevo_queda_aprobado_sin_vencimiento(sin_aprobacion):
+    with history_db.session(sin_aprobacion.META_DB_PATH) as conn:
+        check = _solicitar(conn, sin_aprobacion)
+        assert check.autorizado and check.estado == device_service.ESTADO_APROBADO
+        assert check.token_nuevo
+        fila = device_service.get_by_id(conn, check.device_id)
+        assert fila["estado"] == device_service.ESTADO_APROBADO and fila["expira_at"] is None
+        assert fila["resuelto_por"] == "automatico"
+        assert device_service.verificar_sesion(conn, check.token_nuevo, settings=sin_aprobacion)
+        eventos = [e["evento"] for e in device_service.eventos(conn, check.device_id)]
+    assert eventos == ["SOLICITADO", "APROBADO"]
+
+
+def test_sin_aprobacion_una_solicitud_pendiente_previa_se_aprueba_conservando_su_identidad(
+        settings_aislado, sin_aprobacion):
+    with history_db.session(settings_aislado.META_DB_PATH) as conn:
+        pendiente = _solicitar(conn, settings_aislado)   # quedó pendiente antes del cambio
+        check = _solicitar(conn, sin_aprobacion, token=pendiente.token_nuevo)
+    assert check.autorizado and check.device_id == pendiente.device_id and check.token_nuevo is None
+
+
+def test_sin_aprobacion_lo_aprobado_antes_deja_de_vencer(settings_aislado, sin_aprobacion):
+    with history_db.session(settings_aislado.META_DB_PATH) as conn:
+        pendiente = _solicitar(conn, settings_aislado)
+        device_service.aprobar(conn, pendiente.device_id, actor=history_db.ADMIN_USERNAME, dias=7)
+        assert device_service.get_by_id(conn, pendiente.device_id)["expira_at"] is not None
+        check = _solicitar(conn, sin_aprobacion, token=pendiente.token_nuevo)
+        assert check.autorizado
+        assert device_service.get_by_id(conn, pendiente.device_id)["expira_at"] is None
+
+
+def test_sin_aprobacion_un_rechazado_o_revocado_entra_como_dispositivo_nuevo(settings_aislado, sin_aprobacion):
+    with history_db.session(settings_aislado.META_DB_PATH) as conn:
+        pendiente = _solicitar(conn, settings_aislado)
+        device_service.rechazar(conn, pendiente.device_id, actor=history_db.ADMIN_USERNAME)
+        check = _solicitar(conn, sin_aprobacion, token=pendiente.token_nuevo)
+        assert check.autorizado and check.device_id != pendiente.device_id and check.token_nuevo
+        # La fila rechazada no revive: sigue rechazada.
+        assert device_service.get_by_id(conn, pendiente.device_id)["estado"] == device_service.ESTADO_RECHAZADO

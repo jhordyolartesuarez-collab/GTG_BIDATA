@@ -142,10 +142,12 @@ def test_lectura_web_solo_tras_login_completo_y_sin_contrasena_temporal(auth_cli
     concedidas = []
     monkeypatch.setattr(supabase_lectura, "conceder_en_segundo_plano", lambda s, u, p: concedidas.append((u, p)))
     _crear_admin(settings)
+    monkeypatch.setattr(settings, "DEVICE_APPROVAL_REQUIRED", True)
     client.post("/api/auth/login", json={"username": ADMIN, "password": "ClaveSegura123"})  # dispositivo pendiente
     assert concedidas == []
     login_con_dispositivo_autorizado(client, settings, ADMIN, "ClaveSegura123")
     assert concedidas == [(ADMIN, "ClaveSegura123")]
+    monkeypatch.setattr(settings, "DEVICE_APPROVAL_REQUIRED", False)
     with history_db.session(settings.META_DB_PATH) as conn:
         auth_service.set_password(conn, ADMIN, "Temporal12345", temporal=True)
     client.post("/api/auth/logout")

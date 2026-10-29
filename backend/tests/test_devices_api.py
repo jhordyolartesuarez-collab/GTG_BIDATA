@@ -33,6 +33,7 @@ def entorno(settings, tmp_path):
     db = tmp_path / "meta.sqlite3"
     aislado = settings.model_copy(update={
         "META_DB_PATH": db, "SESSION_SECRET": "pepper-de-prueba-api", "AUTH_ENABLED": True,
+        "DEVICE_APPROVAL_REQUIRED": True,
     })
     with history_db.session(db) as conn:
         auth_service.create_user(conn, username=history_db.ADMIN_USERNAME, password=PASSWORD)
@@ -296,3 +297,13 @@ def test_aprobar_dos_veces_devuelve_error_claro(entorno):
     segunda = principal.post(f"/api/devices/{pendiente['device_id']}/aprobar")
     assert segunda.status_code == 400
     assert segunda.json()["errors"][0]["codigo"] == "OPERACION_DISPOSITIVO_INVALIDA"
+
+
+def test_sin_aprobacion_obligatoria_el_primer_login_ya_entra(entorno):
+    """Por defecto desde 2026-10-29: sin pasar por JOLARTE."""
+    fastapi_app.dependency_overrides[get_settings] = lambda: entorno.model_copy(
+        update={"DEVICE_APPROVAL_REQUIRED": False})
+    cliente = _cliente(UA_PC)
+    r = _login(cliente)
+    assert r.status_code == 200, r.text
+    assert cliente.get("/api/auth/me").status_code == 200
