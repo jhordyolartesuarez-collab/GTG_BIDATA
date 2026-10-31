@@ -21,10 +21,9 @@ _trabajos: dict[str, dict[str, Any]] = {}
 _lock = threading.Lock()
 
 
-def iniciar(usuario: str, hacer: Callable[..., Any], *, con_avance: bool = False) -> str:
-    """Corre `hacer` en un hilo propio y devuelve el número de trabajo. Con
-    `con_avance`, `hacer` recibe una función para contar por dónde va (lo lee
-    `avance()` mientras el cliente espera)."""
+def registrar(usuario: str) -> tuple[str, Callable[[Any, Optional[BaseException]], None]]:
+    """Da de alta un trabajo que corre otro (p. ej. `app.core.respuesta_en_segundo_plano`) y
+    devuelve su número y la función que lo marca terminado con su resultado o su error."""
     tid = secrets.token_urlsafe(16)
     ahora = time.monotonic()
     with _lock:
@@ -32,6 +31,20 @@ def iniciar(usuario: str, hacer: Callable[..., Any], *, con_avance: bool = False
             del _trabajos[viejo]
         _trabajos[tid] = {"usuario": usuario, "inicio": ahora, "listo": False, "resultado": None, "error": None,
                           "avance": ""}
+
+    def terminar(resultado: Any, error: Optional[BaseException] = None) -> None:
+        with _lock:
+            if tid in _trabajos:
+                _trabajos[tid].update(listo=True, resultado=resultado, error=error)
+
+    return tid, terminar
+
+
+def iniciar(usuario: str, hacer: Callable[..., Any], *, con_avance: bool = False) -> str:
+    """Corre `hacer` en un hilo propio y devuelve el número de trabajo. Con
+    `con_avance`, `hacer` recibe una función para contar por dónde va (lo lee
+    `avance()` mientras el cliente espera)."""
+    tid, terminar = registrar(usuario)
 
     def reportar(texto: str) -> None:
         with _lock:
@@ -43,9 +56,7 @@ def iniciar(usuario: str, hacer: Callable[..., Any], *, con_avance: bool = False
             resultado, error = (hacer(reportar) if con_avance else hacer()), None
         except BaseException as exc:  # noqa: BLE001 -- se re-lanza al retirarlo, ahí lo traduce el manejador de siempre
             resultado, error = None, exc
-        with _lock:
-            if tid in _trabajos:
-                _trabajos[tid].update(listo=True, resultado=resultado, error=error)
+        terminar(resultado, error)
 
     threading.Thread(target=correr, name=f"trabajo-{tid[:6]}", daemon=True).start()
     return tid

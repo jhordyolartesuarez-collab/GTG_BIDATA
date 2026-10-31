@@ -299,7 +299,7 @@ export const opcionesPesoInforme = async (
   (await apiRequest<{ opciones: OpcionPesoInforme[] }>(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-opciones`,
     { query: { informe, ...(areas.length ? { area: areas.join(',') } : {}), ...(todos ? { todos: 'true' } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
-      signal, enSegundoPlano: true },
+      signal },
   )).opciones
 
 /** QC-B: informe PDF de control de calidad del packing (portada, observaciones
@@ -393,7 +393,7 @@ export const vistaPreviaInforme = (
 ) =>
   apiRequest<VistaPreviaInforme>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing/vista-previa`, {
     method: 'POST', query: { ...(areas.length ? { area: areas.join(',') } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
-    body: { textos }, signal, enSegundoPlano: true,
+    body: { textos }, signal,
   })
 
 /** Excel de pesos y medidas del packing (uno por packing, siempre al día). */
