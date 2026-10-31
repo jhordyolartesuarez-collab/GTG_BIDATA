@@ -147,6 +147,30 @@ def test_execute_reemplazo_real_sobre_fixture_completa(isolated_settings):
     assert integrity_service.compute_sha256(backup_path) == original_hash
 
 
+def test_el_guardado_no_bloquea_la_base_auxiliar_mientras_escribe(isolated_settings, monkeypatch):
+    """2026-10-31: una sola transacción para todo el guardado dejó al equipo sin poder escribir en la base
+    auxiliar durante horas. Mientras corre el escritor, otra conexión tiene que poder escribir al instante."""
+    import sqlite3
+
+    row = _one_real_edit_row(isolated_settings)
+    preview_id, _ = _create_preview_for_edit(isolated_settings, [row])
+    escribir = safe_save_service.write_plan_batch
+
+    def escribir_y_probar(*args, **kwargs):
+        otra = sqlite3.connect(isolated_settings.META_DB_PATH, timeout=0.1)
+        try:
+            otra.execute("BEGIN IMMEDIATE")  # pide el candado de escritura: falla si alguien lo tiene
+            otra.rollback()
+        finally:
+            otra.close()
+        return escribir(*args, **kwargs)
+
+    monkeypatch.setattr(safe_save_service, "write_plan_batch", escribir_y_probar)
+    result = safe_save_service.execute(isolated_settings, preview_id, source_path=isolated_settings.EXCEL_PATH,
+                                       user="pytest", dry_run=True, allow_replace=False)
+    assert result.status == "REPLACE_DISABLED", result.errors
+
+
 def test_rollback_si_la_verificacion_posterior_al_reemplazo_falla(isolated_settings, monkeypatch):
     row = _one_real_edit_row(isolated_settings, observaciones="No debería sobrevivir -- prueba de rollback")
     preview_id, _ = _create_preview_for_edit(isolated_settings, [row])
