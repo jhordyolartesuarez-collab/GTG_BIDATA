@@ -45,9 +45,7 @@ interface RequestOptions {
   // interfaces concretas de parámetros de query (p. ej. `ListarProductosParams`)
   // sin que TypeScript exija una firma de índice explícita en cada una.
   query?: object
-  /** Informes lentos: ver `fetchConEspera`. */
-  enSegundoPlano?: boolean
-  /** Con `enSegundoPlano`: recibe el cuerpo de cada respuesta 202 mientras espera (p. ej. el paso en curso). */
+  /** Recibe el cuerpo de cada respuesta 202 mientras espera (p. ej. el paso en curso). Ver `fetchConEspera`. */
   alAvanzar?: (datos: unknown) => void
 }
 
@@ -74,10 +72,10 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return url.toString()
 }
 
-/** Petición que el servidor puede hacer en segundo plano (2026-10-16): el proxy de
- * Netlify corta a los 26 s (HTTP 504) y un informe tarda más con el servidor ocupado.
- * Con la cabecera el servidor responde 202 al instante y aquí se pregunta cada 2 s
- * hasta tener la respuesta de siempre (PDF o JSON, o su error). */
+/** Petición que el servidor puede pasar a segundo plano: el proxy de Netlify corta a
+ * los 26 s (HTTP 504). Con la cabecera, lo que tarda más de 20 s (cualquier ruta,
+ * `app.core.respuesta_en_segundo_plano`; los informes, al instante) responde 202 y aquí
+ * se pregunta cada 2 s hasta tener la respuesta de siempre (PDF o JSON, o su error). */
 export async function fetchConEspera(url: string, init: RequestInit, alAvanzar?: (datos: unknown) => void): Promise<Response> {
   const headers = new Headers(init.headers)
   headers.set('X-En-Segundo-Plano', '1')
@@ -112,7 +110,7 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
   const url = buildUrl(path, options.query)
   let response: Response
   try {
-    response = await (options.enSegundoPlano ? (u: string, i: RequestInit) => fetchConEspera(u, i, options.alAvanzar) : fetch)(url, {
+    response = await fetchConEspera(url, {
       method: options.method ?? 'GET',
       credentials: 'include', // envía/recibe la cookie de sesión HttpOnly
       headers:
@@ -128,7 +126,7 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
             ? JSON.stringify(options.body)
             : undefined,
       signal: options.signal,
-    })
+    }, options.alAvanzar)
   } catch (err) {
     if ((err as Error).name === 'AbortError') throw err
     const sinConexion = new ApiClientError(

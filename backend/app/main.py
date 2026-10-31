@@ -28,6 +28,7 @@ from app.core.logging import configure_logging, get_logger
 from app.core.request_timing import RequestTimingMiddleware
 from app.services import copilot_bridge_service, supabase_buzon, togroup_copilot_coordinator, togroup_pipeline_service
 from app.core.response import error_response
+from app.core.respuesta_en_segundo_plano import RespuestaEnSegundoPlanoMiddleware
 from app.core.security_headers import install_security_headers
 from app.core.static_frontend import mount_frontend
 
@@ -144,6 +145,13 @@ try:
     _cors_origins = get_settings().cors_origins_list
 except ConfigurationError:
     _cors_origins = []
+
+# Primero = el más interno: CORS, cabeceras y gzip también cubren su 202 y su consulta.
+try:
+    _cookie_sesion = get_settings().AUTH_COOKIE_NAME
+except ConfigurationError:
+    _cookie_sesion = "bd_mejorada_session"
+app.add_middleware(RespuestaEnSegundoPlanoMiddleware, cookie_sesion=_cookie_sesion)
 
 app.add_middleware(
     CORSMiddleware,

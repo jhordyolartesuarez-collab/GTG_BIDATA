@@ -68,7 +68,6 @@ export function turno(
     method: 'POST',
     body: datos,
     signal,
-    enSegundoPlano: true,
     alAvanzar: (d) => {
       const paso = (d as { avance?: unknown } | null)?.avance
       if (typeof paso === 'string' && paso) alAvanzar(paso)
