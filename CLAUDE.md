@@ -80,12 +80,15 @@ guardado en estado incierto ni una candidata que no supero
 
 ## 2. Arquitectura vigente (resumen)
 
-- Escritura productiva real: `xlsm_xml_writer.write_plan` (celda a celda,
-  ~1s por guardado normal), oraculo de las pruebas de equivalencia.
-- Escritura por lote: `xlsm_xml_writer.write_plan_batch`, solo para el
-  dry-run aislado de ACTUALIZAR DATA (nunca para un reemplazo productivo
-  real). ~11x mas rapido en filas grandes; mismo resultado byte a byte que
-  `write_plan`.
+- Escritura productiva real: `xlsm_xml_writer.write_plan_batch` (por lote)
+  desde 2026-10-31, autorizado por Jhordy: el plan real de 7.589 filas tardaba
+  ~3 h celda a celda y 28 s por lote, mismo archivo byte a byte. Tambien la
+  usa el dry-run aislado de ACTUALIZAR DATA.
+- `xlsm_xml_writer.write_plan` (celda a celda) queda solo como oraculo de las
+  pruebas de equivalencia (`test_xlsm_xml_writer_batch.py`); no se borra.
+- El guardado seguro confirma la base auxiliar en cada paso
+  (`_Recorder.transition`): nunca deja una transaccion abierta durante los
+  pasos lentos, que bloquearia al resto del equipo.
 - Filtros de pendientes: unica fuente `pending_flags.py`, funcion pura
   `evaluar()` sin E/S, consumida por `dashboard_service` y
   `listing_service` por igual.

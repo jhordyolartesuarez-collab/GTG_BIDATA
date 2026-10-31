@@ -29,7 +29,7 @@ from app.services import backup_service, file_availability_service, history_db, 
 from app.services import lock_service, notification_service, preview_service, replace_service, save_error_catalog
 from app.services import temp_file_service, temp_verification_service
 from app.services.production_path_guard import validate_write_target
-from app.services.xlsm_xml_writer import XmlWriterError, write_plan
+from app.services.xlsm_xml_writer import XmlWriterError, write_plan_batch
 from app.utils.column_mapping import ColumnMap, build_column_map
 
 SHEET_NAME = "BD_PRODUCTOS"
@@ -59,6 +59,10 @@ class _Recorder:
         ts = datetime.now().isoformat()
         self.transitions.append(StateTransition(estado=estado, timestamp=ts, detalle=detalle))
         history_db.record_event(self.conn, self.operation_id, ts, estado, {"detalle": detalle} if detalle else None)
+        # Cada paso se confirma en el acto (2026-10-31): una sola transacción para todo el guardado dejaba
+        # la base auxiliar bloqueada para todo el equipo mientras duraba (un ACTUALIZAR DATA de 7.589 filas,
+        # horas). Los pasos lentos (hash, respaldo, escritor, verificación) corren sin transacción abierta.
+        self.conn.commit()
 
 
 # --------------------------------------------------------------------------
@@ -473,6 +477,7 @@ def execute(
             _assert_available("antes de iniciar el guardado")
             payload = validation.payload
             history_db.update_operation(conn, operation_id, modo=payload["modo"], usuario=payload["usuario"])
+            conn.commit()  # antes de un paso lento: ver `_Recorder.transition`
 
             snap0_hash = integrity_service.compute_sha256(source_path)
             history_db.update_operation(conn, operation_id, source_hash_before=snap0_hash, zk_hash=validation.row["zk_hash"])
@@ -497,6 +502,7 @@ def execute(
             state["backup_created"] = True
             recorder.transition("BACKUP_CREATED", str(backup_result.backup_path))
             history_db.update_operation(conn, operation_id, backup_path=str(backup_result.backup_path))
+            conn.commit()
 
             _assert_unchanged("antes de crear el temporal")
 
@@ -517,9 +523,12 @@ def execute(
             state["temporary_created"] = True
             recorder.transition("TEMP_CREATED", str(temp_path_obj))
             history_db.update_operation(conn, operation_id, temp_path=str(temp_path_obj))
+            conn.commit()
 
             try:
-                write_result = write_plan(
+                # Escritor por lote (2026-10-31, autorizado por Jhordy): mismo resultado byte a byte que
+                # `write_plan` (test_xlsm_xml_writer_batch.py), ~11x más rápido en planes grandes.
+                write_result = write_plan_batch(
                     plan, allowed_output_dir=settings.TEMP_DIR, zk_path=settings.ZK_PATH,
                     excel_cache_ttl=settings.EXCEL_CACHE_TTL_SECONDS, test_id=operation_id,
                 )
@@ -544,6 +553,7 @@ def execute(
                 celdas_borradas=write_result.manifest.cells_cleared,
             )
             _record_product_changes(conn, operation_id, plan, row_identity, write_result, settings.HISTORY_TEXT_MAX_LENGTH)
+            conn.commit()
 
             verification = temp_verification_service.verify_temp(original_path=source_path, temp_path=temp_path_obj)
             warnings.extend(verification.warnings)
