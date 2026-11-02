@@ -139,11 +139,11 @@ describe('AppShell -- menú agrupado (T8: plan de conexión de pantallas)', () =
 
   // Conciliación puede vivir plegada en el menú sin quedar escondida de
   // verdad: el aviso real sigue en todas las pantallas via ReconciliationBanner.
-  it('"Lista de productos" (antes "Editar productos") y "Ayuda" quedan en el nivel principal, fuera de "Avanzado"', async () => {
+  it('"Lista de productos" vive en el grupo "Productos" y "Ayuda" queda suelta al final (2026-11-02)', async () => {
     renderShell()
-    const lista = await screen.findByRole('link', { name: 'Lista de productos' })
+    const lista = await screen.findByRole('link', { name: 'Lista de productos', hidden: true })
     const ayuda = screen.getByRole('link', { name: 'Ayuda' })
-    expect(lista.closest('details')).toBeNull()
+    expect(lista.closest('details')?.querySelector('summary')).toHaveTextContent('Productos')
     expect(ayuda.closest('details')).toBeNull()
   })
 })
@@ -157,8 +157,11 @@ describe('AppShell -- menú filtrado por rol (Tanda A: CONTROL_CALIDAD)', () => 
     } as TechnicalStatus)
     renderShell()
 
+    // Buscar es lo único de "Productos" que ve: suelto. Control de calidad y Repuestos, plegados.
     expect(await screen.findByRole('link', { name: 'Buscar productos' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Control Packing UL' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Buscar productos' }).closest('details')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Control Packing UL', hidden: true }).closest('details')).not.toBeNull()
+    expect(screen.getByText('Repuestos')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Ayuda' })).toBeInTheDocument()
 
     expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument()

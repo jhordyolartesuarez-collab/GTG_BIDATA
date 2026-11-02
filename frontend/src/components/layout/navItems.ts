@@ -4,10 +4,11 @@ export interface NavItem {
   to: string
   label: string
   icon: string // emoji simple -- evita traer una librería de íconos para esta etapa (ladder: YAGNI)
-  /** Sin `grupo`: ítem principal, siempre visible. Con `grupo: 'avanzado'`:
-   * vive plegado dentro de "Avanzado" (T8 del plan de conexión de pantallas)
-   * -- herramientas de administración, no el trabajo diario. */
-  grupo?: 'avanzado'
+  /** Sin `grupo`: ítem suelto, siempre visible. Con `grupo`: vive plegado
+   * dentro de ese grupo del menú (T8 del plan de conexión de pantallas, y
+   * 2026-11-02 para el resto). El menú lo arma `NavList` por rol: un grupo sin
+   * nada visible no aparece y uno con un solo ítem se muestra suelto. */
+  grupo?: Grupo
   /** Sin `roles`: solo ADMINISTRADOR (mismo valor por defecto que
    * `ProtectedRoute`, ver features/auth/ProtectedRoute.tsx). CONTROL_CALIDAD
    * (equipo de calidad) solo necesita fotos-fuentes y buscar (única vía a la
@@ -17,31 +18,37 @@ export interface NavItem {
 
 const ROLES_TODOS = ['ADMINISTRADOR', 'CONTROL_CALIDAD']
 
+/** Orden de los grupos en el menú. */
+export const GRUPOS = ['Productos', 'Control de calidad', 'Repuestos', 'Avanzado'] as const
+export type Grupo = (typeof GRUPOS)[number]
+
+// Orden = orden del menú: sueltos arriba (Dashboard), luego cada grupo en el
+// orden de GRUPOS, y abajo Cuenta y Ayuda (ver NavList en AppShell.tsx).
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: '📊' },
-  { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_TODOS },
-  { to: '/productos', label: 'Lista de productos', icon: '✏️' },
-  { to: '/productos-grilla', label: 'Editar en grilla', icon: '🗂️' },
-  { to: '/agregar', label: 'Agregar productos', icon: '➕' },
-  { to: '/hibrido', label: 'Modo híbrido', icon: '🔀', grupo: 'avanzado' },
-  { to: '/historial', label: 'Historial', icon: '🕒' },
-  { to: '/administracion/actualizar-data', label: 'Actualizar DATA', icon: '🔄', grupo: 'avanzado' },
-  { to: '/administracion/importar-zk', label: 'Importar ZK', icon: '📥', grupo: 'avanzado' },
-  { to: '/administracion/conciliacion', label: 'Conciliación', icon: '🛟', grupo: 'avanzado' },
+  { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_TODOS, grupo: 'Productos' },
+  { to: '/productos', label: 'Lista de productos', icon: '✏️', grupo: 'Productos' },
+  { to: '/productos-grilla', label: 'Editar en grilla', icon: '🗂️', grupo: 'Productos' },
+  { to: '/agregar', label: 'Agregar productos', icon: '➕', grupo: 'Productos' },
+  { to: '/historial', label: 'Historial', icon: '🕒', grupo: 'Productos' },
+  { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦', grupo: 'Productos' },
+  { to: '/fotos-fuentes', label: 'Control Packing UL', icon: '📷', roles: ROLES_TODOS, grupo: 'Control de calidad' },
+  { to: '/fotos-fuentes/casos', label: 'Casos', icon: '📋', roles: ROLES_TODOS, grupo: 'Control de calidad' },
+  { to: '/almacen', label: 'Almacén de repuestos', icon: '🔧', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
+  { to: '/almacen/solicitudes', label: 'Solicitudes de repuestos', icon: '💬', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
+  { to: '/almacen/io', label: 'Kardex e I/O', icon: '📒', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
+  { to: '/hibrido', label: 'Modo híbrido', icon: '🔀', grupo: 'Avanzado' },
+  { to: '/administracion/actualizar-data', label: 'Actualizar DATA', icon: '🔄', grupo: 'Avanzado' },
+  { to: '/administracion/importar-zk', label: 'Importar ZK', icon: '📥', grupo: 'Avanzado' },
+  { to: '/administracion/conciliacion', label: 'Conciliación', icon: '🛟', grupo: 'Avanzado' },
   {
     to: '/administracion/migracion-columnas-calculadas',
     label: 'Migración CJ/CK/CL',
     icon: '🧮',
-    grupo: 'avanzado',
+    grupo: 'Avanzado',
   },
-  { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦' },
-  { to: '/fotos-fuentes', label: 'Control Packing UL', icon: '📷', roles: ROLES_TODOS },
-  { to: '/fotos-fuentes/casos', label: 'Casos', icon: '📋', roles: ROLES_TODOS },
-  { to: '/almacen', label: 'Almacén de repuestos', icon: '🔧', roles: ROLES_ALMACEN },
-  { to: '/almacen/solicitudes', label: 'Solicitudes de repuestos', icon: '💬', roles: ROLES_ALMACEN },
-  { to: '/almacen/io', label: 'Kardex e I/O', icon: '📒', roles: ROLES_ALMACEN },
-  { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'avanzado' },
+  { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'Avanzado' },
+  { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'Avanzado' },
   { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_ALMACEN },
   { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
-  { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'avanzado' },
 ]

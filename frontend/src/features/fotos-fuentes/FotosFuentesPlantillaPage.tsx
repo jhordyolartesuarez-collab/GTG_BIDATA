@@ -32,7 +32,7 @@ import { usePinchZoom } from '../../components/technical-sheet/usePinchZoom'
 import { useElementSize } from '../../components/technical-sheet/useElementSize'
 import { useInitialMobileFit } from '../../components/technical-sheet/useInitialMobileFit'
 import { useVentanaApaisadaBaja } from '../../components/technical-sheet/useVentanaApaisadaBaja'
-import { ImagePreview } from '../../components/images/ImagePreview'
+import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import {
@@ -165,7 +165,7 @@ export function FotosFuentesPlantillaPage() {
   const [avisoFin, setAvisoFin] = useState(false)
   const [pantallaCompleta, setPantallaCompleta] = useState(false)
   const [atajosAbiertos, setAtajosAbiertos] = useState(false)
-  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string; original?: string; nombre?: string } | null>(null)
+  const [vistaPrevia, setVistaPrevia] = useState<{ items: ItemVisor[]; inicio: number } | null>(null)
   const { visible: pildoraVisible, mostrar: mostrarPildora, retener } = usePildoraVisible()
 
   const marcoRef = useRef<HTMLDivElement>(null)
@@ -711,7 +711,7 @@ export function FotosFuentesPlantillaPage() {
                         <HojaRevision
                           t={t} prefijo={prefijo} numero={numero} params={params} mostrarBadgeNew={todos}
                           altoImagen={compacto ? 'h-48' : 'h-72'} subida={subida} onAbrir={abrirModelo}
-                          onVerGrande={(grande, chica, original, nombre) => setVistaPrevia({ grande, chica, original, nombre })}
+                          onVerGrande={(items, inicio) => setVistaPrevia({ items, inicio })}
                           onRevisado={avanzarTrasRevisar} onError={fallaRevision} revisando={resumen.revisando[t.modelo]}
                         />
                       </section>
@@ -738,12 +738,7 @@ export function FotosFuentesPlantillaPage() {
           )}
         </div>
       </div>
-      {vistaPrevia && (
-        <ImagePreview
-          src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} srcOriginal={vistaPrevia.original} nombre={vistaPrevia.nombre}
-          onCerrar={() => setVistaPrevia(null)}
-        />
-      )}
+      {vistaPrevia && <VisorImagen items={vistaPrevia.items} inicio={vistaPrevia.inicio} onCerrar={() => setVistaPrevia(null)} />}
       {atajosAbiertos && <AtajosDialog onCerrar={() => setAtajosAbiertos(false)} />}
     </div>
   )

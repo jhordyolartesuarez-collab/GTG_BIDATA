@@ -115,6 +115,28 @@ describe('CatalogoPackingGrid -- pasarela de fotos y tiempo real (2026-10-12)', 
     expect(fotos()).toEqual(['ref-1', 'lle-0'])
   })
 
+  it('la vista grande trae TODAS las fotos del modelo (Referencia y Llegó) y pasa con las flechas (2026-11-02)', async () => {
+    vi.mocked(api.fotoReferenciaUrl).mockImplementation((_m, _g, _v, _o, i = 0) => `ref-${i}`)
+    vi.mocked(api.fotoLlegadaUrl).mockImplementation((_p, _n, _m, _g, _v, _o, i = 0) => `lle-${i}`)
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [tarjeta({
+        tiene_referencia: true, tiene_llegada: true, referencia_v: '1', llegada_v: '1',
+        referencia_vs: ['1', '2'], llegada_vs: ['1', '2', '3'],
+      })],
+    })
+    const user = userEvent.setup()
+    renderGrid()
+    await screen.findByText('MOD-A')
+
+    await user.click(screen.getByRole('button', { name: /^Llegó\s*1\/3$/ }))
+    const visor = screen.getByRole('dialog', { name: 'Vista previa de la foto' })
+    expect(visor).toHaveTextContent('3 de 5')  // 2 de Referencia + la primera de Llegó
+    await user.keyboard('{ArrowRight}')
+    expect(visor).toHaveTextContent('4 de 5')
+    await user.keyboard('{ArrowLeft}{ArrowLeft}{ArrowLeft}')
+    expect(visor).toHaveTextContent('1 de 5')
+  })
+
   it('con una sola foto no hay flechas, y avisa quién más está revisando el modelo', async () => {
     vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: [tarjeta({ tiene_llegada: true, llegada_v: '1' })] })
     vi.mocked(api.vivoPacking).mockResolvedValue({ firma: 'a', revisando: { 'MOD-A': ['LUIS'] } })
