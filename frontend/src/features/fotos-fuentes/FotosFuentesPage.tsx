@@ -137,7 +137,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 
   return (
     <section className="flex flex-col gap-3">
-      {/* Una sola fila: qué packing es, el filtro y las dos acciones. "Abrir en ventana propia" se ofrece
+      {/* Una sola fila: qué packing es, el filtro y la acción. "Abrir en ventana propia" se ofrece
        * también en el celular: ahí es la hoja por modelo con el chat del packing y los avisos. */}
       <div className="card-surface flex flex-wrap items-center gap-2 p-2">
         <p className="mr-auto text-sm font-medium">Packing {prefijoConfirmado}-{numeroConfirmado}</p>
@@ -154,16 +154,6 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
           )}
         >
           Abrir en ventana propia
-        </button>
-        {/* Sin medidas, `window.open` abre una PESTAÑA nueva (no una ventana emergente). */}
-        <button
-          type="button" className="btn-secondary inline-flex items-center"
-          onClick={() => window.open(
-            `/fotos-fuentes/comparacion/ventana?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}${repuestos ? '&repuestos=1' : ''}`,
-            '_blank',
-          )}
-        >
-          Comparar fotos
         </button>
         <button type="button" className="btn-secondary" aria-label="Cambiar packing" onClick={onCambiar}>Cambiar</button>
       </div>

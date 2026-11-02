@@ -8,7 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
-import { ImagePreview } from '../../components/images/ImagePreview'
+import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
 import { ApiClientError } from '../../api/client'
 import { coincideBusqueda } from './busquedaCatalogo'
@@ -99,13 +99,14 @@ const ETIQUETA_VEREDICTO = { CONFORME: '✓ Sin observaciones', OBSERVACION: '�
 
 /** Fase 5: mesa de revisión de calidad -- Referencia (SAFARI/AUTOPARTES por
  * SKU, Fase 7) al lado de Llegó (BIGDATA de ESTE packing, nueva), mismo
- * alto, sin recortar. Tocar una imagen abre la vista grande; tocar el resto
+ * alto, sin recortar. Tocar una imagen abre la vista grande con TODAS las fotos
+ * del modelo (Referencia y Llegó, se pasa con flechas o deslizando); tocar el resto
  * de la tarjeta abre CapturaPanel -- dos botones de imagen + un botón de
  * datos, nunca un botón anidado dentro de otro. */
 export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande, altoImagen = 'h-32', cargaInmediata = false, revisando = [], mostrarVeredicto = true }: {
   t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
   onAbrir: (modelo: string) => void
-  onVerGrande: (srcGrande: string, srcChica: string, srcOriginal?: string, nombre?: string) => void
+  onVerGrande: (items: ItemVisor[], inicio: number) => void
   /** Clase de alto de las dos fotos -- la hoja del visor en ventana propia
    * (FotosFuentesPlantillaPage) las agranda; la grilla normal usa el valor
    * por defecto. */
@@ -127,6 +128,19 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
   const referenciaChica = (i: number) => api.fotoReferenciaUrl(t.modelo, false, versionReferencia(i), false, i)
   const llegadaChica = (i: number) => api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, versionLlegada(i), false, i)
   const veredicto = t.observaciones.veredicto
+  // Todas las fotos del modelo en una sola lista para el visor: primero Referencia, luego Llegó.
+  const items: ItemVisor[] = [
+    ...Array.from({ length: totalReferencia }, (_, i) => ({
+      src: api.fotoReferenciaUrl(t.modelo, true, versionReferencia(i), false, i), srcInicial: referenciaChica(i),
+      srcOriginal: api.fotoReferenciaUrl(t.modelo, false, versionReferencia(i), true, i),
+      nombre: `${t.modelo}_referencia${i > 0 ? `_${i + 1}` : ''}`,
+    })),
+    ...Array.from({ length: totalLlegada }, (_, i) => ({
+      src: api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, versionLlegada(i), false, i), srcInicial: llegadaChica(i),
+      srcOriginal: api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, versionLlegada(i), true, i),
+      nombre: `${t.modelo}_llego${i > 0 ? `_${i + 1}` : ''}.jpg`,
+    })),
+  ]
   return (
     <div className={`card-surface tarjeta-fuente flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
       <p className={`tarjeta-fuente__franja ${franja.clase}`}>{franja.texto}</p>
@@ -136,20 +150,13 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
           <Pasarela
             titulo="Referencia" total={totalReferencia} urlChica={referenciaChica}
             altoImagen={altoImagen} cargaInmediata={cargaInmediata}
-            onAbrir={(i) => onVerGrande(
-              api.fotoReferenciaUrl(t.modelo, true, versionReferencia(i), false, i), referenciaChica(i),
-              api.fotoReferenciaUrl(t.modelo, false, versionReferencia(i), true, i), `${t.modelo}_referencia${i > 0 ? `_${i + 1}` : ''}`,
-            )}
+            onAbrir={(i) => onVerGrande(items, i)}
           />
         )}
         <Pasarela
           titulo="Llegó" total={totalLlegada} urlChica={llegadaChica}
           altoImagen={altoImagen} cargaInmediata={cargaInmediata}
-          onAbrir={(i) => onVerGrande(
-            api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, true, versionLlegada(i), false, i), llegadaChica(i),
-            api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, versionLlegada(i), true, i),
-            `${t.modelo}_llego${i > 0 ? `_${i + 1}` : ''}.jpg`,
-          )}
+          onAbrir={(i) => onVerGrande(items, totalReferencia + i)}
         />
       </div>
       {revisando.length > 0 && (
@@ -281,7 +288,7 @@ export function CatalogoPackingGrid({
    * acá (mismo `useResumenCatalogo`, misma queryKey -- sin pedido doble). */
   mostrarResumen?: boolean
 }) {
-  const [vistaPrevia, setVistaPrevia] = useState<{ grande: string; chica: string; original?: string; nombre?: string } | null>(null)
+  const [vistaPrevia, setVistaPrevia] = useState<{ items: ItemVisor[]; inicio: number } | null>(null)
   const [busqueda, setBusqueda] = useState('')
   const catalogo = useQuery({
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
@@ -339,18 +346,13 @@ export function CatalogoPackingGrid({
               <TarjetaComparacion
                 key={t.modelo} t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
                 revisando={revisando[t.modelo]} onAbrir={onAbrir}
-                onVerGrande={(grande, chica, original, nombre) => setVistaPrevia({ grande, chica, original, nombre })}
+                onVerGrande={(items, inicio) => setVistaPrevia({ items, inicio })}
               />
             ))}
           </div>
         )
       )}
-      {vistaPrevia && (
-        <ImagePreview
-          src={vistaPrevia.grande} srcInicial={vistaPrevia.chica} srcOriginal={vistaPrevia.original} nombre={vistaPrevia.nombre}
-          onCerrar={() => setVistaPrevia(null)}
-        />
-      )}
+      {vistaPrevia && <VisorImagen items={vistaPrevia.items} inicio={vistaPrevia.inicio} onCerrar={() => setVistaPrevia(null)} />}
     </div>
   )
 }

@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../features/auth/AuthContext'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
-import { NAV_ITEMS, type NavItem } from './navItems'
+import { GRUPOS, NAV_ITEMS, type NavItem } from './navItems'
 import { InstallPwaButton } from '../pwa/InstallPwaButton'
 import { NotificationBell } from './NotificationBell'
 import { ReconciliationBanner } from './ReconciliationBanner'
@@ -66,38 +66,37 @@ function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => v
   )
 }
 
-/** Menú agrupado (T8 del plan de conexión de pantallas): el trabajo diario
- * primero, herramientas de administración plegadas bajo "Avanzado", Ayuda al
- * final. Conciliación vive en "Avanzado" igual que el resto, pero eso no la
- * esconde de verdad -- `ReconciliationBanner` (en AppShell, fuera de este
- * menú) sigue avisando en todas las pantallas si hay algo pendiente. */
+/** Menú agrupado (T8 del plan de conexión de pantallas, extendido el
+ * 2026-11-02): sueltos arriba, cada grupo plegado (abierto solo el de la
+ * pantalla actual), Cuenta y Ayuda al final. Se arma con lo que el rol ve: un
+ * grupo vacío no aparece, uno de un solo ítem se muestra suelto, y si el rol
+ * ve un único grupo no se pliega nada. Conciliación vive en "Avanzado", pero
+ * eso no la esconde de verdad -- `ReconciliationBanner` (en AppShell, fuera de
+ * este menú) sigue avisando en todas las pantallas si hay algo pendiente. */
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation()
   const { user } = useAuth()
   const visibles = NAV_ITEMS.filter((item) => (item.roles ?? ['ADMINISTRADOR']).includes(user?.role ?? ''))
-  const principales = visibles.filter((item) => !item.grupo && item.to !== '/ayuda')
-  const avanzados = visibles.filter((item) => item.grupo === 'avanzado')
-  const ayuda = visibles.find((item) => item.to === '/ayuda')
-  const enGrupoAvanzado = avanzados.some((item) => location.pathname.startsWith(item.to))
+  const grupos = GRUPOS.map((nombre) => ({ nombre, items: visibles.filter((item) => item.grupo === nombre) }))
+    .filter((g) => g.items.length > 0)
+  const plegar = (items: NavItem[]) => items.length > 1 && grupos.length > 1
+  const sueltos = visibles.filter((item) => !item.grupo)
+  const alFinal = (item: NavItem) => item.to === '/ayuda' || item.to === '/cuenta/contrasena'
+  const link = (item: NavItem) => <NavItemLink key={item.to} item={item} onNavigate={onNavigate} />
+  const esActual = (item: NavItem) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
 
   return (
     <nav aria-label="Navegación principal" className="flex flex-col gap-1 p-3">
-      {principales.map((item) => (
-        <NavItemLink key={item.to} item={item} onNavigate={onNavigate} />
-      ))}
-      {avanzados.length > 0 && (
-        <details open={enGrupoAvanzado} className="mt-1">
+      {sueltos.filter((item) => !alFinal(item)).map(link)}
+      {grupos.map(({ nombre, items }) => plegar(items) ? (
+        <details key={nombre} open={items.some(esActual)} className="mt-1">
           <summary className="cursor-pointer rounded-md px-3 py-2.5 text-sm font-medium text-[var(--color-text-muted)]">
-            Avanzado
+            {nombre}
           </summary>
-          <div className="flex flex-col gap-1">
-            {avanzados.map((item) => (
-              <NavItemLink key={item.to} item={item} onNavigate={onNavigate} />
-            ))}
-          </div>
+          <div className="flex flex-col gap-1">{items.map(link)}</div>
         </details>
-      )}
-      {ayuda && <NavItemLink item={ayuda} onNavigate={onNavigate} />}
+      ) : items.map(link))}
+      {sueltos.filter(alFinal).map(link)}
     </nav>
   )
 }
