@@ -1762,6 +1762,20 @@ def test_crear_lote_separa_los_repuestos_sp_salvo_que_se_incluyan(tmp_path, sett
     assert lanzados == [["TWLC1256-SP-55"], []]
 
 
+def test_crear_lote_con_codigos_repetidos_los_carga_una_sola_vez(tmp_path, settings, monkeypatch):
+    """Regresión 2026-11-03: un código repetido daba error 500 (UNIQUE de togroup_batch_items)."""
+    s, _basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
+    monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
+    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1", "MOD2", "MOD1", "mod2"])
+    monkeypatch.setattr(pipeline, "_ejecutar_lote", lambda *_a, **_k: None)
+
+    batch_id = pipeline.crear_lote(s, usuario="qa", modo="packing", packing_prefix="P2026", packing_numero=95,
+                                   forzar_scraping=True)
+
+    modelos = sorted(it["codigo_ingresado"].upper() for it in pipeline.get_estado(s, batch_id)["items"])
+    assert modelos == ["MOD1", "MOD2"]
+
+
 def test_repuesto_incluido_lleva_la_ficha_de_repuestos_total_como_especificaciones(tmp_path, settings, monkeypatch):
     zk_rows = [["TWLC1256-SP-55", "SKU55", "ESTATOR P/CORTADORA DE CERAMICA TWLC1256", "M", "F", "S",
                 "REPUESTOS", "01", "VIGENTE"]]
