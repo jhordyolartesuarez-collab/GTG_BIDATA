@@ -325,7 +325,8 @@ export type Repuestos = boolean | 'solo'
 export interface TextosInforme {
   titulo?: string
   subtitulo?: string
-  modelos?: Record<string, { encabezado?: string; etiqueta?: string; notas?: string[] }>
+  /** `quitar`: fotos que no van en este PDF, como "tipo-indice" (las de `HojaInforme.fotos`). */
+  modelos?: Record<string, { encabezado?: string; etiqueta?: string; notas?: string[]; quitar?: string[] }>
 }
 
 /** PDF horizontal "Producto nuevo & observaciones": una página por modelo, con las
