@@ -866,6 +866,65 @@ def _texto_medidas(valor) -> Optional[str]:
     return " x ".join(f"{n:g}" for n in numeros)
 
 
+def _clave_modelo(modelo: str) -> str:
+    from app.utils.normalization import normalize_modelo
+
+    return normalize_modelo(_modelo_zk(modelo)).normalized
+
+
+def _registrar_medida_modelo(settings: Settings, modelo: str, valores: dict, origen: str, usuario: str,
+                             registrado_at: Optional[str] = None) -> None:
+    """La última medida de cada modelo (tabla `medidas_modelo`). Vaciarla en una captura
+    solo borra el índice si venía de esa misma captura."""
+    # ponytail: borrar no vuelve a la medida anterior de otro packing ni limpia el Excel de
+    # importaciones (queda lo último escrito); si hace falta, re-indexar desde los medidas.json.
+    clave = _clave_modelo(modelo)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        if valores.get("peso_kg") is None and valores.get("medidas") is None:
+            conn.execute("DELETE FROM medidas_modelo WHERE clave = ? AND origen = ?", (clave, origen))
+            return
+        conn.execute(
+            "INSERT INTO medidas_modelo (clave, modelo, peso_kg, medidas, origen, registrado_por, registrado_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(clave) DO UPDATE SET modelo = excluded.modelo, "
+            "peso_kg = excluded.peso_kg, medidas = excluded.medidas, origen = excluded.origen, "
+            "registrado_por = excluded.registrado_por, registrado_at = excluded.registrado_at "
+            "WHERE excluded.registrado_at >= COALESCE(medidas_modelo.registrado_at, '')",
+            (clave, _modelo_zk(modelo), valores.get("peso_kg"), valores.get("medidas"), origen, usuario,
+             registrado_at or datetime.now(timezone.utc).isoformat()),
+        )
+
+
+_indexado: set[str] = set()
+
+
+def medidas_por_modelo(settings: Settings) -> dict[str, dict]:
+    """Modelo normalizado -> su última medida (peso_kg, medidas, origen, registrado_por).
+    La primera vez por proceso indexa en segundo plano las medidas anteriores a la tabla."""
+    if str(settings.META_DB_PATH) not in _indexado:
+        _indexado.add(str(settings.META_DB_PATH))
+        threading.Thread(target=indexar_medidas_existentes, args=(settings,), daemon=True,
+                         name="indexar-medidas").start()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        return {f["clave"]: dict(f) for f in conn.execute("SELECT * FROM medidas_modelo")}
+
+
+def indexar_medidas_existentes(settings: Settings) -> int:
+    """Llena `medidas_modelo` con los `medidas.json` ya guardados (los anteriores a la
+    tabla). Recorre la carpeta de red: solo en segundo plano."""
+    n = 0
+    for patron, origen in (("PACKING/*/*/medidas.json", None), ("INDEPENDIENTE/*/*/medidas.json", "INDEPENDIENTE")):
+        for ruta in settings.BIGDATA_DIR.glob(patron):
+            try:
+                m = json.loads(ruta.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            modelo = ruta.parent.parent.name if origen else ruta.parent.name
+            _registrar_medida_modelo(settings, modelo, m, origen or ruta.parent.parent.name,
+                                     m.get("registrado_por") or "", m.get("registrado_at") or "")
+            n += 1
+    return n
+
+
 def excel_pesos_medidas_path(settings: Settings, prefijo: str, numero: int) -> Path:
     packing_id = _packing_carpeta_id(prefijo, numero)
     return settings.BIGDATA_DIR / "PACKING" / packing_id / f"PESOS_MEDIDAS_{packing_id}.xlsx"
@@ -921,6 +980,8 @@ def guardar_medidas(
     tmp.write_text(json.dumps({**valores, "registrado_por": usuario, "registrado_at": datetime.now(timezone.utc).isoformat()}),
                    encoding="utf-8")
     os.replace(tmp, ruta)
+    origen = _packing_carpeta_id(prefijo, numero) if modo == "PACKING" else "INDEPENDIENTE"
+    _registrar_medida_modelo(settings, modelo, valores, origen, usuario)
     if modo == "PACKING":
         _generar_excel_pesos_medidas(settings, prefijo, numero)
     return _estado_capturas(root)
@@ -1856,6 +1917,14 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
 
     with history_db.session(settings.META_DB_PATH) as conn:
         casos = casos_service.casos_abiertos_del_packing(conn, _packing_carpeta_id(prefijo, numero))
+    packing_id = _packing_carpeta_id(prefijo, numero)
+    previas = medidas_por_modelo(settings)
+    try:  # Excel de importaciones: si no se puede leer, el catálogo sale igual
+        from app.services import descarga_contenedores_service
+
+        importacion = descarga_contenedores_service.por_modelo(settings, packing_id)
+    except (DomainError, OSError, KeyError, ValueError):
+        importacion = {}
 
     def tarjeta(modelo: str, es_new: bool) -> dict:
         filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
@@ -1902,6 +1971,11 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
             "fotos_packing": sum(conteos_packing[tipo]["fotos"] for tipo in TIPOS),
             "observaciones": conteos_packing["observaciones"],
             "medidas": conteos_packing["medidas"],
+            # 2026-11-03: lo que dice importaciones (GNRL) y la medida ya tomada en otro packing.
+            "importacion": importacion.get(_clave_modelo(modelo)),
+            "medidas_previas": None if conteos_packing["medidas"].get("registrado_por")
+            or (p := previas.get(_clave_modelo(modelo))) is None or p["origen"] == packing_id else
+            {k: p[k] for k in ("peso_kg", "medidas", "origen", "registrado_por")},
             "es_new": es_new,
             # El visor los oculta salvo "Incluir repuestos" (ver `es_repuesto`).
             "es_repuesto": _es_repuesto_zk(cache, modelo),

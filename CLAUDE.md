@@ -163,6 +163,11 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Se IMPORTA desde la web (Control de packings, admin):
+el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa
+copia; el Excel de importaciones nunca se escribe. Calidad ve GNRL por modelo + contenedores por packing + cambios de
+cada importacion; medidas por modelo reutilizables; "GNRL corregido" se descarga. Detalle: docs/DESCARGA_CONTENEDORES.md.
+
 **Aprobacion de dispositivos desactivada (2026-10-29), SIN DESPLEGAR.** `DEVICE_APPROVAL_REQUIRED=false` por defecto:
 con credenciales correctas el dispositivo queda APROBADO solo y sin vencimiento (la solicitud a veces no le aparecia a
 JOLARTE). Cookie, `/dispositivos` (revocar) y recuperacion del principal siguen igual; `true` en `.env` vuelve al flujo

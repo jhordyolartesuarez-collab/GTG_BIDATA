@@ -19,6 +19,7 @@ from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.notification import PushSubscriptionRequest
 from app.services import control_packing_service as control_packing
+from app.services import descarga_contenedores_service as descarga_contenedores
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
@@ -58,6 +59,22 @@ def _modo(valor: str) -> str:
 @router.get("/packing/{prefijo}/{numero}", dependencies=[_rate])
 def modelos_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     return success_response({"modelos": fotos.listar_modelos_packing(settings, prefijo, numero)})
+
+
+@router.get("/packing/{prefijo}/{numero}/importacion", dependencies=[_rate])
+def importacion_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin),
+                        settings: Settings = Depends(get_settings)):
+    """Contenedores del packing según importaciones (hoja del año) + cruce con GNRL."""
+    packing_id = fotos._packing_carpeta_id(prefijo, numero)
+    del_excel = descarga_contenedores.por_modelo(settings, packing_id)
+    base = settings.BIGDATA_DIR / "PACKING" / packing_id
+    carpetas = [p.name for p in fotos._carpetas_packing(base)]
+    return success_response({
+        "contenedores": descarga_contenedores.contenedores(settings, packing_id),
+        "cambios": ((descarga_contenedores.ultima_importacion(settings) or {}).get("cambios") or {}).get(packing_id),
+        "modelos_excel": len(del_excel),
+        "fuera_del_excel": [c for c in carpetas if fotos._clave_modelo(c) not in del_excel],
+    })
 
 
 @router.get("/packing/{prefijo}/{numero}/catalogo", dependencies=[_rate])
@@ -358,6 +375,32 @@ def elegir_estado_packing(packing_id: str, estado: str | None = None, user=Depen
     """Estado elegido a mano; sin `estado`, vuelve al que calcula el sistema."""
     control_packing.elegir_estado(settings, packing_id, estado or None, user["username"])
     return success_response({"ok": True})
+
+
+# Excel DESCARGA CONTENEDORES (2026-11-03): se importa desde la web; el sistema lee su copia.
+@router.get("/importaciones/excel", dependencies=[_rate])
+def ultima_importacion_excel(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    return success_response(descarga_contenedores.ultima_importacion(settings))
+
+
+@router.post("/importaciones/excel", dependencies=[_rate_informe])
+async def importar_excel(request: Request, user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    if int(request.headers.get("content-length") or 0) > descarga_contenedores.MAX_BYTES:
+        raise FotoFuenteError("El Excel es demasiado grande.")
+    return success_response(await run_in_threadpool(
+        descarga_contenedores.importar, settings, await request.body(), user["username"]))
+
+
+@router.get("/importaciones/gnrl-corregido", dependencies=[_rate_informe])
+def gnrl_corregido(packing: str | None = None, _=Depends(require_calidad_o_admin),
+                   settings: Settings = Depends(get_settings)):
+    """GNRL con nuestros datos encima (descripción de la base, medidas y peso de calidad)."""
+    nombre = f"GNRL_CORREGIDO{'_' + packing if packing else ''}.xlsx".replace("-", "_")
+    return Response(content=descarga_contenedores.gnrl_corregido(settings, packing), headers={
+        "Content-Disposition": f'attachment; filename="{nombre}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    }, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @router.get("/{modo}/{modelo}", dependencies=[_rate])
