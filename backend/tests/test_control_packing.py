@@ -47,3 +47,15 @@ def test_tablero_junta_importado_sistema_y_estado_a_mano(cfg, tmp_path, sin_mini
     assert {f["packing_id"]: f["estado"] for f in cp.tablero(s)}["P2025-94"] == "Packing de cliente"
     cp.elegir_estado(s, "P2025-94", None, "JOLARTE")
     assert {f["packing_id"]: f["estado"] for f in cp.tablero(s)}["P2025-94"] == "Revisado CC"
+
+
+def test_post_estado_lo_atiende_la_ruta_de_control_y_no_la_generica():
+    # Regresión 2026-11-03: `POST /{modo}/{modelo}/{tipo}` iba antes y se quedaba con
+    # este POST ("Modo desconocido 'control'"): el estado a mano nunca se guardaba.
+    from starlette.routing import Match
+
+    from app.api.routes.fotos_fuentes import router
+
+    scope = {"type": "http", "method": "POST", "path": "/api/fotos-fuentes/control/P2026-104/estado"}
+    primera = next(r for r in router.routes if r.matches(scope)[0] == Match.FULL)
+    assert primera.endpoint.__name__ == "elegir_estado_packing"

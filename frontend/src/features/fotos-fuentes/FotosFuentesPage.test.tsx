@@ -332,6 +332,9 @@ describe('FotosFuentesPage -- catálogo de packing (Fase 4)', () => {
     renderPage()
 
     await user.click(screen.getByRole('tab', { name: 'Por packing' }))
+    // Viene con el año en curso; se puede cambiar.
+    expect(screen.getByLabelText('Prefijo (ej. P2026)')).toHaveValue(`P${new Date().getFullYear()}`)
+    await user.clear(screen.getByLabelText('Prefijo (ej. P2026)'))
     await user.type(screen.getByLabelText('Prefijo (ej. P2026)'), 'P2026')
     await user.type(screen.getByLabelText('Número (ej. 55)'), '1')
     await user.click(screen.getByRole('button', { name: 'Buscar modelos' }))
