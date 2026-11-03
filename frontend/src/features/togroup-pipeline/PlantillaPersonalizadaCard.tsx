@@ -11,24 +11,28 @@ const QUERY_KEY_PLANTILLA_PERSONALIZADA = ['togroup-plantilla-personalizada']
  * copia por item: se edita acá UNA vez y "Preparar" (por item, o en bloque
  * para todo un lote) la reusa. Nunca sobrescribe TEMPLATE_V1/V2/V3. */
 export function PlantillaPersonalizadaCard({
-  batchId, items,
+  batchId, items, repuestos = false,
 }: {
   batchId: string | null
   items: TogroupBatchItem[]
+  /** La plantilla de los repuestos -SP- (2026-11-03): un -SP- preparado con
+   * "custom" usa esta en vez de la general. */
+  repuestos?: boolean
 }) {
   const queryClient = useQueryClient()
+  const queryKey = [...QUERY_KEY_PLANTILLA_PERSONALIZADA, repuestos]
   const plantillaQuery = useQuery({
-    queryKey: QUERY_KEY_PLANTILLA_PERSONALIZADA,
-    queryFn: ({ signal }) => api.plantillaPersonalizada(signal),
+    queryKey,
+    queryFn: ({ signal }) => api.plantillaPersonalizada(signal, repuestos),
   })
   const [texto, setTexto] = useState<string | null>(null)
   const valor = texto ?? plantillaQuery.data?.texto ?? ''
   const hayCambiosSinGuardar = texto !== null && texto !== (plantillaQuery.data?.texto ?? '')
 
   const guardar = useMutation({
-    mutationFn: () => api.guardarPlantillaPersonalizada(valor),
+    mutationFn: () => api.guardarPlantillaPersonalizada(valor, repuestos),
     onSuccess: (data) => {
-      queryClient.setQueryData(QUERY_KEY_PLANTILLA_PERSONALIZADA, data)
+      queryClient.setQueryData(queryKey, data)
       setTexto(null)
     },
   })
@@ -37,11 +41,12 @@ export function PlantillaPersonalizadaCard({
   //: versión autorizada -- acá el objetivo es PREPARAR (recalcular fuentes y
   //: fijar la plantilla), nunca enviar nada.
   const elegibles = items.filter(
-    (it) => it.estado === 'ESPERANDO_COPILOT' && it.prompt_preparado && !it.copilot_envio_registrado,
+    (it) => it.estado === 'ESPERANDO_COPILOT' && it.prompt_preparado && !it.copilot_envio_registrado
+      && (it.modelo_resuelto ?? '').toUpperCase().includes('-SP-') === repuestos,
   )
   const prepararLote = useMutation({
     mutationFn: async () => {
-      await api.guardarPlantillaPersonalizada(valor)
+      await api.guardarPlantillaPersonalizada(valor, repuestos)
       const resultados = await Promise.allSettled(
         elegibles.map((it) => api.prepararItemConVersion(batchId as string, it.codigo_ingresado, 'custom')),
       )
@@ -49,14 +54,22 @@ export function PlantillaPersonalizadaCard({
     },
     onSuccess: () => {
       setTexto(null)
-      queryClient.invalidateQueries({ queryKey: QUERY_KEY_PLANTILLA_PERSONALIZADA })
+      queryClient.invalidateQueries({ queryKey })
       if (batchId) queryClient.invalidateQueries({ queryKey: ['togroup-pipeline-batch', batchId] })
     },
   })
 
   return (
     <section className="card-surface space-y-2 text-sm">
-      <h2 className="font-semibold">Plantilla de prompt personalizada</h2>
+      <h2 className="font-semibold">
+        {repuestos ? 'Plantilla de prompt de repuestos (-SP-)' : 'Plantilla de prompt personalizada'}
+      </h2>
+      {repuestos && (
+        <p className="text-[var(--color-text-muted)]">
+          Solo para los repuestos -SP- del lote: Copilot recibe los datos de AMS y togroup (pieza, equipo,
+          compatibles, número de parte, unidad, peso, fácil de dañar) y redacta la ficha con este texto.
+        </p>
+      )}
       <p className="text-[var(--color-text-muted)]">
         Plantilla general (version=&quot;custom&quot;), aparte de v1/v2/v3 -- editarla acá la cambia para
         TODOS los items, no solo el que estés viendo. Aplicala preparando un item puntual (&quot;Ver
@@ -70,13 +83,15 @@ export function PlantillaPersonalizadaCard({
           <p className="text-xs text-[var(--color-text-muted)]">
             {plantillaQuery.data.personalizada
               ? `Editada por ${plantillaQuery.data.actualizado_por} · ${plantillaQuery.data.actualizado_at}`
-              : 'Todavía sin editar -- arranca de la plantilla v3.'}
+              : repuestos
+                ? 'Todavía sin editar -- arranca del borrador de repuestos.'
+                : 'Todavía sin editar -- arranca de la plantilla v3.'}
             {' '}Debe conservar los marcadores <code>&quot;modelo&quot;</code>, <code>&quot;descripcion&quot;</code>,{' '}
             <code>&quot;especificaciones&quot;</code>, <code>&quot;manual_estado&quot;</code> e{' '}
             <code>&quot;imagen_estado&quot;</code>.
           </p>
           <textarea
-            aria-label="Plantilla de prompt personalizada"
+            aria-label={repuestos ? 'Plantilla de prompt de repuestos' : 'Plantilla de prompt personalizada'}
             className="h-64 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono text-xs"
             value={valor}
             maxLength={100000}

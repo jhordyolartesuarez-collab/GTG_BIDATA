@@ -306,6 +306,8 @@ export function TogroupPipelinePage() {
 
       <PlantillaPersonalizadaCard batchId={batchId} items={estadoLote?.items ?? []} />
 
+      <PlantillaPersonalizadaCard batchId={batchId} items={estadoLote?.items ?? []} repuestos />
+
       <RutaConfigCard
         titulo="Excel de medida/peso"
         loadingLabel="Consultando la ruta configurada…"

@@ -41,6 +41,17 @@ Las celdas entrecomilladas con saltos de línea (como las copia Excel) se leen b
   de partes es virtual (solo "está" con la fila exacta, "no está" solo con la lista filtrada vacía). Ante un
   fallo el backend deja en el log (`repuestos-recolector: ... pagina=`) el diagnóstico de la página.
 
+## Envío a Copilot desde el lote (2026-11-03)
+Con el interruptor "Mandar repuestos (-SP-) a Copilot" del lote, `_preparar_repuestos` corre el recolector y le
+pasa a Copilot los DATOS del repuesto (`repuestos_total_service.datos_para_copilot`: pieza, equipo, compatibles,
+número de parte, similares, fácil de dañar, unidad, peso), ya NO los textos de la plantilla fija de esta tarjeta.
+Copilot redacta la ficha con su propia plantilla editable, "Plantilla de prompt de repuestos (-SP-)" en FICHAS
+TOGROUP (tabla `togroup_prompt_repuestos_template`, texto por defecto `TEMPLATE_REPUESTOS` en
+`togroup_prompt_templates.py`). No es una versión nueva: un -SP- preparado con `version="custom"` toma esa
+plantilla en vez de la general (`construir_prompt_determinista`), así la cola y su barrera no cambian. Mismo
+contrato de salida (AUDITORIA o seis etiquetas, ACCESORIOS y EMPAQUE = NO APLICA). La tarjeta suelta de esta
+página sigue igual (plantilla fija, copiar y pegar).
+
 ## Salidas
 - Por ficha: 3 textos + advertencias (sin compatibles en togroup, peso 0 -> "No especificado",
   equipo/modelo que no aparece en el modal). Estado REVISAR solo si un texto sale del rango o no se
