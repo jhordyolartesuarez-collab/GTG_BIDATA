@@ -77,11 +77,27 @@ function fechaCorta(iso: string | undefined): string {
     : d.toLocaleString('es', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
-// Peso y medidas del modelo -> Excel del packing (lo arma el servidor al guardar).
+const num = (n: number | null | undefined) => (n == null ? null : n.toLocaleString('es', { maximumFractionDigits: 3 }))
+
+/** Lo que dice importaciones del modelo en este packing (hoja GNRL del Excel DESCARGA CONTENEDORES). */
+function textoImportacion(i: NonNullable<TarjetaCatalogo['importacion']>) {
+  const lwh = i.largo != null && i.ancho != null && i.alto != null ? `${num(i.largo)} × ${num(i.ancho)} × ${num(i.alto)} cm` : null
+  return [
+    i.cantidad != null ? `${num(i.cantidad)} ${i.unidad ?? ''}`.trim() : null,
+    i.cajas != null ? `${num(i.cajas)} cajas${i.por_caja ? ` de ${num(i.por_caja)}` : ''}` : null,
+    lwh,
+    i.peso_unidad != null ? `${num(i.peso_unidad)} kg/und` : null,
+    i.peso_caja ? `${num(i.peso_caja)} kg/caja` : null,
+  ].filter(Boolean).join(' · ')
+}
+
+// Peso y medidas del modelo -> Excel del packing y Excel de importaciones (lo hace el servidor al guardar).
 function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: CapturaParams; onError: (modelo: string, error: unknown) => void }) {
   const qc = useQueryClient()
-  const [peso, setPeso] = useState(String(t.medidas?.peso_kg ?? ''))
-  const [medidas, setMedidas] = useState(t.medidas?.medidas ?? '')
+  // Sin medir en este packing pero sí en otro: se propone esa medida, calidad la confirma al guardar.
+  const previa = t.medidas?.registrado_por ? null : t.medidas_previas
+  const [peso, setPeso] = useState(String(t.medidas?.peso_kg ?? previa?.peso_kg ?? ''))
+  const [medidas, setMedidas] = useState(t.medidas?.medidas ?? previa?.medidas ?? '')
   const guardar = useMutation({
     mutationFn: () => api.guardarMedidas(params, t.modelo, { peso_kg: peso, medidas }),
     onSuccess: (estado: EstadoCaptura) => {
@@ -92,10 +108,19 @@ function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: Captu
     onError: (error) => onError(t.modelo, error),
   })
   return (
-    <details className="visor-no-imprimir rounded-md border border-[var(--color-border)] p-3" open={Boolean(t.medidas?.registrado_por)}>
+    <>
+    {t.importacion && (
+      <p className="text-sm"><span className="font-semibold">Importaciones:</span> {textoImportacion(t.importacion)}</p>
+    )}
+    <details className="visor-no-imprimir rounded-md border border-[var(--color-border)] p-3" open={Boolean(t.medidas?.registrado_por || previa)}>
       <summary className="cursor-pointer text-sm font-semibold">
         Pesos y medidas{t.medidas?.registrado_por ? ' ✓' : ''}
       </summary>
+      {previa && (
+        <p className="mt-2 text-xs text-[var(--color-info)]">
+          Ya medido en {previa.origen}{previa.registrado_por ? ` (${previa.registrado_por})` : ''}. Revisá y guardá para confirmarlo.
+        </p>
+      )}
       <div className="mt-2 grid grid-cols-2 gap-2">
         <label className="flex flex-col gap-1 text-xs">
           Peso (kg)
@@ -113,6 +138,7 @@ function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: Captu
         {guardar.isPending ? 'Guardando…' : guardar.isSuccess ? 'Guardado ✓' : 'Guardar medidas'}
       </button>
     </details>
+    </>
   )
 }
 

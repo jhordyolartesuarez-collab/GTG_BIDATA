@@ -56,6 +56,8 @@ data/repuestos_chrome_profile/
 # data/dashboard_cache_*.json arriba: cache, no codigo ni configuracion.
 data/image_derivatives/
 data/cache_miniaturas/
+# Copias importadas del Excel DESCARGA CONTENEDORES (datos de la empresa; el repo es publico).
+data/importaciones/
 
 # Python
 __pycache__/

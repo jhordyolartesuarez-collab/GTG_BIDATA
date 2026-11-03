@@ -58,4 +58,34 @@ describe('ControlPackingTablero', () => {
     expect(api.elegirEstadoPacking).toHaveBeenCalledWith('P2025-94', 'No llega')
     rol = 'CONTROL_CALIDAD'
   })
+
+  it('muestra las fechas de importaciones; el administrador importa el Excel y ve qué cambió', async () => {
+    rol = 'ADMINISTRADOR'
+    vi.mocked(api.ultimaImportacionExcel).mockResolvedValue(null)
+    vi.mocked(api.textoCambios).mockImplementation((c) => `entran ${c.entran.join(', ')}`)
+    vi.mocked(api.importarExcelImportaciones).mockResolvedValue({
+      importado_por: 'JOLARTE', importado_at: '2026-11-03T12:00:00', filas: 10, packings: 2, contenedores: 1,
+      cambios: { 'P2026-104': { entran: ['MOD-C'], salen: [], cantidad: [] } },
+    })
+    vi.mocked(api.controlPackings).mockResolvedValue({
+      estados: [], packings: [fila({ llegada_callao: '2026-10-26', descarga_importaciones: '2026-11-06' })],
+    })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ControlPackingTablero onAbrir={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+
+    expect(await screen.findByText('2026-10-26')).toBeInTheDocument()
+    expect(screen.getByText('2026-11-06')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Excel de importaciones')).toHaveTextContent('todavía no se importó')
+    const archivo = new File(['x'], 'DESCARGA CONTENEDORES.xlsx')
+    await user.upload(screen.getByLabelText('Importar Excel'), archivo)
+    expect(api.importarExcelImportaciones).toHaveBeenCalledWith(archivo)
+    expect(await screen.findByLabelText('Excel de importaciones')).toHaveTextContent('importado por JOLARTE')
+    await user.click(screen.getByText('Cambios de la última importación en 1 packing(s)'))
+    screen.getByText('P2026-104: entran MOD-C')
+    rol = 'CONTROL_CALIDAD'
+  })
 })

@@ -146,6 +146,22 @@ export type EstadoTarjeta = 'rojo' | 'verde' | 'ambar'
  * calculado en el servidor sobre la captura de ESTE packing (nunca sobre
  * `man`/`espec`/`alli`, que siguen siendo de la ÚLTIMA captura, sin cambios
  * desde Fase 4). */
+/** Hoja GNRL del Excel DESCARGA CONTENEDORES (cantidades sumadas si el modelo se repite). */
+export interface ImportacionModelo {
+  descripcion: string | null
+  unidad: string | null
+  cantidad: number | null
+  cajas: number | null
+  por_caja: number | null
+  largo: number | null
+  ancho: number | null
+  alto: number | null
+  peso_caja: number | null
+  peso_unidad: number | null
+  nota: string | null
+  filas: number
+}
+
 export interface TarjetaCatalogo {
   modelo: string
   sku: string | null
@@ -165,6 +181,10 @@ export interface TarjetaCatalogo {
   estado: EstadoTarjeta
   observaciones: Observaciones
   medidas?: Medidas
+  /** Lo que dice importaciones de este modelo en este packing (hoja GNRL). Opcional: backend viejo. */
+  importacion?: ImportacionModelo | null
+  /** Medida ya tomada en otro packing (solo si en éste todavía no se midió). */
+  medidas_previas?: (Medidas & { origen: string }) | null
   /** Fase 6: si este modelo está marcado NEW hoy -- en la vista "Solo
    * nuevos" siempre es `true` (es lo que la filtra); en "Todos" distingue
    * cuáles son nuevos de los que no. */
@@ -588,7 +608,71 @@ export interface PackingControl {
   total: number | null
   fecha_descarga: string | null
   supervisor: string | null
+  /** Hoja del año del Excel de importaciones (fechas referenciales). Opcional: backend viejo. */
+  llegada_callao?: string | null
+  descarga_importaciones?: string | null
 }
+
+/** Un contenedor/factura del packing según la hoja del año ("2026"). */
+export interface ContenedorImportacion {
+  emp: string | null
+  proveedor: string | null
+  contenedores: number | null
+  tipo_contenedor: number | null
+  llegada_callao: string | null
+  fecha_disponible: string | null
+  sobre_estadia: number | null
+  vencimiento: string | null
+  orden_compra: string | null
+  factura: string | null
+  dua: string | null
+  cajas: number | null
+  kilos: number | null
+  fecha_descarga: string | null
+}
+
+/** Lo que cambió en un packing respecto de la importación anterior. */
+export interface CambiosPacking {
+  entran: string[]
+  salen: string[]
+  cantidad: string[]
+}
+
+export function textoCambios(c: CambiosPacking) {
+  return [
+    c.entran.length ? `entran ${c.entran.join(', ')}` : '',
+    c.salen.length ? `salen ${c.salen.join(', ')}` : '',
+    c.cantidad.length ? `cambia la cantidad de ${c.cantidad.join(', ')}` : '',
+  ].filter(Boolean).join(' · ')
+}
+
+export const importacionPacking = (prefijo: string, numero: number) =>
+  apiRequest<{
+    contenedores: ContenedorImportacion[]; cambios: CambiosPacking | null; modelos_excel: number; fuera_del_excel: string[]
+  }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/importacion`)
+
+/** Última importación del Excel DESCARGA CONTENEDORES (el sistema lee su propia copia). */
+export interface ImportacionExcel {
+  importado_por: string
+  importado_at: string
+  filas: number
+  packings: number
+  contenedores: number
+  cambios: Record<string, CambiosPacking>
+}
+
+export const ultimaImportacionExcel = () =>
+  apiRequest<ImportacionExcel | null>('/api/fotos-fuentes/importaciones/excel')
+
+export const importarExcelImportaciones = (archivo: Blob) =>
+  apiRequest<ImportacionExcel>('/api/fotos-fuentes/importaciones/excel', { method: 'POST', body: archivo })
+
+/** GNRL con nuestros datos encima (descripción de la base, medidas y peso de calidad). */
+export const descargarGnrlCorregido = (packing?: string) =>
+  descargarBinario(
+    `/api/fotos-fuentes/importaciones/gnrl-corregido${packing ? `?packing=${encodeURIComponent(packing)}` : ''}`,
+    undefined, `GNRL_CORREGIDO${packing ? `_${packing}` : ''}.xlsx`.replace(/[^A-Za-z0-9._-]+/g, '_'),
+  )
 
 export const controlPackings = () =>
   apiRequest<{ packings: PackingControl[]; estados: string[] }>('/api/fotos-fuentes/control')

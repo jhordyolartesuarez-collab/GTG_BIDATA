@@ -491,6 +491,24 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     screen.getByText('1 de 3 revisados')
   })
 
+  it('muestra lo que dice importaciones y propone la medida tomada en otro packing', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tarjetas().map((t, i) => (i ? t : {
+      ...t, medidas: {},
+      importacion: { descripcion: 'X', unidad: 'PCS', cantidad: 100, cajas: 10, por_caja: 10, largo: 50, ancho: 40, alto: 30,
+        peso_caja: 20, peso_unidad: 2, nota: null, filas: 2 },
+      medidas_previas: { peso_kg: 1.25, medidas: '12 x 8 x 6.5', origen: 'P2026-90', registrado_por: 'MLUIS' },
+    })) })
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+    await screen.findByLabelText('Página 1 de 3')
+
+    within(hoja(1)).getByText('100 PCS · 10 cajas de 10 · 50 × 40 × 30 cm · 2 kg/und · 20 kg/caja')
+    within(hoja(1)).getByText('Ya medido en P2026-90 (MLUIS). Revisá y guardá para confirmarlo.')
+    expect(within(hoja(1)).getByLabelText('Peso (kg)')).toHaveValue('1.25')
+    expect(within(hoja(1)).getByLabelText('Medidas (cm): largo x ancho x alto')).toHaveValue('12 x 8 x 6.5')
+    expect(within(hoja(2)).queryByText(/Importaciones:/)).not.toBeInTheDocument()
+  })
+
   it('✓ Conforme: UN toque guarda el veredicto (sin chips ni nota), pinta el sello y pasa a la siguiente pendiente', async () => {
     const user = await abrir({ 'MOD-B': { chips: [], texto: '', veredicto: 'CONFORME' } }) // la 2 ya está revisada
     vi.mocked(api.guardarVeredicto).mockResolvedValue(respuesta({ chips: [], texto: '', veredicto: 'CONFORME', revisado_por: 'MLUIS', revisado_at: '2026-09-25T18:00:00+00:00' }))

@@ -77,6 +77,12 @@ def tablero(settings: Settings) -> list[dict]:
         del_excel = pipeline.packings_del_excel(pipeline_dir)
     except (DomainError, OSError):
         del_excel = {}
+    try:  # fechas de importaciones (referenciales); sin Excel, el tablero sale igual
+        from app.services import descarga_contenedores_service
+
+        fechas_imp = descarga_contenedores_service.fechas_por_packing(settings)
+    except (DomainError, OSError, KeyError, ValueError):
+        fechas_imp = {}
     desde = min(filter(None, map(_partes, guardados)), default=(f"P{datetime.now().year}", 0))
     ids = set(guardados) | {c for c in carpetas if _partes(c)} | {i for i in del_excel if (_partes(i) or ("", 0)) >= desde}
 
@@ -94,6 +100,7 @@ def tablero(settings: Settings) -> list[dict]:
             "fecha_descarga": g.get("fecha_descarga"), "supervisor": g.get("supervisor"),
             "revisados": None, "total": None,
             "estado_manual": g.get("estado_manual"), "actualizado_por": g.get("actualizado_por"),
+            **fechas_imp.get(packing_id, {"llegada_callao": None, "descarga_importaciones": None}),
         }
         if fila["en_sistema"]:
             r = _revision_sistema(settings, *partes)

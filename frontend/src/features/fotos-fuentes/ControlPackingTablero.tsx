@@ -9,6 +9,7 @@ import { StatusBadge, type BadgeTone } from '../../components/common/StatusBadge
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useAuth } from '../auth/AuthContext'
 
+
 const TONO: Record<string, BadgeTone> = {
   'Revisado CC': 'success', 'En revisión': 'info', 'Packing no revisado CC': 'danger', 'No llega': 'warning',
 }
@@ -25,6 +26,16 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
   const [filtro, setFiltro] = useState<string | null>(null)
   const [busqueda, setBusqueda] = useState('')
   const control = useQuery({ queryKey: ['control-packing'], queryFn: api.controlPackings })
+  const importacion = useQuery({ queryKey: ['excel-importaciones'], queryFn: api.ultimaImportacionExcel })
+  const importar = useMutation({
+    mutationFn: (archivo: File) => api.importarExcelImportaciones(archivo),
+    onSuccess: (ultima) => {
+      queryClient.setQueryData(['excel-importaciones'], ultima)
+      void queryClient.invalidateQueries({ queryKey: ['control-packing'] })
+      void queryClient.invalidateQueries({ queryKey: ['importacion-packing'] })
+    },
+  })
+  const descargarCorregido = useMutation({ mutationFn: () => api.descargarGnrlCorregido() })
   const elegir = useMutation({
     mutationFn: ({ id, estado }: { id: string; estado: string | null }) => api.elegirEstadoPacking(id, estado),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['control-packing'] }),
@@ -66,9 +77,45 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
         placeholder="Buscar packing, proveedor o supervisor…" aria-label="Buscar en el control de packings"
         className="input-field w-full text-base sm:max-w-xs"
       />
+      <div className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-text-muted)]" aria-label="Excel de importaciones">
+        <span>
+          Excel de importaciones:{' '}
+          {importacion.data
+            ? `importado por ${importacion.data.importado_por} el ${importacion.data.importado_at.replace('T', ' ')} · ${importacion.data.packings} packings`
+            : 'todavía no se importó (se lee el archivo de esta PC)'}
+        </span>
+        {esAdministrador && (
+          <label className="btn-secondary cursor-pointer py-1">
+            {importar.isPending ? 'Importando…' : 'Importar Excel'}
+            <input
+              type="file" accept=".xlsx" className="sr-only" disabled={importar.isPending}
+              onChange={(e) => {
+                const archivo = e.target.files?.[0]
+                e.target.value = ''
+                if (archivo) importar.mutate(archivo)
+              }}
+            />
+          </label>
+        )}
+        <button type="button" className="btn-secondary py-1" disabled={descargarCorregido.isPending} onClick={() => descargarCorregido.mutate()}>
+          {descargarCorregido.isPending ? 'Generando…' : 'Descargar GNRL corregido'}
+        </button>
+      </div>
+      {importar.error && <ErrorBanner error={importar.error} />}
+      {descargarCorregido.error && <ErrorBanner error={descargarCorregido.error} />}
+      {importacion.data && Object.keys(importacion.data.cambios).length > 0 && (
+        <details className="text-sm">
+          <summary className="cursor-pointer">
+            Cambios de la última importación en {Object.keys(importacion.data.cambios).length} packing(s)
+          </summary>
+          <ul className="mt-1 list-disc pl-5">
+            {Object.entries(importacion.data.cambios).map(([id, c]) => <li key={id}>{id}: {api.textoCambios(c)}</li>)}
+          </ul>
+        </details>
+      )}
       {elegir.error && <ErrorBanner error={elegir.error} />}
       <div className="table-shell overflow-x-auto">
-        <table className="table-sticky-header w-full min-w-[820px] text-sm">
+        <table className="table-sticky-header w-full min-w-[1000px] text-sm">
           <thead>
             <tr className="text-left text-[var(--color-text-muted)]">
               <th scope="col" className="px-3 py-2">Packing</th>
@@ -77,6 +124,8 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
               <th scope="col" className="px-3 py-2">Estado CC</th>
               <th scope="col" className="px-3 py-2">Avance</th>
               <th scope="col" className="px-3 py-2">Fecha descarga</th>
+              <th scope="col" className="px-3 py-2" title="Según importaciones (fechas referenciales)">Llegada Callao</th>
+              <th scope="col" className="px-3 py-2" title="Según importaciones (fechas referenciales)">Descarga imp.</th>
               <th scope="col" className="px-3 py-2">Supervisor</th>
               <th scope="col" className="px-3 py-2">Origen</th>
             </tr>
@@ -110,6 +159,8 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
                 </td>
                 <td className="px-3 py-2 tabular-nums">{p.total ? `${p.revisados}/${p.total}` : '—'}</td>
                 <td className="px-3 py-2 tabular-nums">{p.fecha_descarga ?? '—'}</td>
+                <td className="px-3 py-2 tabular-nums">{p.llegada_callao ?? '—'}</td>
+                <td className="px-3 py-2 tabular-nums">{p.descarga_importaciones ?? '—'}</td>
                 <td className="px-3 py-2">{p.supervisor ?? '—'}</td>
                 <td className="px-3 py-2 text-[var(--color-text-muted)]">{p.origen ?? '—'}</td>
               </tr>
