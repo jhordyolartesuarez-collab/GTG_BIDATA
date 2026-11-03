@@ -491,6 +491,12 @@ describe('SearchPage — ALTA DESDE ZK, búsqueda masiva', () => {
 
     const link = await screen.findByRole('link', { name: `Crear los 2 "Solo en ZK" en un lote` })
     expect(link).toHaveAttribute('href', '/productos/nuevo-desde-zk?modelo=NUEVO241&modelo=NUEVO242')
+
+    // Marcarlos de un clic deja listo "Exportar seleccionados" (el exportador los busca en ZK).
+    await user.click(screen.getByRole('button', { name: 'Marcar los 2 "Solo en ZK"' }))
+    expect(screen.getByRole('checkbox', { name: 'Seleccionar NUEVO241' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Seleccionar NUEVO242' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Seleccionar 241208' })).not.toBeChecked()
   })
 
   it('un candidato "Solo en ZK" se marca igual que uno encontrado, y viaja en la MISMA exportación', async () => {
