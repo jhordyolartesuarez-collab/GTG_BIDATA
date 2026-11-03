@@ -24,6 +24,7 @@ import { CameraCapture } from '../../components/camera/CameraCapture'
 import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerSingleton'
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
+import { DatosImportacionPacking } from './DatosImportacionPacking'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
 import { ControlPackingTablero } from './ControlPackingTablero'
 import { useAvisarRevisando } from './usePackingEnVivo'
@@ -158,6 +159,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         </button>
         <button type="button" className="btn-secondary" aria-label="Cambiar packing" onClick={onCambiar}>Cambiar</button>
       </div>
+      {/^\d+$/.test(numeroConfirmado) && <DatosImportacionPacking prefijo={prefijoConfirmado} numero={Number(numeroConfirmado)} />}
       <CatalogoPackingGrid
         prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}
         onAbrir={onAbrir} onVerTodos={elegirTodos} repuestos={repuestos} onRepuestos={elegirRepuestos}

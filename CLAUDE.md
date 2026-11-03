@@ -163,6 +163,11 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Calidad ve por packing lo de importaciones (GNRL por
+modelo + hoja del año por contenedor). El sistema ESCRIBE en GNRL (autorizado por Jhordy) solo G/J/K/L/P con nuestra
+descripcion y medidas por modelo (`medidas_modelo`), y lo reaplica solo cuando reenvian el archivo; respaldo, nunca si
+esta abierto, XML directo. Detalle: docs/DESCARGA_CONTENEDORES.md.
+
 **Aprobacion de dispositivos desactivada (2026-10-29), SIN DESPLEGAR.** `DEVICE_APPROVAL_REQUIRED=false` por defecto:
 con credenciales correctas el dispositivo queda APROBADO solo y sin vencimiento (la solicitud a veces no le aparecia a
 JOLARTE). Cookie, `/dispositivos` (revocar) y recuperacion del principal siguen igual; `true` en `.env` vuelve al flujo

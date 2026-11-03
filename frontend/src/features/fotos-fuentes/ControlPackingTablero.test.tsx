@@ -58,4 +58,26 @@ describe('ControlPackingTablero', () => {
     expect(api.elegirEstadoPacking).toHaveBeenCalledWith('P2025-94', 'No llega')
     rol = 'CONTROL_CALIDAD'
   })
+
+  it('muestra las fechas de importaciones y el estado del Excel; el administrador lo aplica', async () => {
+    rol = 'ADMINISTRADOR'
+    vi.mocked(api.estadoExcelImportaciones).mockResolvedValue({ estado: 'ABIERTO', at: null, celdas: 0, detalle: 'El Excel está abierto.' })
+    vi.mocked(api.aplicarExcelImportaciones).mockResolvedValue({ estado: 'APLICADO', at: '2026-11-03T11:00:00', celdas: 81, detalle: null })
+    vi.mocked(api.controlPackings).mockResolvedValue({
+      estados: [], packings: [fila({ llegada_callao: '2026-10-26', descarga_importaciones: '2026-11-06' })],
+    })
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ControlPackingTablero onAbrir={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    const user = userEvent.setup()
+
+    expect(await screen.findByText('2026-10-26')).toBeInTheDocument()
+    expect(screen.getByText('2026-11-06')).toBeInTheDocument()
+    expect(await screen.findByLabelText('Excel de importaciones')).toHaveTextContent('pendiente (está abierto)')
+    await user.click(screen.getByRole('button', { name: 'Aplicar ahora' }))
+    expect(await screen.findByLabelText('Excel de importaciones')).toHaveTextContent('81 celdas corregidas')
+    rol = 'CONTROL_CALIDAD'
+  })
 })

@@ -137,4 +137,5 @@ el archivo completo.
 - [REGLAS_ANTES_DE_CADA_PROMPT.md](REGLAS_ANTES_DE_CADA_PROMPT.md) — reglas obligatorias antes de tocar produccion (nacen de 5 caidas).
 
 ## Almacen de repuestos
+- [[DESCARGA_CONTENEDORES]] -- datos de importaciones por packing y correccion de GNRL con nuestras medidas/descripciones
 - [[ALMACEN_REPUESTOS]] -- consulta, kardex, I/O y solicitudes con chat; carga inicial desde los Excel

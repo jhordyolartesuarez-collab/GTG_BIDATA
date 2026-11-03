@@ -9,6 +9,10 @@ import { StatusBadge, type BadgeTone } from '../../components/common/StatusBadge
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useAuth } from '../auth/AuthContext'
 
+const TEXTO_EXCEL: Record<api.EstadoExcelImportaciones['estado'], string> = {
+  SIN_APLICAR: 'pendiente', APLICADO: 'al día', ABIERTO: 'pendiente (está abierto)', ERROR: 'no se pudo aplicar',
+}
+
 const TONO: Record<string, BadgeTone> = {
   'Revisado CC': 'success', 'En revisión': 'info', 'Packing no revisado CC': 'danger', 'No llega': 'warning',
 }
@@ -25,6 +29,11 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
   const [filtro, setFiltro] = useState<string | null>(null)
   const [busqueda, setBusqueda] = useState('')
   const control = useQuery({ queryKey: ['control-packing'], queryFn: api.controlPackings })
+  const excel = useQuery({ queryKey: ['excel-importaciones'], queryFn: api.estadoExcelImportaciones, refetchInterval: 30_000 })
+  const aplicar = useMutation({
+    mutationFn: api.aplicarExcelImportaciones,
+    onSuccess: (estado) => queryClient.setQueryData(['excel-importaciones'], estado),
+  })
   const elegir = useMutation({
     mutationFn: ({ id, estado }: { id: string; estado: string | null }) => api.elegirEstadoPacking(id, estado),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['control-packing'] }),
@@ -66,9 +75,22 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
         placeholder="Buscar packing, proveedor o supervisor…" aria-label="Buscar en el control de packings"
         className="input-field w-full text-base sm:max-w-xs"
       />
+      {excel.data && (
+        <p className="flex flex-wrap items-center gap-2 text-sm text-[var(--color-text-muted)]" aria-label="Excel de importaciones">
+          Excel de importaciones (descripción, medidas y peso nuestros): {TEXTO_EXCEL[excel.data.estado]}
+          {excel.data.at ? ` · ${excel.data.at.replace('T', ' ')}` : ''}
+          {excel.data.celdas ? ` · ${excel.data.celdas} celdas corregidas` : ''}
+          {excel.data.detalle && excel.data.estado !== 'APLICADO' ? ` · ${excel.data.detalle}` : ''}
+          {esAdministrador && (
+            <button type="button" className="btn-secondary py-1" disabled={aplicar.isPending} onClick={() => aplicar.mutate()}>
+              Aplicar ahora
+            </button>
+          )}
+        </p>
+      )}
       {elegir.error && <ErrorBanner error={elegir.error} />}
       <div className="table-shell overflow-x-auto">
-        <table className="table-sticky-header w-full min-w-[820px] text-sm">
+        <table className="table-sticky-header w-full min-w-[1000px] text-sm">
           <thead>
             <tr className="text-left text-[var(--color-text-muted)]">
               <th scope="col" className="px-3 py-2">Packing</th>
@@ -77,6 +99,8 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
               <th scope="col" className="px-3 py-2">Estado CC</th>
               <th scope="col" className="px-3 py-2">Avance</th>
               <th scope="col" className="px-3 py-2">Fecha descarga</th>
+              <th scope="col" className="px-3 py-2" title="Según importaciones (fechas referenciales)">Llegada Callao</th>
+              <th scope="col" className="px-3 py-2" title="Según importaciones (fechas referenciales)">Descarga imp.</th>
               <th scope="col" className="px-3 py-2">Supervisor</th>
               <th scope="col" className="px-3 py-2">Origen</th>
             </tr>
@@ -110,6 +134,8 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
                 </td>
                 <td className="px-3 py-2 tabular-nums">{p.total ? `${p.revisados}/${p.total}` : '—'}</td>
                 <td className="px-3 py-2 tabular-nums">{p.fecha_descarga ?? '—'}</td>
+                <td className="px-3 py-2 tabular-nums">{p.llegada_callao ?? '—'}</td>
+                <td className="px-3 py-2 tabular-nums">{p.descarga_importaciones ?? '—'}</td>
                 <td className="px-3 py-2">{p.supervisor ?? '—'}</td>
                 <td className="px-3 py-2 text-[var(--color-text-muted)]">{p.origen ?? '—'}</td>
               </tr>

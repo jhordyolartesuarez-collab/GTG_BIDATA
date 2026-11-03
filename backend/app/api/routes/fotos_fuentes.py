@@ -19,6 +19,7 @@ from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.notification import PushSubscriptionRequest
 from app.services import control_packing_service as control_packing
+from app.services import descarga_contenedores_service as descarga_contenedores
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
@@ -56,6 +57,21 @@ def _modo(valor: str) -> str:
 @router.get("/packing/{prefijo}/{numero}", dependencies=[_rate])
 def modelos_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     return success_response({"modelos": fotos.listar_modelos_packing(settings, prefijo, numero)})
+
+
+@router.get("/packing/{prefijo}/{numero}/importacion", dependencies=[_rate])
+def importacion_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin),
+                        settings: Settings = Depends(get_settings)):
+    """Contenedores del packing según importaciones (hoja del año) + cruce con GNRL."""
+    packing_id = fotos._packing_carpeta_id(prefijo, numero)
+    del_excel = descarga_contenedores.por_modelo(settings, packing_id)
+    base = settings.BIGDATA_DIR / "PACKING" / packing_id
+    carpetas = [p.name for p in fotos._carpetas_packing(base)]
+    return success_response({
+        "contenedores": descarga_contenedores.contenedores(settings, packing_id),
+        "modelos_excel": len(del_excel),
+        "fuera_del_excel": [c for c in carpetas if fotos._clave_modelo(c) not in del_excel],
+    })
 
 
 @router.get("/packing/{prefijo}/{numero}/catalogo", dependencies=[_rate])
@@ -356,6 +372,18 @@ def elegir_estado_packing(packing_id: str, estado: str | None = None, user=Depen
     """Estado elegido a mano; sin `estado`, vuelve al que calcula el sistema."""
     control_packing.elegir_estado(settings, packing_id, estado or None, user["username"])
     return success_response({"ok": True})
+
+
+# Excel DESCARGA CONTENEDORES (2026-11-03): estado de la corrección con nuestros datos.
+@router.get("/importaciones/excel", dependencies=[_rate])
+def estado_excel_importaciones(_=Depends(require_calidad_o_admin)):
+    return success_response(descarga_contenedores.estado())
+
+
+@router.post("/importaciones/excel/aplicar", dependencies=[_rate])
+def aplicar_excel_importaciones(_=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    descarga_contenedores.programar_aplicacion(settings, forzar=True)
+    return success_response(descarga_contenedores.estado())
 
 
 @router.get("/{modo}/{modelo}", dependencies=[_rate])

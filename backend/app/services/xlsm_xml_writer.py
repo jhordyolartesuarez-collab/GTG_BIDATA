@@ -72,7 +72,7 @@ class WriteResult:
 # asumiendo "sheet1.xml" por convención.
 # --------------------------------------------------------------------------
 
-def resolve_bd_productos_sheet_path(zf: zipfile.ZipFile) -> str:
+def resolve_bd_productos_sheet_path(zf: zipfile.ZipFile, sheet_name: str = SHEET_NAME) -> str:
     import xml.etree.ElementTree as ET
 
     NS = {"main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
@@ -82,7 +82,7 @@ def resolve_bd_productos_sheet_path(zf: zipfile.ZipFile) -> str:
     rels_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
     rid_to_target = {rel.attrib["Id"]: rel.attrib["Target"] for rel in rels_root.findall("pr:Relationship", NS)}
     for sheet_el in wb_root.find("main:sheets", NS):
-        if sheet_el.attrib.get("name") != SHEET_NAME:
+        if sheet_el.attrib.get("name") != sheet_name:
             continue
         rid = sheet_el.attrib.get("{%s}id" % NS["r"])
         target = rid_to_target.get(rid, "")
@@ -91,7 +91,7 @@ def resolve_bd_productos_sheet_path(zf: zipfile.ZipFile) -> str:
         if target.startswith("xl/"):
             return target
         return "xl/" + target
-    raise XmlWriterError(f"No se encontró la hoja '{SHEET_NAME}' en xl/workbook.xml (por relación, no por nombre de archivo).")
+    raise XmlWriterError(f"No se encontró la hoja '{sheet_name}' en xl/workbook.xml (por relación, no por nombre de archivo).")
 
 
 def resolve_table_path_for_sheet(zf: zipfile.ZipFile, sheet_path: str) -> str:

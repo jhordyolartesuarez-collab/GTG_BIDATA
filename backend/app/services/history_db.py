@@ -737,6 +737,20 @@ CREATE TABLE IF NOT EXISTS control_packing (
     actualizado_at TEXT
 );
 
+-- Medidas por modelo (2026-11-03, ver descarga_contenedores_service): la última que
+-- registró calidad de cada modelo, en cualquier packing o captura independiente. El
+-- `medidas.json` de cada captura sigue siendo la fuente; esto es el índice para
+-- reutilizarla en otros packings y para corregir el Excel de importaciones.
+CREATE TABLE IF NOT EXISTS medidas_modelo (
+    clave TEXT PRIMARY KEY,            -- modelo normalizado
+    modelo TEXT NOT NULL,
+    peso_kg REAL,
+    medidas TEXT,                      -- "40 x 30 x 20" (cm)
+    origen TEXT,                       -- "P2026-90" o "INDEPENDIENTE"
+    registrado_por TEXT,
+    registrado_at TEXT
+);
+
 -- Almacén de repuestos (2026-10-22, docs/ALMACEN_REPUESTOS.md): reemplaza los Excel
 -- 2026_INVENTARIO_ALMACEN_DE_REPUESTOS / I_O_ALDIA. Nunca toca el XLSM ni el ZK. El
 -- stock NO se guarda: es la suma del kardex (`repuesto_movimientos`).
