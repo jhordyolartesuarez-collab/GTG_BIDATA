@@ -519,13 +519,17 @@ function BulkSearch() {
           )}
 
           {soloEnZkModelos.length > 0 && (
-            <div className="mt-3">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <Link
                 to={buildCreateFromZkUrl(soloEnZkModelos)}
                 className="inline-flex min-h-11 items-center rounded-md border border-[var(--color-info)] px-3 text-sm font-medium text-[var(--color-info)]"
               >
                 Crear los {soloEnZkModelos.length} "Solo en ZK" en un lote
               </Link>
+              {/* Para exportarlos a Excel: el exportador ya los busca en ZK. */}
+              <button type="button" onClick={() => agregarASeleccion(soloEnZkModelos)} className="btn-secondary">
+                Marcar los {soloEnZkModelos.length} "Solo en ZK"
+              </button>
             </div>
           )}
 
