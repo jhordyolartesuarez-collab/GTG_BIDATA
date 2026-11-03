@@ -284,5 +284,6 @@ def test_repuestos_fuera_de_informes_y_conteo_salvo_que_se_pidan(cfg, tmp_path):
 
     assert [m.modelo for m in informe._recolectar(s, "P2026", 1, False)] == ["MOD-A"]
     assert [m.modelo for m in informe._recolectar(s, "P2026", 1, False, repuestos=True)] == ["MOD-A", "MOD-A-SP-1"]
+    assert [m.modelo for m in informe._recolectar(s, "P2026", 1, False, repuestos="solo")] == ["MOD-A-SP-1"]
     assert informe.resumen_revision(s, "P2026", 1)["total"] == 1
     assert {t["modelo"]: t["es_repuesto"] for t in ff.catalogo_packing(s, "P2026", 1)} == {"MOD-A": False, "MOD-A-SP-1": True}

@@ -25,7 +25,7 @@ from app.services import informe_marketing_service as informe_marketing
 from app.services import history_db, notification_service
 from app.services import packing_chat_service as packing_chat
 from app.services import trabajos_en_segundo_plano as trabajos
-from app.services.foto_fuentes_service import MODOS, FotoFuenteError, FotoFuenteNoEncontradaError
+from app.services.foto_fuentes_service import MODOS, FotoFuenteError, FotoFuenteNoEncontradaError, Repuestos
 
 router = APIRouter(prefix="/api/fotos-fuentes", tags=["fotos-fuentes"])
 
@@ -150,7 +150,7 @@ def resultado_trabajo(tid: str, user=Depends(require_calidad_o_admin)):
 
 @router.get("/packing/{prefijo}/{numero}/informe", dependencies=[_rate_informe])
 async def informe_calidad(prefijo: str, numero: int, request: Request, todos: bool = False, calidad: str | None = None,
-                          repuestos: bool = False,
+                          repuestos: Repuestos = False,
                           user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Informe PDF de control de calidad del packing (QC-B), de solo lectura --
     ver `informe_calidad_service`. Con modelos pendientes sale marcado
@@ -162,7 +162,7 @@ async def informe_calidad(prefijo: str, numero: int, request: Request, todos: bo
 
 @router.get("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_packing(prefijo: str, numero: int, request: Request, area: str | None = None,
-                                    calidad: str | None = None, repuestos: bool = False,
+                                    calidad: str | None = None, repuestos: Repuestos = False,
                                     user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """PDF horizontal "Producto nuevo & observaciones" para marketing: una
     página por modelo -- ver `informe_marketing_service`. `area` (CCA /
@@ -193,7 +193,7 @@ async def _textos_del_cuerpo(request: Request) -> informe_marketing.TextosInform
 @router.get("/packing/{prefijo}/{numero}/informe-opciones", dependencies=[_rate_informe])
 async def opciones_peso_informe(prefijo: str, numero: int, request: Request,
                                 informe_: str = Query("marketing", alias="informe"),
-                                area: str | None = None, todos: bool = False, repuestos: bool = False,
+                                area: str | None = None, todos: bool = False, repuestos: Repuestos = False,
                                 user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Versiones ofrecidas para descargar un informe y lo que pesaría cada una
     (original / medio / bajo, solo las más livianas que la original) -- ver
@@ -211,7 +211,7 @@ async def opciones_peso_informe(prefijo: str, numero: int, request: Request,
 
 @router.post("/packing/{prefijo}/{numero}/informe-marketing/vista-previa", dependencies=[_rate_vista_previa])
 async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Request, area: str | None = None,
-                                         repuestos: bool = False,
+                                         repuestos: Repuestos = False,
                                          user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """Cada hoja del informe tal cual saldrá (misma maqueta que el PDF), con los
     textos editables. Cuerpo opcional `{"textos": {...}}` con lo editado; nunca
@@ -223,7 +223,7 @@ async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Req
 
 @router.post("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_editado(prefijo: str, numero: int, request: Request, area: str | None = None,
-                                    calidad: str | None = None, repuestos: bool = False,
+                                    calidad: str | None = None, repuestos: Repuestos = False,
                                     user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
     """El mismo PDF que el GET, con los textos editados en la vista previa
     (`{"textos": {...}}`). Lo editado solo va en este PDF: no cambia nada guardado."""

@@ -32,7 +32,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional, Union
 
 from PIL import Image, ImageOps
 
@@ -194,6 +194,10 @@ def listar_modelos_packing_con_new(
     pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
     pares = pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=solo_new)
     return [(c, new) for c, new in ((_modelo_carpeta(m), new) for m, new in pares) if c]
+
+
+# Repuestos en informes (2026-11-03): False = fuera, True = incluidos, "solo" = solo repuestos.
+Repuestos = Union[bool, Literal["solo"]]
 
 
 def es_repuesto(modelo: str, familia: Optional[str]) -> bool:
@@ -1916,10 +1920,11 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
 
 
 def modelos_para_informe(
-    settings: Settings, prefijo: str, numero: int, *, solo_new: bool, repuestos: bool = False,
+    settings: Settings, prefijo: str, numero: int, *, solo_new: bool, repuestos: Repuestos = False,
 ) -> list[dict]:
     """Lo que los informes usan de `catalogo_packing` (modelo, SKU, descripción,
     NEW y observaciones), en el mismo orden -- sin repuestos salvo `repuestos`
+    (`"solo"`: solo los repuestos)
     (ver `es_repuesto`) --, sin lo que el catálogo resuelve foto
     por foto en la carpeta de red (versiones, referencia, llegada, conteos): en un
     packing grande eran miles de consultas a la red por informe (2026-10-16)."""
@@ -1930,7 +1935,8 @@ def modelos_para_informe(
     base = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero)
     modelos = []
     for modelo, es_new in listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new):
-        if not repuestos and _es_repuesto_zk(cache, modelo):
+        es_rep = _es_repuesto_zk(cache, modelo)
+        if (not repuestos and es_rep) or (repuestos == "solo" and not es_rep):
             continue
         filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
         fila = filas[0] if filas else None

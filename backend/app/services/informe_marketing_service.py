@@ -218,7 +218,7 @@ def sin_data(settings: Settings, modelo: str) -> bool:
 
 
 def _recolectar(
-    settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = (), repuestos: bool = False,
+    settings: Settings, prefijo: str, numero: int, areas: tuple[str, ...] = (), repuestos: ff.Repuestos = False,
 ) -> list[_Hoja]:
     tarjetas = ff.modelos_para_informe(settings, prefijo, numero, solo_new=False, repuestos=repuestos)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
@@ -627,7 +627,7 @@ class _Preparado:
 
 def _preparar(
     settings: Settings, prefijo: str, numero: int, area: Optional[str], textos: Optional[TextosInforme],
-    repuestos: bool = False,
+    repuestos: ff.Repuestos = False,
 ) -> _Preparado:
     areas = tuple(dict.fromkeys(a.strip().upper() for a in (area or "").split(",") if a.strip()))
     for a in areas:
@@ -668,7 +668,7 @@ def _preparar(
         textos.titulo if textos.titulo is not None else original[0],
         textos.subtitulo if textos.subtitulo is not None else original[1],
     )
-    sufijo = f"{''.join('_' + a for a in areas)}{'_PARCIAL' if parcial else ''}"
+    sufijo = f"{''.join('_' + a for a in areas)}{'_REPUESTOS' if repuestos == 'solo' else ''}{'_PARCIAL' if parcial else ''}"
     nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_marketing_{packing_id}{sufijo}") + ".pdf"
     return _Preparado(
         hojas=[parte for h in hojas for parte in _dividir(h)], packing_id=packing_id, parcial=parcial,
@@ -684,7 +684,7 @@ def _maquetas(p: _Preparado, numero: int) -> Iterable[tuple[_Hoja, _Maqueta]]:
 
 def construir_informe(
     settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
-    textos: Optional[TextosInforme] = None, calidad: Optional[str] = None, repuestos: bool = False,
+    textos: Optional[TextosInforme] = None, calidad: Optional[str] = None, repuestos: ff.Repuestos = False,
 ) -> "InformeMarketing":
     """`area`: una o varias áreas separadas por coma (CCA / BIDATA / ID, p. ej.
     "CCA,BIDATA"): solo los modelos con observaciones de esas áreas. Sin
@@ -717,7 +717,7 @@ _FONDO_BYTES = {"original": 230_000, "medio": 130_000, "bajo": 80_000}  # texto 
 
 
 def opciones_peso(
-    settings: Settings, prefijo: str, numero: int, area: Optional[str] = None, repuestos: bool = False,
+    settings: Settings, prefijo: str, numero: int, area: Optional[str] = None, repuestos: ff.Repuestos = False,
 ) -> list[dict]:
     """Peso aproximado de cada versión del informe, sin armar el PDF: la original
     suma los bytes reales de las fotos que lleva; medio y bajo se estiman
@@ -773,7 +773,7 @@ def _color(c: tuple[int, int, int]) -> str:
 
 def vista_previa(
     settings: Settings, prefijo: str, numero: int, area: Optional[str] = None,
-    textos: Optional[TextosInforme] = None, repuestos: bool = False,
+    textos: Optional[TextosInforme] = None, repuestos: ff.Repuestos = False,
 ) -> dict:
     """Cada hoja tal cual saldrá en el PDF (misma maqueta), con los textos
     editables y sus valores originales. Sin rutas: las fotos van como

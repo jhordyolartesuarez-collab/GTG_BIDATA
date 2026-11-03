@@ -293,12 +293,12 @@ export interface OpcionPesoInforme {
 /** Lo que pesaría cada versión del informe; solo vienen las más livianas que la original. */
 export const opcionesPesoInforme = async (
   prefijo: string, numero: number, informe: 'marketing' | 'calidad',
-  { areas = [], todos = false, repuestos = false }: { areas?: AreaInforme[]; todos?: boolean; repuestos?: boolean } = {},
+  { areas = [], todos = false, repuestos = false }: { areas?: AreaInforme[]; todos?: boolean; repuestos?: Repuestos } = {},
   signal?: AbortSignal,
 ) =>
   (await apiRequest<{ opciones: OpcionPesoInforme[] }>(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-opciones`,
-    { query: { informe, ...(areas.length ? { area: areas.join(',') } : {}), ...(todos ? { todos: 'true' } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
+    { query: { informe, ...(areas.length ? { area: areas.join(',') } : {}), ...(todos ? { todos: 'true' } : {}), ...(repuestos ? { repuestos: String(repuestos) } : {}) },
       signal },
   )).opciones
 
@@ -307,15 +307,18 @@ export const opcionesPesoInforme = async (
  * marca PARCIAL (portada, pie de cada página y nombre del archivo). `todos`:
  * mismo alcance que la vista (solo NEW o todos los modelos). */
 export const descargarInformePacking = (
-  prefijo: string, numero: number, todos: boolean, calidad: CalidadInforme = 'original', repuestos = false,
+  prefijo: string, numero: number, todos: boolean, calidad: CalidadInforme = 'original', repuestos: Repuestos = false,
 ) =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe`,
-    { ...(todos ? { todos: 'true' } : {}), ...(calidad !== 'original' ? { calidad } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
+    { ...(todos ? { todos: 'true' } : {}), ...(calidad !== 'original' ? { calidad } : {}), ...(repuestos ? { repuestos: String(repuestos) } : {}) },
     `Informe_calidad_${prefijo}-${numero}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
   )
 
 export type AreaInforme = 'CCA' | 'BIDATA' | 'ID'
+
+/** Repuestos en vista e informes: false = fuera, true = incluidos, 'solo' = solo repuestos (2026-11-03). */
+export type Repuestos = boolean | 'solo'
 
 /** Lo editado en la vista previa del informe (2026-10-07). Ausente = el texto de
  * siempre; vacío = se quita. Solo va en el PDF: nunca cambia lo guardado. */
@@ -330,11 +333,11 @@ export interface TextosInforme {
  * sin ellas, completo. `textos`: lo editado en la vista previa. */
 export const descargarInformeMarketing = (
   prefijo: string, numero: number, areas: AreaInforme[] = [], textos?: TextosInforme, calidad: CalidadInforme = 'original',
-  repuestos = false,
+  repuestos: Repuestos = false,
 ) =>
   descargarBinario(
     `/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing`,
-    { ...(areas.length ? { area: areas.join(',') } : {}), ...(calidad !== 'original' ? { calidad } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
+    { ...(areas.length ? { area: areas.join(',') } : {}), ...(calidad !== 'original' ? { calidad } : {}), ...(repuestos ? { repuestos: String(repuestos) } : {}) },
     `Informe_marketing_${prefijo}-${numero}${areas.map((a) => `_${a}`).join('')}.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'),
     textos === undefined ? undefined : { textos },
   )
@@ -389,10 +392,10 @@ export interface VistaPreviaInforme {
 
 /** Cada hoja tal cual saldrá en el PDF (misma maqueta del servidor), con los textos editados. */
 export const vistaPreviaInforme = (
-  prefijo: string, numero: number, areas: AreaInforme[], textos: TextosInforme, signal?: AbortSignal, repuestos = false,
+  prefijo: string, numero: number, areas: AreaInforme[], textos: TextosInforme, signal?: AbortSignal, repuestos: Repuestos = false,
 ) =>
   apiRequest<VistaPreviaInforme>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/informe-marketing/vista-previa`, {
-    method: 'POST', query: { ...(areas.length ? { area: areas.join(',') } : {}), ...(repuestos ? { repuestos: 'true' } : {}) },
+    method: 'POST', query: { ...(areas.length ? { area: areas.join(',') } : {}), ...(repuestos ? { repuestos: String(repuestos) } : {}) },
     body: { textos }, signal,
   })
 

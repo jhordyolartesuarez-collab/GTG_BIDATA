@@ -227,7 +227,8 @@ export function FiltroSoloNuevosTabs({ todos, onChange }: { todos: boolean; onCh
 }
 
 /** Repuestos (2026-10-19): los revisa importaciones, no calidad -- fuera del visor salvo "Incluir repuestos". */
-function quitarRepuestos(tarjetas: TarjetaCatalogo[], repuestos: boolean) {
+function quitarRepuestos(tarjetas: TarjetaCatalogo[], repuestos: api.Repuestos) {
+  if (repuestos === 'solo') return tarjetas.filter((t) => t.es_repuesto)
   return repuestos ? tarjetas : tarjetas.filter((t) => !t.es_repuesto)
 }
 
@@ -365,7 +366,7 @@ export function CatalogoPackingGrid({
  * búsqueda de la grilla (ese vive dentro de `CatalogoPackingGrid`, no acá):
  * las flechas navegan el packing completo (NEW o todos, según `todos`),
  * nunca un subconjunto que puede cambiar mientras se escribe. */
-export function useResumenCatalogo(prefijo: string, numero: string, todos: boolean, repuestos = false) {
+export function useResumenCatalogo(prefijo: string, numero: string, todos: boolean, repuestos: api.Repuestos = false) {
   const catalogo = useQuery({
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
     queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
