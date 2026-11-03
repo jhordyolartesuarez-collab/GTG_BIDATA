@@ -818,6 +818,9 @@ def crear_lote(
                 it["modelo_resuelto"] for it in items if it["estado"] == "PENDIENTE" and es_repuesto(it["modelo_resuelto"])
             })
             items = [it for it in items if not es_repuesto(it["modelo_resuelto"])]
+        # Un código repetido en la lista pegada (o en el packing) entra una sola vez: la
+        # base no admite dos filas con el mismo código en un lote (error 500 el 2026-11-03).
+        items = list({it["codigo_ingresado"].upper(): it for it in items}.values())
         history_db.insert_togroup_batch_items(conn, batch_id, items)
 
     threading.Thread(target=_ejecutar_lote, args=(settings, batch_id, solo_fotos), daemon=True).start()
