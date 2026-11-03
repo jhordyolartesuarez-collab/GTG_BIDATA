@@ -176,7 +176,7 @@ function CamposModelo({ m, textos, onCambio }: { m: ModeloInforme; textos: Texto
 export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, repuestos = false }: {
   prefijo: string; numero: number; areas: AreaInforme[]; titulo: string; onCerrar: () => void
   /** Incluir los repuestos del packing (por defecto fuera). */
-  repuestos?: boolean
+  repuestos?: api.Repuestos
 }) {
   const clave = claveTextos(prefijo, numero, areas)
   const [textos, setTextos] = useState<TextosInforme>(() => leerTextosGuardados(clave))

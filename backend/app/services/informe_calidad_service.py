@@ -234,7 +234,7 @@ class Informe:
     resumen: ResumenInforme
 
 
-def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool, repuestos: bool = False) -> list[_Modelo]:
+def _recolectar(settings: Settings, prefijo: str, numero: int, todos: bool, repuestos: ff.Repuestos = False) -> list[_Modelo]:
     tarjetas = ff.modelos_para_informe(settings, prefijo, numero, solo_new=not todos, repuestos=repuestos)
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
     modelos: list[_Modelo] = []
@@ -490,7 +490,7 @@ def _paginas_tabla(titulo: str, filas: list[list[str]], columnas: list[tuple[str
 
 
 def construir_paginas(
-    settings: Settings, prefijo: str, numero: int, *, todos: bool = False, repuestos: bool = False,
+    settings: Settings, prefijo: str, numero: int, *, todos: bool = False, repuestos: ff.Repuestos = False,
 ) -> tuple[list[Image.Image], ResumenInforme, str]:
     """Las páginas ya dibujadas (con pie) + el resumen + el id del packing.
     Separado de `construir_informe` para poder mirar/probar las páginas sin
@@ -581,7 +581,7 @@ def _pdf_de(paginas: list[Image.Image], calidad: Optional[str]) -> bytes:
 _HILOS = 8
 
 
-def opciones_peso(settings: Settings, prefijo: str, numero: int, *, todos: bool = False, repuestos: bool = False) -> list[dict]:
+def opciones_peso(settings: Settings, prefijo: str, numero: int, *, todos: bool = False, repuestos: ff.Repuestos = False) -> list[dict]:
     """Peso de cada versión del informe, armando las páginas una sola vez y
     codificando las tres a la vez (el dibujo es lo caro, no el JPEG)."""
     paginas, _resumen, _pid = construir_paginas(settings, prefijo, numero, todos=todos, repuestos=repuestos)
@@ -595,11 +595,11 @@ def opciones_peso(settings: Settings, prefijo: str, numero: int, *, todos: bool 
 
 def construir_informe(
     settings: Settings, prefijo: str, numero: int, *, todos: bool = False, calidad: Optional[str] = None,
-    repuestos: bool = False,
+    repuestos: ff.Repuestos = False,
 ) -> Informe:
     paginas, resumen, packing_id = construir_paginas(settings, prefijo, numero, todos=todos, repuestos=repuestos)
     pdf = _pdf_de(paginas, calidad)
-    nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_calidad_{packing_id}{'_PARCIAL' if resumen.parcial else ''}") + ".pdf"
+    nombre = re.sub(r"[^A-Za-z0-9._-]+", "_", f"Informe_calidad_{packing_id}{'_REPUESTOS' if repuestos == 'solo' else ''}{'_PARCIAL' if resumen.parcial else ''}") + ".pdf"
     return Informe(pdf=pdf, nombre=nombre, resumen=resumen)
 
 

@@ -6,7 +6,7 @@
 // Luna, ver index.css) para reusar `.btn-secondary`/`.input-field` tal cual.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import * as api from '../../api/fotosFuentes'
-import type { AreaInforme, TarjetaCatalogo, Veredicto } from '../../api/fotosFuentes'
+import type { AreaInforme, Repuestos, TarjetaCatalogo, Veredicto } from '../../api/fotosFuentes'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 
 const ICONOS = {
@@ -200,7 +200,7 @@ export function MenuMas({
   abierto: boolean; onCambiar: (abierto: boolean) => void
   todos: boolean; onTodos: (todos: boolean) => void
   /** Repuestos del packing: ocultos salvo que se incluyan (sin repuestos no aparece). */
-  repuestos?: { activo: boolean; cantidad: number; onCambiar: (activo: boolean) => void }
+  repuestos?: { activo: Repuestos; cantidad: number; onCambiar: (activo: Repuestos) => void }
   /** QC-A: mostrar solo las hojas sin veredicto. */
   soloPendientes: boolean; onSoloPendientes: (soloPendientes: boolean) => void
   onAtajos: () => void
@@ -218,10 +218,18 @@ export function MenuMas({
       </button>
       {repuestos && repuestos.cantidad > 0 && (
         <button
-          type="button" role="menuitemcheckbox" aria-checked={repuestos.activo} className={CLASE_ITEM_MENU}
-          onClick={elegir(() => repuestos.onCambiar(!repuestos.activo))}
+          type="button" role="menuitemcheckbox" aria-checked={repuestos.activo === true} className={CLASE_ITEM_MENU}
+          onClick={elegir(() => repuestos.onCambiar(repuestos.activo !== true))}
         >
-          <span className="w-4" aria-hidden="true">{repuestos.activo ? '✓' : ''}</span>Incluir repuestos ({repuestos.cantidad})
+          <span className="w-4" aria-hidden="true">{repuestos.activo === true ? '✓' : ''}</span>Incluir repuestos ({repuestos.cantidad})
+        </button>
+      )}
+      {repuestos && repuestos.cantidad > 0 && (
+        <button
+          type="button" role="menuitemcheckbox" aria-checked={repuestos.activo === 'solo'} className={CLASE_ITEM_MENU}
+          onClick={elegir(() => repuestos.onCambiar(repuestos.activo === 'solo' ? false : 'solo'))}
+        >
+          <span className="w-4" aria-hidden="true">{repuestos.activo === 'solo' ? '✓' : ''}</span>Solo repuestos ({repuestos.cantidad})
         </button>
       )}
       <div className="my-1 border-t border-[var(--color-border)]" role="separator" />

@@ -37,7 +37,7 @@ import { LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import {
   descargarExcelPesosMedidas, descargarInformePacking, opcionesPesoInforme, type AreaInforme, type CalidadInforme,
-  type CapturaParams, type OpcionPesoInforme,
+  type CapturaParams, type OpcionPesoInforme, type Repuestos,
 } from '../../api/fotosFuentes'
 import { ElegirPesoInforme } from './ElegirPesoInforme'
 import { VistaPreviaInforme } from './VistaPreviaInforme'
@@ -110,8 +110,8 @@ export function FotosFuentesPlantillaPage() {
   const modelo = searchParams.get('modelo')
   // "Todos" es el valor de siempre; solo `?nuevos=1` filtra a los modelos NEW.
   const todos = searchParams.get('nuevos') !== '1'
-  // Repuestos (2026-10-19): fuera de la revisión y de los informes salvo `?repuestos=1`.
-  const repuestos = searchParams.get('repuestos') === '1'
+  // Repuestos (2026-10-19): fuera de la revisión y de los informes salvo `?repuestos=1`; `?repuestos=solo`: solo ellos.
+  const repuestos: Repuestos = searchParams.get('repuestos') === 'solo' ? 'solo' : searchParams.get('repuestos') === '1'
   useDocumentTitle(
     modelo ? `Control Packing UL -- ${modelo}` : prefijo && numero ? `Control Packing UL -- ${prefijo}-${numero}` : 'Control Packing UL',
   )
@@ -196,9 +196,9 @@ export function FotosFuentesPlantillaPage() {
     setPaginaActual(0)
   }
 
-  const elegirRepuestos = (valor: boolean) => {
+  const elegirRepuestos = (valor: Repuestos) => {
     const params = new URLSearchParams(searchParams)
-    if (valor) params.set('repuestos', '1'); else params.delete('repuestos')
+    if (valor) params.set('repuestos', valor === 'solo' ? 'solo' : '1'); else params.delete('repuestos')
     setSearchParams(params, { replace: true })
   }
 
