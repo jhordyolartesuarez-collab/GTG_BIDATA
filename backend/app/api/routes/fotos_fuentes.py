@@ -34,7 +34,9 @@ _MAX_BYTES = 25 * 1024 * 1024
 # Bucket propio (Tanda B, catálogo de packing): un packing de 60 modelos
 # pide 60 fotos de golpe al abrir la grilla -- con el bucket compartido de
 # subidas eso se comería el cupo de otro dispositivo subiendo en paralelo.
-_rate_catalogo = Depends(rate_limit("fotos_fuentes_catalogo", limit=300, window_seconds=60))
+# 2026-11-03: 300 se quedó corto desde que la vista previa trae TODAS las fotos de cada modelo
+# (P2026-108: 634 fotos rechazadas en media hora, quedaban rotas): mismo cupo que `_rate_ver_foto`.
+_rate_catalogo = Depends(rate_limit("fotos_fuentes_catalogo", limit=1500, window_seconds=60))
 # El informe dibuja decenas de fotos (unos segundos de CPU): cupo propio y bajo.
 _rate_informe = Depends(rate_limit("fotos_fuentes_informe", limit=10, window_seconds=60))
 # Vista previa del informe: solo maqueta (sin dibujar fotos), se repite al editar textos.
