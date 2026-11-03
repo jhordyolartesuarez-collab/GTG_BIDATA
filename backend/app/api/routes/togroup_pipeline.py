@@ -392,8 +392,11 @@ def preparar_lote_con_version(
     "/plantilla-personalizada",
     dependencies=[Depends(rate_limit("togroup-plantilla-get", limit=60, window_seconds=60))],
 )
-def plantilla_personalizada(user=Depends(require_admin), settings: Settings = Depends(get_settings)):
-    return success_response(pipeline.obtener_plantilla_personalizada(settings))
+def plantilla_personalizada(
+    repuestos: bool = False, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """`?repuestos=true`: la plantilla de los repuestos -SP-."""
+    return success_response(pipeline.obtener_plantilla_personalizada(settings, repuestos=repuestos))
 
 
 @router.post(
@@ -401,12 +404,11 @@ def plantilla_personalizada(user=Depends(require_admin), settings: Settings = De
     dependencies=[Depends(rate_limit("togroup-plantilla-put", limit=20, window_seconds=60))],
 )
 def guardar_plantilla_personalizada(
-    body: TogroupPlantillaPersonalizadaRequest,
+    body: TogroupPlantillaPersonalizadaRequest, repuestos: bool = False,
     user=Depends(require_admin), settings: Settings = Depends(get_settings),
 ):
-    return success_response(
-        pipeline.guardar_plantilla_personalizada(settings, texto=body.texto, usuario=user["username"])
-    )
+    return success_response(pipeline.guardar_plantilla_personalizada(
+        settings, texto=body.texto, usuario=user["username"], repuestos=repuestos))
 
 
 # --------------------------------------------------------------------------

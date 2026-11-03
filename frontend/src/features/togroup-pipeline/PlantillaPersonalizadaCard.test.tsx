@@ -47,4 +47,27 @@ describe('PlantillaPersonalizadaCard', () => {
     await user.type(textarea, 'x'.repeat(30))
     expect(screen.getByText('30 / 100000 caracteres')).toBeInTheDocument()
   })
+
+  it('la de repuestos lee y guarda su propia plantilla y solo prepara los -SP- del lote', async () => {
+    vi.mocked(api.guardarPlantillaPersonalizada).mockResolvedValue(PLANTILLA)
+    vi.mocked(api.prepararItemConVersion).mockResolvedValue({} as never)
+    const item = (codigo: string) => ({
+      codigo_ingresado: codigo, modelo_resuelto: codigo, estado: 'ESPERANDO_COPILOT',
+      prompt_preparado: true, copilot_envio_registrado: false,
+    }) as never
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={client}>
+        <PlantillaPersonalizadaCard batchId="b1" items={[item('TWLC1256-SP-55'), item('TAC0501')]} repuestos />
+      </QueryClientProvider>,
+    )
+    await screen.findByLabelText('Plantilla de prompt de repuestos')
+    expect(api.plantillaPersonalizada).toHaveBeenCalledWith(expect.anything(), true)
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: /preparar los 1 item/ }))
+    expect(api.guardarPlantillaPersonalizada).toHaveBeenCalledWith('plantilla base', true)
+    expect(api.prepararItemConVersion).toHaveBeenCalledTimes(1)
+    expect(api.prepararItemConVersion).toHaveBeenCalledWith('b1', 'TWLC1256-SP-55', 'custom')
+  })
 })

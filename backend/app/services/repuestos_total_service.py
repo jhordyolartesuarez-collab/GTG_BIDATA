@@ -208,11 +208,46 @@ def _si(flag: int, texto: str) -> str:
     return texto if flag else ""
 
 
+def _modelos_ordenados(e: EntradaRepuesto) -> list[str]:
+    """El equipo propio primero y luego los compatibles de togroup, sin repetir."""
+    codigo = e.codigo_equipo.strip()
+    codigos = list(dict.fromkeys(e.compat_codigos)) or [codigo]
+    return [codigo] + [c for c in codigos if c != codigo]
+
+
+def _campos(e: EntradaRepuesto) -> list[tuple[str, str]]:
+    """Pares Campo/Valor de la ficha: solo datos de AMS y togroup, nada redactado."""
+    campos = [("Modelo compatible", c) for c in _modelos_ordenados(e)[:MAX_MODELOS_COMPATIBLES]]
+    campos.append(("Número de parte", e.numero_parte))
+    similares: list[str] = []
+    vistos_similares = {e.modelo.casefold()}
+    for r in e.compat_repuestos:
+        if r.casefold() not in vistos_similares:
+            vistos_similares.add(r.casefold())
+            similares.append(r)
+    campos += [("Número de parte similar", r) for r in similares[:MAX_PARTES_SIMILARES]]
+    campos.append(("Fácil de dañar", "Sí" if e.facil_danar else "No"))
+    campos.append(("Unidad", _unidad(e.unidad)))
+    campos.append(("Peso", _peso_texto(e.peso_kg) or "No especificado"))
+    return campos
+
+
+def datos_para_copilot(e: EntradaRepuesto) -> list[str]:
+    """Especificaciones del prompt de Copilot para un -SP- (2026-11-03): los DATOS
+    del repuesto, una línea «Campo: Valor» cada uno. Nunca los textos de
+    `generar_ficha` -- la ficha la redacta Copilot con la plantilla de repuestos."""
+    pieza, equipo = separar_descripcion(e.descripcion)
+    lineas = [f"Pieza: {pieza}"] if pieza else []
+    lineas.append(f"Equipo: {(equipo + ' ') if equipo else ''}{e.codigo_equipo.strip()}")
+    if not e.compat_codigos:
+        lineas.append("Compatibles en togroup: sin datos (compatible solo con el equipo propio)")
+    return lineas + [f"{c}: {v}" for c, v in _campos(e)]
+
+
 def generar_ficha(e: EntradaRepuesto) -> FichaRepuesto:
     pieza, equipo = separar_descripcion(e.descripcion)
     codigo = e.codigo_equipo.strip()
-    codigos = list(dict.fromkeys(e.compat_codigos)) or [codigo]
-    ordenados = [codigo] + [c for c in codigos if c != codigo]
+    ordenados = _modelos_ordenados(e)
     mp = _frase_modelos(ordenados)
 
     sin_bateria = bool(re.search(r"LI\d", codigo)) or bool(
@@ -227,7 +262,6 @@ def generar_ficha(e: EntradaRepuesto) -> FichaRepuesto:
         else "apagado y desconectado de cualquier fuente de energía")
 
     peso = _peso_texto(e.peso_kg)
-    und = _unidad(e.unidad)
     und_texto = _unidad_texto(e.unidad)
     equipo_frase = f"{equipo or 'herramienta'} {codigo}"
 
@@ -264,18 +298,7 @@ def generar_ficha(e: EntradaRepuesto) -> FichaRepuesto:
     ]
     (ta, wa), (tl, wl), (tm, wm) = _elegir(k), _elegir(l), _elegir(m_)
 
-    campos: list[tuple[str, str]] = [("Modelo compatible", c) for c in ordenados[:MAX_MODELOS_COMPATIBLES]]
-    campos.append(("Número de parte", e.numero_parte))
-    similares: list[str] = []
-    vistos_similares = {e.modelo.casefold()}
-    for r in e.compat_repuestos:
-        if r.casefold() not in vistos_similares:
-            vistos_similares.add(r.casefold())
-            similares.append(r)
-    campos += [("Número de parte similar", r) for r in similares[:MAX_PARTES_SIMILARES]]
-    campos.append(("Fácil de dañar", "Sí" if e.facil_danar else "No"))
-    campos.append(("Unidad", und))
-    campos.append(("Peso", peso or "No especificado"))
+    campos = _campos(e)
 
     adv: list[str] = []
     criticas: list[str] = []

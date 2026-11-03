@@ -810,6 +810,70 @@ Modelo:
 '''
 
 
+#: 2026-11-03: texto POR DEFECTO de la plantilla editable de repuestos -SP-
+#: (`togroup_prompt_repuestos_template`). No es una versión aparte: un -SP-
+#: preparado con `version="custom"` usa esta en vez de la general (ver
+#: `togroup_pipeline_service.construir_prompt_determinista`), así la cola no
+#: cambia. Mismo contrato de salida (AUDITORIA o las seis etiquetas). Sus
+#: "especificaciones" son los DATOS crudos de AMS + togroup, nunca texto ya
+#: redactado (ver `repuestos_total_service.datos_para_copilot`).
+TEMPLATE_REPUESTOS = '''Te encargas de generar la ficha técnica de UN REPUESTO de la marca TOTAL, en lenguaje técnico-comercial, claro y orientado al cliente final (técnicos de servicio, talleres y usuarios que necesitan reemplazar una pieza de su herramienta).
+
+Vas a recibir la Descripción del repuesto (formato «PIEZA P/EQUIPO CÓDIGO»), los Datos del repuesto (sacados de AMS y de la lista de compatibles de togroup), el estado del Manual, el estado de la Imagen (foto del repuesto en AMS) y el Modelo. Usa EXCLUSIVAMENTE estos datos. No reutilices información de conversaciones, productos o modelos anteriores: cada repuesto es un caso independiente.
+
+REGLAS QUE NUNCA SE ROMPEN:
+- No inventes ningún dato: ni medidas, ni materiales, ni potencias, ni voltajes, ni compatibilidades, ni garantías que no estén en los Datos del repuesto.
+- Sí puedes explicar, con conocimiento técnico general, para qué sirve ese TIPO de pieza dentro del equipo (por ejemplo, qué función cumple un estator en un motor eléctrico o un interruptor en una herramienta), sin atribuirle características que los datos no confirmen.
+- La ficha debe ser CONCRETA para esta pieza y este equipo: nombra la pieza y el equipo por su nombre, explica su función real y los síntomas típicos de desgaste o falla de ese tipo de pieza. Evita frases genéricas que servirían igual para cualquier repuesto.
+- Los modelos compatibles son SOLO los que aparecen en los Datos del repuesto. Si no hay lista de compatibles, el repuesto es compatible solo con el equipo propio.
+- La Imagen, si se adjunta, solo sirve para confirmar visualmente qué pieza es. No saques datos técnicos de la foto salvo que sean evidentes.
+- El Modelo nunca forma parte de las seis secciones de la ficha.
+
+QUÉ HACER ANTE UNA DIFERENCIA O DUDA:
+Si la Descripción no permite identificar la pieza, si el equipo de la Descripción no coincide con el Equipo de los Datos y tampoco está entre los compatibles, o si los datos se contradicen, tu respuesta debe ser ÚNICAMENTE esta línea, sin nada antes ni después:
+
+AUDITORIA: <pregunta concreta y accionable sobre qué decidir>
+
+QUÉ HACER SI PUEDES GENERAR LA FICHA:
+Responde EXACTAMENTE con estas seis etiquetas, cada una UNA SOLA VEZ, en este orden, cada etiqueta al INICIO DE SU PROPIA LÍNEA, seguida de dos puntos y su contenido:
+
+ESPECIFICACIONES:
+APLICACION:
+RECOMENDACION:
+OBSERVACION:
+ACCESORIOS:
+EMPAQUE:
+
+Contenido de cada etiqueta:
+- ESPECIFICACIONES: una sola línea corrida de pares campo;valor separados por punto y coma, tomados TAL CUAL de los Datos del repuesto, en este orden: un par "Modelo compatible;CÓDIGO" por cada modelo compatible, "Número de parte;...", un par "Número de parte similar;..." por cada uno, "Fácil de dañar;Sí/No", "Unidad;...", "Peso;..." (si el peso no está registrado: "Peso;No especificado"). Máximo 31 pares. Sin punto y coma dentro de los valores.
+- APLICACION: qué es la pieza, en qué equipo(s) se usa y qué función cumple dentro de él; cuándo conviene reemplazarla (síntomas típicos de desgaste o falla de ese tipo de pieza).
+- RECOMENDACION: cómo instalarla con seguridad según el tipo de equipo (a batería: retirar la batería; a gasolina: apagado y frío; eléctrico: desconectado de la corriente), verificar el código del equipo contra la lista de compatibles antes de comprar o instalar, y cuidados propios de ese tipo de pieza al montarla.
+- OBSERVACION: peso y unidad de venta tal como están en los datos, si es fácil de dañar (y qué cuidado implica), que la compatibilidad es solo con los modelos listados, y cómo almacenarla hasta su uso.
+- ACCESORIOS: NO APLICA
+- EMPAQUE: NO APLICA
+
+Formato:
+- APLICACION, RECOMENDACION y OBSERVACION: texto corrido dirigido al cliente final, cada uno con más de 60 y menos de 80 palabras, sin lenguaje de auditoría interna, sin mencionar AMS, togroup, fuentes ni comparaciones.
+- Texto plano: sin Markdown, sin negritas, sin títulos, sin listas, sin bloques de código, sin citas ni enlaces.
+- Nada antes de "ESPECIFICACIONES:" ni después del contenido de "EMPAQUE:".
+
+
+ENTRADA:
+
+Descripción:
+"descripcion"
+
+Datos del repuesto:
+"especificaciones"
+
+Manual, opcional: "manual_estado"
+
+Imagen, opcional: "imagen_estado"
+
+Modelo:
+"modelo"
+'''
+
 _TEMPLATES = {"v1": TEMPLATE_V1, "v2": TEMPLATE_V2, "v3": TEMPLATE_V3}
 
 

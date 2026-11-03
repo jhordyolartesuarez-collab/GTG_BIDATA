@@ -1581,6 +1581,29 @@ def test_plantilla_personalizada_arranca_de_v3_se_guarda_y_se_usa_con_version_cu
 
     # TEMPLATE_V3 sigue intacta -- nunca se sobrescribe.
     assert togroup_prompt_templates.TEMPLATE_V3 != editada
+
+
+def test_un_repuesto_sp_usa_su_propia_plantilla_con_version_custom(tmp_path, settings):
+    s = settings.model_copy(update={"META_DB_PATH": tmp_path / "meta.sqlite3"})
+    inicial = pipeline.obtener_plantilla_personalizada(s, repuestos=True)
+    assert inicial["personalizada"] is False
+    assert inicial["texto"] == togroup_prompt_templates.TEMPLATE_REPUESTOS
+
+    editada = inicial["texto"].replace("UN REPUESTO", "UN REPUESTO EDITADO")
+    pipeline.guardar_plantilla_personalizada(s, texto=editada, usuario="qa-admin", repuestos=True)
+    # La general no se toca.
+    assert pipeline.obtener_plantilla_personalizada(s)["texto"] == togroup_prompt_templates.TEMPLATE_V3
+
+    def fuentes(modelo):
+        return {"modelo": modelo, "descripcion": "ESTATOR P/CORTADORA TWLC1256",
+                "especificaciones": ["Número de parte: AA048S00050"],
+                "manual": {"encontrada": False}, "imagen": {"encontrada": True}}
+
+    prompt_sp = pipeline.construir_prompt_determinista(s, fuentes("TWLC1256-SP-55"), version="custom")
+    assert "UN REPUESTO EDITADO" in prompt_sp
+    assert "Número de parte: AA048S00050" in prompt_sp
+    prompt_normal = pipeline.construir_prompt_determinista(s, fuentes("TWLC1256"), version="custom")
+    assert "UN REPUESTO" not in prompt_normal
     assert "Vos generás" not in togroup_prompt_templates.get_template("v3")
 
 
@@ -1756,5 +1779,11 @@ def test_repuesto_incluido_lleva_la_ficha_de_repuestos_total_como_especificacion
     pipeline._preparar_repuestos(s, "lote-sp", ["TWLC1256-SP-55"])
 
     specs = pipeline.obtener_fuentes(s, "lote-sp", "TWLC1256-SP-55")["fuentes"]["especificaciones"]
-    assert specs[0].startswith("Aplicación: Este repuesto")
-    assert "Número de parte: AA048S00050" in specs
+    # Datos crudos, nunca los textos de la plantilla fija: la ficha la redacta Copilot.
+    assert not any(l.startswith(("Aplicación:", "Recomendaciones:", "Observaciones:")) for l in specs)
+    assert specs == [
+        "Pieza: estator", "Equipo: cortadora de cerámica TWLC1256",
+        "Compatibles en togroup: sin datos (compatible solo con el equipo propio)",
+        "Modelo compatible: TWLC1256", "Número de parte: AA048S00050", "Fácil de dañar: Sí",
+        "Unidad: pzas", "Peso: 500 g",
+    ]

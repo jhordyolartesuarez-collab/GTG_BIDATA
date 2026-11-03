@@ -529,6 +529,15 @@ CREATE TABLE IF NOT EXISTS togroup_prompt_custom_template (
     actualizado_por TEXT NOT NULL
 );
 
+-- Lo mismo, para los repuestos -SP- (2026-11-03): un -SP- preparado con
+-- version="custom" usa esta plantilla en vez de la general.
+CREATE TABLE IF NOT EXISTS togroup_prompt_repuestos_template (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    texto TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    actualizado_por TEXT NOT NULL
+);
+
 -- Override de TOGROUP_PIPELINE_DIR editable desde la interfaz (fase
 -- 2026-09-16), fila única (id=1). A diferencia de packings/specs_lineas (que
 -- viven en config.json DENTRO de esa carpeta) esto tiene que estar en la base
@@ -1986,13 +1995,19 @@ def list_togroup_reprocess_log(conn: sqlite3.Connection, batch_id: str, codigo_i
     ))
 
 
-def get_togroup_prompt_custom_template(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
-    return conn.execute("SELECT * FROM togroup_prompt_custom_template WHERE id = 1").fetchone()
+def _tabla_plantilla(repuestos: bool) -> str:
+    return "togroup_prompt_repuestos_template" if repuestos else "togroup_prompt_custom_template"
 
 
-def set_togroup_prompt_custom_template(conn: sqlite3.Connection, *, texto: str, usuario: str, ahora: str) -> None:
+def get_togroup_prompt_custom_template(conn: sqlite3.Connection, *, repuestos: bool = False) -> Optional[sqlite3.Row]:
+    return conn.execute(f"SELECT * FROM {_tabla_plantilla(repuestos)} WHERE id = 1").fetchone()
+
+
+def set_togroup_prompt_custom_template(
+    conn: sqlite3.Connection, *, texto: str, usuario: str, ahora: str, repuestos: bool = False,
+) -> None:
     conn.execute(
-        "INSERT INTO togroup_prompt_custom_template (id, texto, actualizado_at, actualizado_por) "
+        f"INSERT INTO {_tabla_plantilla(repuestos)} (id, texto, actualizado_at, actualizado_por) "
         "VALUES (1, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET "
         "texto = excluded.texto, actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",

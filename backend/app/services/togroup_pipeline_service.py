@@ -1708,16 +1708,17 @@ def construir_fuentes(
 _MARCADORES_PLANTILLA_PROPIOS = ('"manual_estado"', '"imagen_estado"')
 
 
-def obtener_plantilla_personalizada(settings: Settings) -> dict[str, Any]:
+def obtener_plantilla_personalizada(settings: Settings, *, repuestos: bool = False) -> dict[str, Any]:
     """Fase 2026-09-03: plantilla editable desde la interfaz
     (`version="custom"`). Si nadie la guardó todavía, arranca de TEMPLATE_V3
     (la plantilla autorizada hoy para la cola) -- así el editor nunca abre
-    vacío."""
+    vacío. `repuestos`: la de los -SP-, que arranca de TEMPLATE_REPUESTOS."""
     with history_db.session(settings.META_DB_PATH) as conn:
-        fila = history_db.get_togroup_prompt_custom_template(conn)
+        fila = history_db.get_togroup_prompt_custom_template(conn, repuestos=repuestos)
     if fila is None:
         return {
-            "texto": togroup_prompt_templates.TEMPLATE_V3,
+            "texto": (togroup_prompt_templates.TEMPLATE_REPUESTOS if repuestos
+                      else togroup_prompt_templates.TEMPLATE_V3),
             "actualizado_at": None, "actualizado_por": None, "personalizada": False,
         }
     return {
@@ -1726,7 +1727,9 @@ def obtener_plantilla_personalizada(settings: Settings) -> dict[str, Any]:
     }
 
 
-def guardar_plantilla_personalizada(settings: Settings, *, texto: str, usuario: str) -> dict[str, Any]:
+def guardar_plantilla_personalizada(
+    settings: Settings, *, texto: str, usuario: str, repuestos: bool = False,
+) -> dict[str, Any]:
     """Valida y persiste la plantilla editable. Nunca toca TEMPLATE_V1/V2/V3
     (siguen inmutables para que un prompt ya preparado con esa versión siga
     siendo reproducible) -- esto solo escribe la fila única de
@@ -1741,8 +1744,9 @@ def guardar_plantilla_personalizada(settings: Settings, *, texto: str, usuario: 
             "La plantilla no contiene los marcadores requeridos: " + ", ".join(faltantes)
         )
     with history_db.session(settings.META_DB_PATH) as conn:
-        history_db.set_togroup_prompt_custom_template(conn, texto=texto, usuario=usuario, ahora=_now())
-    return obtener_plantilla_personalizada(settings)
+        history_db.set_togroup_prompt_custom_template(
+            conn, texto=texto, usuario=usuario, ahora=_now(), repuestos=repuestos)
+    return obtener_plantilla_personalizada(settings, repuestos=repuestos)
 
 
 def construir_prompt_determinista(
@@ -1758,9 +1762,11 @@ def construir_prompt_determinista(
     son propios de esta plantilla, no existen en el script original.
 
     Medida y peso NUNCA entran acá -- ni como argumento de esta función.
+    Un repuesto -SP- con `version="custom"` usa la plantilla de repuestos.
     """
     if version == togroup_prompt_templates.CUSTOM_TEMPLATE_VERSION:
-        plantilla = obtener_plantilla_personalizada(settings)["texto"]
+        plantilla = obtener_plantilla_personalizada(
+            settings, repuestos=es_repuesto(fuentes.get("modelo")))["texto"]
     else:
         plantilla = togroup_prompt_templates.get_template(version)
     togroup_prompt_builder.validar_plantilla(plantilla)
@@ -1981,20 +1987,12 @@ def _finalizar_scraping(settings: Settings, batch_id: str, modelos: list[str]) -
         preparar_fuentes_y_prompt(settings, batch_id, codigo_ingresado)
 
 
-def _lineas_ficha_repuesto(ficha: dict[str, Any]) -> list[str]:
-    """Ficha de `repuestos_total_service.generar_lote` -> especificaciones para el prompt."""
-    return [
-        f"Aplicación: {ficha['aplicacion']}", f"Recomendaciones: {ficha['recomendaciones']}",
-        f"Observaciones: {ficha['observaciones']}",
-        *(f"{c['campo']}: {c['valor']}" for c in ficha["campos"]),
-    ]
-
-
 def _preparar_repuestos(settings: Settings, batch_id: str, modelos: list[str]) -> None:
     """Repuestos -SP- con envío a Copilot encendido: togroup no da su texto, así que sus
-    especificaciones son la ficha de Repuestos TOTAL -- recolectada (AMS + compatibles
-    de togroup, Chrome del recolector) y generada igual que en esa tarjeta. Un repuesto
-    sin ficha queda sin especificaciones (la barrera del envío lo frena) y con su motivo."""
+    especificaciones son los DATOS que junta el recolector de Repuestos TOTAL (AMS +
+    compatibles de togroup, Chrome del recolector), nunca los textos de su plantilla
+    fija: Copilot redacta la ficha con la plantilla de repuestos. Un repuesto sin
+    datos queda sin especificaciones (la barrera del envío lo frena) y con su motivo."""
     fichas: dict[str, list[str]] = {}
     motivos: dict[str, str] = {}
     try:
@@ -2008,10 +2006,10 @@ def _preparar_repuestos(settings: Settings, batch_id: str, modelos: list[str]) -
         recoleccion = repuestos_total_recolector.estado()
         motivos.update({f["modelo"].upper(): f["motivo"] for f in recoleccion["fallos"]})
         if recoleccion["filas"]:
-            generado = repuestos_total_service.generar_lote(
+            entradas, errores = repuestos_total_service.parsear_tsv(
                 "\n".join(recoleccion["filas"]), resolver_descripcion_zk(settings))
-            motivos.update({e["modelo"].upper(): e["motivo"] for e in generado["errores"]})
-            fichas = {f["modelo"].upper(): _lineas_ficha_repuesto(f) for f in generado["fichas"]}
+            motivos.update({e["modelo"].upper(): e["motivo"] for e in errores})
+            fichas = {e.modelo.upper(): repuestos_total_service.datos_para_copilot(e) for e in entradas}
     except (TogroupRepuestosRecolectorOcupadoError, repuestos_total_service.EntradaInvalida) as exc:
         motivos = {m.upper(): str(exc) for m in modelos}
     except Exception:  # noqa: BLE001 -- el motivo técnico va al log, nunca a la interfaz

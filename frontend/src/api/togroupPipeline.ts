@@ -163,12 +163,14 @@ export function prepararLoteConVersion(batchId: string, codigos: string[], versi
 // --- Fase 2026-09-03: plantilla de prompt editable desde la interfaz
 // (version="custom"). Nunca sobrescribe TEMPLATE_V1/V2/V3. ---
 
-export function plantillaPersonalizada(signal?: AbortSignal) {
-  return apiRequest<TogroupPlantillaPersonalizada>(`${BASE}/plantilla-personalizada`, { signal })
+/** `repuestos`: la plantilla de los repuestos -SP- (aparte de la general). */
+export function plantillaPersonalizada(signal?: AbortSignal, repuestos = false) {
+  return apiRequest<TogroupPlantillaPersonalizada>(
+    `${BASE}/plantilla-personalizada${repuestos ? '?repuestos=true' : ''}`, { signal })
 }
 
-export function guardarPlantillaPersonalizada(texto: string) {
-  return apiRequest<TogroupPlantillaPersonalizada>(`${BASE}/plantilla-personalizada`, {
+export function guardarPlantillaPersonalizada(texto: string, repuestos = false) {
+  return apiRequest<TogroupPlantillaPersonalizada>(`${BASE}/plantilla-personalizada${repuestos ? '?repuestos=true' : ''}`, {
     method: 'POST',
     body: { texto },
   })

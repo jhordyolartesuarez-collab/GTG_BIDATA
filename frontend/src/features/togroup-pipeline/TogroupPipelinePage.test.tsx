@@ -800,32 +800,41 @@ describe('TogroupPipelinePage', () => {
       })
     })
 
+    // Hay dos tarjetas de plantilla (general y repuestos): se mira solo la general.
+    async function tarjetaGeneral() {
+      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      return within(editor.closest('section') as HTMLElement)
+    }
+
     it('el botón "Guardar plantilla" arranca deshabilitado sin cambios, y aparece "Guardado"', async () => {
       renderPage()
-      expect(await screen.findByText('Guardado')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Guardar plantilla' })).toBeDisabled()
-      expect(screen.queryByRole('button', { name: 'Restaurar cambios no guardados' })).not.toBeInTheDocument()
+      const t = await tarjetaGeneral()
+      expect(await t.findByText('Guardado')).toBeInTheDocument()
+      expect(t.getByRole('button', { name: 'Guardar plantilla' })).toBeDisabled()
+      expect(t.queryByRole('button', { name: 'Restaurar cambios no guardados' })).not.toBeInTheDocument()
     })
 
     it('editar habilita "Guardar plantilla" y muestra "Cambios sin guardar"', async () => {
       renderPage()
       const user = userEvent.setup()
       const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      const t = within(editor.closest('section') as HTMLElement)
       await user.type(editor, ' extra')
 
-      expect(await screen.findByText('Cambios sin guardar')).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Guardar plantilla' })).toBeEnabled()
-      expect(screen.getByRole('button', { name: 'Restaurar cambios no guardados' })).toBeInTheDocument()
+      expect(await t.findByText('Cambios sin guardar')).toBeInTheDocument()
+      expect(t.getByRole('button', { name: 'Guardar plantilla' })).toBeEnabled()
+      expect(t.getByRole('button', { name: 'Restaurar cambios no guardados' })).toBeInTheDocument()
     })
 
     it('"Restaurar cambios no guardados" vuelve al texto persistido sin llamar al backend', async () => {
       renderPage()
       const user = userEvent.setup()
       const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      const t = within(editor.closest('section') as HTMLElement)
       await user.type(editor, ' extra')
-      await user.click(await screen.findByRole('button', { name: 'Restaurar cambios no guardados' }))
+      await user.click(await t.findByRole('button', { name: 'Restaurar cambios no guardados' }))
 
-      expect(await screen.findByText('Guardado')).toBeInTheDocument()
+      expect(await t.findByText('Guardado')).toBeInTheDocument()
       expect(editor).toHaveValue('plantilla guardada "modelo" "descripcion" "especificaciones"')
       expect(api.guardarPlantillaPersonalizada).not.toHaveBeenCalled()
     })
@@ -834,9 +843,10 @@ describe('TogroupPipelinePage', () => {
       renderPage()
       const user = userEvent.setup()
       const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      const t = within(editor.closest('section') as HTMLElement)
       await user.clear(editor)
 
-      expect(screen.getByRole('button', { name: 'Guardar plantilla' })).toBeDisabled()
+      expect(t.getByRole('button', { name: 'Guardar plantilla' })).toBeDisabled()
       expect(api.guardarPlantillaPersonalizada).not.toHaveBeenCalled()
     })
 
@@ -845,10 +855,11 @@ describe('TogroupPipelinePage', () => {
       renderPage()
       const user = userEvent.setup()
       const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+      const t = within(editor.closest('section') as HTMLElement)
       await user.type(editor, ' extra')
-      await user.click(screen.getByRole('button', { name: 'Guardar plantilla' }))
+      await user.click(t.getByRole('button', { name: 'Guardar plantilla' }))
 
-      expect(await screen.findByText('Error al guardar')).toBeInTheDocument()
+      expect(await t.findByText('Error al guardar')).toBeInTheDocument()
     })
   })
 
