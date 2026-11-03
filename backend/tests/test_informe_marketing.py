@@ -306,6 +306,24 @@ def test_el_manual_solo_rellena_los_huecos_de_la_primera_hoja(cfg, tmp_path):  #
     assert len(marketing._dividir(hoja)) == 1
 
 
+def test_las_fotos_quitadas_en_la_vista_previa_salen_del_pdf_y_el_resto_se_reacomoda(cfg, tmp_path):  # noqa: F811
+    s = _escenario(cfg, tmp_path)
+    q = {"prefijo": "P2026", "numero": 1}
+    for i in range(7):
+        ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg("green" if i % 2 else "red"), **q)
+    for _ in range(5):
+        ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg("blue"), **q)
+    ff.guardar_veredicto(s, "PACKING", "MOD-A", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="", usuario="MLUIS", **q)
+    textos = marketing.leer_textos({"modelos": {"MOD-A": {"quitar": ["ALLI-0", "OBS-0"]}}})
+
+    # 6 de producto y 4 de evidencia: ya entran en UNA hoja (antes eran dos), sin huecos.
+    inf = marketing.construir_informe(s, "P2026", 1, textos=textos)
+    assert inf.paginas == 2
+    assert len(PdfReader(io.BytesIO(inf.pdf)).pages[0].images) == 1 + 6 + 4
+    fotos = marketing.vista_previa(s, "P2026", 1, textos=textos)["paginas"][0]["fotos"]
+    assert len(fotos) == 10 and {f"{f['tipo']}-{f['indice']}" for f in fotos}.isdisjoint({"ALLI-0", "OBS-0"})
+
+
 # --- Vista previa editable (2026-10-07) ----------------------------------------
 
 def _escenario_obs(cfg, tmp_path):  # noqa: F811
@@ -325,10 +343,11 @@ def _textos_de(pagina: dict, clave: str) -> list[str]:
 def test_leer_textos_valida_largo_tipo_y_limpia_saltos():
     t = marketing.leer_textos({"titulo": "  Informe\nde   marzo ", "modelos": {"MOD-A": {"notas": ["Nota: a", None]}}})
     assert t.titulo == "Informe de marzo" and t.subtitulo is None
-    assert t.modelos["MOD-A"] == {"encabezado": None, "etiqueta": None, "notas": ["Nota: a", ""]}
+    assert t.modelos["MOD-A"] == {"encabezado": None, "etiqueta": None, "notas": ["Nota: a", ""], "quitar": frozenset()}
     assert marketing.leer_textos(None) == marketing.TextosInforme()
     for malo in ("texto", {"titulo": 5}, {"titulo": "x" * 151}, {"modelos": []},
-                 {"modelos": {"M": {"notas": ["n"] * 11}}}, {"modelos": {"M": {"etiqueta": "x" * 61}}}):
+                 {"modelos": {"M": {"notas": ["n"] * 11}}}, {"modelos": {"M": {"etiqueta": "x" * 61}}},
+                 {"modelos": {"M": {"quitar": ["../ALLI-0"]}}}, {"modelos": {"M": {"quitar": "ALLI-0"}}}):
         with pytest.raises(ff.FotoFuenteError):
             marketing.leer_textos(malo)
 

@@ -13,7 +13,7 @@ import type { AreaInforme, CalidadInforme, HojaInforme, ModeloInforme, TextoHoja
 import { describeApiError, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import {
-  campoEditado, claveTextos, conCampo, conPortada, guardarTextos, hayCambios, leerTextosGuardados, notasDelTexto,
+  campoEditado, claveTextos, conCampo, conFotosQuitadas, conPortada, guardarTextos, hayCambios, leerTextosGuardados, notasDelTexto,
   paraEnviar, valorModelo, type CampoModelo,
 } from './informeTextos'
 import { SelectorPesoInforme } from './SelectorPesoInforme'
@@ -56,7 +56,11 @@ function enfocar(id: string) {
   el?.focus({ preventScroll: true })
 }
 
-function Hoja({ hoja, vista, prefijo, numero }: { hoja: HojaInforme; vista: Vista; prefijo: string; numero: number }) {
+function Hoja({ hoja, vista, prefijo, numero, onQuitar }: {
+  hoja: HojaInforme; vista: Vista; prefijo: string; numero: number
+  /** Quitar una foto de este PDF ("tipo-indice"); las demás se reacomodan en el servidor. */
+  onQuitar: (foto: string) => void
+}) {
   const ref = useRef<SVGSVGElement>(null)
   const cerca = useCerca(ref)
   const params = { modo: 'packing' as const, prefijo, numero }
@@ -65,6 +69,18 @@ function Hoja({ hoja, vista, prefijo, numero }: { hoja: HojaInforme; vista: Vist
     ? idCampo(null, t.clave)
     : idCampo(hoja.modelo, t.clave === 'nota' ? 'notas' : t.clave))
   return (
+    <div className="relative">
+    {/* Botones HTML sobre la hoja (no dentro del SVG): mismo tamaño para tocar en celular y PC. */}
+    {hoja.fotos.map((f, i) => (
+      <button
+        key={`${f.tipo}-${f.indice}`} type="button" onClick={() => onQuitar(`${f.tipo}-${f.indice}`)}
+        aria-label={`Quitar la foto ${i + 1} de ${hoja.modelo} de este PDF`} title="Quitar de este PDF"
+        className="absolute z-10 flex h-7 w-7 items-center justify-center rounded-full bg-red-600 text-sm font-bold text-white shadow ring-2 ring-white hover:bg-red-700"
+        style={{ left: `${((f.x + f.w) / vista.ancho) * 100}%`, top: `${(f.y / vista.alto) * 100}%`, transform: 'translate(calc(-100% - 4px), 4px)' }}
+      >
+        ✕
+      </button>
+    ))}
     <svg
       ref={ref} viewBox={`0 0 ${vista.ancho} ${vista.alto}`} role="img"
       aria-label={`Hoja ${hoja.indice} de ${vista.paginas.length}: ${hoja.modelo}`}
@@ -101,6 +117,7 @@ function Hoja({ hoja, vista, prefijo, numero }: { hoja: HojaInforme; vista: Vist
         </text>
       ))}
     </svg>
+    </div>
   )
 }
 
@@ -139,6 +156,7 @@ function CamposPortada({ vista, textos, onCambio }: { vista: Vista; textos: Text
 function CamposModelo({ m, textos, onCambio }: { m: ModeloInforme; textos: TextosInforme; onCambio: (t: TextosInforme) => void }) {
   const restaurar = (campo: CampoModelo) => onCambio(conCampo(textos, m, campo,
     campo === 'notas' ? m.notas_originales : campo === 'encabezado' ? m.encabezado_original : m.etiqueta_original))
+  const quitadas = textos.modelos?.[m.modelo]?.quitar ?? []
   // El "↺ original" va FUERA del <label>: dentro, cambiaría el nombre accesible del campo.
   const etiqueta = (campo: CampoModelo, nombre: string) => (
     <span className="flex items-center justify-between gap-2">
@@ -169,6 +187,12 @@ function CamposModelo({ m, textos, onCambio }: { m: ModeloInforme; textos: Texto
           value={valorModelo(textos, m, 'notas')} onChange={(e) => onCambio(conCampo(textos, m, 'notas', notasDelTexto(e.target.value)))}
         />
       </div>
+      {quitadas.length > 0 && (
+        <button type="button" className="self-start text-xs underline"
+          onClick={() => onCambio(conFotosQuitadas(textos, m.modelo, quitadas, true))}>
+          ↺ Volver a poner {quitadas.length === 1 ? 'la foto quitada' : `las ${quitadas.length} fotos quitadas`}
+        </button>
+      )}
     </>
   )
 }
@@ -231,14 +255,14 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, r
           <h2 className="truncate text-base font-semibold">Vista previa · {titulo}</h2>
           <p className="text-xs text-[var(--color-text-muted)]">
             {prefijo}-{numero}{vista ? ` · ${vista.paginas.length} hoja${vista.paginas.length === 1 ? '' : 's'}` : ''}
-            <span className="hidden sm:inline"> · Toca un texto de la hoja para cambiarlo. Los cambios solo van en este PDF.</span>
+            <span className="hidden sm:inline"> · Toca un texto para cambiarlo o la ✕ de una foto para quitarla. Los cambios solo van en este PDF.</span>
             {actualizando ? ' · Actualizando…' : ''}
           </p>
         </div>
         {cambios && (
           <button type="button" className="btn-secondary text-sm" onClick={() => setTextos({})}
-            aria-label="Restaurar textos originales">
-            ↺ <span className="hidden sm:inline">Restaurar textos originales</span><span className="sm:hidden">Originales</span>
+            aria-label="Restaurar textos y fotos originales">
+            ↺ <span className="hidden sm:inline">Restaurar textos y fotos</span><span className="sm:hidden">Originales</span>
           </button>
         )}
         <SelectorPesoInforme opciones={opcionesPeso} valor={calidadElegida} onCambio={setCalidad} deshabilitado={descargar.isPending} />
@@ -274,7 +298,10 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, r
               return (
                 <li key={`${hoja.modelo}-${hoja.parte}`} className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]" aria-label={`Hoja ${hoja.indice}`}>
                   <div className="flex flex-col gap-1">
-                    <Hoja hoja={hoja} vista={vista} prefijo={prefijo} numero={numero} />
+                    <Hoja
+                      hoja={hoja} vista={vista} prefijo={prefijo} numero={numero}
+                      onQuitar={(foto) => setTextos((t) => conFotosQuitadas(t, hoja.modelo, [foto]))}
+                    />
                     {hoja.notas_recortadas && (
                       <p className="rounded bg-[var(--color-warning-bg)] px-2 py-1 text-xs text-[var(--color-warning)]">
                         Las notas no entran completas en esta hoja: se cortan en la línea 5. Acórtalas para que salgan enteras.

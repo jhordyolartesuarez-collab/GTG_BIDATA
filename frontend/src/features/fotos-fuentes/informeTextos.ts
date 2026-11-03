@@ -37,10 +37,11 @@ export function leerTextosGuardados(clave: string): TextosInforme {
     for (const [modelo, campos] of Object.entries(d.modelos as Record<string, unknown>)) {
       if (!campos || typeof campos !== 'object') continue
       const c = campos as Record<string, unknown>
-      const limpio: { encabezado?: string; etiqueta?: string; notas?: string[] } = {}
+      const limpio: { encabezado?: string; etiqueta?: string; notas?: string[]; quitar?: string[] } = {}
       if (esTexto(c.encabezado)) limpio.encabezado = c.encabezado
       if (esTexto(c.etiqueta)) limpio.etiqueta = c.etiqueta
       if (Array.isArray(c.notas) && c.notas.every(esTexto)) limpio.notas = c.notas
+      if (Array.isArray(c.quitar) && c.quitar.length && c.quitar.every(esTexto)) limpio.quitar = c.quitar
       if (Object.keys(limpio).length) modelos[modelo] = limpio
     }
     if (Object.keys(modelos).length) textos.modelos = modelos
@@ -88,6 +89,22 @@ export function conCampo(
   else actual[campo] = valor as string
   if (Object.keys(actual).length) modelos[m.modelo] = actual
   else delete modelos[m.modelo]
+  const resto: TextosInforme = { ...textos }
+  delete resto.modelos
+  return Object.keys(modelos).length ? { ...resto, modelos } : resto
+}
+
+/** Quita fotos de un modelo (o, con `poner`, las vuelve a poner): solo para este PDF. */
+export function conFotosQuitadas(textos: TextosInforme, modelo: string, fotos: string[], poner = false): TextosInforme {
+  const modelos = { ...(textos.modelos ?? {}) }
+  const actual = { ...(modelos[modelo] ?? {}) }
+  const quitar = poner
+    ? (actual.quitar ?? []).filter((f) => !fotos.includes(f))
+    : [...new Set([...(actual.quitar ?? []), ...fotos])]
+  if (quitar.length) actual.quitar = quitar
+  else delete actual.quitar
+  if (Object.keys(actual).length) modelos[modelo] = actual
+  else delete modelos[modelo]
   const resto: TextosInforme = { ...textos }
   delete resto.modelos
   return Object.keys(modelos).length ? { ...resto, modelos } : resto

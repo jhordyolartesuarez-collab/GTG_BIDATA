@@ -87,6 +87,19 @@ describe('VistaPreviaInforme', () => {
     expect(vi.mocked(api.descargarInformeMarketing).mock.calls[0][3]).toBeUndefined()
   })
 
+  it('la ✕ de una foto la quita de la vista previa y del PDF; se puede volver a poner', async () => {
+    const user = userEvent.setup()
+    abrir()
+    await user.click(await screen.findByRole('button', { name: 'Quitar la foto 1 de MOD-A de este PDF' }))
+    await waitFor(() => expect(ultimaLlamada()[3]).toEqual({ modelos: { 'MOD-A': { quitar: ['ALLI-0'] } } }))
+    await user.click(await screen.findByRole('button', { name: '⬇ Descargar este PDF' }))
+    await waitFor(() => expect(api.descargarInformeMarketing).toHaveBeenCalledWith(
+      'P2026', 1, [], { modelos: { 'MOD-A': { quitar: ['ALLI-0'] } } }, 'original', false))
+
+    await user.click(screen.getByRole('button', { name: '↺ Volver a poner la foto quitada' }))
+    expect(screen.queryByRole('button', { name: 'Restaurar textos y fotos originales' })).not.toBeInTheDocument()
+  })
+
   it('tocar un texto de la hoja lleva a su campo; "↺ original" y "Restaurar textos originales" lo deshacen', async () => {
     const user = userEvent.setup()
     abrir()
@@ -102,9 +115,9 @@ describe('VistaPreviaInforme', () => {
 
     const titulo = screen.getByRole('textbox', { name: /^Título/ })
     await user.type(titulo, '!')
-    await user.click(screen.getByRole('button', { name: 'Restaurar textos originales' }))
+    await user.click(screen.getByRole('button', { name: 'Restaurar textos y fotos originales' }))
     expect(titulo).toHaveValue('PRODUCTO NUEVO & OBSERVACIONES – ÁREA DE MARKETING')
-    expect(screen.queryByRole('button', { name: 'Restaurar textos originales' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Restaurar textos y fotos originales' })).not.toBeInTheDocument()
   })
 
   it('lo editado se recuerda en este dispositivo al volver a abrir el mismo informe', async () => {

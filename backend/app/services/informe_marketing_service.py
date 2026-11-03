@@ -499,6 +499,8 @@ _MAX_NOTA = 600
 _MAX_NOTAS = 10
 _MAX_MODELOS = 1000
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+_MAX_QUITADAS = 200
+_FOTO_REF = re.compile(r"^(ALLI|OBS|ESPEC|MAN)-\d{1,4}$")  # "tipo-indice", igual que `_referencias`
 
 
 @dataclass(frozen=True)
@@ -540,10 +542,15 @@ def leer_textos(datos: Any) -> TextosInforme:
             if not isinstance(notas, list) or len(notas) > _MAX_NOTAS:
                 raise ff.FotoFuenteError(f"Las notas de {modelo} no son válidas (máximo {_MAX_NOTAS}).")
             notas = [_linea(n, _MAX_NOTA, f"nota de {modelo}") or "" for n in notas]
+        quitar = campos.get("quitar") or []
+        if (not isinstance(quitar, list) or len(quitar) > _MAX_QUITADAS
+                or not all(isinstance(q, str) and _FOTO_REF.match(q) for q in quitar)):
+            raise ff.FotoFuenteError(f"Las fotos quitadas de {modelo} no son válidas.")
         modelos[modelo] = {
             "encabezado": _linea(campos.get("encabezado"), _MAX_TITULO, f"encabezado de {modelo}"),
             "etiqueta": _linea(campos.get("etiqueta"), _MAX_ETIQUETA, f"etiqueta de {modelo}"),
             "notas": notas,
+            "quitar": frozenset(quitar),
         }
     return TextosInforme(
         titulo=_linea(datos.get("titulo"), _MAX_TITULO, "título"),
@@ -663,6 +670,13 @@ def _preparar(
         editado = textos.modelos.get(h.modelo)
         if editado:
             h.encabezado, h.etiqueta, h.notas_editadas = editado["encabezado"], editado["etiqueta"], editado["notas"]
+            if editado["quitar"]:
+                # Fotos quitadas en la vista previa (2026-11-03): solo salen de este PDF; las
+                # que quedan se reparten de nuevo en el collage, sin dejar huecos.
+                refs = _referencias(settings.BIGDATA_DIR / "PACKING" / packing_id / h.modelo)
+                quitadas = {r for r, ref in refs.items() if f"{ref['tipo']}-{ref['indice']}" in editado["quitar"]}
+                h.fotos = [r for r in h.fotos if r not in quitadas]
+                h.evidencia = [r for r in h.evidencia if r not in quitadas]
     original = _portada_original(numero, areas)
     portada = (
         textos.titulo if textos.titulo is not None else original[0],
