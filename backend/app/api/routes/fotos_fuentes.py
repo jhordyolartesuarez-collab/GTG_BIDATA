@@ -342,6 +342,22 @@ def liberar_candado(modelo: str, forzar: bool = False, device_id: str = Depends(
     return success_response({"liberado": True})
 
 
+# Control Packing UL (2026-10-19): el dashboard que reemplaza al Excel de control.
+# Va ANTES de las rutas `/{modo}/{modelo}/...`: si no, `POST /{modo}/{modelo}/{tipo}`
+# se queda con `/control/P2026-104/estado` ("Modo desconocido 'control'").
+@router.get("/control", dependencies=[_rate])
+def control_packings(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    return success_response({"packings": control_packing.tablero(settings), "estados": list(control_packing.ESTADOS)})
+
+
+@router.post("/control/{packing_id}/estado", dependencies=[_rate])
+def elegir_estado_packing(packing_id: str, estado: str | None = None, user=Depends(require_admin),
+                          settings: Settings = Depends(get_settings)):
+    """Estado elegido a mano; sin `estado`, vuelve al que calcula el sistema."""
+    control_packing.elegir_estado(settings, packing_id, estado or None, user["username"])
+    return success_response({"ok": True})
+
+
 @router.get("/{modo}/{modelo}", dependencies=[_rate])
 def ver(modo: str, modelo: str, prefijo: str | None = None, numero: int | None = None,
         device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
@@ -562,16 +578,3 @@ async def guardar_nota_espec(modo: str, modelo: str, request: Request, prefijo: 
         prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
-
-# Control Packing UL (2026-10-19): el dashboard que reemplaza al Excel de control.
-@router.get("/control", dependencies=[_rate])
-def control_packings(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
-    return success_response({"packings": control_packing.tablero(settings), "estados": list(control_packing.ESTADOS)})
-
-
-@router.post("/control/{packing_id}/estado", dependencies=[_rate])
-def elegir_estado_packing(packing_id: str, estado: str | None = None, user=Depends(require_admin),
-                          settings: Settings = Depends(get_settings)):
-    """Estado elegido a mano; sin `estado`, vuelve al que calcula el sistema."""
-    control_packing.elegir_estado(settings, packing_id, estado or None, user["username"])
-    return success_response({"ok": True})

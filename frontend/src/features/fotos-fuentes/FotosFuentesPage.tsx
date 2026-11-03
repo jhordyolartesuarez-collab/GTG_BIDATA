@@ -93,7 +93,8 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
   onCambiar: () => void
   onAbrir: (modelo: string) => void
 }) {
-  const [prefijo, setPrefijo] = useState(prefijoConfirmado)
+  // Prefijo del año en curso ya puesto (se puede editar para packings de otro año).
+  const [prefijo, setPrefijo] = useState(prefijoConfirmado || `P${new Date().getFullYear()}`)
   const [numero, setNumero] = useState(numeroConfirmado)
   const confirmado = prefijoConfirmado !== '' && numeroConfirmado !== ''
 
