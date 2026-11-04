@@ -5,6 +5,7 @@ aqui solo se busca el detalle de un area. Consultar el fragmento necesario, no
 el archivo completo.
 
 - [[BITACORA_CAMBIOS]] -- una linea por cambio: commit, desplegado, pendiente
+- [[GUIA_SOPORTE_TI]] -- para TI: operar, problemas frecuentes, emergencias y migracion al servidor de la empresa
 
 ## Guardado, respaldo y estado productivo
 - [[SAFE_SAVE_PIPELINE]] -- guardado seguro (Etapa 5)
