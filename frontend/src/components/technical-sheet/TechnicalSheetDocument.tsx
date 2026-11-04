@@ -3,8 +3,10 @@
 // no consulta la API salvo la imagen (vía ProductImage), no recalcula reglas
 // de negocio, no incluye ningún botón ni elemento de BD_MEJORADA -- eso vive
 // en TechnicalSheetPreview/PreviewToolbar/PreviewReviewOverlay, fuera de este
-// documento. Nunca se le agrega el logotipo SAFARI (decisión confirmada: el
-// PDF de referencia no lo tiene) ni "Cogito, ergo sum".
+// documento. Desde 2026-11-04 (pedido de Jhordy) lleva el diseño de la ficha
+// original SAFARI: cabecera amarilla/azul con la marca en TEXTO (no hay logo
+// en imagen), renglones de especificaciones, recuadro Medida/Peso/Empaque +
+// Marca y recuadro de Accesorio. Nunca "Cogito, ergo sum".
 import { forwardRef, type ReactNode } from 'react'
 import type { CampoValorIssueDePareja, TechnicalSheetData } from '../../utils/technicalSheetMapping'
 import { ProductImage } from './ProductImage'
@@ -17,7 +19,7 @@ import './TechnicalSheetDocument.css'
 // Pie textual observado en el PDF de referencia (24928.pdf) -- fijo, igual
 // para todas las marcas (decisión confirmada: "la plantilla es la misma para
 // todas las marcas"). No se inventan enlaces ni redes adicionales.
-const FOOTER_CONTACTS = ['@SafariGroupPeru', 'www.safari.com.pe', '@safarigroupperu', '@safari.group']
+const FOOTER_CONTACTS = ['@safari.group', '@safarigroupperu', '@SafariGroupPeru', 'www.safari.com.pe']
 
 export interface TechnicalSheetDocumentProps {
   data: TechnicalSheetData
@@ -64,8 +66,15 @@ export const TechnicalSheetDocument = forwardRef<HTMLDivElement, TechnicalSheetD
     const skuDirty = editable && original !== undefined && original.sku !== data.sku
     return (
       <div className="ts-sheet" ref={ref} data-testid="technical-sheet-document">
+        {/* Cabecera de la ficha original: franja amarilla con el título y
+            franja azul con la marca de la empresa (texto, sin imagen). */}
         <header className="ts-header">
-          <h1 className="ts-title">FICHA TÉCNICA</h1>
+          <div className="ts-header-band">
+            <h1 className="ts-title">FICHA TÉCNICA</h1>
+          </div>
+          <span className="ts-header-brand" aria-hidden="true">
+            SAFARI
+          </span>
         </header>
 
         <div className="ts-body">
@@ -85,6 +94,7 @@ export const TechnicalSheetDocument = forwardRef<HTMLDivElement, TechnicalSheetD
                   className="ts-description"
                   multiline
                   dirty={!!original && original.descripcion !== data.descripcion}
+                  original={original?.descripcion}
                   onCommit={(v) => onEditField?.('descripcion', v)}
                   onRestore={() => onRestoreField?.('descripcion')}
                 />
@@ -98,6 +108,7 @@ export const TechnicalSheetDocument = forwardRef<HTMLDivElement, TechnicalSheetD
                     value={data.sku}
                     ariaLabel="SKU"
                     dirty={skuDirty}
+                    original={original?.sku}
                     onCommit={(v) => onEditField?.('sku', v)}
                     onRestore={() => onRestoreField?.('sku')}
                   />
@@ -112,6 +123,7 @@ export const TechnicalSheetDocument = forwardRef<HTMLDivElement, TechnicalSheetD
                     value={data.modelo}
                     ariaLabel="Modelo"
                     dirty={modeloDirty}
+                    original={original?.modelo}
                     onCommit={(v) => onEditField?.('modelo', v)}
                     onRestore={() => onRestoreField?.('modelo')}
                   />
@@ -134,6 +146,8 @@ export const TechnicalSheetDocument = forwardRef<HTMLDivElement, TechnicalSheetD
               onRestoreSection={onRestoreFields}
             />
             {leftColumnExtra}
+            {/* Renglones vacíos hasta el pie, como en la ficha original. */}
+            {!editable && <div className="ts-espec-relleno" aria-hidden="true" />}
           </div>
 
           <div className="ts-col-right">

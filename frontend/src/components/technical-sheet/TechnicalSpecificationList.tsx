@@ -99,6 +99,7 @@ export function TechnicalSpecificationList({
                 ariaLabel={`Campo${item.numero}`}
                 placeholder={`Campo${item.numero}`}
                 dirty={campoDirty}
+                original={orig?.campo}
                 onCommit={(v) => onEditField?.(`campo${item.numero}`, v)}
                 onRestore={() => onRestoreField?.(`campo${item.numero}`)}
               />
@@ -107,6 +108,7 @@ export function TechnicalSpecificationList({
                 ariaLabel={`Valor${item.numero}`}
                 placeholder={`Valor${item.numero}`}
                 dirty={valorDirty}
+                original={orig?.valor}
                 onCommit={(v) => onEditField?.(`valor${item.numero}`, v)}
                 onRestore={() => onRestoreField?.(`valor${item.numero}`)}
               />

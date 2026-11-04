@@ -668,6 +668,26 @@ describe('TechnicalSheetPreview — Editar en ficha', () => {
     expect(screen.getByText('3 cambio(s) pendiente(s)')).toBeInTheDocument()
   })
 
+  it('el campo seleccionado se edita completo en la barra lateral y Enter pasa al siguiente campo', async () => {
+    const edicion = makeEdicion()
+    const producto = makeProduct('1', '24928', { propuesta: {}, edicion })
+    renderPreview([producto], { vistaInicial: 'PROPUESTA' })
+    const user = userEvent.setup()
+
+    await user.click(screen.getByRole('button', { name: 'Editar en ficha' }))
+    await user.click(screen.getByLabelText('SKU'))
+    const barra = screen.getByLabelText('Barra de edición')
+    expect(barra).toHaveValue(screen.getByLabelText<HTMLTextAreaElement>('SKU').value)
+
+    await user.clear(barra)
+    await user.type(barra, '99999')
+    expect(screen.getByLabelText('SKU')).toHaveValue('99999') // mismo borrador, en vivo
+    await user.click(screen.getByLabelText('SKU'))
+    await user.keyboard('{Enter}')
+    expect(edicion.onEditField).toHaveBeenCalledWith('sku', '99999')
+    expect(screen.getByLabelText('Modelo')).toHaveFocus()
+  })
+
   it('ACTUAL nunca es editable, incluso con el modo edición activo (regla 1: solo PROPUESTA se edita)', async () => {
     const producto = makeProduct('1', '24928', { propuesta: { marca: 'X' }, edicion: makeEdicion() })
     renderPreview([producto], { vistaInicial: 'PROPUESTA' })

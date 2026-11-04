@@ -83,6 +83,7 @@ function DescBox({
           multiline
           className="ts-desc-body"
           dirty={dirty}
+          original={original}
           onCommit={(v) => onEditField?.(v)}
           onRestore={onRestoreField}
         />

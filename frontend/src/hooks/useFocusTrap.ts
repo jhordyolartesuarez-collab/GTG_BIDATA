@@ -23,6 +23,9 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, onClos
 
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
+        // Un control con algo a medio escribir usa Esc para descartarlo
+        // (p. ej. un campo de "Editar en ficha"), no para cerrar.
+        if ((e.target as HTMLElement | null)?.closest?.('[data-escape-local]')) return
         e.stopPropagation()
         onClose()
         return

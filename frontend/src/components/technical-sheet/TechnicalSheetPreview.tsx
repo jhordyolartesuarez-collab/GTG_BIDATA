@@ -13,6 +13,7 @@ import {
   type TechnicalSheetData,
 } from '../../utils/technicalSheetMapping'
 import { TechnicalSheetDocument } from './TechnicalSheetDocument'
+import { CeldaActivaContext } from './celdaActiva'
 import { PreviewToolbar, type ModoPreview, type VistaSeleccionada } from './PreviewToolbar'
 import { PreviewProductSelector } from './PreviewProductSelector'
 import { PreviewReviewOverlay } from './PreviewReviewOverlay'
@@ -126,6 +127,20 @@ export function TechnicalSheetPreview({
   // la barra apilada arriba del documento (esa sí necesita ser compacta).
   const apaisadoBajo = useVentanaApaisadaBaja()
   const toolbarCompacto = !apaisadoBajo && esMobil
+  // Escritorio/tablet usa el mismo layout de dos columnas que el landscape
+  // (pedido de Jhordy 2026-11-04): herramientas a un lado, ficha al otro, sin
+  // el vacío que dejaba la hoja apilada debajo de la barra. Solo el celular
+  // en vertical sigue apilado (ahí no entra una columna lateral).
+  const dosColumnas = apaisadoBajo || !esMobil
+
+  // Celda seleccionada de "Editar en ficha" + contenedor de su barra de
+  // edición (ver InlineEditableField: el campo se dibuja ahí por portal).
+  const [seleccionId, setSeleccionId] = useState<string | null>(null)
+  const [barraEdicion, setBarraEdicion] = useState<HTMLDivElement | null>(null)
+  const celdaActiva = useMemo(
+    () => ({ seleccionId, seleccionar: setSeleccionId, barra: barraEdicion }),
+    [seleccionId, barraEdicion],
+  )
 
   // El ajuste inicial también corre en landscape apaisado bajo: ese caso NO
   // es "esMobil" (ancho >=640px), pero la columna del documento igual queda
@@ -272,8 +287,9 @@ export function TechnicalSheetPreview({
   // suaviza el zoom disparado por los botones -- el pinch en curso no la
   // necesita (ver el estilo en línea de abajo).
   const documento = (
-    <div ref={viewportRef} className="flex-1 overflow-auto bg-[var(--color-neutral-bg)] p-4">
+    <div ref={viewportRef} className="min-w-0 flex-1 overflow-auto bg-[var(--color-neutral-bg)] p-4">
       <div
+        className="mx-auto"
         style={{
           width: SHEET_WIDTH_PX * zoom,
           height: sheetSize.height * zoom,
@@ -345,6 +361,7 @@ export function TechnicalSheetPreview({
     )
 
   return (
+    <CeldaActivaContext.Provider value={celdaActiva}>
     <div
       role="dialog"
       aria-modal="true"
@@ -352,15 +369,27 @@ export function TechnicalSheetPreview({
       ref={dialogRef}
       className={`modal-enter fixed inset-0 z-40 flex flex-col bg-[var(--color-bg)] ${fullscreen ? '' : 'sm:inset-4 sm:rounded-lg sm:border sm:border-[var(--color-border)] sm:shadow-2xl'}`}
     >
-      {apaisadoBajo ? (
+      {dosColumnas ? (
         // Ventana ancha y baja: dos columnas en vez de 3 franjas apiladas --
         // ver el comentario junto a `apaisadoBajo` de arriba. La izquierda
         // (angosta, scrollea sola) agrupa todo lo que NO es el documento; la
         // derecha es el documento a toda la altura disponible.
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <div className="flex w-64 shrink-0 flex-col overflow-y-auto border-r border-[var(--color-border)]">
+          <div className="flex w-64 shrink-0 flex-col overflow-y-auto border-r border-[var(--color-border)] lg:w-80">
             {cabecera}
             {barra}
+            {editable && (
+              <section aria-label="Campo seleccionado" className="border-b border-[var(--color-border)] p-3">
+                <div
+                  ref={setBarraEdicion}
+                  className="empty:before:text-xs empty:before:text-[var(--color-text-muted)] empty:before:content-['Haz_clic_en_un_campo_de_la_ficha_para_verlo_y_editarlo_completo_aquí.']"
+                />
+                <p className="mt-2 text-[11px] leading-snug text-[var(--color-text-muted)]">
+                  Enter: confirma y pasa al siguiente · Shift+Enter: anterior · Ctrl+Enter en textos largos · Esc:
+                  descarta lo escrito
+                </p>
+              </section>
+            )}
             {avisos}
           </div>
           {documento}
@@ -374,5 +403,6 @@ export function TechnicalSheetPreview({
         </>
       )}
     </div>
+    </CeldaActivaContext.Provider>
   )
 }
