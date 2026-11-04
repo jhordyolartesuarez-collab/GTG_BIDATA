@@ -62,6 +62,7 @@ export function TechnicalSheetFooterCharacteristics({
                 ariaLabel={`Característica ${item.numero}`}
                 placeholder={`Característica ${item.numero}`}
                 dirty={caracDirty}
+                original={orig?.carac}
                 onCommit={(v) => onEditField?.(`carac${item.numero}`, v)}
                 onRestore={() => onRestoreField?.(`carac${item.numero}`)}
               />
@@ -71,6 +72,7 @@ export function TechnicalSheetFooterCharacteristics({
                   ariaLabel={`Valor de característica ${item.numero}`}
                   placeholder="Valor"
                   dirty={valorDirty}
+                  original={orig?.valor}
                   onCommit={(v) => onEditField?.(`valorpunto${item.numero}`, v)}
                   onRestore={() => onRestoreField?.(`valorpunto${item.numero}`)}
                 />
@@ -84,6 +86,7 @@ export function TechnicalSheetFooterCharacteristics({
             value={marca}
             ariaLabel="Marca"
             dirty={marcaDirty}
+            original={original?.marca}
             onCommit={(v) => onEditField?.('marca', v)}
             onRestore={() => onRestoreField?.('marca')}
           />
@@ -99,20 +102,39 @@ export function TechnicalSheetFooterCharacteristics({
 
   if (visibles.length === 0 && marca.trim() === '') return null
 
+  // Diseño de la ficha original: Medida/Peso/Empaque (todo lo que no sea
+  // Accesorio) en un recuadro con la Marca a la derecha; Accesorio debajo,
+  // en su propio recuadro (su texto suele ser largo).
+  const esAccesorio = (c: TechnicalSheetCaracItem) => /^accesorios?$/i.test(c.carac.trim())
+  const tabla = visibles.filter((c) => !esAccesorio(c))
+  const accesorios = visibles.filter(esAccesorio)
+
   return (
     <div className="ts-caracteristicas">
-      {visibles.map((item) => (
-        <div className="ts-carac-row" key={item.numero}>
-          <span className="ts-label">{item.carac}:</span>
-          {item.numero !== 6 && <span className="ts-value">{item.valor}</span>}
-        </div>
-      ))}
-      {marca.trim() !== '' && (
-        <div className="ts-marca-row">
-          <span className="ts-label">Marca</span>
-          <span className="ts-value">{marca}</span>
+      {(tabla.length > 0 || marca.trim() !== '') && (
+        <div className="ts-carac-tabla">
+          <div className="ts-carac-filas">
+            {tabla.map((item) => (
+              <div className="ts-carac-row" key={item.numero}>
+                <span className="ts-label">{item.carac}:</span>
+                {item.numero !== 6 && <span className="ts-value">{item.valor}</span>}
+              </div>
+            ))}
+          </div>
+          {marca.trim() !== '' && (
+            <div className="ts-marca-row">
+              <span className="ts-label">Marca</span>
+              <span className="ts-value">{marca}</span>
+            </div>
+          )}
         </div>
       )}
+      {accesorios.map((item) => (
+        <div className="ts-carac-accesorio" key={item.numero}>
+          <span className="ts-label">{item.carac}:</span>
+          <div className="ts-carac-accesorio-box">{item.valor}</div>
+        </div>
+      ))}
     </div>
   )
 }

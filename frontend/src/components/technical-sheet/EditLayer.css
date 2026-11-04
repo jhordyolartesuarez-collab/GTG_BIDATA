@@ -37,6 +37,13 @@
   background: rgba(2, 80, 157, 0.08);
 }
 
+/* Campo seleccionado (como la celda activa de Excel): queda marcado aunque
+   el foco pase a la barra de edición del panel lateral. */
+.ts-editable-field--selected {
+  outline: 2pt solid #1e7b45;
+  outline-offset: 1pt;
+}
+
 .ts-editable-field--dirty {
   border-bottom-style: solid;
   border-bottom-color: #a86a00;
@@ -74,4 +81,27 @@
   .ts-editable-field {
     transition: background-color 0.12s ease, outline-color 0.12s ease;
   }
+}
+
+/* Campo y Valor (y "SKU:"/"MODELO:" con su valor) en la misma línea, como
+   en la ficha: cada celda comparte el ancho en vez de ocupar el 100 %. */
+.ts-espec-row > .ts-editable-wrap,
+.ts-carac-row > .ts-editable-wrap,
+.ts-sku-row > .ts-editable-wrap,
+.ts-modelo-row > .ts-editable-wrap {
+  flex: 1 1 0;
+  width: auto;
+}
+
+.ts-espec-row > .ts-editable-wrap:not(.ts-editable-wrap ~ .ts-editable-wrap) {
+  flex-basis: 40%;
+  flex-grow: 0;
+}
+
+.ts-sku-row:has(> .ts-editable-wrap),
+.ts-modelo-row:has(> .ts-editable-wrap),
+.ts-espec-row:has(> .ts-editable-wrap) {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
 }

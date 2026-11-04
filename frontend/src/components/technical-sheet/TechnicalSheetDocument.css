@@ -16,7 +16,8 @@
   --ts-color-primary-alt: #004f9f;
   --ts-color-box-bg: #f6f6f6;
   --ts-color-text: #000000;
-  --ts-color-border: #d0d0d0;
+  --ts-color-border: #9a9a9a;
+  --ts-color-yellow: #ffe500;
 
   /* EurostileLTStd-Bold no tiene equivalente libre exacto (PENDIENTE DE
      CONFIRMACIÓN, ver docs/TECHNICAL_SHEET_TEMPLATE_SPEC.md sección 10) --
@@ -40,11 +41,41 @@
   color: var(--ts-color-text);
   font-family: var(--ts-font-body);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  /* Las franjas de color de la cabecera también salen al imprimir. */
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
   overflow: visible; /* el contenido crece verticalmente, nunca se recorta */
 }
 
+/* Cabecera de la ficha original: franja amarilla con corte en diagonal
+   sobre fondo azul, que lleva la marca de la empresa a la derecha. */
 .ts-header {
-  padding: 12pt var(--ts-margin-x) 6pt;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  height: 40pt;
+  margin-bottom: 8pt;
+  background: var(--ts-color-primary);
+}
+
+.ts-header-band {
+  display: flex;
+  align-items: center;
+  width: 62%;
+  padding-left: var(--ts-margin-x);
+  background: var(--ts-color-yellow);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 26pt) 100%, 0 100%);
+}
+
+.ts-header-brand {
+  align-self: center;
+  padding-right: var(--ts-margin-x);
+  font-family: var(--ts-font-title);
+  font-size: 22pt;
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  color: #ffffff;
 }
 
 .ts-title {
@@ -105,12 +136,14 @@
 
 .ts-body {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--ts-col-gap);
   padding: 8pt var(--ts-margin-x) 4pt;
 }
 
 .ts-col-left {
+  display: flex;
+  flex-direction: column;
   width: var(--ts-col-left-width);
   flex: 0 0 var(--ts-col-left-width);
   min-width: 0;
@@ -145,7 +178,20 @@
 }
 
 .ts-espec-row .ts-label {
+  flex: 0 0 45%;
   font-weight: 700;
+}
+
+/* Renglones vacíos hasta el pie (ficha original): ocupa solo el alto que la
+   columna derecha ya deja libre, nunca agranda el documento. */
+.ts-espec-relleno {
+  flex: 1 1 auto;
+  min-height: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 16pt,
+    var(--ts-color-border) 16pt 16.5pt
+  );
 }
 
 .ts-espec-empty {
@@ -225,8 +271,55 @@
 }
 
 .ts-caracteristicas {
-  margin-top: 6pt;
+  margin-top: 8pt;
   font-size: 10pt;
+}
+
+/* Recuadro Medida/Peso/Empaque | Marca de la ficha original. */
+.ts-carac-tabla {
+  display: flex;
+  border: 0.75pt solid #000000;
+}
+
+.ts-carac-filas {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ts-caracteristicas .ts-carac-filas .ts-carac-row {
+  padding: 2pt 5pt;
+  border-bottom: 0.75pt solid #000000;
+}
+
+.ts-caracteristicas .ts-carac-filas .ts-carac-row:last-child {
+  border-bottom: none;
+}
+
+.ts-carac-tabla .ts-marca-row {
+  display: flex;
+  flex: 0 0 30%;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 3pt 4pt;
+  border-left: 0.75pt solid #000000;
+  text-align: center;
+}
+
+.ts-carac-tabla .ts-marca-row .ts-label {
+  margin: 0;
+}
+
+.ts-carac-accesorio {
+  margin-top: 8pt;
+}
+
+.ts-carac-accesorio-box {
+  margin-top: 3pt;
+  padding: 5pt 6pt;
+  border: 0.75pt solid #000000;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
 }
 
 .ts-caracteristicas .ts-carac-row {
@@ -252,11 +345,13 @@
 .ts-footer {
   margin-top: 10pt;
   padding: 6pt var(--ts-margin-x);
+  border-top: 2pt solid var(--ts-color-primary);
   font-family: var(--ts-font-footer);
   font-size: 8.4pt;
   color: var(--ts-color-primary);
   display: flex;
   flex-wrap: wrap;
+  justify-content: space-between;
   gap: 10pt;
 }
 
