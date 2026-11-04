@@ -197,3 +197,15 @@ def test_solo_navega_a_pantallas_de_la_app(s, ruta):
     uso = _uso("u1", "navegar", {"ruta": ruta})
     assert claude._ejecutar(s, uso, conv)["is_error"] is True
     assert conv["acciones_turno"] == []
+
+
+def test_archivos_del_proyecto_solo_lectura_y_solo_versionados(tmp_path):
+    s = _settings(tmp_path)
+    hallado = claude._buscar_en_proyecto(s, {"texto": "Reglas inmutables", "ruta_contiene": "CLAUDE.md"}, {})
+    assert any(c.startswith("CLAUDE.md:") for c in hallado["coincidencias"])
+    leido = claude._leer_archivo_proyecto(s, {"ruta": "CLAUDE.md", "desde": 1, "hasta": 5}, {})
+    assert leido["desde"] == 1 and leido["hasta"] == 5 and "GTG.BIDATA" in leido["texto"]
+    assert not any(r.split("/")[-1].lower().startswith(".env") for r in claude._archivos_proyecto())
+    for prohibida in (".env", "../.env", "data/bd_mejorada_meta.sqlite3", "C:/Windows/win.ini"):
+        with pytest.raises(claude.MascotaClaudeError):
+            claude._leer_archivo_proyecto(s, {"ruta": prohibida}, {})
