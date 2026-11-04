@@ -27,11 +27,14 @@ import re
 import unicodedata
 import hmac
 import json
+import functools
 import logging
 import secrets
+import subprocess
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from app.core.config import Settings
@@ -193,6 +196,28 @@ def validar_sesion(settings: Settings, token: str, username: str) -> None:
 
 HERRAMIENTAS: list[dict[str, Any]] = [
     {
+        "name": "buscar_en_proyecto",
+        "description": "Busca un texto (sin distinguir mayúsculas) en los archivos del proyecto GTG.BIDATA: código, "
+                       "documentación (CLAUDE.md, docs/*.md) y scripts .cmd. Devuelve ruta:línea: texto.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"texto": {"type": "string"},
+                           "ruta_contiene": {"type": "string", "description": "Filtra rutas, p. ej. docs/ o backend/."}},
+            "required": ["texto"], "additionalProperties": False,
+        },
+    },
+    {
+        "name": "leer_archivo_proyecto",
+        "description": "Lee líneas de un archivo del proyecto (ruta relativa tal como la da buscar_en_proyecto), "
+                       "hasta 300 por llamada.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"ruta": {"type": "string"}, "desde": {"type": "integer", "minimum": 1},
+                           "hasta": {"type": "integer", "minimum": 1}},
+            "required": ["ruta"], "additionalProperties": False,
+        },
+    },
+    {
         "name": "buscar_producto",
         "description": "Devuelve un producto de BD_PRODUCTOS por su Modelo exacto: textos, parejas Campo/Valor, "
                        "Carac/Valor, AVANCE/VIGENTE/FT.WEB almacenados y sus pendientes (ids del catálogo).",
@@ -333,7 +358,11 @@ del catálogo de productos BD_PRODUCTOS (electrodomésticos y repuestos), a enco
 por todo el sistema: catálogo, Control Packing UL (fotos de fuentes por packing), casos, almacén de repuestos e historial.
 
 Cómo trabajas:
-- Respondes en español, breve y concreto. Cifras y modelos tal como los devuelven las herramientas; nunca inventes datos.
+- Respondes en español y CORTO: como mucho 3 frases (unas 50 palabras), sin encabezados ni listas largas. Solo \
+te extiendes si JOLARTE pide más detalle. Cifras y modelos tal como los devuelven las herramientas; nunca inventes datos.
+- Para dudas sobre cómo funciona el sistema (reglas, pantallas, scripts .cmd, por qué algo falla) busca en los \
+archivos del proyecto con buscar_en_proyecto y leer_archivo_proyecto; empieza por CLAUDE.md y docs/. Responde con lo \
+que dicen los archivos y nombra el archivo; si no lo encuentras, dilo.
 - Actúas en el sistema con cada pedido: si te piden ir a algún lado o ver algo, lo HACES con navegar (con los \
 filtros en la URL) y senalar en vez de explicar cómo. Puedes encadenar acciones en un turno (p. ej. navegar y luego \
 senalar); se ejecutan en orden en el navegador de JOLARTE después de tu respuesta.
@@ -524,7 +553,57 @@ def _senalar(_settings: Settings, entrada: dict[str, Any], conv: dict[str, Any])
                           "explicacion": str(entrada.get("explicacion") or "").strip()[:400]})
 
 
+# --- archivos del proyecto: SOLO los versionados en git (nunca .env, data/, logs ni Excel), solo lectura.
+_RAIZ_REPO = Path(__file__).resolve().parents[3]
+_EXT_TEXTO = {".py", ".ts", ".tsx", ".md", ".css", ".json", ".cmd", ".txt", ".html", ".js", ".sql", ".yml",
+              ".yaml", ".toml", ".ps1", ".ini", ".cfg"}
+_MAX_COINCIDENCIAS, _MAX_LINEAS = 40, 300
+
+
+@functools.lru_cache(maxsize=1)
+def _archivos_proyecto() -> tuple[str, ...]:
+    # ponytail: lista fija por proceso; un archivo nuevo aparece tras reiniciar el backend.
+    salida = subprocess.run(["git", "ls-files"], cwd=_RAIZ_REPO, capture_output=True, text=True,
+                            encoding="utf-8", timeout=30, check=True).stdout
+    return tuple(r for r in salida.splitlines()
+                 if Path(r).suffix.lower() in _EXT_TEXTO and not Path(r).name.lower().startswith(".env")
+                 and Path(r).name != "package-lock.json")
+
+
+def _lineas(ruta: str) -> list[str]:
+    return (_RAIZ_REPO / ruta).read_text(encoding="utf-8", errors="replace").splitlines()
+
+
+def _buscar_en_proyecto(_settings: Settings, entrada: dict[str, Any], _conv: dict[str, Any]) -> Any:
+    texto = str(entrada.get("texto") or "").strip().lower()
+    filtro = str(entrada.get("ruta_contiene") or "").strip().lower()
+    if len(texto) < 3:
+        raise MascotaClaudeError("Escribe al menos 3 letras para buscar.")
+    hallazgos: list[str] = []
+    for ruta in _archivos_proyecto():
+        if filtro and filtro not in ruta.lower():
+            continue
+        for n, linea in enumerate(_lineas(ruta), 1):
+            if texto in linea.lower():
+                hallazgos.append(f"{ruta}:{n}: {linea.strip()[:200]}")
+                if len(hallazgos) >= _MAX_COINCIDENCIAS:
+                    return {"coincidencias": hallazgos, "nota": "Hay más; afina la búsqueda o usa ruta_contiene."}
+    return {"coincidencias": hallazgos}
+
+
+def _leer_archivo_proyecto(_settings: Settings, entrada: dict[str, Any], _conv: dict[str, Any]) -> Any:
+    ruta = str(entrada.get("ruta") or "").strip().replace("\\", "/")
+    if ruta not in _archivos_proyecto():
+        raise MascotaClaudeError(f"'{ruta}' no es un archivo de texto del proyecto. Búscalo con buscar_en_proyecto.")
+    lineas = _lineas(ruta)
+    desde = max(1, int(entrada.get("desde") or 1))
+    hasta = min(len(lineas), int(entrada.get("hasta") or desde + _MAX_LINEAS - 1), desde + _MAX_LINEAS - 1)
+    return {"ruta": ruta, "total_lineas": len(lineas), "desde": desde, "hasta": hasta,
+            "texto": "\n".join(f"{n}: {l}" for n, l in enumerate(lineas[desde - 1:hasta], desde))}
+
+
 _EJECUTORES: dict[str, Callable[[Settings, dict[str, Any], dict[str, Any]], Any]] = {
+    "buscar_en_proyecto": _buscar_en_proyecto, "leer_archivo_proyecto": _leer_archivo_proyecto,
     "buscar_producto": _buscar_producto, "listar_productos": _listar_productos,
     "resumen_general": _resumen_general, "proponer_edicion": _proponer_edicion,
     "control_packing": _control_packing, "modelos_de_packing": _modelos_de_packing, "casos": _casos,
@@ -532,6 +611,8 @@ _EJECUTORES: dict[str, Callable[[Settings, dict[str, Any], dict[str, Any]], Any]
     "navegar": _navegar, "senalar": _senalar,
 }
 _AVANCE = {
+    "buscar_en_proyecto": lambda e: f"Buscando «{e.get('texto', '')}» en el proyecto…",
+    "leer_archivo_proyecto": lambda e: f"Leyendo {e.get('ruta', '')}…",
     "buscar_producto": lambda e: f"Buscando {e.get('modelo', '')}…",
     "listar_productos": lambda e: "Revisando el listado…",
     "resumen_general": lambda e: "Mirando el resumen…",

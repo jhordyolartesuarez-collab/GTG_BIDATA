@@ -72,13 +72,13 @@
   position: absolute;
   left: 0;
   top: 0;
-  max-width: min(280px, calc(100vw - 16px));
-  padding: 7px 11px;
+  max-width: min(230px, calc(100vw - 16px));
+  padding: 5px 9px;
   border: 1px solid var(--color-border);
   border-radius: 12px;
   background: var(--color-surface);
   color: var(--color-text);
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   line-height: 1.4;
   box-shadow: 0 4px 14px color-mix(in srgb, var(--color-text) 16%, transparent);
   pointer-events: none;
@@ -202,9 +202,9 @@
 }
 .mascota-chat-msj {
   max-width: 92%;
-  padding: 8px 11px;
+  padding: 6px 9px;
   border-radius: 12px;
-  font-size: 0.9rem;
+  font-size: 0.82rem;
   line-height: 1.45;
 }
 .mascota-chat-msj.tu {
