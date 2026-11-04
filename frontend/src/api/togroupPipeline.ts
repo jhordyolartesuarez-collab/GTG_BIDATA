@@ -36,6 +36,14 @@ export function armarLoteDesdePacking(prefijo: string, numero: number, incluirRe
   })
 }
 
+/** Lo mismo para una lista pegada de Modelo/SKU (cada código se resuelve contra ZK). */
+export function armarLoteDesdeModelos(codigos: string[], incluirRepuestos = false) {
+  return apiRequest<TogroupDesdePackingResponse>(`${BASE}/batches/desde-modelos`, {
+    method: 'POST',
+    body: { codigos, incluir_repuestos: incluirRepuestos },
+  })
+}
+
 export function crearLotePacking(prefijo: string, numero: number, forzarScraping = false, incluirRepuestos = false) {
   return apiRequest<{ batch_id: string }>(`${BASE}/batches`, {
     method: 'POST',

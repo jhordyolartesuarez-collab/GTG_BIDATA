@@ -73,27 +73,27 @@ export function TogroupPipelinePage() {
     },
   )
 
+  const codigosPegados = () => codigosTexto.split(/\r?\n/).map((c) => c.trim()).filter(Boolean)
+
   const crear = useMutation({
     mutationFn: (forzarScraping?: boolean) => {
       if (modo === 'packing') {
         const numero = Number(packingNumero)
         return api.crearLotePacking(packingPrefijo.trim(), numero, forzarScraping === true, incluirRepuestos)
       }
-      const codigos = codigosTexto
-        .split(/\r?\n/)
-        .map((c) => c.trim())
-        .filter(Boolean)
-      return api.crearLoteModelos(codigos, incluirRepuestos)
+      return api.crearLoteModelos(codigosPegados(), incluirRepuestos)
     },
     onSuccess: (res) => {
       setSearchParams({ batch: res.batch_id }, { replace: true })
     },
   })
 
-  // Packing ya scrapeado: arma el lote con las fuentes y la plantilla de la cola
-  // ya cargadas, sin tocar TOGroup (lo que sigue es "Encolar a Copilot").
+  // Packing o lista ya scrapeados: arma el lote con las fuentes y la plantilla de la
+  // cola ya cargadas, sin tocar TOGroup (lo que sigue es "Encolar a Copilot").
   const armarDesdePacking = useMutation({
-    mutationFn: () => api.armarLoteDesdePacking(packingPrefijo.trim(), Number(packingNumero), incluirRepuestos),
+    mutationFn: () => modo === 'packing'
+      ? api.armarLoteDesdePacking(packingPrefijo.trim(), Number(packingNumero), incluirRepuestos)
+      : api.armarLoteDesdeModelos(codigosPegados(), incluirRepuestos),
     onSuccess: (res) => {
       setSearchParams({ batch: res.batch_id }, { replace: true })
     },
@@ -425,18 +425,16 @@ export function TogroupPipelinePage() {
               Scrapear de nuevo
             </button>
           )}
-          {modo === 'packing' && (
-            <button
-              type="button"
-              className="btn-secondary"
-              aria-busy={armarDesdePacking.isPending}
-              disabled={armarDesdePacking.isPending || !puedeIniciar}
-              title="Para un packing que ya scrapeaste: arma un lote con todos sus items, con fuentes y plantilla ya cargadas, sin volver a scrapear."
-              onClick={() => armarDesdePacking.mutate()}
-            >
-              {armarDesdePacking.isPending ? 'Armando…' : 'Armar desde scrapeados'}
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn-secondary"
+            aria-busy={armarDesdePacking.isPending}
+            disabled={armarDesdePacking.isPending || !puedeIniciar}
+            title={`Para ${modo === 'packing' ? 'un packing' : 'modelos'} que ya scrapeaste: arma un lote con fuentes y plantilla ya cargadas, sin volver a scrapear.`}
+            onClick={() => armarDesdePacking.mutate()}
+          >
+            {armarDesdePacking.isPending ? 'Armando…' : 'Armar desde scrapeados'}
+          </button>
           {loteActivo && (
             <button
               type="button"

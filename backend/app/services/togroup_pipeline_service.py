@@ -43,6 +43,7 @@ import logging
 import os
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -961,10 +962,44 @@ def armar_lote_desde_packing(
     modelos = resolver_modelos_packing(pipeline_dir, prefijo, numero)
     if not modelos:
         raise TogroupPackingInvalidoError(f"El packing {prefijo}-{numero} no tiene modelos NEW.")
+    return _armar_lote_con_scraping_previo(
+        settings, usuario=usuario, modelos=modelos, incluir_repuestos=incluir_repuestos,
+        origen=f"el packing {prefijo}-{numero}", modo="packing", packing_prefix=prefijo, packing_numero=numero,
+    )
 
+
+def armar_lote_desde_modelos(
+    settings: Settings, *, usuario: str, codigos: list[str], incluir_repuestos: bool = False,
+) -> dict[str, Any]:
+    """Lo mismo que `armar_lote_desde_packing` para una lista pegada de Modelo/SKU:
+    cada código se resuelve contra ZK igual que al crear el lote (`resolver_codigo`);
+    uno que no resuelve va a `omitidos` con su motivo."""
+    cache = zk_consulta_service.get_consulta_cache(settings)
+    modelos: list[str] = []
+    omitidos: list[dict[str, str]] = []
+    for codigo in dict.fromkeys(c.strip() for c in codigos if c.strip()):
+        modelo, estado, observacion = resolver_codigo(cache, codigo)
+        if estado == "PENDIENTE" and modelo:
+            modelos.append(modelo)
+        else:
+            omitidos.append({"codigo_ingresado": codigo, "motivo": observacion or "No se pudo resolver en ZK."})
+    if not modelos:
+        raise TogroupReprocesoInvalidoError("Ningún código de la lista se resolvió a un modelo.")
+    return _armar_lote_con_scraping_previo(
+        settings, usuario=usuario, modelos=list(dict.fromkeys(modelos)), incluir_repuestos=incluir_repuestos,
+        origen="la lista de modelos", omitidos=omitidos,
+    )
+
+
+def _armar_lote_con_scraping_previo(
+    settings: Settings, *, usuario: str, modelos: list[str], incluir_repuestos: bool, origen: str,
+    modo: str = "modelos", packing_prefix: Optional[str] = None, packing_numero: Optional[int] = None,
+    omitidos: Optional[list[dict[str, str]]] = None,
+) -> dict[str, Any]:
     nuevo_batch_id = uuid.uuid4().hex
     ahora = _now()
-    omitidos: list[dict[str, str]] = []
+    omitidos = list(omitidos or [])
+    total = len(modelos) + len(omitidos)
     with history_db.session(settings.META_DB_PATH) as conn:
         origenes = {}
         respaldos: dict[str, list[str]] = {}
@@ -983,14 +1018,14 @@ def armar_lote_desde_packing(
                 respaldos[modelo] = espec
         if not origenes:
             raise TogroupReprocesoInvalidoError(
-                f"Ningún modelo del packing {prefijo}-{numero} tiene scraping previo; hay que scrapearlo."
+                f"Ningún modelo de {origen} tiene scraping previo; hay que scrapearlo."
             )
         history_db.create_togroup_batch(
             conn, batch_id=nuevo_batch_id, usuario=usuario, creado_at=ahora,
             codigos_json=json.dumps(list(origenes), ensure_ascii=False),
-            modo="packing", packing_prefix=prefijo, packing_numero=numero,
+            modo=modo, packing_prefix=packing_prefix, packing_numero=packing_numero,
             workers_copilot=1, estado="ESPERANDO_COPILOT",
-            paso_actual=f"Armado desde el packing {prefijo}-{numero} con scraping previo (sin scraping nuevo).",
+            paso_actual=f"Armado desde {origen} con scraping previo (sin scraping nuevo).",
             error=None, instance_token=INSTANCE_TOKEN, backend_pid=os.getpid(),
             heartbeat_at=ahora, actualizado_at=ahora,
         )
@@ -1026,7 +1061,7 @@ def armar_lote_desde_packing(
             continue
         con_problemas.append({"codigo_ingresado": it["codigo_ingresado"], "motivo": motivo})
     return {
-        "batch_id": nuevo_batch_id, "total": len(modelos), "listos": len(items) - len(con_problemas),
+        "batch_id": nuevo_batch_id, "total": total, "listos": len(items) - len(con_problemas),
         "omitidos": omitidos, "con_problemas": con_problemas,
     }
 
@@ -1268,7 +1303,17 @@ def _start_bot_process(pipeline_dir: Path, venv_python: Path) -> subprocess.Pope
 
 def _terminar_proceso_cooperativo(proc: subprocess.Popen, espera_s: float = 10.0) -> bool:
     """terminate() -> espera limitada -> kill() SOLO si no terminó solo.
-    Devuelve True si hubo que matarlo (kill), False si bastó terminate()."""
+    Devuelve True si hubo que matarlo (kill), False si bastó terminate().
+
+    En Windows se mata primero el ÁRBOL entero (`taskkill /T`): `terminate()` solo
+    alcanza al lanzador del venv, y chromedriver/Chrome quedaban vivos con el pipe
+    de stdout heredado -- el `readline` de `_ejecutar_lote` nunca veía EOF y el lote
+    cancelado se quedaba en SCRAPEANDO bloqueando los demás (2026-11-04)."""
+    if sys.platform == "win32" and getattr(proc, "pid", None):
+        try:
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=15)
+        except Exception:
+            pass
     try:
         proc.terminate()
     except Exception:

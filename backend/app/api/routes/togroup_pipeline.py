@@ -29,6 +29,7 @@ from app.models.togroup_pipeline import (
     CopilotCoordinadorIniciarRequest,
     CrearLoteRequest,
     TogroupCorreccionRequest,
+    TogroupDesdeModelosRequest,
     TogroupDesdePackingRequest,
     TogroupEncolarRequest,
     TogroupPackingRutaRequest,
@@ -80,6 +81,19 @@ def armar_lote_desde_packing(
     return success_response(pipeline.armar_lote_desde_packing(
         settings, usuario=user["username"], prefijo=body.packing_prefix, numero=body.packing_numero,
         incluir_repuestos=body.incluir_repuestos,
+    ))
+
+
+@router.post(
+    "/batches/desde-modelos",
+    dependencies=[Depends(rate_limit("togroup-desde-modelos", limit=10, window_seconds=60))],
+)
+def armar_lote_desde_modelos(
+    body: TogroupDesdeModelosRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    """Igual que `/batches/desde-packing` para una lista pegada de Modelo/SKU."""
+    return success_response(pipeline.armar_lote_desde_modelos(
+        settings, usuario=user["username"], codigos=body.codigos, incluir_repuestos=body.incluir_repuestos,
     ))
 
 
