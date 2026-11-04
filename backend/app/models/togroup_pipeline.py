@@ -76,6 +76,12 @@ class TogroupDesdePackingRequest(BaseModel):
     incluir_repuestos: bool = False
 
 
+class TogroupDesdeModelosRequest(BaseModel):
+    #: Mismo límite que `codigos` de `CrearLoteRequest`.
+    codigos: list[str] = Field(min_length=1, max_length=200)
+    incluir_repuestos: bool = False
+
+
 class TogroupBatchItemVista(BaseModel):
     codigo_ingresado: str
     modelo_resuelto: Optional[str] = None

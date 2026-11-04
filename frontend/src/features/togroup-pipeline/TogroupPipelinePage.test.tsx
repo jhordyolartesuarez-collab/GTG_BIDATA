@@ -121,6 +121,18 @@ describe('TogroupPipelinePage', () => {
     expect(api.crearLotePacking).toHaveBeenCalledWith('P2026', 55, true, false)
   })
 
+  it('"Armar desde scrapeados" también existe en lista de modelos y no scrapea', async () => {
+    vi.mocked(api.armarLoteDesdeModelos).mockResolvedValue({
+      batch_id: 'm1', total: 2, listos: 2, omitidos: [], con_problemas: [],
+    })
+    renderPage()
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501{enter}SKU2')
+    await user.click(screen.getByRole('button', { name: 'Armar desde scrapeados' }))
+    expect(api.armarLoteDesdeModelos).toHaveBeenCalledWith(['TAC0501', 'SKU2'], false)
+    expect(api.crearLoteModelos).not.toHaveBeenCalled()
+  })
+
   // Corte 1.1 (auditoría de alcance): el selector de workers de Copilot se
   // retiró de la interfaz -- prometía un paralelismo que todavía no existe.
   it('no ofrece un selector de workers de Copilot', () => {

@@ -380,6 +380,22 @@ def test_8_cancelacion_con_subprocess_que_no_termina():
     assert hubo_kill is True
 
 
+def test_cancelar_mata_tambien_al_nieto_que_hereda_stdout():
+    """Incidente 2026-11-04: chromedriver (nieto) heredaba el pipe y el readline del
+    lote cancelado nunca veía EOF. Tras cancelar, la salida tiene que cerrarse."""
+    import sys as _sys
+    nieto = "import time; time.sleep(60)"
+    hijo = f"import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', {nieto!r}]); print('listo', flush=True); time.sleep(60)"
+    proc = subprocess.Popen([_sys.executable, "-c", hijo], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    assert proc.stdout.readline().strip() == "listo"
+    pipeline._terminar_proceso_cooperativo(proc, espera_s=5)
+    resultado = []
+    lector = threading.Thread(target=lambda: resultado.append(proc.stdout.read()), daemon=True)
+    lector.start()
+    lector.join(timeout=10)
+    assert not lector.is_alive(), "la salida sigue abierta: quedó vivo un proceso del árbol"
+
+
 # --------------------------------------------------------------------------
 # Corte 1.1: modo packing -- replica extraer_modelos_packing_new.py
 # --------------------------------------------------------------------------
@@ -1660,6 +1676,29 @@ def test_armar_lote_desde_packing_deja_listos_los_ya_scrapeados(tmp_path, settin
     assert fila["prompt_preparado"] == 1
     assert fila["prompt_version"] == togroup_prompt_templates.PROMPT_TEMPLATE_VERSION_COLA_AUTORIZADA
     assert bridge.encolar_items(s, resultado["batch_id"], ["MOD1"])["MOD1"]["encolado"] is True
+
+
+def test_armar_lote_desde_modelos_resuelve_sku_y_omite_lo_no_scrapeado(tmp_path, settings, monkeypatch):
+    """Lista pegada: SKU1 -> MOD1 (scrapeado) queda listo; MOD2 sin scraping y un código
+    que ZK no conoce van a `omitidos`. Nunca scrapea ni envía."""
+    zk_rows = [
+        ["MOD1", "SKU1", "Descripcion uno", "M", "F", "S", "MAQUINARIA", "01", "VIGENTE"],
+        ["MOD2", "SKU2", "Descripcion dos", "M", "F", "S", "MAQUINARIA", "02", "VIGENTE"],
+    ]
+    s, _basura_ui, specs_path = _settings_con_fuentes(tmp_path, settings, zk_rows=zk_rows)
+    zk_consulta_service.invalidate_cache()
+    _escribir_specs(specs_path, [("MOD1", "Especificacion propia de MOD1", "10x10x10 cm", "1.5 kg")])
+    fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
+    _batch_de_un_item(s, "origen-viejo", "MOD1", "MOD1", fuentes, prompt_version="v1")
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, "origen-viejo", "MOD1", medida="10x10x10 cm", peso="1,5 kg")
+
+    resultado = pipeline.armar_lote_desde_modelos(s, usuario="qa", codigos=["SKU1", "MOD2", "NOEXISTE", "SKU1"])
+
+    assert resultado["total"] == 3 and resultado["listos"] == 1
+    assert sorted(o["codigo_ingresado"] for o in resultado["omitidos"]) == ["MOD2", "NOEXISTE"]
+    estado = pipeline.get_estado(s, resultado["batch_id"])
+    assert estado["modo"] == "modelos" and [it["codigo_ingresado"] for it in estado["items"]] == ["MOD1"]
 
 
 def test_armar_lote_desde_packing_sin_ningun_scraping_previo_falla(tmp_path, settings, monkeypatch):
