@@ -235,6 +235,7 @@ export function HybridPage() {
           <DryRunPanel
             previewId={previewMutation.data.previewId}
             puedeGuardarse={puedeGuardarse}
+            requiereRevision={previewMutation.data.data.resumen.requiere_revision}
             productos={previewMutation.data.data.resumen.total_recibidos}
             celdas={previewMutation.data.data.resumen.celdas_modificadas}
           />
@@ -306,6 +307,7 @@ export function HybridPage() {
           <DryRunPanel
             previewId={gridPreviewMutation.data.previewId}
             puedeGuardarse={gridPreviewMutation.data.data.resumen.puede_guardarse}
+            requiereRevision={gridPreviewMutation.data.data.resumen.requiere_revision}
             productos={gridPreviewMutation.data.data.resumen.total_recibidos}
             celdas={gridPreviewMutation.data.data.resumen.celdas_modificadas}
           />

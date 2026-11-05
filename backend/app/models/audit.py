@@ -43,6 +43,10 @@ class ProductAuditDetail(BaseModel):
     ft_web_actual: Optional[str] = None
     ft_web_propuesto: Optional[str] = None
     puede_guardarse: bool
+    #: Producto EXISTENTE bloqueado SOLO por la regla Campo/Valor
+    #: (validar_campo_valor). Se guarda únicamente si el usuario escribe
+    #: REVISADO al confirmar; cualquier otro bloqueante lo deja en False.
+    bloqueado_solo_por_campo_valor: bool = False
 
 
 class AuditPreviewSummary(BaseModel):
@@ -60,6 +64,9 @@ class AuditPreviewSummary(BaseModel):
     celdas_borradas: int
     celdas_nuevas: int
     puede_guardarse: bool
+    #: True si lo único que impide guardar es Campo/Valor en productos
+    #: existentes: la interfaz pide escribir REVISADO para habilitar el guardado.
+    requiere_revision: bool = False
 
 
 class AuditPreviewResponse(BaseModel):

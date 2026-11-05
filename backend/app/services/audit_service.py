@@ -166,10 +166,12 @@ def _run_preview(settings: Settings, request: AuditPreviewRequest, modo: str) ->
             merged_product = _build_synthetic_product(row)
 
         validation = validar_producto(merged_product)
+        errores_campo_valor = 0
         if validation.total_errores > 0:
             for issue in validation.issues:
                 if issue.bloqueante:
                     errores.append(issue.mensaje)
+                    errores_campo_valor += 1
             if clasificacion == "NUEVO":
                 clasificacion = "INVALIDO"
 
@@ -195,6 +197,11 @@ def _run_preview(settings: Settings, request: AuditPreviewRequest, modo: str) ->
             vigente_actual=vigente_actual, vigente_propuesto=vigente_propuesto,
             ft_web_actual=ft_web_actual, ft_web_propuesto=ft_web_preview.ft_web_propuesto,
             puede_guardarse=len(errores) == 0,
+            # Solo productos existentes con cambios: un alta sin Campo/Valor
+            # sigue bloqueada (el escritor de filas nuevas la revalida).
+            bloqueado_solo_por_campo_valor=(
+                clasificacion == "EXISTENTE" and errores_campo_valor > 0 and len(errores) == errores_campo_valor
+            ),
         ))
 
     nuevos_indices = [i for i, d in enumerate(detalle) if d.clasificacion == "NUEVO"]
@@ -224,12 +231,18 @@ def _build_summary(detalle: list[ProductAuditDetail]) -> AuditPreviewSummary:
     celdas_borradas = sum(1 for d in detalle for c in d.cambios if c.tipo_cambio == "BORRADO")
     celdas_nuevas = sum(1 for d in detalle for c in d.cambios if c.tipo_cambio == "NUEVO_VALOR")
     puede_guardarse = bool(detalle) and all(d.puede_guardarse for d in detalle)
+    requiere_revision = (
+        not puede_guardarse and bool(detalle)
+        and all(d.puede_guardarse or d.bloqueado_solo_por_campo_valor or d.clasificacion == "SIN_CAMBIOS" for d in detalle)
+        and any(d.bloqueado_solo_por_campo_valor for d in detalle)
+    )
 
     return AuditPreviewSummary(
         total_recibidos=len(detalle), nuevos=nuevos, existentes=existentes, modificados=modificados,
         sin_cambios=sin_cambios, conflictivos=conflictivos, duplicados=duplicados, invalidos=invalidos,
         bloqueantes=bloqueantes, advertencias=advertencias, celdas_modificadas=celdas_modificadas,
         celdas_borradas=celdas_borradas, celdas_nuevas=celdas_nuevas, puede_guardarse=puede_guardarse,
+        requiere_revision=requiere_revision,
     )
 
 

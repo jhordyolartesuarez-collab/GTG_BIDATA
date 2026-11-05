@@ -65,6 +65,9 @@ class SavePrepareRequest(BaseModel):
 class SaveDryRunRequest(BaseModel):
     preview_id: str
     usuario: str = "sistema"
+    #: Debe ser exactamente "REVISADO" para incluir los productos existentes
+    #: bloqueados solo por Campo/Valor (`bloqueado_solo_por_campo_valor`).
+    revisado: Optional[str] = None
 
 
 class SaveCheckAvailabilityRequest(BaseModel):

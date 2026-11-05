@@ -500,10 +500,12 @@ export function ActualizarDataPage() {
                 <DryRunPanel
                   previewId={previewResult.preview_id}
                   puedeGuardarse={previewResult.auditoria.resumen.puede_guardarse}
+                  requiereRevision={previewResult.auditoria.resumen.requiere_revision}
                 />
                 <CommitPanel
                   previewId={previewResult.preview_id}
                   puedeGuardarse={previewResult.auditoria.resumen.puede_guardarse}
+                  requiereRevision={previewResult.auditoria.resumen.requiere_revision}
                   productos={previewResult.productos_seleccionados}
                   celdas={previewResult.celdas_seleccionadas}
                   onCommitted={() => {

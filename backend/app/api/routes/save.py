@@ -155,7 +155,7 @@ def dry_run(request: SaveDryRunRequest, settings: Settings = Depends(get_setting
 
     result = safe_save_service.execute(
         settings, request.preview_id, source_path=settings.DRY_RUN_TARGET_PATH, user=request.usuario,
-        dry_run=True, allow_replace=False,
+        dry_run=True, allow_replace=False, revisado=request.revisado == "REVISADO",
     )
     return success_response(result)
 
@@ -192,7 +192,7 @@ def commit(request: SaveDryRunRequest, settings: Settings = Depends(get_settings
 
     result = safe_save_service.execute(
         settings, request.preview_id, source_path=settings.EXCEL_PATH, user=request.usuario,
-        dry_run=False, allow_replace=True,
+        dry_run=False, allow_replace=True, revisado=request.revisado == "REVISADO",
     )
 
     # Tras un guardado real, el dashboard queda desactualizado. Se lanza el
