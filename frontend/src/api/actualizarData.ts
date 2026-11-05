@@ -178,8 +178,12 @@ export function obtenerSoloEnZk(analisisId: string, params: SoloEnZkParams = {})
   return apiRequest<SoloEnZkPage>(`/api/actualizar-data/${analisisId}/solo-en-zk`, { query: params })
 }
 
-export function obtenerSeleccionables(analisisId: string) {
-  return apiRequest<SeleccionProducto[]>(`/api/actualizar-data/${analisisId}/seleccionables`)
+/** Mismos filtros que `obtenerProductos`: sin ellos, todo el análisis. */
+export function obtenerSeleccionables(
+  analisisId: string,
+  filtros: { seccion?: string; buscar?: string; campo?: string } = {},
+) {
+  return apiRequest<SeleccionProducto[]>(`/api/actualizar-data/${analisisId}/seleccionables`, { query: filtros })
 }
 
 export async function crearPreview(analisisId: string, usuario: string, seleccion: SeleccionProducto[]) {

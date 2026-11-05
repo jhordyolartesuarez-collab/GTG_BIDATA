@@ -181,14 +181,22 @@ def solo_en_zk(
 
 
 @router.get("/{analisis_id}/seleccionables")
-def seleccionables(analisis_id: str):
-    """Todas las claves con al menos un cambio seleccionable, y qué campos.
-    Permite a la interfaz ofrecer «seleccionar todos los válidos» sin traer
-    los 7.500 productos completos."""
+def seleccionables(
+    analisis_id: str,
+    seccion: str | None = Query(default=None),
+    buscar: str | None = Query(default=None),
+    campo: str | None = Query(default=None),
+):
+    """Claves con al menos un cambio seleccionable, y qué campos. Permite a la
+    interfaz ofrecer «seleccionar todos los válidos» sin traer los 7.500
+    productos completos. Con los mismos filtros que `/productos` devuelve solo
+    lo filtrado; con `campo`, solo ese campo de cada producto (filtrar por un
+    campo y seleccionar no debe arrastrar los demás cambios de la fila)."""
     analisis = actualizar_data_service.get_analisis(analisis_id)
+    items = _filtrar(analisis, seccion, buscar, campo)
     return success_response([
-        {"clave": p.clave, "campos": [c.campo for c in p.campos if c.seleccionable]}
-        for p in analisis.productos if p.cambios_seleccionables
+        {"clave": p.clave, "campos": [c.campo for c in p.campos if c.seleccionable and (not campo or c.campo == campo)]}
+        for p in items if p.cambios_seleccionables
     ])
 
 
