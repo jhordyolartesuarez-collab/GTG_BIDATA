@@ -135,12 +135,16 @@ function PanelArchivoBloqueado({ previewId, onVolverAAuditoria }: { previewId: s
 export function CommitPanel({
   previewId,
   puedeGuardarse,
+  requiereRevision = false,
   productos,
   celdas,
   onCommitted,
 }: {
   previewId: string
   puedeGuardarse: boolean
+  /** Los únicos bloqueantes son Campo/Valor en productos existentes
+   * (`resumen.requiere_revision`): escribir REVISADO habilita el guardado. */
+  requiereRevision?: boolean
   productos: number
   celdas: number
   onCommitted?: () => void
@@ -148,8 +152,14 @@ export function CommitPanel({
   const { user } = useAuth()
   const [confirmadoPaso1, setConfirmadoPaso1] = useState(false)
   const [textoConfirmacion, setTextoConfirmacion] = useState('')
+  const [textoRevisado, setTextoRevisado] = useState('')
+  const revisado = !puedeGuardarse && requiereRevision && textoRevisado.trim().toUpperCase() === 'REVISADO'
+  const habilitado = puedeGuardarse || revisado
   const mutation = useMutation({
-    mutationFn: () => saveApi.commit(previewId, user?.username ?? 'desconocido'),
+    mutationFn: () =>
+      revisado
+        ? saveApi.commit(previewId, user?.username ?? 'desconocido', 'REVISADO')
+        : saveApi.commit(previewId, user?.username ?? 'desconocido'),
     onSuccess: (resultado) => {
       if (resultado.status === 'COMPLETED') {
         girarMahoraga()
@@ -173,7 +183,7 @@ export function CommitPanel({
 
   const resultado = mutation.data
   const listoParaConfirmar = confirmadoPaso1 && textoConfirmacion.trim().toUpperCase() === 'GUARDAR'
-  const deshabilitado = !previewId || !puedeGuardarse || !listoParaConfirmar || mutation.isPending
+  const deshabilitado = !previewId || !habilitado || !listoParaConfirmar || mutation.isPending
 
   return (
     <div className="space-y-3 rounded-lg border-2 border-[var(--color-danger)] bg-[var(--color-surface)] p-4">
@@ -205,13 +215,30 @@ export function CommitPanel({
         <dd className="truncate font-mono text-xs">{previewId.slice(0, 12)}…</dd>
       </dl>
 
-      {!puedeGuardarse && (
+      {!puedeGuardarse && !requiereRevision && (
         <p className="rounded-md bg-[var(--color-warning-bg)] p-2 text-sm text-[var(--color-warning)]">
           La auditoría previa tiene bloqueantes: no se puede guardar.
         </p>
       )}
 
-      {puedeGuardarse && !resultado && (
+      {!puedeGuardarse && requiereRevision && !resultado && (
+        <div className="space-y-2 rounded-md bg-[var(--color-warning-bg)] p-2 text-sm text-[var(--color-warning)]">
+          <p>
+            La auditoría previa tiene bloqueantes, pero son solo de <strong>Campo/Valor incompleto</strong> en
+            productos existentes. Si ya los revisaste y quieres guardar igual, escribe <strong>REVISADO</strong>.
+          </p>
+          <input
+            aria-label="Escribe REVISADO para guardar con Campo/Valor incompleto"
+            type="text"
+            value={textoRevisado}
+            onChange={(e) => setTextoRevisado(e.target.value)}
+            autoComplete="off"
+            className="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-sm text-[var(--color-text)]"
+          />
+        </div>
+      )}
+
+      {habilitado && !resultado && (
         <div className="space-y-2">
           <label className="flex items-start gap-2 text-sm">
             <input

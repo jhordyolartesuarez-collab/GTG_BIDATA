@@ -365,6 +365,7 @@ function AccumulatedChangesPanel() {
           <DryRunPanel
             previewId={auditMutation.data.previewId}
             puedeGuardarse={auditMutation.data.data.resumen.puede_guardarse}
+            requiereRevision={auditMutation.data.data.resumen.requiere_revision}
             productos={auditMutation.data.data.resumen.total_recibidos}
             celdas={auditMutation.data.data.resumen.celdas_modificadas}
             onCommitted={handleCommitted}

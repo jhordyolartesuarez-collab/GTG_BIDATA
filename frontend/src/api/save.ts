@@ -22,10 +22,10 @@ export function dryRun(previewId: string, usuario: string) {
  * viaja en la petición: lo decide `settings.EXCEL_PATH` del backend, validado
  * por `production_path_guard`. Responde 503 si el doble candado
  * (`WRITE_ENABLED` + `ALLOW_ORIGINAL_REPLACEMENT`) no está habilitado. */
-export function commit(previewId: string, usuario: string) {
+export function commit(previewId: string, usuario: string, revisado?: 'REVISADO') {
   return apiRequest<SafeSaveResult>('/api/save/commit', {
     method: 'POST',
-    body: { preview_id: previewId, usuario },
+    body: { preview_id: previewId, usuario, ...(revisado ? { revisado } : {}) },
   })
 }
 

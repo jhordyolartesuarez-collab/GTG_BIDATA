@@ -338,6 +338,8 @@ export interface ProductAuditDetail {
   ft_web_actual: string | null
   ft_web_propuesto: string | null
   puede_guardarse: boolean
+  /** Existente bloqueado solo por Campo/Valor: se guarda con REVISADO. */
+  bloqueado_solo_por_campo_valor?: boolean
 }
 
 export interface AuditPreviewSummary {
@@ -355,6 +357,8 @@ export interface AuditPreviewSummary {
   celdas_borradas: number
   celdas_nuevas: number
   puede_guardarse: boolean
+  /** Lo único que impide guardar es Campo/Valor en existentes: pedir REVISADO. */
+  requiere_revision?: boolean
 }
 
 export interface OperationManifest {

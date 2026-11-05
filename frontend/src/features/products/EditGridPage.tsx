@@ -297,6 +297,7 @@ export function EditGridPage() {
               <DryRunPanel
                 previewId={previewMutation.data.previewId}
                 puedeGuardarse={previewMutation.data.data.resumen.puede_guardarse}
+                requiereRevision={previewMutation.data.data.resumen.requiere_revision}
                 productos={previewMutation.data.data.resumen.total_recibidos}
                 celdas={previewMutation.data.data.resumen.celdas_modificadas}
                 onCommitted={handleGuardado}

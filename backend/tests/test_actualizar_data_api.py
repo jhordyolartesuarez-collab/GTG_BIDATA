@@ -18,12 +18,36 @@ from tests.test_actualizar_data_service import build_bd
 from tests.test_zk_consulta_service import build_zk
 
 
+def _bd_cambia_sin_specs(path, productos):
+    """BD con tabla real (el escritor XML la exige para un guardado de verdad)
+    y CAMBIA sin ninguna pareja Campo/Valor."""
+    import openpyxl
+    from tests.synthetic_workbook import SHEET_NAME
+    from tests.test_update_data_dryrun import build_bd_con_tabla
+
+    build_bd_con_tabla(path, productos)
+    wb = openpyxl.load_workbook(path)
+    ws = wb[SHEET_NAME]
+    encabezados = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
+    for fila in range(2, ws.max_row + 1):
+        if ws.cell(fila, 1).value == "CAMBIA":
+            ws.cell(fila, encabezados.index("Campo1") + 1).value = None
+            ws.cell(fila, encabezados.index("Valor1") + 1).value = None
+    wb.save(path)
+    wb.close()
+    return path
+
+
 @pytest.fixture
-def ad_client(settings, tmp_path):
-    """Cliente con fuentes sintéticas y un administrador simulado."""
+def ad_client(settings, tmp_path, request):
+    """Cliente con fuentes sintéticas y un administrador simulado. Con
+    `indirect` y param `"cambia_sin_specs"`, CAMBIA no tiene ninguna pareja
+    Campo/Valor (bloqueado solo por esa regla)."""
     from fastapi.testclient import TestClient
 
-    bd = build_bd(tmp_path / "bd.xlsm", [
+    sin_specs = getattr(request, "param", None) == "cambia_sin_specs"
+
+    bd = (_bd_cambia_sin_specs if sin_specs else build_bd)(tmp_path / "bd.xlsm", [
         dict(modelo="IGUAL", sku="1", descripcion="A", marca="M", codigo_familia="0001",
              familia="F", codigo_subfamilia="01", subfamilia="S", lnegocio="MAQUINARIA", orden="01"),
         dict(modelo="CAMBIA", sku="2", descripcion="VIEJA", marca="M", codigo_familia="0002",
@@ -44,6 +68,7 @@ def ad_client(settings, tmp_path):
         "BACKUP_DIR": tmp_path / "backups", "TEMP_DIR": tmp_path / "temp",
         "LOCK_DIR": tmp_path / "locks", "PRODUCTION_ROOT": None, "LEGACY_EXCEL_PATH": None,
         "ENFORCE_PRODUCTION_PATH_GUARD": False,
+        "WRITE_ENABLED": True, "ALLOW_ORIGINAL_REPLACEMENT": True,
     })
 
     prev_settings = fastapi_app.dependency_overrides.get(get_settings)
@@ -557,3 +582,36 @@ def test_dry_run_de_un_operation_id_inexistente_es_error_de_dominio(ad_client_ta
     r = tc.get("/api/actualizar-data/dry-run/no-existe")
     assert r.status_code == 400
     assert "No existe el dry-run" in r.json()["errors"][0]["mensaje"]
+
+
+@pytest.mark.parametrize("ad_client", ["cambia_sin_specs"], indirect=True)
+def test_campo_valor_incompleto_se_guarda_solo_con_revisado(ad_client):
+    """Regla 2026-11-05: un producto EXISTENTE bloqueado solo por Campo/Valor
+    se puede guardar, pero únicamente si el usuario escribe REVISADO."""
+    tc, s = ad_client
+    aid = _analizar(tc)
+    r = tc.post("/api/actualizar-data/preview", json={
+        "analisis_id": aid, "usuario": "pytest",
+        "seleccion": [{"clave": "CAMBIA", "campos": ["descripcion"]}],
+    })
+    assert r.status_code == 200, r.text
+    data = r.json()["data"]
+    resumen = data["auditoria"]["resumen"]
+    assert resumen["puede_guardarse"] is False
+    assert resumen["requiere_revision"] is True
+    assert data["auditoria"]["detalle"][0]["bloqueado_solo_por_campo_valor"] is True
+    preview_id = data["preview_id"]
+    antes = s.EXCEL_PATH.read_bytes()
+
+    sin = tc.post("/api/save/commit", json={"preview_id": preview_id, "usuario": "pytest"}).json()["data"]
+    assert sin["status"] == "VALIDATION_FAILED"
+    assert s.EXCEL_PATH.read_bytes() == antes
+
+    mal = tc.post("/api/save/commit", json={"preview_id": preview_id, "usuario": "pytest", "revisado": "revisado?"})
+    assert mal.json()["data"]["status"] == "VALIDATION_FAILED"
+
+    ok = tc.post("/api/save/commit", json={"preview_id": preview_id, "usuario": "pytest", "revisado": "REVISADO"})
+    res = ok.json()["data"]
+    assert res["status"] == "COMPLETED", (res["errors"], res["warnings"], res.get("transitions"))
+    assert any("REVISADO" in w for w in res["warnings"])
+    assert s.EXCEL_PATH.read_bytes() != antes

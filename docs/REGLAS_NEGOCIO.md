@@ -147,6 +147,14 @@ Ver sección 2 de este documento (0 duplicados Modelo/SKU) y Bloque 5 de `DICCIO
 
 **CONFIRMADO por el usuario (respuesta a la pregunta pendiente de Etapa 3):** la alta de un producto nuevo se **bloquea hasta que su Modelo aparezca en ZK_ORDENAMIENTO.xlsx**. No es un caso a resolver de otra forma (por ejemplo, permitir el alta sin VIGENTE determinado) — es el comportamiento deseado. El registro en TOTAL_ZK es un prerrequisito externo al flujo de BD_MEJORADA; la aplicación no lo genera ni lo asume, solo lo consulta y bloquea si no está. Esto **ya es exactamente** el comportamiento implementado en `audit_service.py`/`vigente_service.py` desde la Etapa 3 (sin cambios de código necesarios) — queda formalmente confirmado como regla de negocio, no solo como comportamiento observado.
 
+**CONFIRMADO por el usuario (2026-11-05): Campo/Valor incompleto se puede guardar con REVISADO.** Un producto
+**existente** cuyo único bloqueante es la regla Campo/Valor (`validar_campo_valor`: sin pareja completa, pareja 1
+vacía, Campo sin Valor, Valor sin Campo, huecos) se guarda si quien guarda escribe **REVISADO** en el panel de
+guardado real (además de la casilla y GUARDAR de siempre). La auditoría lo sigue mostrando como BLOQUEADO; el
+servidor solo lo incluye con `revisado="REVISADO"` en `/api/save/commit` y deja constancia en las advertencias de
+la operación. No se salta ningún otro bloqueante (VIGENTE indeterminado, conflicto, duplicado, modo incorrecto), y
+las **altas** sin Campo/Valor siguen bloqueadas (el escritor de filas nuevas las revalida).
+
 ## 17. Regla técnica confirmada por evidencia: estrategia de escritura futura
 
 La prueba de round-trip (Etapa 3, `docs/ROUNDTRIP_XLSM.md`) demostró que `openpyxl.load_workbook(...).save(...)` **no es seguro** como mecanismo de escritura real sobre `Información de datos técnicos.xlsm`: pierde un objeto de dibujo vinculado a una macro y todos los valores cacheados de fórmulas. **Regla aplicada de aquí en adelante: ningún endpoint de escritura real se implementará usando ese mecanismo** hasta que se adopte una alternativa (edición quirúrgica de XML o automatización COM de Excel, ambas documentadas en `ARQUITECTURA_PROPUESTA.md` sección 11.1).

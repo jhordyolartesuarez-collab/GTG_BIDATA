@@ -152,12 +152,14 @@ export function ComparacionTabla({
   seleccion: SeleccionState
 }) {
   return (
-    <div className="table-shell hidden overflow-x-auto md:block">
+    // Ventana con scroll propio (pedido 2026-11-05): con 100 filas por página la
+    // tabla empujaba los botones de abajo muy lejos; la cabecera ya es sticky.
+    <div className="table-shell hidden max-h-[65vh] overflow-auto md:block">
       <table className="w-full text-sm">
         <caption className="sr-only">
           Comparación entre BD_PRODUCTOS y ZK: valor actual, valor propuesto y origen de cada campo.
         </caption>
-        <thead className="sticky top-0 bg-[var(--color-surface)] text-left text-[var(--color-text-muted)] shadow-sm">
+        <thead className="sticky top-0 z-10 bg-[var(--color-surface)] text-left text-[var(--color-text-muted)] shadow-sm">
           <tr>
             <th scope="col" className="px-2 py-2 font-medium">
               <span className="sr-only">Seleccionar</span>

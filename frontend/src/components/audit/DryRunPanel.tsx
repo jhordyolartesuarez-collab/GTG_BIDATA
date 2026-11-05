@@ -36,12 +36,15 @@ const ESTADO_FINAL_TONE: Record<string, 'success' | 'danger' | 'warning' | 'neut
 export function DryRunPanel({
   previewId,
   puedeGuardarse,
+  requiereRevision,
   productos,
   celdas,
   onCommitted,
 }: {
   previewId: string
   puedeGuardarse: boolean
+  /** Ver CommitPanel: bloqueantes solo de Campo/Valor, se guarda con REVISADO. */
+  requiereRevision?: boolean
   productos?: number
   celdas?: number
   onCommitted?: () => void
@@ -163,6 +166,7 @@ export function DryRunPanel({
         <CommitPanel
           previewId={previewId}
           puedeGuardarse={puedeGuardarse}
+          requiereRevision={requiereRevision}
           productos={productos}
           celdas={celdas}
           onCommitted={onCommitted}

@@ -95,7 +95,7 @@ def _build_header_letter_map(column_map: ColumnMap) -> dict[str, str]:
 
 def build_plan_from_payload(
     payload: dict[str, Any], *, source_path: Path, source_hash: str, operation_id: str,
-    output_path: Path, column_map: ColumnMap, user: str,
+    output_path: Path, column_map: ColumnMap, user: str, incluir_revisados: bool = False,
 ) -> tuple[XmlWritePlan, dict[int, tuple[Optional[str], Optional[str]]]]:
     """Reconstruye el `XmlWritePlan` determinista que corresponde al preview
     INMUTABLE ya aprobado -- nunca acepta datos nuevos del usuario en este
@@ -103,7 +103,12 @@ def build_plan_from_payload(
     se excluyen; los productos no incluidos en el lote no se tocan (regla
     confirmada, sección 6 del encargo). Devuelve además un mapeo
     fila->(Modelo, Sku) para que el historial (sección 16) pueda identificar
-    cada cambio, sin tener que volver a leer el Excel."""
+    cada cambio, sin tener que volver a leer el Excel.
+
+    `incluir_revisados` (el usuario escribió REVISADO): incluye además los
+    productos EXISTENTES bloqueados solo por Campo/Valor
+    (`bloqueado_solo_por_campo_valor`, lo decide la auditoría). Ningún otro
+    bloqueante se puede saltar."""
     header_letter = _build_header_letter_map(column_map)
     filas = payload.get("filas") or []
     changes: list[CellChange] = []
@@ -111,7 +116,10 @@ def build_plan_from_payload(
     row_identity: dict[int, tuple[Optional[str], Optional[str]]] = {}
 
     for detail in payload.get("detalle", []):
-        if not detail.get("puede_guardarse"):
+        if not detail.get("puede_guardarse") and not (
+            incluir_revisados and detail.get("bloqueado_solo_por_campo_valor")
+            and detail.get("clasificacion") == "EXISTENTE"
+        ):
             continue
         clasificacion = detail.get("clasificacion")
         if clasificacion == "NUEVO":
@@ -382,7 +390,7 @@ def prepare(settings: Settings, preview_id: str, *, source_path: Path, user: str
 
 def execute(
     settings: Settings, preview_id: str, *, source_path: Path, user: str,
-    dry_run: bool = True, allow_replace: bool = False,
+    dry_run: bool = True, allow_replace: bool = False, revisado: bool = False,
 ) -> SafeSaveResult:
     validate_write_target(source_path, settings, operation="dry-run" if dry_run else "commit")
     operation_id = lock_service.new_operation_id()
@@ -513,13 +521,19 @@ def execute(
             try:
                 plan, row_identity = build_plan_from_payload(
                     payload, source_path=source_path, source_hash=snap0_hash, operation_id=operation_id,
-                    output_path=temp_path_obj, column_map=column_map, user=user,
+                    output_path=temp_path_obj, column_map=column_map, user=user, incluir_revisados=revisado,
                 )
             except SafeSaveError as exc:
                 # Un preview sin ningún cambio aplicable (todo bloqueado/SIN_CAMBIOS)
                 # es un problema de VALIDACIÓN, no una falla del sistema -- se
                 # reserva FAILED para fallos inesperados (ver estado más abajo).
                 raise _Abort("VALIDATION_FAILED", str(exc)) from exc
+            if revisado:
+                revisados = sum(1 for d in payload.get("detalle", []) if d.get("bloqueado_solo_por_campo_valor"))
+                if revisados:
+                    warnings.append(
+                        f"{revisados} producto(s) con Campo/Valor incompleto se guardaron con REVISADO de {user}."
+                    )
             state["temporary_created"] = True
             recorder.transition("TEMP_CREATED", str(temp_path_obj))
             history_db.update_operation(conn, operation_id, temp_path=str(temp_path_obj))

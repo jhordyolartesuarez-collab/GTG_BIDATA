@@ -101,6 +101,28 @@ describe('CommitPanel', () => {
     expect(screen.getByRole('button', { name: 'Guardar de verdad' })).toBeDisabled()
   })
 
+  it('bloqueantes solo de Campo/Valor: escribir REVISADO habilita las confirmaciones y guarda con REVISADO', async () => {
+    vi.mocked(saveApi.commit).mockResolvedValue(RESULTADO_OK)
+    renderPanel({ puedeGuardarse: false, requiereRevision: true })
+    const user = userEvent.setup()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+
+    await user.type(screen.getByLabelText(/REVISADO/), 'revisad')
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText(/REVISADO/), 'o')
+
+    await user.click(screen.getByRole('checkbox'))
+    await user.type(screen.getByLabelText(/Escribe GUARDAR/), 'GUARDAR')
+    await user.click(screen.getByRole('button', { name: 'Guardar de verdad' }))
+    expect(saveApi.commit).toHaveBeenCalledWith('prev-abc123456789', 'qa', 'REVISADO')
+  })
+
+  it('bloqueantes que no son Campo/Valor no ofrecen REVISADO', () => {
+    renderPanel({ puedeGuardarse: false, requiereRevision: false })
+    expect(screen.queryByLabelText(/REVISADO/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Guardar de verdad' })).toBeDisabled()
+  })
+
   it('muestra el detalle de lo que se va a escribir', () => {
     renderPanel({ productos: 3, celdas: 8 })
     expect(screen.getByText('3')).toBeInTheDocument()
