@@ -150,10 +150,23 @@ export function ActualizarDataPage() {
     onSuccess: (r) => setPreviewResult(r.data),
   })
 
+  // Con filtros (sección/búsqueda/campo) selecciona solo lo filtrado y lo SUMA
+  // a lo ya marcado: se puede filtrar por un campo, seleccionar, cambiar de
+  // filtro y seguir sumando sin perder lo anterior.
+  const hayFiltro = buscar !== '' || campo !== ''
   const seleccionarTodosMutation = useMutation({
-    mutationFn: () => api.obtenerSeleccionables(analisisId!),
+    mutationFn: () =>
+      api.obtenerSeleccionables(analisisId!, {
+        seccion: seccion ?? undefined,
+        buscar: buscar || undefined,
+        campo: campo || undefined,
+      }),
     onSuccess: (items) => {
-      setSeleccion(new Map(items.map((i) => [i.clave, new Set(i.campos)])))
+      setSeleccion((prev) => {
+        const next = new Map(prev)
+        for (const i of items) next.set(i.clave, new Set([...(next.get(i.clave) ?? []), ...i.campos]))
+        return next
+      })
     },
   })
 
@@ -365,7 +378,7 @@ export function ActualizarDataPage() {
                     disabled={seleccionarTodosMutation.isPending}
                     className="rounded-md border border-[var(--color-border)] px-3 py-1 text-sm hover:bg-[var(--color-neutral-bg)] disabled:opacity-50"
                   >
-                    Seleccionar todos los válidos
+                    {hayFiltro ? 'Seleccionar los válidos filtrados' : 'Seleccionar todos los válidos'}
                   </button>
                   <button
                     type="button"

@@ -319,7 +319,7 @@ describe('ActualizarDataPage', () => {
     const user = userEvent.setup()
     await analizar(user)
     await user.click(screen.getByRole('button', { name: 'Seleccionar todos los válidos' }))
-    expect(api.obtenerSeleccionables).toHaveBeenCalledWith('analisis-1')
+    expect(api.obtenerSeleccionables).toHaveBeenCalledWith('analisis-1', { seccion: 'cambios', buscar: undefined, campo: undefined })
     expect(
       await screen.findByRole('button', { name: 'Generar auditoría previa (1 celdas)' }),
     ).toBeEnabled()
