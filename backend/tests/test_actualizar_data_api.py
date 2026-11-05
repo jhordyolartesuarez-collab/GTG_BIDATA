@@ -246,6 +246,20 @@ def test_seleccionables_lista_claves_y_campos(ad_client):
     assert data == [{"clave": "CAMBIA", "campos": ["descripcion"]}]
 
 
+def test_seleccionables_respeta_los_filtros_del_listado(ad_client):
+    tc, _ = ad_client
+    aid = _analizar(tc)
+    url = f"/api/actualizar-data/{aid}/seleccionables"
+    assert tc.get(url, params={"campo": "descripcion"}).json()["data"] == [
+        {"clave": "CAMBIA", "campos": ["descripcion"]}
+    ]
+    assert tc.get(url, params={"campo": "familia"}).json()["data"] == []
+    assert tc.get(url, params={"buscar": "no-existe"}).json()["data"] == []
+    assert tc.get(url, params={"seccion": "cambios", "buscar": "cambia"}).json()["data"] == [
+        {"clave": "CAMBIA", "campos": ["descripcion"]}
+    ]
+
+
 # ----------------------------------------------------------------- preview
 
 def test_preview_crea_un_preview_inmutable_reutilizando_el_pipeline_edit(ad_client):

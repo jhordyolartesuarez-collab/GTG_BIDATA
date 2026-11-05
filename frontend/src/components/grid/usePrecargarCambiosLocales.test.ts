@@ -60,4 +60,21 @@ describe('usePrecargarCambiosLocales', () => {
     rerender({ rows: [...rows] })
     expect(gridRef.current.setCells).toHaveBeenCalledTimes(1)
   })
+
+  // Alta desde ZK con varios modelos: filas y metadata listas mientras la
+  // página todavía muestra "Consultando ZK" (grilla sin montar). Antes se
+  // daba por precargado sin aplicar nada y los datos de Copilot no llegaban.
+  it('espera a que la grilla esté montada antes de darse por precargado', () => {
+    const grid = fakeGridRef().current
+    const gridRef: { current: ProductExcelGridHandle | null } = { current: null }
+    const cambiosLocales = { ABC: { aplicacion: 'Uso A' } }
+    const { rerender } = renderHook(
+      (props: { rows: GridRow[] }) =>
+        usePrecargarCambiosLocales({ activo: true, rows: props.rows, cambiosLocales, gridRef, listo: true }),
+      { initialProps: { rows } },
+    )
+    gridRef.current = grid
+    rerender({ rows: [...rows] })
+    expect(grid.setCells).toHaveBeenCalledTimes(1)
+  })
 })
