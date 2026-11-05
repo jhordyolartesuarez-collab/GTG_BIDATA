@@ -37,7 +37,11 @@ export function usePrecargarCambiosLocales({
   const precargadoRef = useRef(false)
   useEffect(() => {
     if (!activo || precargadoRef.current) return
-    if (rows.length === 0 || !listo) return
+    // Sin grilla montada no se marca como hecho: en "Alta desde ZK" con varios
+    // modelos, `rows` y `listo` llegan antes que la grilla (la página sigue en
+    // "Consultando ZK" hasta que responden TODAS las consultas) y la precarga
+    // se perdía la primera vez -- solo aparecía al volver, ya con todo en caché.
+    if (rows.length === 0 || !listo || !gridRef.current) return
     precargadoRef.current = true
     const edits: { rowId: string; logical: string; value: string }[] = []
     for (const row of rows) {
