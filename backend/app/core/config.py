@@ -179,11 +179,11 @@ class Settings(BaseSettings):
     #: Una solicitud pendiente caduca si nadie la resuelve, para que no se
     #: acumulen indefinidamente ni puedan reutilizarse mucho después.
     DEVICE_REQUEST_EXPIRE_HOURS: int = 24
-    #: Horario laboral "HH:MM-HH:MM", hora de Perú (2026-11-06). Fuera de él
-    #: nadie entra salvo HORARIO_LIBRE_USUARIOS. Vacío = sin restricción.
+    #: Horario laboral por días, hora de Perú (2026-11-06): "DIAS=HH:MM-HH:MM;...",
+    #: días ISO 1=lunes ... 7=domingo; sin "DIAS=" vale para todos. Ej.:
+    #: "12345=08:00-18:00;6=08:00-14:00". Un día no listado = sin acceso. Fuera
+    #: de él solo entra HORARIO_LIBRE_USUARIOS. Vacío = sin restricción.
     HORARIO_LABORAL: str = ""
-    #: Días en que se puede entrar, ISO: 1=lunes ... 7=domingo.
-    HORARIO_DIAS: str = "1234567"
     #: Usuarios sin restricción horaria, separados por coma.
     HORARIO_LIBRE_USUARIOS: str = "JOLARTE"
     # Notificaciones push (fase 2026-09-04). Claves VAPID (RFC 8292): un solo
@@ -446,17 +446,25 @@ def _validate_excel_path(path: Path, expected_suffix: str, label: str) -> None:
         ) from exc
 
 
-def horario_laboral(settings: Settings) -> tuple[time, time] | None:
-    """(inicio, fin) de HORARIO_LABORAL, o None si está vacío."""
-    if not settings.HORARIO_LABORAL:
+def horario_laboral(settings: Settings) -> dict[int, tuple[time, time]] | None:
+    """{día ISO: (inicio, fin)} de HORARIO_LABORAL, o None si está vacío."""
+    if not settings.HORARIO_LABORAL.strip():
         return None
-    try:
-        inicio, fin = (time.fromisoformat(x.strip()) for x in settings.HORARIO_LABORAL.split("-"))
-    except ValueError:
-        inicio = fin = None
-    if inicio is None or inicio >= fin:
-        raise ValueError(f"HORARIO_LABORAL debe ser 'HH:MM-HH:MM' (ej. 08:00-18:00): {settings.HORARIO_LABORAL!r}")
-    return inicio, fin
+    horario: dict[int, tuple[time, time]] = {}
+    for parte in settings.HORARIO_LABORAL.split(";"):
+        dias, _, rango = parte.strip().rpartition("=")
+        try:
+            inicio, fin = (time.fromisoformat(x.strip()) for x in rango.split("-"))
+            ok = inicio < fin and set(dias or "1234567") <= set("1234567")
+        except ValueError:
+            ok = False
+        if not ok:
+            raise ValueError(
+                "HORARIO_LABORAL debe ser 'DIAS=HH:MM-HH:MM;...' "
+                f"(ej. 12345=08:00-18:00;6=08:00-14:00): {settings.HORARIO_LABORAL!r}"
+            )
+        horario.update({int(d): (inicio, fin) for d in dias or "1234567"})
+    return horario
 
 
 def validate_settings(settings: Settings) -> None:

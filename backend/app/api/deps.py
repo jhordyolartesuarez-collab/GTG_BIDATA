@@ -31,16 +31,15 @@ _HORA_PERU = timezone(timedelta(hours=-5))
 
 def comprobar_horario(settings: Settings, username: str, ahora: datetime | None = None) -> None:
     """Lanza FueraDeHorarioError si `username` no puede entrar ahora (HORARIO_LABORAL)."""
-    rango = horario_laboral(settings)
+    horario = horario_laboral(settings)
     libres = {u.strip().upper() for u in settings.HORARIO_LIBRE_USUARIOS.split(",")}
-    if rango is None or username.upper() in libres:
+    if horario is None or username.upper() in libres:
         return
     ahora = (ahora or datetime.now(timezone.utc)).astimezone(_HORA_PERU)
-    inicio, fin = rango
-    if str(ahora.isoweekday()) not in settings.HORARIO_DIAS or not inicio <= ahora.time() < fin:
+    rango = horario.get(ahora.isoweekday())
+    if rango is None or not rango[0] <= ahora.time() < rango[1]:
         raise FueraDeHorarioError(
-            f"Fuera del horario laboral ({settings.HORARIO_LABORAL}, hora de Perú). "
-            "Vuelve a ingresar dentro del horario."
+            "Fuera del horario laboral (hora de Perú). Vuelve a ingresar dentro del horario."
         )
 
 
