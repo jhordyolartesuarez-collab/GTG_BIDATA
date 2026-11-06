@@ -47,10 +47,9 @@ export function PlantillaPersonalizadaCard({
   const prepararLote = useMutation({
     mutationFn: async () => {
       await api.guardarPlantillaPersonalizada(valor, repuestos)
-      const resultados = await Promise.allSettled(
-        elegibles.map((it) => api.prepararItemConVersion(batchId as string, it.codigo_ingresado, 'custom')),
-      )
-      return { total: elegibles.length, fallidos: resultados.filter((r) => r.status === 'rejected').length }
+      // Un solo request, igual que "Preparar todos": uno por item chocaba con el
+      // rate limit (20/min) y los sobrantes quedaban sin preparar (102 -> 82, 2026-11-04).
+      return api.prepararLoteConVersion(batchId as string, elegibles.map((it) => it.codigo_ingresado), 'custom')
     },
     onSuccess: () => {
       setTexto(null)

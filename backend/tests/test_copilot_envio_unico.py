@@ -154,7 +154,7 @@ def test_repreparar_fija_v2_solo_en_ese_item(tmp_path, monkeypatch):
         )
     monkeypatch.setattr(
         pipeline, "construir_fuentes",
-        lambda s, *, modelo, codigo_ingresado: json.loads(
+        lambda s, *, modelo, codigo_ingresado, **_: json.loads(
             _item(s, "b1", "21850")["fuentes_json"]
         ),
     )

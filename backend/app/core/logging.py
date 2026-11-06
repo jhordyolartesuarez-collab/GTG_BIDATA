@@ -35,6 +35,14 @@ def configure_logging(log_dir: Path, app_env: str) -> logging.Logger:
     logger.addHandler(console_handler)
 
     logger.propagate = False
+    # Los módulos con getLogger(__name__) ("app.services.x") y el candado de Copilot
+    # usan otro nombre: sin esto sus avisos no llegaban a ningún archivo (2026-11-06).
+    for nombre in ("app", "copilot_process_lock"):
+        otro = logging.getLogger(nombre)
+        otro.setLevel(logger.level)
+        for handler in logger.handlers:
+            otro.addHandler(handler)
+        otro.propagate = False
     return logger
 
 

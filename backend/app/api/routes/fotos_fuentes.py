@@ -11,10 +11,12 @@ from typing import Any, Callable
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.routing import APIRoute
 
 from app.api.deps import get_current_device_id, require_admin, require_calidad_o_admin
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AuthorizationError
+from app.core.logging import get_logger
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.notification import PushSubscriptionRequest
@@ -28,7 +30,28 @@ from app.services import packing_chat_service as packing_chat
 from app.services import trabajos_en_segundo_plano as trabajos
 from app.services.foto_fuentes_service import MODOS, FotoFuenteError, FotoFuenteNoEncontradaError, Repuestos
 
-router = APIRouter(prefix="/api/fotos-fuentes", tags=["fotos-fuentes"])
+class _RutaFotos(APIRoute):
+    """La carpeta compartida (BIGDATA) niega escribir/borrar un archivo que otro equipo
+    tiene abierto (WinError 32/5): 409 con un mensaje claro en vez de un 500 genérico
+    (8 veces entre 2026-10-29 y 2026-11-05: borrar video, mover foto, observaciones)."""
+
+    def get_route_handler(self) -> Callable:
+        original = super().get_route_handler()
+
+        async def handler(request: Request) -> Response:
+            try:
+                return await original(request)
+            except PermissionError as exc:
+                get_logger().warning("Fotos de fuentes: archivo en uso en %s: %s", request.url.path, exc)
+                raise fotos.FotoFuenteArchivoEnUsoError(
+                    "La carpeta compartida no dejó guardar ni borrar el archivo: puede estar abierto en "
+                    "otro equipo o programa. Ciérralo si lo tienes abierto e intenta de nuevo en unos segundos."
+                ) from exc
+
+        return handler
+
+
+router = APIRouter(prefix="/api/fotos-fuentes", tags=["fotos-fuentes"], route_class=_RutaFotos)
 
 _rate = Depends(rate_limit("fotos_fuentes", limit=240, window_seconds=60))
 _MAX_BYTES = 25 * 1024 * 1024

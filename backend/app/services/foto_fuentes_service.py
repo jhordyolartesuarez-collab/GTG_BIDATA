@@ -128,6 +128,13 @@ class FotoFuenteCandadoError(DomainError):
     status_code = 409
 
 
+class FotoFuenteArchivoEnUsoError(DomainError):
+    """La carpeta compartida negó escribir/borrar un archivo (WinError 32/5): otro
+    equipo o programa lo puede tener abierto. Lo lanza el router, nunca este módulo."""
+    codigo = "FOTO_FUENTE_ARCHIVO_EN_USO"
+    status_code = 409
+
+
 class FotoFuenteNoEncontradaError(FotoFuenteError):
     """Endpoint BINARIO (`foto_referencia`/`foto_llegada`) sin foto
     disponible -- 404, no 400: no es una petición inválida, es un recurso
@@ -1117,8 +1124,15 @@ def _intercambiar_archivo(a: Path, b: Path) -> None:
     a_existia = a.is_file()
     if a_existia:
         os.replace(a, tmp)
-    if b.is_file():
-        os.replace(b, a)
+    try:
+        if b.is_file():
+            os.replace(b, a)
+    except OSError:
+        # B abierto en otro equipo (WinError 32): A vuelve a su lugar, si no quedaba
+        # escondida como ".swap" y la foto desaparecía de la grilla.
+        if a_existia:
+            os.replace(tmp, a)
+        raise
     if a_existia:
         os.replace(tmp, b)
 
