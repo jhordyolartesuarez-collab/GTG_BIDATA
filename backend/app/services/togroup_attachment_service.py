@@ -126,7 +126,9 @@ def resolver_adjunto_seguro(
     # empezar por la clave normalizada del modelo del item -- nunca se
     # mezcla un adjunto de otro modelo aunque la ruta relativa sea válida.
     clave_modelo = normalize_modelo(modelo).normalized
-    clave_archivo = normalize_modelo(candidato.stem).normalized
+    # Un Modelo con "/" se guarda en disco con "∕" (U+2215, PR #49): se deshace
+    # antes de comparar, igual que casos_service (TB20078-SP-14/15, 2026-11-06).
+    clave_archivo = normalize_modelo(candidato.stem.replace("∕", "/")).normalized
     if not clave_archivo.startswith(clave_modelo):
         raise TogroupCopilotAdjuntoInvalidoError(
             f"El adjunto '{candidato.name}' no corresponde al modelo '{modelo}' -- no se mezcla."
