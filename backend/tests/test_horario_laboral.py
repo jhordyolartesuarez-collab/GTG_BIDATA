@@ -15,8 +15,8 @@ from tests.conftest import login_con_dispositivo_autorizado
 PERU = timezone(timedelta(hours=-5))
 
 
-def _cfg(horario="08:00-18:00", dias="123456", libres="JOLARTE"):
-    return SimpleNamespace(HORARIO_LABORAL=horario, HORARIO_DIAS=dias, HORARIO_LIBRE_USUARIOS=libres)
+def _cfg(horario="12345=08:00-18:00;6=08:00-14:00", libres="JOLARTE"):
+    return SimpleNamespace(HORARIO_LABORAL=horario, HORARIO_LIBRE_USUARIOS=libres)
 
 
 def _peru(dia, hh, mm=0):  # 2026-11-02 es lunes
@@ -28,8 +28,10 @@ def _peru(dia, hh, mm=0):  # 2026-11-02 es lunes
     (_peru(2, 8, 0), True),
     (_peru(2, 17, 59), True),
     (_peru(2, 18, 0), False),
-    (_peru(7, 10), True),     # sábado
-    (_peru(8, 10), False),    # domingo, fuera de HORARIO_DIAS
+    (_peru(6, 17, 59), True),  # viernes
+    (_peru(7, 13, 59), True),  # sábado
+    (_peru(7, 14, 0), False),  # sábado tras las 14:00
+    (_peru(8, 10), False),     # domingo, no listado
     (datetime(2026, 11, 2, 23, 30, tzinfo=timezone.utc), False),  # = 18:30 en Perú
 ])
 def test_rango_y_dias(ahora, dentro):
@@ -43,9 +45,10 @@ def test_rango_y_dias(ahora, dentro):
 def test_usuario_libre_y_horario_vacio_no_restringen():
     comprobar_horario(_cfg(), "jolarte", _peru(8, 3))
     comprobar_horario(_cfg(horario=""), "MLUIS", _peru(8, 3))
+    comprobar_horario(_cfg(horario="08:00-18:00"), "MLUIS", _peru(8, 10))  # sin días = todos
 
 
-@pytest.mark.parametrize("malo", ["8-18", "18:00-08:00", "08:00", "08:00-18:00-20:00"])
+@pytest.mark.parametrize("malo", ["8-18", "18:00-08:00", "08:00", "08:00-18:00-20:00", "8=08:00-18:00", "1-5=08:00-18:00"])
 def test_formato_invalido_falla(malo):
     with pytest.raises(ValueError):
         horario_laboral(_cfg(horario=malo))
@@ -65,8 +68,9 @@ def test_login_y_sesion_abierta_fuera_de_horario(auth_client):
     assert login_con_dispositivo_autorizado(client, settings, "MLUIS", "ClaveSegura123").status_code == 200
     assert client.get("/api/notifications").status_code == 200
 
-    # ...y llega la hora de salida (HORARIO_DIAS vacío = ningún día permitido).
-    settings.HORARIO_LABORAL, settings.HORARIO_DIAS = "08:00-18:00", ""
+    # ...y deja de ser horario: solo se permite mañana (hoy no está listado).
+    manana = datetime.now(PERU).isoweekday() % 7 + 1
+    settings.HORARIO_LABORAL = f"{manana}=08:00-18:00"
     r = client.get("/api/notifications")
     assert r.status_code == 401 and r.json()["errors"][0]["codigo"] == "FUERA_DE_HORARIO"
 
