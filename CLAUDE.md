@@ -425,7 +425,7 @@ expirar.
 
 ## 5. Referencias
 
-Mapa del aplicativo para una sesion nueva (pantallas, roles, API, flujos, operacion, trampas): docs/GUIA_APLICATIVO_PARA_CLAUDE.md -- leer solo la seccion necesaria.
+Manual tecnico del sistema (TI y Claude: arquitectura, encendido, caidas, errores, emergencias, pantallas, API, flujos, riesgos; anexo A para Claude): docs/MANUAL_TECNICO_GTG_BIDATA.md -- leer solo la seccion necesaria.
 
 Historial tecnico completo (fase por fase, con hashes, benchmarks y
 evidencia): docs/HISTORIAL_TECNICO_2026.md.
