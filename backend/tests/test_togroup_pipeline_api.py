@@ -949,3 +949,25 @@ def test_repuestos_total_zk_danado_a_medio_leer_no_da_500_ni_reintenta_por_fila(
     assert data["resumen"]["rechazadas"] == 5 and len(llamadas) == 1
     assert all("No se pudo consultar ZK" in e["motivo"] for e in data["errores"])
     assert "truncado" not in r.text and str(settings.ZK_PATH) not in r.text
+
+
+def test_rutas_por_item_aceptan_codigo_con_barra(togroup_client):
+    """TB20078-SP-14/15 (2026-11-06): el navegador manda la "/" como %2F, el servidor
+    la decodifica y sin `:path` ninguna ruta por item coincidía -- caía en la ruta
+    comodín de la página y respondía 405. Ahora llega al servicio."""
+    tc, settings = togroup_client
+    codigo = "TB20078-SP-14/15"
+    _crear_batch_directo(settings, "bb", [{
+        "codigo_ingresado": codigo, "modelo_resuelto": codigo,
+        "estado": "ESPERANDO_COPILOT", "observacion_resolucion": None,
+        "actualizado_at": "2026-01-01T00:00:00",
+    }])
+    base = "/api/admin/togroup-pipeline/batches/bb/items/TB20078-SP-14%2F15"
+
+    r = tc.get(f"{base}/fuentes")
+    assert r.status_code == 404
+    assert r.json()["errors"][0]["codigo"] == "TOGROUP_FUENTES_NO_DISPONIBLES"
+
+    r = tc.post(f"{base}/copilot/reintentar-manual")
+    assert r.status_code != 405
+    assert r.json()["success"] is False and r.json()["errors"][0]["codigo"].startswith("TOGROUP_")

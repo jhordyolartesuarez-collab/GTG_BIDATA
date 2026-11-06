@@ -337,7 +337,7 @@ def exportar(batch_id: str, settings: Settings = Depends(get_settings)):
 # --------------------------------------------------------------------------
 
 @router.get(
-    "/batches/{batch_id}/items/{codigo_ingresado}/fuentes",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/fuentes",
     dependencies=[Depends(rate_limit("togroup-fuentes", limit=60, window_seconds=60))],
 )
 def fuentes(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(get_settings)):
@@ -345,7 +345,7 @@ def fuentes(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(g
 
 
 @router.post(
-    "/batches/{batch_id}/items/{codigo_ingresado}/abrir-ubicacion",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/abrir-ubicacion",
     dependencies=[Depends(rate_limit("togroup-abrir-ubicacion", limit=20, window_seconds=60))],
 )
 def abrir_ubicacion(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(get_settings)):
@@ -353,7 +353,7 @@ def abrir_ubicacion(batch_id: str, codigo_ingresado: str, settings: Settings = D
 
 
 @router.get(
-    "/batches/{batch_id}/items/{codigo_ingresado}/prompt",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/prompt",
     dependencies=[Depends(rate_limit("togroup-prompt", limit=60, window_seconds=60))],
 )
 def prompt(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(get_settings)):
@@ -361,7 +361,7 @@ def prompt(batch_id: str, codigo_ingresado: str, settings: Settings = Depends(ge
 
 
 @router.post(
-    "/batches/{batch_id}/items/{codigo_ingresado}/preparar",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/preparar",
     dependencies=[Depends(rate_limit("togroup-preparar", limit=20, window_seconds=60))],
 )
 def preparar_con_version(
@@ -503,7 +503,7 @@ def guardar_pipeline_dir_source(
 # --------------------------------------------------------------------------
 
 @router.post(
-    "/batches/{batch_id}/items/{codigo_ingresado}/copilot/start",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/copilot/start",
     dependencies=[Depends(rate_limit("togroup-copilot-start", limit=20, window_seconds=60))],
 )
 def copilot_start(
@@ -536,7 +536,7 @@ def copilot_encolar(
 
 
 @router.post(
-    "/batches/{batch_id}/items/{codigo_ingresado}/copilot/reintentar-manual",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/copilot/reintentar-manual",
     dependencies=[Depends(rate_limit("togroup-copilot-reintentar-manual", limit=20, window_seconds=60))],
 )
 def copilot_reintentar_manual(
@@ -553,7 +553,7 @@ def copilot_reintentar_manual(
 
 
 @router.post(
-    "/batches/{batch_id}/items/{codigo_ingresado}/copilot/corregir",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/copilot/corregir",
     dependencies=[Depends(rate_limit("togroup-copilot-corregir", limit=20, window_seconds=60))],
 )
 def copilot_corregir(
@@ -590,7 +590,7 @@ def copilot_audit_answer(
 # --------------------------------------------------------------------------
 
 @router.post(
-    "/batches/{batch_id}/items/{codigo_ingresado}/reprocesar-preview",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/reprocesar-preview",
     dependencies=[Depends(rate_limit("togroup-reprocesar-preview", limit=30, window_seconds=60))],
 )
 def reprocesar_preview(
@@ -601,7 +601,7 @@ def reprocesar_preview(
 
 
 @router.post(
-    "/batches/{batch_id}/items/{codigo_ingresado}/reprocesar-confirmar",
+    "/batches/{batch_id}/items/{codigo_ingresado:path}/reprocesar-confirmar",
     dependencies=[Depends(rate_limit("togroup-reprocesar-confirmar", limit=10, window_seconds=60))],
 )
 def reprocesar_confirmar(
