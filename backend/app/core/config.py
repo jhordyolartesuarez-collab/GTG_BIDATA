@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import secrets
+from datetime import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -178,6 +179,13 @@ class Settings(BaseSettings):
     #: Una solicitud pendiente caduca si nadie la resuelve, para que no se
     #: acumulen indefinidamente ni puedan reutilizarse mucho después.
     DEVICE_REQUEST_EXPIRE_HOURS: int = 24
+    #: Horario laboral "HH:MM-HH:MM", hora de Perú (2026-11-06). Fuera de él
+    #: nadie entra salvo HORARIO_LIBRE_USUARIOS. Vacío = sin restricción.
+    HORARIO_LABORAL: str = ""
+    #: Días en que se puede entrar, ISO: 1=lunes ... 7=domingo.
+    HORARIO_DIAS: str = "1234567"
+    #: Usuarios sin restricción horaria, separados por coma.
+    HORARIO_LIBRE_USUARIOS: str = "JOLARTE"
     # Notificaciones push (fase 2026-09-04). Claves VAPID (RFC 8292): un solo
     # par para todo el backend, no por usuario -- hay un único administrador.
     # `VAPID_PUBLIC_KEY` no es secreta (viaja al navegador como
@@ -438,10 +446,24 @@ def _validate_excel_path(path: Path, expected_suffix: str, label: str) -> None:
         ) from exc
 
 
+def horario_laboral(settings: Settings) -> tuple[time, time] | None:
+    """(inicio, fin) de HORARIO_LABORAL, o None si está vacío."""
+    if not settings.HORARIO_LABORAL:
+        return None
+    try:
+        inicio, fin = (time.fromisoformat(x.strip()) for x in settings.HORARIO_LABORAL.split("-"))
+    except ValueError:
+        inicio = fin = None
+    if inicio is None or inicio >= fin:
+        raise ValueError(f"HORARIO_LABORAL debe ser 'HH:MM-HH:MM' (ej. 08:00-18:00): {settings.HORARIO_LABORAL!r}")
+    return inicio, fin
+
+
 def validate_settings(settings: Settings) -> None:
     """Falla de forma explícita y en español si el entorno no es utilizable. Nunca en silencio."""
     _validate_excel_path(settings.EXCEL_PATH, ".xlsm", "El Excel principal (EXCEL_PATH)")
     _validate_excel_path(settings.ZK_PATH, ".xlsx", "El archivo de ordenamiento (ZK_PATH)")
+    horario_laboral(settings)  # falla al arrancar si está mal escrito, no en cada petición
     for directory in (
         settings.BACKUP_DIR, settings.TEMP_DIR, settings.LOG_DIR, settings.REPORT_DIR,
         settings.LOCK_DIR, settings.DATA_DIR,

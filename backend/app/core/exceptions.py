@@ -115,6 +115,13 @@ class SessionExpiredError(DomainError):
     status_code = 401
 
 
+class FueraDeHorarioError(DomainError):
+    """Fuera de HORARIO_LABORAL (2026-11-06). 401 para que el frontend cierre
+    la sesión local y lleve a /login, donde se ve este mensaje."""
+    codigo = "FUERA_DE_HORARIO"
+    status_code = 401
+
+
 class AccountLockedError(DomainError):
     """Límite de intentos fallidos alcanzado -- bloqueo temporal (sección 8)."""
     codigo = "CUENTA_BLOQUEADA"
