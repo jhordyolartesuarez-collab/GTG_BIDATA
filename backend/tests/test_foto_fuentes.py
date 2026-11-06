@@ -1434,3 +1434,47 @@ def test_presencia_caduca_sola():
     presencia.marcar("P9-9", "X-1", "ANA", ahora=100.0)
     assert presencia.revisando("P9-9", ahora=100.0 + presencia.TTL_S - 1) == {"X-1": ["ANA"]}
     assert presencia.revisando("P9-9", ahora=100.0 + presencia.TTL_S + 1) == {}
+
+
+# --- 2026-11-06: archivo abierto en otro equipo (WinError 32/5 en la carpeta compartida) ---
+
+def test_archivo_en_uso_responde_409_claro_y_sin_ruta_del_servidor(client, cfg, monkeypatch):
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    def en_uso(*_a, **_k):
+        raise PermissionError(5, "Acceso denegado", r"\srv\BIGDATA\AB-90\observaciones.json.tmp")
+
+    monkeypatch.setattr(ff, "_guardar_observaciones_archivo", en_uso)
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        r = client.post("/api/fotos-fuentes/packing/AB-90/veredicto?prefijo=P2026&numero=1",
+                        json={"veredicto": "OBSERVACION", "chips": ["Caja Rota (CCA)"], "texto": "x"})
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+    assert r.status_code == 409, r.text
+    assert r.json()["errors"][0]["codigo"] == "FOTO_FUENTE_ARCHIVO_EN_USO"
+    assert "srv" not in r.text and "BIGDATA" not in r.text
+
+
+def test_intercambiar_archivo_devuelve_a_a_su_lugar_si_b_esta_en_uso(tmp_path, monkeypatch):
+    import os
+
+    a, b = tmp_path / "001.jpg", tmp_path / "002.jpg"
+    a.write_bytes(b"A")
+    b.write_bytes(b"B")
+    real = os.replace
+
+    def replace(origen, destino):
+        if str(origen) == str(b):
+            raise PermissionError(32, "en uso por otro proceso")
+        real(origen, destino)
+
+    monkeypatch.setattr(ff.os, "replace", replace)
+    with pytest.raises(PermissionError):
+        ff._intercambiar_archivo(a, b)
+    assert a.read_bytes() == b"A" and b.read_bytes() == b"B"
+    assert not (tmp_path / "001.jpg.swap").exists()

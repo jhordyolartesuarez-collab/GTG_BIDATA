@@ -812,8 +812,17 @@ def test_el_analisis_no_escribe_absolutamente_nada(export_client, settings):
 def test_no_existe_ningun_endpoint_de_escritura_nuevo(export_client):
     tc, _ = export_client
     rutas = tc.get("/openapi.json").json()["paths"]
-    importacion = [p for p in rutas if "import" in p]
-    assert importacion == ["/api/exports/import/xlsx"]
+    importacion = {p for p in rutas if "import" in p}
+    # 2026-11-06: las demás rutas con "import" son de otros módulos, ajenos a la
+    # reimportación XLSX (ZK con palabra IMPORTAR; copia del Excel de importaciones de
+    # packings). Se declaran una a una: cualquier otra nueva sigue haciendo fallar esto.
+    assert importacion == {
+        "/api/exports/import/xlsx",
+        "/api/admin/zk/importar",
+        "/api/fotos-fuentes/packing/{prefijo}/{numero}/importacion",
+        "/api/fotos-fuentes/importaciones/excel",
+        "/api/fotos-fuentes/importaciones/gnrl-corregido",
+    }
     assert set(rutas["/api/exports/import/xlsx"]) == {"post"}
     assert not any(
         clave in p for p in rutas for clave in ("commit-import", "aplicar-import", "import/commit", "import/save")

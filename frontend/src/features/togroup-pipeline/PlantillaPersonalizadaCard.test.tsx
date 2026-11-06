@@ -50,7 +50,7 @@ describe('PlantillaPersonalizadaCard', () => {
 
   it('la de repuestos lee y guarda su propia plantilla y solo prepara los -SP- del lote', async () => {
     vi.mocked(api.guardarPlantillaPersonalizada).mockResolvedValue(PLANTILLA)
-    vi.mocked(api.prepararItemConVersion).mockResolvedValue({} as never)
+    vi.mocked(api.prepararLoteConVersion).mockResolvedValue({ total: 1, fallidos: 0, codigos_fallidos: [] })
     const item = (codigo: string) => ({
       codigo_ingresado: codigo, modelo_resuelto: codigo, estado: 'ESPERANDO_COPILOT',
       prompt_preparado: true, copilot_envio_registrado: false,
@@ -67,7 +67,9 @@ describe('PlantillaPersonalizadaCard', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: /preparar los 1 item/ }))
     expect(api.guardarPlantillaPersonalizada).toHaveBeenCalledWith('plantilla base', true)
-    expect(api.prepararItemConVersion).toHaveBeenCalledTimes(1)
-    expect(api.prepararItemConVersion).toHaveBeenCalledWith('b1', 'TWLC1256-SP-55', 'custom')
+    // Un solo request para todo el lote (uno por item chocaba con el rate limit, 2026-11-04).
+    expect(api.prepararLoteConVersion).toHaveBeenCalledTimes(1)
+    expect(api.prepararLoteConVersion).toHaveBeenCalledWith('b1', ['TWLC1256-SP-55'], 'custom')
+    expect(api.prepararItemConVersion).not.toHaveBeenCalled()
   })
 })

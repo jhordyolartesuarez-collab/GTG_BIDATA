@@ -165,8 +165,17 @@ def test_no_existen_endpoints_de_escritura(client):
     servidor. Se declara aquí una a una, con su método, en vez de relajar la
     regla: cualquier otro PUT/PATCH/DELETE que aparezca sigue haciendo fallar
     esta prueba.
+
+    Actualizado 2026-11-06 (testeo de bugs): `PATCH
+    /api/admin/togroup-pipeline/descripciones/{solicitud_id}` corrige el texto de
+    una solicitud de cambio de descripción. Escribe solo en la base auxiliar
+    (`descripcion_solicitud_service.editar`), router con `require_admin`; ya
+    estaba en producción sin declararse aquí.
     """
-    excepciones = {("/api/devices/{device_id}", "patch")}
+    excepciones = {
+        ("/api/devices/{device_id}", "patch"),
+        ("/api/admin/togroup-pipeline/descripciones/{solicitud_id}", "patch"),
+    }
     spec = client.get("/openapi.json").json()
     metodos_prohibidos = {"put", "patch", "delete"}
     for path, operaciones in spec["paths"].items():
@@ -474,6 +483,43 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # (POST solo porque los textos van en el cuerpo).
         "/api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing/vista-previa",
         "/api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing",
+        # 2026-11-06 (testeo de bugs): 31 POST que ya estaban en producción, cada uno
+        # mergeado con su PR (2026-09-30 a 2026-11-05), sin declararse aquí -- esta
+        # prueba llevaba semanas en rojo y ya no avisaba de nada. Solo base auxiliar
+        # o archivos propios de su módulo, salvo /api/admin/zk/importar, que SÍ
+        # reemplaza el ZK productivo: require_admin + palabra exacta IMPORTAR +
+        # rate limit 5/5 min (app/api/routes/zk_import.py).
+        "/api/admin/zk/importar",
+        "/api/admin/copilot/cola/vaciar",
+        "/api/admin/togroup-pipeline/batches/desde-modelos",
+        "/api/admin/togroup-pipeline/batches/desde-packing",
+        "/api/admin/togroup-pipeline/batches/{batch_id}/items/{codigo_ingresado}/abrir-ubicacion",
+        "/api/admin/togroup-pipeline/descripciones/marcar-enviadas",
+        "/api/admin/togroup-pipeline/repuestos-total/generar",
+        "/api/admin/togroup-pipeline/repuestos-total/recolectar",
+        "/api/admin/togroup-pipeline/repuestos-total/recolectar/parar",
+        "/api/admin/togroup-pipeline/vista",
+        "/api/almacen/ajustes",
+        "/api/almacen/excel",
+        "/api/almacen/ingresos",
+        "/api/almacen/movimientos/{movimiento_id}/anular",
+        "/api/almacen/push/suscripcion",
+        "/api/almacen/repuestos",
+        "/api/almacen/repuestos/{codigo}",
+        "/api/almacen/salidas",
+        "/api/almacen/solicitudes",
+        "/api/almacen/solicitudes/{solicitud_id}/acciones/{accion}",
+        "/api/almacen/solicitudes/{solicitud_id}/mensajes",
+        "/api/fotos-fuentes/control/{packing_id}/estado",
+        "/api/fotos-fuentes/importaciones/excel",
+        "/api/fotos-fuentes/packing/{prefijo}/{numero}/chat",
+        "/api/fotos-fuentes/packing/{prefijo}/{numero}/revisando/{modelo}",
+        "/api/fotos-fuentes/push/suscripcion",
+        "/api/fotos-fuentes/{modo}/{modelo}/VIDEO",
+        "/api/fotos-fuentes/{modo}/{modelo}/VIDEO/eliminar/{indice}",
+        "/api/lectura/productos",
+        "/api/mascota/claude/sesion",
+        "/api/mascota/claude/turno",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (
