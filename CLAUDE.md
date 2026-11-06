@@ -163,265 +163,49 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
-**Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Se IMPORTA desde la web (Control de packings, admin):
-el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa
-copia; el Excel de importaciones nunca se escribe. Calidad ve GNRL por modelo + contenedores por packing + cambios de
-cada importacion; medidas por modelo reutilizables; "GNRL corregido" se descarga. Detalle: docs/DESCARGA_CONTENEDORES.md.
+Una linea por tema; el texto completo anterior (archivado 2026-11-06) esta en docs/HISTORIAL_TECNICO_2026.md,
+seccion "CLAUDE.md seccion 4 archivada". Estados tal como estaban escritos: reconstruir con git antes de afirmarlos.
 
-**Aprobacion de dispositivos desactivada (2026-10-29), SIN DESPLEGAR.** `DEVICE_APPROVAL_REQUIRED=false` por defecto:
-con credenciales correctas el dispositivo queda APROBADO solo y sin vencimiento (la solicitud a veces no le aparecia a
-JOLARTE). Cookie, `/dispositivos` (revocar) y recuperacion del principal siguen igual; `true` en `.env` vuelve al flujo
-anterior. Detalle: docs/DEVICE_AUTHORIZATION.md.
+**Sin desplegar (segun lo ultimo escrito):**
+- DESCARGA CONTENEDORES (2026-11-03): se importa desde la web a `DATA_DIR/importaciones/`; el Excel de importaciones
+  nunca se escribe. docs/DESCARGA_CONTENEDORES.md.
+- Aprobacion de dispositivos desactivada (2026-10-29): `DEVICE_APPROVAL_REQUIRED=false` por defecto, `true` vuelve
+  al flujo anterior. docs/DEVICE_AUTHORIZATION.md.
+- Mascota (2026-10-23): fases 1-2 mergeadas, 3A en rama. Solo LEE y PROPONE (al borrador del editor); 3B/3C =
+  excepcion de Jhordy, siempre un clic suyo por cada cambio real. docs/MASCOTA.md.
+- Almacen de repuestos (2026-10-22): todo en la base auxiliar, nunca XLSM ni ZK; carga inicial bloqueada hasta
+  resolver el Excel de errores. docs/ALMACEN_REPUESTOS.md.
+- Vista previa editable de informes + `ACTUALIZAR_DESDE_GITHUB.cmd` (2026-10-07): lo editado nunca se guarda en el
+  servidor. docs/CAPTURA_FUENTES_EQUIPO.md (Fase 9), docs/GUIA_ACTUALIZAR_PC.md.
+- Casos de Fotos de fuentes, Fase 4 (2026-10-06): fuente unica `ACCIONES`/`CAMPOS` en `casos_service.py`; JOLARTE
+  NO tiene la autoridad final (`AUTORIDAD_CASOS` = EVENTURA). docs/CASOS_FOTOS_FUENTES.md.
+- Usuario EVENTURA, Fase 3 (2026-10-06): contrasena temporal + 403 `CAMBIO_DE_CONTRASENA_REQUERIDO`.
+  docs/USUARIO_EVENTURA.md.
+- Rendimiento, Fase 2 (2026-10-06); pendiente medir Funnel desde celulares. docs/RENDIMIENTO_FASE2.md.
+- Fotos de fuentes, reglas por tipo / camara propia (2026-10-05); pendiente prueba en celular real.
+  docs/CAPTURA_FUENTES_EQUIPO.md (Fase 8).
 
-**Mascota (2026-10-23): fases 1 (PR #55) y 2 (PR #57) mergeadas; fase 3A en `claude/mascota-fase3a`. SIN DESPLEGAR.** Piloto solo JOLARTE (permiso funcional
-`MASCOTA`). Revisa cada pantalla y senala lo que la interfaz ya marca (`role="alert"`, `aria-invalid`,
-`data-mascota-aviso`) y los errores de la API; nunca decide por su cuenta que es un error ni reimplementa reglas, solo
-lee. Fase 2: "Llévame a corregirlo" lleva al campo del editor que indica `campo_editor` del catálogo de
-pendientes (backend, fuente única); solo navega o enfoca con un toque del usuario. Fase 3A: chat con Claude (permiso
-`MASCOTA_CLAUDE`, `MASCOTA_CLAUDE=false` por defecto, contraseña al abrir) que LEE y PROPONE; las propuestas van al
-borrador del editor de siempre, sin camino de escritura propio. Fases 3B/3C (pendientes) = excepcion autorizada por Jhordy: modo Claude solo para JOLARTE que puede tocar produccion,
-pero siempre con un clic suyo por cada cambio real, via pipeline de guardado o PR + ACTUALIZAR_DESDE_GITHUB.cmd.
-Detalle y limites: docs/MASCOTA.md.
+**Hecho (solo referencia):** Plan mega UX (`PLAN_MEGA_UX_20260924.md`), auditoria visual 2026-09-16, ficha tecnica
+en celular (`e7ff935`), conexion de ventanas T1-T10 (`PLAN_CONEXION_VENTANAS.md`), borradores en servidor
+(`ffe4d1b`, sin probar con 2 dispositivos), repuestos TOTAL (docs/REPUESTOS_TOTAL_FICHA.md -- nunca escribir en un
+input dentro de `.r-table-row`: son cantidades de pedido), TG10911576 (con prueba de regresion), preview `32387a88`
+(expirado, sin accion posible).
 
-**Almacén de repuestos (2026-10-22): rama `claude/almacen-repuestos`, SIN DESPLEGAR.** Consulta / Kardex / I/O /
-solicitudes con chat, todo en la base auxiliar (nunca XLSM ni ZK). Stock = suma del kardex; kardex, chat y código
-de repuesto protegidos por triggers. Rol nuevo `SOLICITANTE` (solo almacén) y permiso `ALMACEN_REPUESTOS` (JSERNA).
-Carga inicial con ensayo (`CARGAR_ALMACEN_REPUESTOS.cmd`), bloqueada hasta resolver el Excel de errores. Detalle y
-decisiones por defecto: docs/ALMACEN_REPUESTOS.md.
+**Subagentes de solo lectura** en `.claude/agents/`: `verificador`, `revisor`, `auditor-hash`.
 
-**Vista previa editable de informes (`fcbd006`) + actualizador de un clic (`7996118`) (2026-10-07): COMMITEADO, SIN DESPLEGAR.** Los tres
-informes del boton de descarga del visor abren `VistaPreviaInforme`: misma maqueta que el PDF
-(`informe_marketing_service._maquetar`/`_dibujar`), titulo/subtitulo y por modelo encabezado/etiqueta/notas
-editables (`leer_textos`), `POST .../informe-marketing/vista-previa` y `POST .../informe-marketing` con `{textos}`.
-Sin edicion, PDF identico byte a byte. Lo editado nunca se guarda en el servidor ni toca `observaciones.json`; pie y
-INFORME PARCIAL no se editan. `ACTUALIZAR_DESDE_GITHUB.cmd`: despliegue de un doble clic, solo `git merge --ff-only`,
-rama `respaldo-<commit>` + copia de la base auxiliar, vuelta automatica a la version anterior si el build falla.
-Detalle: docs/CAPTURA_FUENTES_EQUIPO.md (Fase 9) y docs/GUIA_ACTUALIZAR_PC.md.
+**Fase 2C, candado interproceso de Copilot:** commiteada (`40a4803`). docs/COPILOT_PROCESS_LOCK_2C.md.
 
-**Casos de Fotos de fuentes, Fase 4 (2026-10-06): COMMITEADO (`53cb77f` backend, `6d47a23`, `cca6a51` frontend), SIN
-DESPLEGAR.** Un caso nace SOLO de una observacion (veredicto OBSERVACION, boton "Abrir caso" de la hoja); uno abierto
-por modelo y packing. Estados y decisiones: fuente unica `ACCIONES`/`CAMPOS` en `casos_service.py`; la interfaz solo
-pinta lo que el servidor devuelve en `acciones`/`campos_editables` y el servidor revalida permiso funcional
-(`AUTORIDAD_CASOS` = EVENTURA, `INFORMES_OT` = JSERNA; JOLARTE administrador NO tiene la autoridad final), estado,
-datos y `version` (409 `CASO_CAMBIO_ENTRE_TANTO`). OT opcional por caso y manual (sin integracion: no hay API).
-Auditoria en `caso_eventos` (nunca se edita ni borra); idempotencia por `(usuario, cliente_id)`. Tiempo real: SSE
-`/api/casos/stream` con `id:`/`Last-Event-ID`, contador en memoria + respaldo en base cada 10 s, sin sondeo; la
-campana (`/api/notifications`, ahora por `destinatario`) tambien para CONTROL_CALIDAD. Requiere
-`OTORGAR_PERMISOS_CASOS.cmd`, reconstruir el frontend y reiniciar el backend. Sin probar todavia a traves de Funnel ni
-en celulares reales. Detalle: docs/CASOS_FOTOS_FUENTES.md.
+**Bridge de Copilot, falta para produccion real:** (a) nunca se probo cola -> varios items reales -> respuesta
+aplicada con el candado 2C de por medio; (b) los casos de error solo se dispararon contra dobles; (c) un proceso
+colgado con el candado lo retiene sin recuperacion automatica (a proposito). Falta notificar en el momento del
+fallo (hoy `avisar_si_lote_listo` solo avisa al terminar el lote).
 
-**Usuario EVENTURA, Fase 3 (2026-10-06): COMMITEADO, SIN DESPLEGAR.** Rol `CONTROL_CALIDAD` (mismos permisos que
-MLUIS/QJOSEPH/JSERNA) + permiso funcional `AUTORIDAD_CASOS` (tabla `permisos_funcionales`, catalogo cerrado en
-`permisos_service.PERMISOS`; no es rol administrativo; la Fase 4 lo exige con `deps.require_permiso`). `123456` incumple
-el minimo de 8: se crea con contrasena TEMPORAL segura (`CREAR_USUARIO_EVENTURA.cmd`, se muestra una sola vez) y
-`users.debe_cambiar_password` hace que el BACKEND responda 403 `CAMBIO_DE_CONTRASENA_REQUERIDO` a todo salvo
-/me, /change-password y /logout (`deps.require_sesion` vs `require_authenticated_user`). El usuario no existe en la
-base real hasta correr el .cmd en la PC servidora; su dispositivo lo aprueba JOLARTE. Detalle: docs/USUARIO_EVENTURA.md.
-
-**Rendimiento, Fase 2 (2026-10-06): COMMITEADO en `claude/vibrant-thompson-tbsyw7`, SIN DESPLEGAR.** Causas medidas
-en el backend, no en Funnel (que no se toco): cada peticion autenticada escribia en SQLite y esperaba detras de la
-transaccion larga del guardado seguro (2,85 s -> 7 ms con una escritura de 3 s abierta); las cachés de XLSM/ZK se
-recargaban enteras dentro de una peticion cada 30 min (peor espera 6 s -> 57 ms, ahora renovacion anticipada al 75 %
-del TTL desde una copia local y nunca con un guardado en curso); el esquema SQLite se re-ejecutaba en cada apertura
-(huella en `PRAGMA user_version`); campana sin limite y JSON sin comprimir (441 -> 44 KB y 209 -> 11 KB). Herramientas:
-`Server-Timing`, `logs/tiempos_peticiones.log` + `backend/scripts/resumir_tiempos.py`, boton "Medir mi conexion" en
-Ayuda, `scripts/medir_red.py`, `MEDIR_RENDIMIENTO_GTG.cmd`. Requiere reconstruir el frontend y REINICIAR el backend.
-Pendiente: medir Funnel desde los celulares del equipo. Detalle en docs/RENDIMIENTO_FASE2.md.
-
-**Fotos de fuentes -- reglas por tipo, camara propia, original en la web, informes completos (2026-10-05):
-COMMITEADO en la rama `claude/vibrant-thompson-tbsyw7` (`f4f32e3`, `5d85271`, `0f82357`, `70ac3c2`, mas `30a74b7` que
-quita la seccion "Imagen del producto" de la edicion de producto), SIN DESPLEGAR.** Manual solo con hoja entera y
-legible (escaner guiado, `evaluarHoja`/`UMBRALES_HOJA`), Producto con foto o video grabado DENTRO de la app (nada de
-`<input capture>`), Especificaciones recomienda la etiqueta, zoom/linterna/lente donde el celular los ofrezca, foto a
-tamano original (`.../original`), informes de calidad y marketing sin descartar ninguna foto, captura del modelo en
-pestanas. Requiere reconstruir el frontend y REINICIAR el backend (rutas `/original` e informes). Pendiente de prueba
-en celular real (afinar nitidez); detalle en docs/CAPTURA_FUENTES_EQUIPO.md, Fase 8.
-
-**Plan mega UX/UI (2026-09-24/25): COMMITEADO.** Diseno de interfaz +
-facilidad de uso, planificado en la sesion orquestadora bd-mejorada-f4,
-ejecutado tanda por tanda con aprobacion explicita de cada una antes de
-commitear (detalle completo en `PLAN_MEGA_UX_20260924.md`, raiz del repo).
-Commits sobre `master`: `b08add6` (Tanda 0, linea base verde), `872a8ae`
-(Tanda 1, bug productivo real: CONTROL_CALIDAD no podia buscar por un
-`require_admin` redundante en `products.py:listar`, mas el banner de
-escritura/drafts/notificaciones/reconciliacion en bucle de 403 para ese
-rol), `fe6eb88` (Tanda 2, `.btn-primary`/`.btn-danger`/`.input-field`
-compartidos), `bbb9295` (Tanda 3, `.page-shell`/`.page-title`/
-`useDocumentTitle`), `2fb3dd8` (Tanda 4, `ConfirmDialog`/`useConfirm` sobre
-`<dialog>` nativo, reemplaza 8 `window.confirm`), `ae1efd7` (Tanda 5,
-autofoco + Enter/flechas en busqueda, mas boton "Liberar como
-administrador" que fallaba en silencio para cualquier rol), `1e1a865`
-(Tanda 6, barrida de movil/apaisado por codigo -- sin navegador, el
-`dist/` en vivo durante la sesion seguia siendo el build de la Tanda 1).
-Tanda 7 (verificacion final: suite completa, `revisor` sin hallazgos
-contra la seccion 1, `auditor-hash` confirma el estado productivo de la
-seccion 3) cierra con el build y despliegue de todo lo anterior.
-
-**Auditoria visual (2026-09-16): RESUELTA Y DESPLEGADA.** 8 hallazgos
-raiz encontrados comparando todas las pantallas entre si (ninguno
-especifico de una sola pantalla), resueltos en 3 tandas chicas verificadas
-una por una: `8cd38ae` (tokens de color inexistentes que rompian botones
-en produccion + hover hardcodeado), `92f4e1f` (`.btn-secondary` y
-`.table-shell` nuevos en `index.css`, adoptados en 27 sitios), `a4e999b`
-(sticky header en HistoryPage, `EmptyState` compartido en
-ReconciliationPage, espaciado vertical homogeneizado, `Section` de
-ProductEditPage a `<details>` nativo). Las 3 tandas desplegadas,
-verificado por hash de bundle cambiando (no solo por el comando
-terminando sin error).
-
-**Ficha tecnica en celular (2026-09-16).** Pinch-zoom real + barra de
-toolbar movil compacta + fix de zoom inicial: commiteado y desplegado en
-`e7ff935`. Zoom real con dos dedos mapeado al estado `zoom` existente
-(`usePinchZoom.ts`) en vez de depender del zoom nativo de pagina (no se
-nota dentro de un modal `fixed inset-0` en celular real). La ficha
-tambien arrancaba siempre a zoom fijo 100% -- en un celular angosto la
-columna derecha (imagen del producto) quedaba fuera de pantalla; ahora se
-ajusta al ancho automaticamente en el breakpoint movil
-(`useInitialMobileFit.ts`). Layout de dos columnas para ventana apaisada
-baja (celular en landscape O ventana de escritorio poco alta, disparado
-por `(max-height: 500px) and (orientation: landscape)` sin tope de ancho,
-`useVentanaApaisadaBaja.ts`) -- toolbar+avisos en columna izquierda de
-256px, ficha a toda altura en la columna derecha. Efecto secundario
-encontrado y corregido en el camino: `usePantallaAngosta` tenia la
-polaridad invertida en su fallback sin `matchMedia`, rompia 5 tests de
-TogroupPipelinePage. Tambien se agregaron 2 entradas a la Ayuda in-app
-(`HelpPage.tsx`) sobre zoom/pinch y "Editar en ficha".
-
-**Plan de conexion de ventanas (T1-T8): COMMITEADO.** Objetivo: que las
-pantallas con listas alimenten la lista de trabajo compartida
-(`features/search/searchWorkspace.ts`) y que los editores trabajen sobre
-ella, para reducir clics de navegacion. Detalle completo (hallazgos,
-archivo:linea, pruebas) en `PLAN_CONEXION_VENTANAS.md` (raiz del repo).
-Dos commits sobre `master`: `77fe194` (Fase 1 T1-T4: `onCommitted` solo con
-COMPLETED; "Volver" usa historial del navegador; "Revisar uno por uno" en
-la Lista; tras guardar se refresca/limpia el borrador y ofrece
-"Siguiente" -- y Fase 2 T5-T7: `CreateFromZkPage` acepta N modelos con
-edicion inline por fila; TOGroup precarga lo de Copilot para altas
-pendientes; un botón reemplaza los enlaces por modelo) y `81bb199` (Fase 3
-T8: menu agrupado, herramientas de administracion plegadas bajo
-"Avanzado", `ReconciliationBanner` sigue visible igual). Resuelve el
-pendiente "Alta desde ZK: alta multiple en un solo lote" de mas abajo.
-Los opcionales T9 (enlaces de una linea Historial<->producto, `7c62661`) y
-T10 (aviso backend de lote TOGroup listo, `d835d7f`) tambien se
-implementaron.
-
-**Borradores de ficha en el servidor (2026-09-19): COMMITEADO Y DESPLEGADO
-(`ffe4d1b`).** Antes vivian solo en `sessionStorage` de cada pestana. Ahora
-`product_drafts(usuario, modelo, ...)` en la base auxiliar +
-`/api/drafts` (`routes/drafts.py`, `product_draft_service.py`); el store
-`searchWorkspace.ts` queda como cache y `useDraftsSync` (montado en
-`AppShell`) sondea cada 5 s: hidrata los borradores y, si cambia el fin del
-ultimo reemplazo productivo, invalida producto/lista/dashboard para que otro
-dispositivo vea un guardado real. Por usuario, no compartidos. Sin verificar
-todavia con dos dispositivos reales. Limites a proposito: sondeo en vez de
-SSE; el servidor no limpia borradores ajenos cuando otro usuario guarda el
-mismo modelo.
-
-**Ficha de repuestos TOTAL en FICHAS TOGROUP (2026-09-30): tarjeta+servicio (`49b3eab`), Descripcion desde ZK (`b0805a7`), recolector AMS/togroup integrado al backend (`2021a8f`, frontend desplegado).**
-Tarjeta `RepuestosTotalCard` + `POST /api/admin/togroup-pipeline/repuestos-total/generar` +
-`repuestos_total_service.py` (servicio puro; el resultado se copia y se pega en el Excel del packing). Mismo
-algoritmo con que se lleno PACKING 86 TOTAL de AVANCE_OLSU_P2026. La Descripcion vacia se completa desde TOTAL_ZK.
-El recolector (`repuestos_total_recolector.py` + `repuestos_total_dom.js`) reemplaza a la extension de Chrome que
-hubo en `b0805a7`: Selenium con perfil dedicado `REPUESTOS_CHROME_PROFILE_DIR` (login manual una vez), solo lee,
-en segundo plano, estado en memoria. Validado en vivo el 2026-09-30 con TWLC1256-SP-55 (identico a PACKING 86
-TOTAL) tras corregir selectores; en la pagina del equipo de togroup los campos de fila son CANTIDADES DE
-PEDIDO -- nunca escribir en un input dentro de `.r-table-row`. Detalle en docs/REPUESTOS_TOTAL_FICHA.md.
-
-**Subagentes de solo lectura** en `.claude/agents/` (versionados):
-`verificador` (typecheck/lint/tests, nunca `npm run build`), `revisor`
-(diff contra la seccion 1) y `auditor-hash` (hash real vs
-`operations.source_hash_after`).
-
-**Fase 2C -- candado interproceso de Copilot: COMMITEADA.**
-`backend/app/core/copilot_process_lock.py` implementa un candado real de
-sistema operativo (`msvcrt.locking`/`fcntl.flock`) sobre un archivo
-estable, liberado por el sistema operativo aunque el proceso muera sin
-pasar por ningun `finally` -- nunca depende de TTL, heartbeat ni PID. Se
-integra en `copilot_bridge_service.py` en los mismos puntos donde ya se
-adquiere `_driver_lock` (`abrir_perfil`, `iniciar_envio`,
-`procesar_siguiente_de_cola`). Commiteada junto con el resto del bridge
-2B/2B.1/2B.2 (`40a4803`, ninguno de esos archivos tenia historia previa en
-git, asi que separarla habria sido historia artificial). Documentada en
-docs/COPILOT_PROCESS_LOCK_2C.md.
-
-**Bridge de Copilot -- lo que falta para produccion real, sin resolver.**
-La prueba del 2026-09-08 (ver seccion 3) valido `enviar_prompt` de punta a
-punta contra Copilot real, pero solo eso: (a) nunca se probo el flujo
-completo cola -> varios items reales -> respuesta aplicada a un producto
-con el candado interproceso (Fase 2C) de por medio, solo un envio aislado
-de un solo item sin pasar por `copilot_bridge_service` ni la cola; (b) los
-casos de error (adjunto rechazado, composer no vacio, estructura invalida)
-nunca se dispararon contra Copilot real, solo contra dobles en tests --
-se sabe que la excepcion correcta se lanza, no se sabe si el
-mensaje/estado que ve el usuario final es el esperado cuando el rechazo es
-real; (c) no se probo que pasa si el proceso que tiene el candado
-interproceso queda colgado indefinidamente en vez de terminar o morir --
-seguiria tomado hasta que ese proceso termine, muera, o alguien lo mate a
-mano, sin ningun mecanismo de recuperacion distinto (a proposito, ver
-docs/COPILOT_PROCESS_LOCK_2C.md).
-
-**TG10911576 -- resuelto y con prueba de regresion.** El coordinador de
-Copilot reintentaba en bucle un item que ya habia fallado por el mismo
-adjunto rechazado en el tick anterior, tras un reinicio del backend con
-`copilot_queue_enabled=1` heredado. Corregido en
-`procesar_siguiente_de_cola`; prueba
-`test_coordinador_no_reintenta_en_bucle_un_adjunto_rechazado_tras_reinicio`
-en verde. Detalle en docs/HISTORIAL_TECNICO_2026.md.
-
-**Preview `32387a88f945414da6fb9d5fb912e2a7` -- expirado, huerfano, sin
-accion posible.** Preview EDIT de JOLARTE creado 2026-09-05T13:35:38,
-expirado 2026-09-05T14:05:38, `consumed=0`. Es un borrador intermedio del
-mismo guardado: dos previews mas sobre el mismo `source_hash`
-(`7C8EF3CD...5C353`) se generaron en la misma ventana de 22 minutos, y el
-tercero (`c54be5b8`, 13:53:41) SI se consumio a las 13:55:44 en la
-operacion `8bdb4096` que hoy es el estado productivo (seccion 3). Este
-preview no se puede aplicar ni recrear: esta expirado y su `source_hash`
-ya no es el productivo. No requiere ninguna accion; se documenta solo
-para que quede trazado en la auditoria. No es "urgente" en el sentido de
-requerir intervencion -- fue superado por su propio sucesor antes de
-expirar.
-
-**Pendientes documentados de fases anteriores, sin resolver:**
-- ACTUALIZAR DATA: panel de detalle de producto con navegacion
-  anterior/siguiente, tarjetas moviles dedicadas para el asistente de
-  planes. (Chips removibles de filtros duplicado/colision/solo-ZK, seccion
-  de solo lectura "Solo en ZK" con detalle+paginacion, y enlace directo
-  Historial -> detalle de plan ya se resolvieron en `9e9169f`.)
-- Alta desde ZK: exportar filas "Solo en ZK" con el exportador existente
-  (la alta multiple en un solo lote ya se resolvio, ver T1-T8 mas arriba).
-- Bridge de Copilot: recuperacion manual de items varados -- RESUELTA en dos
-  tandas (la primera no habia quedado documentada acá). `84defc8`
-  (2026-09-16): `reintentar_manualmente_tras_revision`/boton "Reintentar
-  manualmente", solo para `ERROR_REQUIERE_REVISION` (resultado incierto tras
-  hacer clic en Enviar) -- limpia los 4 rastros de envio y arranca una
-  conversacion NUEVA, riesgo de duplicado aceptado explicitamente. Falta
-  todavia la notificacion inmediata en el momento del fallo (hoy
-  `avisar_si_lote_listo` solo avisa cuando TODO el lote termina). Sesion
-  2026-09-18: `enviar_correccion_manual`/boton "Enviar correccion" (
-  `CorreccionForm.tsx`), para el otro caso -- item en `ERROR` porque Copilot
-  SI respondio pero sin las seis etiquetas (`ResultadoInvalido`). A
-  diferencia del anterior, reabre la MISMA conversacion (`copilot_chat_url`,
-  que `_aplicar_respuesta` dejo de borrar en este caso especifico) con un
-  mensaje escrito a mano, sin perder la discusion ya tenida; reusa el mismo
-  mecanismo de reanudacion que responder una auditoria
-  (`LISTA_PARA_REANUDAR` + fila en `togroup_item_audits`).
-- Fichas TOGroup: la seccion de resultados (`TogroupResultadosLista` + su
-  barra de acciones) ya usa el ancho completo desde `84defc8`
-  (2026-09-16) -- el `max-w-6xl` de `TogroupPipelinePage.tsx` sigue aplicado
-  solo al header/formulario/configuracion, a proposito.
-- `AppShell.test.tsx::"muestra el aviso de modo de prueba..."`: flake
-  intermitente ya presente en `master` sin ningun cambio de este plan
-  (confirmado con `git stash` contra el commit limpio antes de la Tanda 2:
-  2-4 fallos de 11 en corridas aisladas repetidas). No es una regresion;
-  arreglo pendiente de investigar la causa real de fondo.
-- `test_dashboard_service.py::test_la_cache_no_lleva_la_ruta_del_excel_en_el_nombre`:
-  falso positivo aleatorio (~5,7% de las corridas) porque el fixture
-  `swr_settings` (linea 457) nombra el Excel de prueba `bd.xlsm` -- su stem
-  ("bd") son dos digitos hexadecimales validos, asi que a veces coincide
-  por azar con una subcadena del hash de 16 caracteres que nombra el
-  archivo de cache (`dashboard_cache_<hash>.json`). Preexistente desde
-  `d34ca88`, no lo toco este plan. Arreglo de una linea: renombrar el
-  fixture a un stem no-hexadecimal.
+**Pendientes sin resolver:**
+- ACTUALIZAR DATA: detalle de producto con anterior/siguiente; tarjetas moviles del asistente de planes.
+- Alta desde ZK: exportar filas "Solo en ZK" con el exportador existente.
+- Flake `AppShell.test.tsx::"muestra el aviso de modo de prueba..."` (preexistente, causa sin investigar).
+- Falso positivo ~5,7% en `test_dashboard_service.py::test_la_cache_no_lleva_la_ruta_del_excel_en_el_nombre`:
+  renombrar el Excel del fixture `swr_settings` (`bd.xlsm`) a un stem no hexadecimal.
 
 ## 5. Referencias
 
