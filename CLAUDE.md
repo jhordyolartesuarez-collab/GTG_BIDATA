@@ -425,6 +425,8 @@ expirar.
 
 ## 5. Referencias
 
+Mapa del aplicativo para una sesion nueva (pantallas, roles, API, flujos, operacion, trampas): docs/GUIA_APLICATIVO_PARA_CLAUDE.md -- leer solo la seccion necesaria.
+
 Historial tecnico completo (fase por fase, con hashes, benchmarks y
 evidencia): docs/HISTORIAL_TECNICO_2026.md.
 Contexto anterior a 2026-08-19: CLAUDE_HISTORICO_20260819.md.

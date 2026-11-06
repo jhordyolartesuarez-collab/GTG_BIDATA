@@ -128,6 +128,8 @@ el archivo completo.
 - [[PLAN_PRUEBAS]] -- plan de pruebas (grande: leer por rangos)
 
 ## Arquitectura e historial
+
+- [[GUIA_APLICATIVO_PARA_CLAUDE]] -- mapa completo del aplicativo para Claude: pantallas, roles, API, flujos, operacion y trampas verificadas
 - [[ENTREGA_FASES_1_A_4]] -- entrega 2026-10-06: diagnostico, lentitud (antes/despues), EVENTURA, casos, matriz de permisos, pruebas, commits, rollback
 - [[GUIA_ACTUALIZAR_PC]] -- paso a paso para llevar la rama a la PC servidora (respaldo, merge, build, usuarios, verificacion, volver atras)
 - [[ARQUITECTURA_PROPUESTA]] -- arquitectura propuesta
