@@ -17,9 +17,23 @@ export function amsPreparar() {
   return { ok: true }
 }
 
+// AMS pide cambiar la contraseña en cada inicio de sesión de esta cuenta (la misma de
+// bot_togroup.py) y ese aviso tapa la página. Se cierra con Cancel: NUNCA con OK.
+export function amsCerrarAvisoClave() {
+  const w = [...document.querySelectorAll('.ant-modal-wrap')]
+    .find((e) => getComputedStyle(e).display !== 'none' && /change password|cambiar contrase/i.test(e.innerText || ''))
+  if (!w) return { cerrado: false }
+  const cancelar = [...w.querySelectorAll('button')].find((b) => /^\s*(cancel|cancelar)\s*$/i.test(b.innerText || ''))
+  if (!cancelar) return { cerrado: false, error: 'AMS_AVISO_CLAVE_SIN_CANCEL' }
+  cancelar.click()
+  return { cerrado: true }
+}
+
 export function amsBuscar(modelo) {
   const visible = (e) => e.offsetParent !== null
-  const editables = [...document.querySelectorAll('input.ant-input')].filter((i) => !i.readOnly && visible(i))
+  // Nunca un campo de contraseña ni uno dentro de un aviso (el de cambiar contraseña de AMS tapaba la página).
+  const editables = [...document.querySelectorAll('input.ant-input')]
+    .filter((i) => !i.readOnly && visible(i) && i.type !== 'password' && !i.closest('.ant-modal-wrap'))
   const campo = editables[editables.length - 1]
   if (!campo) return { ok: false, error: 'AMS_SIN_CAMPO_BUSQUEDA' }
   const poner = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
