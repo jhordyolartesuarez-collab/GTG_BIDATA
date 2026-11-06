@@ -146,5 +146,12 @@ def _parsear_ficha(texto: str) -> ResultadoParseo:
         observacion=contenidos["OBSERVACION"],
         accesorios=contenidos["ACCESORIOS"],
         empaque=contenidos["EMPAQUE"],
-        descripcion=contenidos.get(ETIQUETA_DESCRIPCION),
+        descripcion=_sin_comillas(contenidos.get(ETIQUETA_DESCRIPCION)),
     )
+
+
+def _sin_comillas(texto: Optional[str]) -> Optional[str]:
+    """Copilot suele citar la Descripción ("SET DE ..."); las comillas no son parte de ella."""
+    if texto and len(texto) >= 2 and texto[0] == texto[-1] == '"':
+        return texto[1:-1].strip()
+    return texto

@@ -154,3 +154,19 @@ def test_retira_encabezado_razonado_para_duracion():
         texto, aplicada = normalizar_encabezado_razonamiento(f"{cab}\nESPECIFICACIONES:X")
         assert (texto, aplicada) == ("ESPECIFICACIONES:X", True)
     assert normalizar_encabezado_razonamiento("Razonado para mucho\nESPECIFICACIONES:X")[1] is False
+
+
+def test_separa_descripcion_pegada_tras_empaque_caso_real_tht18803():
+    """Caso real 2026-11-06: todo en un párrafo; DESCRIPCION quedaba dentro de EMPAQUE."""
+    from app.services.togroup_prompt_parser import parsear_respuesta_copilot
+
+    crudo = (
+        "ESPECIFICACIONES: Tipo;Juego de niveles APLICACION: A RECOMENDACION: R OBSERVACION: O "
+        'ACCESORIOS: No incluye accesorios adicionales EMPAQUE: Etiqueta DESCRIPCION: '
+        '"SET DE NIVEL BURBUJA 40/60/100CM PRES:0.5MM/M AL:1.5MM"'
+    )
+    texto, aplicada = normalizar_etiquetas_sin_salto_de_linea(crudo)
+    assert aplicada is True
+    resultado = parsear_respuesta_copilot(texto)
+    assert resultado.empaque == "Etiqueta"
+    assert resultado.descripcion == "SET DE NIVEL BURBUJA 40/60/100CM PRES:0.5MM/M AL:1.5MM"

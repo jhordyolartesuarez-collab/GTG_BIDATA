@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import re
 
-from app.services.togroup_prompt_parser import ETIQUETAS
+from app.services.togroup_prompt_parser import ETIQUETA_DESCRIPCION, ETIQUETAS
 
 #: Ancla al INICIO absoluto del texto (`match()`, no `search()`) y exige que
 #: la línea termine ahí mismo (salto de línea o fin de cadena) -- nunca
@@ -67,7 +67,9 @@ def normalizar_encabezado_razonamiento(texto: str) -> tuple[str, bool]:
 #: matches que no tienen más que espacios en blanco antes -- esos ya están
 #: efectivamente al inicio y no hace falta ni corresponde insertarles un
 #: salto.
-_RE_ETIQUETA_PEGADA = re.compile(r"(?<!\n)\b(?:" + "|".join(ETIQUETAS) + r"):")
+#: Incluye DESCRIPCION (opcional): pegada tras EMPAQUE quedaba dentro de su
+#: contenido ("EMPAQUE: Etiqueta DESCRIPCION: ...", THT18803, 2026-11-06).
+_RE_ETIQUETA_PEGADA = re.compile(r"(?<!\n)\b(?:" + "|".join((*ETIQUETAS, ETIQUETA_DESCRIPCION)) + r"):")
 
 
 def normalizar_etiquetas_sin_salto_de_linea(texto: str) -> tuple[str, bool]:
