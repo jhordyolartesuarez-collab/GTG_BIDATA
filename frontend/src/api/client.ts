@@ -153,7 +153,8 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
       // global y redirigir a /login) de "credenciales incorrectas al hacer
       // login" o "cuenta bloqueada" (también 401, pero es un error de
       // FORMULARIO, no de sesión -- no debe disparar un logout global).
-      const esProblemaDeSesion = codigo === 'NO_AUTENTICADO' || codigo === 'SESION_EXPIRADA'
+      const esProblemaDeSesion =
+        codigo === 'NO_AUTENTICADO' || codigo === 'SESION_EXPIRADA' || codigo === 'FUERA_DE_HORARIO'
       if (esProblemaDeSesion) {
         emitUnauthenticated()
         throw new NotAuthenticatedError(response.status, codigo, mensaje, envelope?.request_id)

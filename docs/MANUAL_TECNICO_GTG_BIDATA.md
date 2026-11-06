@@ -413,6 +413,9 @@ Todo se hace en la PC servidora, desde la carpeta del proyecto.
   correcta aprueba el dispositivo solo. Se revocan en "Avanzado → Dispositivos". Detalle en
   `docs/DEVICE_AUTHORIZATION.md`.
 - **Contraseña temporal:** el usuario solo puede entrar a "Cuenta y tema" hasta cambiarla.
+- **Horario laboral:** con `HORARIO_LABORAL=08:00-18:00` en `.env` (hora de Perú; `HORARIO_DIAS`, 1=lunes … 7=domingo),
+  fuera de horario nadie inicia sesión y las sesiones abiertas se cortan en la próxima acción, salvo
+  `HORARIO_LIBRE_USUARIOS` (por defecto JOLARTE). Vacío = sin restricción. Cambiarlo exige reiniciar el backend.
 
 ---
 

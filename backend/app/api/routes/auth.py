@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
-from app.api.deps import debe_cambiar_password, get_current_user, require_sesion
+from app.api.deps import comprobar_horario, debe_cambiar_password, get_current_user, require_sesion
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AuthenticationError, DeviceNotAuthorizedError
 from app.core.rate_limit import rate_limit
@@ -73,6 +73,14 @@ def login(request: LoginRequest, response: Response, http_request: Request, sett
         settings, username=request.username, password=request.password,
         ip=http_request.client.host if http_request.client else None,
     )
+
+    # 1b. Horario laboral: antes del dispositivo y de Supabase; la sesión recién
+    #     creada se descarta para que no quede un token utilizable.
+    try:
+        comprobar_horario(settings, result.username)
+    except Exception:
+        auth_service.logout(settings, result.token)
+        raise
 
     # 2. Dispositivo. Credenciales correctas NO bastan: si el dispositivo no
     #    está autorizado se crea una solicitud PENDIENTE y NO se emite sesión.

@@ -11,17 +11,37 @@ ramas condicionales por `AUTH_ENABLED`.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import Depends, Request
 
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, horario_laboral
 from app.core.exceptions import (
-    AuthorizationError, DeviceNotAuthorizedError, NotAuthenticatedError, PasswordChangeRequiredError,
+    AuthorizationError, DeviceNotAuthorizedError, FueraDeHorarioError, NotAuthenticatedError,
+    PasswordChangeRequiredError,
 )
 from app.services import auth_service, device_service, history_db, permisos_service
 
 _BYPASS_USER: dict[str, Any] = {"username": "sistema", "role": "ADMINISTRADOR"}
+
+#: Perú no tiene horario de verano desde 1994: UTC-5 fijo, sin depender de tzdata.
+_HORA_PERU = timezone(timedelta(hours=-5))
+
+
+def comprobar_horario(settings: Settings, username: str, ahora: datetime | None = None) -> None:
+    """Lanza FueraDeHorarioError si `username` no puede entrar ahora (HORARIO_LABORAL)."""
+    rango = horario_laboral(settings)
+    libres = {u.strip().upper() for u in settings.HORARIO_LIBRE_USUARIOS.split(",")}
+    if rango is None or username.upper() in libres:
+        return
+    ahora = (ahora or datetime.now(timezone.utc)).astimezone(_HORA_PERU)
+    inicio, fin = rango
+    if str(ahora.isoweekday()) not in settings.HORARIO_DIAS or not inicio <= ahora.time() < fin:
+        raise FueraDeHorarioError(
+            f"Fuera del horario laboral ({settings.HORARIO_LABORAL}, hora de Perú). "
+            "Vuelve a ingresar dentro del horario."
+        )
 
 
 def get_current_user(request: Request, settings: Settings = Depends(get_settings)):
@@ -86,10 +106,14 @@ def debe_cambiar_password(user) -> bool:
     return bool(user["debe_cambiar_password"])
 
 
-def require_authenticated_user(user=Depends(require_sesion)):
+def require_authenticated_user(user=Depends(require_sesion), settings: Settings = Depends(get_settings)):
     """Base de TODO lo demás (require_admin, require_calidad_o_admin, ...).
     Fase 3 (2026-10-06): con contraseña temporal, 403 hasta cambiarla -- la
-    barrera vive aquí, en el servidor, no solo en el frontend."""
+    barrera vive aquí, en el servidor, no solo en el frontend. 2026-11-06:
+    también el horario laboral, en cada petición (corta sesiones abiertas antes
+    de la hora de salida)."""
+    if settings.AUTH_ENABLED:
+        comprobar_horario(settings, user["username"])
     if debe_cambiar_password(user):
         raise PasswordChangeRequiredError(
             "Tu contraseña es temporal. Cámbiala para continuar usando el sistema."
