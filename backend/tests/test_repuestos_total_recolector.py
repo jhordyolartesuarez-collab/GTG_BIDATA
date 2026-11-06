@@ -59,11 +59,11 @@ def correr(monkeypatch):
     monkeypatch.setattr(rec, "_dormir", lambda s: reloj.__setitem__(0, reloj[0] + s))
     monkeypatch.setattr(rec, "_nav", None)
 
-    def _correr(respuestas, modelos=("TWLC1256-SP-55",)):
+    def _correr(respuestas, modelos=("TWLC1256-SP-55",), settings=None):
         nav = Navegador(respuestas)
         monkeypatch.setattr(rec, "_crear_navegador", lambda s: (nav, "ams", "tg"))
         rec._estado.update(corriendo=True, parar=False, total=len(modelos), hechos=0, filas=[], fallos=[], avisos=[])
-        rec._correr(SimpleNamespace(), list(modelos))
+        rec._correr(settings or SimpleNamespace(), list(modelos))
         return rec.estado()
 
     return _correr
@@ -108,3 +108,60 @@ def test_todas_las_funciones_llamadas_existen_en_el_js():
     llamadas = set(re.findall(r'_js\(d, "(\w+)"', open(rec.__file__, encoding="utf-8").read()))
     assert llamadas and all(f"function {n}(" in rec._DOM_JS for n in llamadas)
     assert "export " not in rec._DOM_JS
+
+
+def test_con_credenciales_inicia_sesion_sola_y_reintenta(correr):
+    """AMS pide login: con REPUESTOS_AMS_* en settings completa usuario/clave,
+    pulsa entrar y el modelo sale igual; la clave nunca va al estado."""
+    from pydantic import SecretStr
+
+    escrito, sesion = {}, {"ok": False}
+
+    class Campo:
+        def __init__(self, sel):
+            self.sel = sel
+
+        def clear(self):
+            pass
+
+        def send_keys(self, v):
+            escrito[self.sel] = v
+
+        def click(self):
+            sesion["ok"] = True
+
+    r = _respuestas(amsPreparar=lambda: {"ok": sesion["ok"]},
+                    tgListaEstado=lambda: {"cargando": False, "login": not sesion["ok"], "vacio": False})
+    Navegador.find_element = lambda self, by, sel: Campo(sel)
+    try:
+        e = correr(r, settings=SimpleNamespace(REPUESTOS_AMS_USUARIO="u", REPUESTOS_AMS_PASSWORD=SecretStr("clave")))
+    finally:
+        del Navegador.find_element
+    assert escrito == {"input[id$='_username']": "u", "input[id$='_password']": "clave"}
+    assert e["fallos"] == [] and len(e["filas"]) == 1
+    assert "clave" not in repr(e)
+
+
+def test_credenciales_malas_cortan_como_sin_credenciales(correr):
+    from pydantic import SecretStr
+
+    class Campo:
+        def clear(self):
+            pass
+
+        def send_keys(self, v):
+            pass
+
+        def click(self):
+            pass  # la página sigue pidiendo login
+
+    r = _respuestas(amsPreparar={"ok": False},
+                    tgListaEstado={"cargando": False, "login": True, "vacio": False})
+    Navegador.find_element = lambda self, by, sel: Campo()
+    try:
+        e = correr(r, modelos=("A", "B"),
+                   settings=SimpleNamespace(REPUESTOS_AMS_USUARIO="u", REPUESTOS_AMS_PASSWORD=SecretStr("x")))
+    finally:
+        del Navegador.find_element
+    assert len(e["fallos"]) == 1 and "AMS pide iniciar sesión" in e["fallos"][0]["motivo"]
+    assert e["hechos"] == 0

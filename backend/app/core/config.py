@@ -388,6 +388,13 @@ class Settings(BaseSettings):
     # deja abrir dos veces el mismo perfil). Login manual, una sola vez, en esa
     # ventana. Con default: carpeta propia de la app, como BIGDATA_DIR.
     REPUESTOS_CHROME_PROFILE_DIR: Path = _PROJECT_ROOT_DEFAULT / "data" / "repuestos_chrome_profile"
+    # Inicio de sesión automático del recolector (2026-11-06), como hace
+    # `bot_togroup.py`. Vacíos (default) = login manual en esa ventana, igual
+    # que antes. Solo en el `.env` del servidor, nunca en el repo.
+    REPUESTOS_TOGROUP_USUARIO: str = ""
+    REPUESTOS_TOGROUP_PASSWORD: SecretStr = SecretStr("")
+    REPUESTOS_AMS_USUARIO: str = ""
+    REPUESTOS_AMS_PASSWORD: SecretStr = SecretStr("")
 
     # --- Procesamiento de fondo de imágenes (fase 2026-08-29) --------------
     # Carpeta PROPIA para los derivados (fondo procesado) -- nunca dentro de
