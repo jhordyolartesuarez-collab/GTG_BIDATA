@@ -128,6 +128,8 @@ el archivo completo.
 - [[PLAN_PRUEBAS]] -- plan de pruebas (grande: leer por rangos)
 
 ## Arquitectura e historial
+
+- [[MANUAL_TECNICO_GTG_BIDATA]] -- MANUAL TECNICO para TI y Claude: arquitectura con diagramas, que pasa si se apaga, encender/verificar/detener, diagnostico de caidas, catalogo de errores, emergencias, usuarios, respaldos, despliegue, riesgos y migracion al servidor
 - [[ENTREGA_FASES_1_A_4]] -- entrega 2026-10-06: diagnostico, lentitud (antes/despues), EVENTURA, casos, matriz de permisos, pruebas, commits, rollback
 - [[GUIA_ACTUALIZAR_PC]] -- paso a paso para llevar la rama a la PC servidora (respaldo, merge, build, usuarios, verificacion, volver atras)
 - [[ARQUITECTURA_PROPUESTA]] -- arquitectura propuesta

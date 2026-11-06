@@ -425,6 +425,8 @@ expirar.
 
 ## 5. Referencias
 
+Manual tecnico del sistema (TI y Claude: arquitectura, encendido, caidas, errores, emergencias, pantallas, API, flujos, riesgos; anexo A para Claude): docs/MANUAL_TECNICO_GTG_BIDATA.md -- leer solo la seccion necesaria.
+
 Historial tecnico completo (fase por fase, con hashes, benchmarks y
 evidencia): docs/HISTORIAL_TECNICO_2026.md.
 Contexto anterior a 2026-08-19: CLAUDE_HISTORICO_20260819.md.
