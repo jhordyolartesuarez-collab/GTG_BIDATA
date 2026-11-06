@@ -171,6 +171,9 @@ def _iniciar_sesion(d, settings: Settings, sitio: str) -> bool:
     cred = _credenciales(settings, sitio)
     if cred is None:
         return False
+    if sitio == "AMS" and "/user/login" not in d.current_url:
+        # Otro campo de contraseña visible (p. ej. el aviso de cambiarla) no es el login.
+        return False
     from selenium.webdriver.common.by import By  # import perezoso, como _abrir_chrome
 
     sel_usuario, sel_clave = _LOGIN_CAMPOS[sitio]
@@ -181,13 +184,33 @@ def _iniciar_sesion(d, settings: Settings, sitio: str) -> bool:
             campo.send_keys(valor)
         d.find_element(By.CSS_SELECTOR, "button[type='submit']").click()
         _esperar(lambda: _pide_login(d), lambda r: r is False, 20, "")
-        return True
     except Exception:  # noqa: BLE001 -- selector cambiado / credenciales malas: se cae al login manual
         _log.warning("repuestos-recolector: el inicio de sesión automático en %s no funcionó", sitio)
         return False
+    if sitio == "togroup" and "/user/check" in d.current_url:
+        # Dispositivo nuevo: captcha + código por correo. Nunca se automatiza.
+        raise SesionRequerida(sitio,
+            "togroup pide verificar este dispositivo (captcha + código al correo): hacelo una vez a mano "
+            "en la ventana de Chrome del recolector, con «Confiar en este dispositivo» marcado, y volvé a Recolectar.")
+    if sitio == "AMS":
+        try:  # el aviso de cambiar contraseña llega un momento después del login
+            _esperar(lambda: _cerrar_aviso_clave_ams(d), bool, 8, "")
+        except Fallo:
+            pass
+    return True
+
+
+def _cerrar_aviso_clave_ams(d) -> bool:
+    """El aviso "Change Password" de AMS se cierra con Cancel (nunca se cambia la
+    contraseña desde acá). True si había uno y se cerró."""
+    if (_js(d, "amsCerrarAvisoClave") or {}).get("cerrado"):
+        _dormir(1.5)
+        return True
+    return False
 
 
 def _consultar_ams(d, modelo: str) -> tuple[dict[str, str], str, int]:
+    _cerrar_aviso_clave_ams(d)  # al cerrarlo AMS vuelve al tablero: por eso antes de mirar la URL
     if _AMS_RUTA not in d.current_url:
         d.get(AMS_URL)
         _dormir(1.5)

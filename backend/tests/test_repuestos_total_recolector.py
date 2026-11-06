@@ -48,6 +48,7 @@ def _respuestas(**cambios):
         "tgProductoCompatibleClic": {"ok": True},
         "tgModalLeer": {"texto": MODAL},
         "tgDiagnostico": {}, "amsDiagnostico": {},
+        "amsCerrarAvisoClave": {"cerrado": False},
     }
     return {**base, **cambios}
 
@@ -110,6 +111,9 @@ def test_todas_las_funciones_llamadas_existen_en_el_js():
     assert "export " not in rec._DOM_JS
 
 
+_get_original = Navegador.get
+
+
 def test_con_credenciales_inicia_sesion_sola_y_reintenta(correr):
     """AMS pide login: con REPUESTOS_AMS_* en settings completa usuario/clave,
     pulsa entrar y el modelo sale igual; la clave nunca va al estado."""
@@ -133,10 +137,12 @@ def test_con_credenciales_inicia_sesion_sola_y_reintenta(correr):
     r = _respuestas(amsPreparar=lambda: {"ok": sesion["ok"]},
                     tgListaEstado=lambda: {"cargando": False, "login": not sesion["ok"], "vacio": False})
     Navegador.find_element = lambda self, by, sel: Campo(sel)
+    Navegador.get = lambda self, url: setattr(self, "current_url", url if sesion["ok"] else "https://ams/#/user/login")
     try:
         e = correr(r, settings=SimpleNamespace(REPUESTOS_AMS_USUARIO="u", REPUESTOS_AMS_PASSWORD=SecretStr("clave")))
     finally:
         del Navegador.find_element
+        Navegador.get = _get_original
     assert escrito == {"input[id$='_username']": "u", "input[id$='_password']": "clave"}
     assert e["fallos"] == [] and len(e["filas"]) == 1
     assert "clave" not in repr(e)
@@ -165,3 +171,66 @@ def test_credenciales_malas_cortan_como_sin_credenciales(correr):
         del Navegador.find_element
     assert len(e["fallos"]) == 1 and "AMS pide iniciar sesión" in e["fallos"][0]["motivo"]
     assert e["hechos"] == 0
+
+
+def test_aviso_de_cambiar_contrasena_de_ams_se_cierra_y_sigue(correr):
+    """AMS pide cambiar la contraseña al entrar y el aviso tapa la página: se cierra
+    (Cancel, en el JS) antes de buscar, y el modelo sale igual."""
+    aviso = {"abierto": True}
+
+    def cerrar():
+        cerrado, aviso["abierto"] = aviso["abierto"], False
+        return {"cerrado": cerrado}
+
+    e = correr(_respuestas(amsCerrarAvisoClave=cerrar, amsPreparar=lambda: {"ok": not aviso["abierto"]}))
+    assert e["fallos"] == [] and len(e["filas"]) == 1
+
+
+def test_un_campo_de_contrasena_que_no_es_el_login_de_ams_no_recibe_credenciales(correr):
+    """Fuera de #/user/login (p. ej. el aviso de cambiar contraseña) nunca se escribe la clave."""
+    from pydantic import SecretStr
+
+    Navegador.find_element = lambda self, by, sel: pytest.fail("no debía tocar ningún campo")
+    try:
+        e = correr(_respuestas(amsPreparar={"ok": False},
+                               tgListaEstado={"cargando": False, "login": True, "vacio": False}),
+                   settings=SimpleNamespace(REPUESTOS_AMS_USUARIO="u", REPUESTOS_AMS_PASSWORD=SecretStr("x")))
+    finally:
+        del Navegador.find_element
+    assert "AMS pide iniciar sesión" in e["fallos"][0]["motivo"]
+
+
+def test_togroup_pide_verificar_dispositivo_corta_con_mensaje_claro(correr):
+    """Tras la clave, togroup lleva a /user/check (captcha + código por correo): nunca se
+    automatiza; se corta diciendo qué hacer."""
+    from pydantic import SecretStr
+
+    class Campo:
+        def clear(self):
+            pass
+
+        def send_keys(self, v):
+            pass
+
+        def click(self):
+            nav_actual.current_url = "https://web.togroup.com/user/check/ABC"
+
+    nav_actual = None
+    original = Navegador.__init__
+
+    def init(self, r):
+        nonlocal nav_actual
+        original(self, r)
+        nav_actual = self
+
+    Navegador.__init__ = init
+    Navegador.find_element = lambda self, by, sel: Campo()
+    try:
+        e = correr(_respuestas(tgListaClic={"ok": False, "n": 0},
+                               tgListaEstado=lambda: {"cargando": False, "vacio": False,
+                                                      "login": "/user/check" not in nav_actual.current_url}),
+                   settings=SimpleNamespace(REPUESTOS_TOGROUP_USUARIO="u", REPUESTOS_TOGROUP_PASSWORD=SecretStr("x")))
+    finally:
+        Navegador.__init__ = original
+        del Navegador.find_element
+    assert len(e["fallos"]) == 1 and "verificar este dispositivo" in e["fallos"][0]["motivo"]
