@@ -234,3 +234,44 @@ def test_togroup_pide_verificar_dispositivo_corta_con_mensaje_claro(correr):
         Navegador.__init__ = original
         del Navegador.find_element
     assert len(e["fallos"]) == 1 and "verificar este dispositivo" in e["fallos"][0]["motivo"]
+
+
+def test_togroup_check_que_llega_con_retraso_igual_se_detecta(correr):
+    """La página sigue en /user/login un momento después de enviar la clave y recién
+    después pasa a /user/check: se espera esa navegación antes de decidir."""
+    from pydantic import SecretStr
+
+    urls = iter(["https://web.togroup.com/user/login"] * 3)
+    estado = {"enviado": False}
+
+    class Nav(Navegador):
+        @property
+        def current_url(self):
+            if estado["enviado"]:
+                return next(urls, "https://web.togroup.com/user/check/XYZ")
+            return self._url
+
+        @current_url.setter
+        def current_url(self, v):
+            self._url = v
+
+    class Campo:
+        def clear(self):
+            pass
+
+        def send_keys(self, v):
+            pass
+
+        def click(self):
+            estado["enviado"] = True
+
+    Nav.find_element = lambda self, by, sel: Campo()
+    original = Navegador
+    globals()["Navegador"] = Nav  # el fixture `correr` construye el navegador con este nombre
+    try:
+        e = correr(_respuestas(tgListaClic={"ok": False, "n": 0},
+                               tgListaEstado=lambda: {"cargando": False, "vacio": False, "login": not estado["enviado"]}),
+                   settings=SimpleNamespace(REPUESTOS_TOGROUP_USUARIO="u", REPUESTOS_TOGROUP_PASSWORD=SecretStr("x")))
+    finally:
+        globals()["Navegador"] = original
+    assert len(e["fallos"]) == 1 and "verificar este dispositivo" in e["fallos"][0]["motivo"]

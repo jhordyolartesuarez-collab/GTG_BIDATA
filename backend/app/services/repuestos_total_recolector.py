@@ -187,6 +187,13 @@ def _iniciar_sesion(d, settings: Settings, sitio: str) -> bool:
     except Exception:  # noqa: BLE001 -- selector cambiado / credenciales malas: se cae al login manual
         _log.warning("repuestos-recolector: el inicio de sesión automático en %s no funcionó", sitio)
         return False
+    if sitio == "togroup":
+        # La SPA tarda en salir de /user/login; mirar la URL al instante dejaba pasar
+        # /user/check (lote 0f9d8166, 2026-11-06: reintento y "pide iniciar sesión" genérico).
+        try:
+            _esperar(lambda: d.current_url, lambda u: "/user/login" not in u, 10, "")
+        except Fallo:
+            pass
     if sitio == "togroup" and "/user/check" in d.current_url:
         # Dispositivo nuevo: captcha + código por correo. Nunca se automatiza.
         raise SesionRequerida(sitio,
