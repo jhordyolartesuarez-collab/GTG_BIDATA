@@ -3,9 +3,10 @@
 Arma, por cada Modelo, la fila de 8 columnas que consume
 `repuestos_total_service.parsear_tsv` (la Descripción va vacía: la completa
 TOTAL_ZK). Recorre las páginas con Selenium sobre un Chrome con perfil
-DEDICADO (`REPUESTOS_CHROME_PROFILE_DIR`, visible en la PC servidor): el login
-en AMS y togroup es manual, una sola vez, en esa ventana -- nunca se guardan
-credenciales ni se intenta loguear.
+DEDICADO (`REPUESTOS_CHROME_PROFILE_DIR`, visible en la PC servidor). Si AMS o
+togroup piden iniciar sesión y el `.env` trae `REPUESTOS_*_USUARIO/PASSWORD`,
+inicia sesión solo (mismos campos que `bot_togroup.py`) y reintenta UNA vez;
+sin credenciales, el login es manual en esa ventana, como antes.
 
 Solo lee: escribe el modelo en los buscadores y pulsa Search/Buscar/Compatible
 (`repuestos_total_dom.js`). No toca XLSM, ZK ni la base auxiliar. Ante
@@ -49,6 +50,10 @@ class Fallo(Exception):
 class SesionRequerida(Fallo):
     """AMS o togroup piden iniciar sesión: se corta la recolección entera (todos
     los modelos fallarían igual)."""
+
+    def __init__(self, sitio: str, mensaje: str):
+        super().__init__(mensaje)
+        self.sitio = sitio
 
 
 # --------------------------------------------------------------------------
@@ -140,9 +145,46 @@ def _pide_login(d) -> bool:
 
 
 def _sesion(sitio: str) -> SesionRequerida:
-    return SesionRequerida(
+    return SesionRequerida(sitio,
         f"{sitio} pide iniciar sesión: iniciala en la ventana de Chrome del recolector "
         "(PC servidor) y volvé a Recolectar.")
+
+
+#: Campos de login de cada sitio: los mismos que usa `bot_togroup.py`.
+_LOGIN_CAMPOS = {
+    "AMS": ("input[id$='_username']", "input[id$='_password']"),
+    "togroup": ("#mobile", "#password"),
+}
+
+
+def _credenciales(settings: Settings, sitio: str) -> Optional[tuple[str, str]]:
+    prefijo = "REPUESTOS_AMS" if sitio == "AMS" else "REPUESTOS_TOGROUP"
+    usuario = getattr(settings, f"{prefijo}_USUARIO", "") or ""
+    clave = getattr(settings, f"{prefijo}_PASSWORD", None)
+    clave = clave.get_secret_value() if clave is not None else ""
+    return (usuario, clave) if usuario and clave else None
+
+
+def _iniciar_sesion(d, settings: Settings, sitio: str) -> bool:
+    """Completa el login de la pestaña actual. True si la página dejó de pedirlo.
+    Nunca escribe la contraseña en el log."""
+    cred = _credenciales(settings, sitio)
+    if cred is None:
+        return False
+    from selenium.webdriver.common.by import By  # import perezoso, como _abrir_chrome
+
+    sel_usuario, sel_clave = _LOGIN_CAMPOS[sitio]
+    try:
+        for selector, valor in ((sel_usuario, cred[0]), (sel_clave, cred[1])):
+            campo = d.find_element(By.CSS_SELECTOR, selector)
+            campo.clear()
+            campo.send_keys(valor)
+        d.find_element(By.CSS_SELECTOR, "button[type='submit']").click()
+        _esperar(lambda: _pide_login(d), lambda r: r is False, 20, "")
+        return True
+    except Exception:  # noqa: BLE001 -- selector cambiado / credenciales malas: se cae al login manual
+        _log.warning("repuestos-recolector: el inicio de sesión automático en %s no funcionó", sitio)
+        return False
 
 
 def _consultar_ams(d, modelo: str) -> tuple[dict[str, str], str, int]:
@@ -363,17 +405,12 @@ def _correr(settings: Settings, modelos: list[str]) -> None:
                 break
             _estado["actual"] = modelo
             try:
-                d.switch_to.window(ams_h)
-                ams, equipo, n_productos = _consultar_ams(d, modelo)
-                d.switch_to.window(tg_h)
-                compat, aviso = _consultar_togroup(d, modelo, equipo.split(";")[0])
-                _estado["filas"].append(fila_tsv(modelo, ams, equipo, compat))
-                if aviso:
-                    _estado["avisos"].append({"modelo": modelo, "motivo": aviso})
-                if n_productos > 1:
-                    _estado["avisos"].append({"modelo": modelo, "motivo": (
-                        f"AMS lista {n_productos} productos aplicables; se usó el primero "
-                        f"({equipo.split(';')[0]}).")})
+                try:
+                    _procesar(d, ams_h, tg_h, modelo)
+                except SesionRequerida as exc:
+                    if not _iniciar_sesion(d, settings, exc.sitio):
+                        raise
+                    _procesar(d, ams_h, tg_h, modelo)  # una sola vez: si vuelve a pedirlo, se corta
             except SesionRequerida as exc:
                 _estado["fallos"].append({"modelo": modelo, "motivo": str(exc)})
                 break
@@ -389,6 +426,20 @@ def _correr(settings: Settings, modelos: list[str]) -> None:
     finally:
         with _lock:
             _estado.update(corriendo=False, actual="")
+
+
+def _procesar(d, ams_h: str, tg_h: str, modelo: str) -> None:
+    d.switch_to.window(ams_h)
+    ams, equipo, n_productos = _consultar_ams(d, modelo)
+    d.switch_to.window(tg_h)
+    compat, aviso = _consultar_togroup(d, modelo, equipo.split(";")[0])
+    _estado["filas"].append(fila_tsv(modelo, ams, equipo, compat))
+    if aviso:
+        _estado["avisos"].append({"modelo": modelo, "motivo": aviso})
+    if n_productos > 1:
+        _estado["avisos"].append({"modelo": modelo, "motivo": (
+            f"AMS lista {n_productos} productos aplicables; se usó el primero "
+            f"({equipo.split(';')[0]}).")})
 
 
 def _log_diagnostico(d, modelo: str, motivo: str) -> None:
