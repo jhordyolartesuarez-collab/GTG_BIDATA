@@ -2159,94 +2159,197 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
     marcados NEW hoy -- cada tarjeta lleva su propio `es_new` (la columna
     NEW se vuelve opcional en ese modo, ver
     `resolver_modelos_packing_con_new`)."""
-    from app.services import zk_consulta_service
-    from app.utils.normalization import normalize_modelo
-
     modelos_con_new = listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=solo_new)
-    cache = zk_consulta_service.get_consulta_cache(settings)
-    # Fase 4 (2026-10-06): caso abierto de cada modelo, en UNA consulta por packing.
-    from app.services import casos_service
+    ctx = _contexto_packing(settings, prefijo, numero)
+    # Todos los modelos a la vez (2026-10-19): cada uno son decenas de consultas a la carpeta
+    # de red, uno detrás del otro el catálogo tardaba ~2,7 s (mediana medida).
+    tarjetas = list(_hilos().map(lambda m: _tarjeta_catalogo(settings, prefijo, numero, m[0], m[1], ctx), modelos_con_new))
+    tarjetas.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
+    return tarjetas
 
-    with history_db.session(settings.META_DB_PATH) as conn:
-        casos = casos_service.casos_abiertos_del_packing(conn, _packing_carpeta_id(prefijo, numero))
+
+def _contexto_packing(settings: Settings, prefijo: str, numero: int) -> dict:
+    """Lo que las tarjetas de un packing comparten: ZK, casos abiertos (UNA consulta por packing,
+    Fase 4), medidas ya tomadas e importaciones."""
+    from app.services import casos_service, zk_consulta_service
+
     packing_id = _packing_carpeta_id(prefijo, numero)
-    previas = medidas_por_modelo(settings)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        casos = casos_service.casos_abiertos_del_packing(conn, packing_id)
     try:  # Excel de importaciones: si no se puede leer, el catálogo sale igual
         from app.services import descarga_contenedores_service
 
         importacion = descarga_contenedores_service.por_modelo(settings, packing_id)
     except (DomainError, OSError, KeyError, ValueError):
         importacion = {}
+    return {
+        "cache": zk_consulta_service.get_consulta_cache(settings), "casos": casos, "packing_id": packing_id,
+        "previas": medidas_por_modelo(settings), "importacion": importacion,
+    }
 
-    def tarjeta(modelo: str, es_new: bool) -> dict:
-        filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
-        fila = filas[0] if filas else None
-        sku = fila.valores.get("SKU") if fila else None
-        descripcion = fila.valores.get("NOMBRE") if fila else None
-        # Fase 4: contadores MAN/ESPEC/ALLI por tarjeta -- reusa
-        # `_estado_capturas` (fuente única del conteo, la misma que ve
-        # `CapturaPanel`) sobre la ÚLTIMA captura (packing o independiente,
-        # comportamiento sin cambios desde Fase 4). Sin ninguna captura, los
-        # 3 quedan en 0.
-        captura = _red(f"ultima:{settings.BIGDATA_DIR}|{modelo}", lambda: ultima_captura(settings, modelo))
-        # Fase 5: color + observaciones de la mesa de revisión de calidad --
-        # a propósito sobre la captura de ESTE packing puntual, no la última
-        # captura de arriba (ver docstring de `foto_llegada`/`_estado_color`).
-        # `_estado_capturas` tolera una carpeta que todavía no existe (conteo
-        # en 0, sin observaciones) -- no hace falta chequear existencia antes.
-        root_packing = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo
-        conteos_packing = _estado_red(root_packing)
-        # Casi siempre la última captura ES la de este packing: no se lee dos veces.
-        conteos = (conteos_packing if captura["root"] == root_packing else _estado_red(captura["root"])) if captura else None
-        # Fase 6: una sola resolución de cada ruta -- `tiene_*` Y la versión
-        # de la URL immutable (`referencia_v`/`llegada_v`) salen de la MISMA
-        # ruta ya resuelta, nunca de dos llamadas separadas a
-        # `foto_referencia`/`foto_llegada` (cada una recorre BASURA_UI/disco).
-        rutas_referencia = _red(
-            f"referencia:{settings.TOGROUP_PIPELINE_DIR}|{settings.PRODUCT_IMAGES_SAFARI_DIR}|{modelo}",
-            lambda: fotos_referencia(settings, modelo),
-        )
-        ruta_referencia = rutas_referencia[0] if rutas_referencia else None
-        # "Llegó" = las fotos de Producto de ESTE packing (`fotos_llegada`), que ya están
-        # en `conteos_packing` con la misma versión: no se vuelve a preguntar a la red.
-        llegada_vs = conteos_packing["ALLI"]["versiones"]
+
+def _tarjeta_catalogo(
+    settings: Settings, prefijo: str, numero: int, modelo: str, es_new: bool, ctx: dict, *,
+    conteos_de_este_packing: bool = False,
+) -> dict:
+    """La tarjeta de un modelo en un packing (catálogo y visor). `conteos_de_este_packing`
+    (historial, 2026-11-07): MAN/ESPEC/ALLI/VID de ESTE packing, no de la última captura."""
+    from app.utils.normalization import normalize_modelo
+
+    cache, casos, packing_id = ctx["cache"], ctx["casos"], ctx["packing_id"]
+    previas, importacion = ctx["previas"], ctx["importacion"]
+    filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
+    fila = filas[0] if filas else None
+    sku = fila.valores.get("SKU") if fila else None
+    descripcion = fila.valores.get("NOMBRE") if fila else None
+    # Fase 4: contadores MAN/ESPEC/ALLI por tarjeta -- reusa
+    # `_estado_capturas` (fuente única del conteo, la misma que ve
+    # `CapturaPanel`) sobre la ÚLTIMA captura (packing o independiente,
+    # comportamiento sin cambios desde Fase 4). Sin ninguna captura, los
+    # 3 quedan en 0.
+    captura = None if conteos_de_este_packing else _red(
+        f"ultima:{settings.BIGDATA_DIR}|{modelo}", lambda: ultima_captura(settings, modelo))
+    # Fase 5: color + observaciones de la mesa de revisión de calidad --
+    # a propósito sobre la captura de ESTE packing puntual, no la última
+    # captura de arriba (ver docstring de `foto_llegada`/`_estado_color`).
+    # `_estado_capturas` tolera una carpeta que todavía no existe (conteo
+    # en 0, sin observaciones) -- no hace falta chequear existencia antes.
+    root_packing = settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo
+    conteos_packing = _estado_red(root_packing)
+    # Casi siempre la última captura ES la de este packing: no se lee dos veces.
+    conteos = (conteos_packing if captura["root"] == root_packing else _estado_red(captura["root"])) if captura else None
+    if conteos_de_este_packing:
+        conteos = conteos_packing
+    # Fase 6: una sola resolución de cada ruta -- `tiene_*` Y la versión
+    # de la URL immutable (`referencia_v`/`llegada_v`) salen de la MISMA
+    # ruta ya resuelta, nunca de dos llamadas separadas a
+    # `foto_referencia`/`foto_llegada` (cada una recorre BASURA_UI/disco).
+    rutas_referencia = _red(
+        f"referencia:{settings.TOGROUP_PIPELINE_DIR}|{settings.PRODUCT_IMAGES_SAFARI_DIR}|{modelo}",
+        lambda: fotos_referencia(settings, modelo),
+    )
+    ruta_referencia = rutas_referencia[0] if rutas_referencia else None
+    # "Llegó" = las fotos de Producto de ESTE packing (`fotos_llegada`), que ya están
+    # en `conteos_packing` con la misma versión: no se vuelve a preguntar a la red.
+    llegada_vs = conteos_packing["ALLI"]["versiones"]
+    return {
+        "modelo": modelo,
+        "sku": str(sku).strip() if sku is not None else None,
+        "descripcion": str(descripcion).strip() if descripcion is not None else None,
+        "excel_row": fila.excel_row if fila else None,
+        "tiene_referencia": ruta_referencia is not None,
+        "tiene_llegada": bool(llegada_vs),
+        "referencia_v": _version_foto(ruta_referencia),
+        "llegada_v": llegada_vs[0] if llegada_vs else None,
+        # Pasarela (2026-10-12): la versión de CADA foto, en orden (el índice 0 repite `*_v`).
+        "referencia_vs": [_version_foto(r) for r in rutas_referencia],
+        "llegada_vs": list(llegada_vs),
+        "estado": _estado_color(conteos_packing),
+        # Fotos de fuentes de ESTE packing: el visor no deja revisar con menos de MIN_FOTOS_VEREDICTO.
+        "fotos_packing": sum(conteos_packing[tipo]["fotos"] for tipo in TIPOS),
+        "observaciones": conteos_packing["observaciones"],
+        "medidas": conteos_packing["medidas"],
+        # 2026-11-03: lo que dice importaciones (GNRL) y la medida ya tomada en otro packing.
+        "importacion": importacion.get(_clave_modelo(modelo)),
+        "medidas_previas": None if conteos_packing["medidas"].get("registrado_por")
+        or (p := previas.get(_clave_modelo(modelo))) is None or p["origen"] == packing_id else
+        {k: p[k] for k in ("peso_kg", "medidas", "origen", "registrado_por")},
+        "es_new": es_new,
+        # El visor los oculta salvo "Incluir repuestos" (ver `es_repuesto`).
+        "es_repuesto": _es_repuesto_zk(cache, modelo),
+        "caso": casos.get(modelo),
+        "man": conteos["MAN"]["fotos"] if conteos else 0,
+        "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
+        "alli": conteos["ALLI"]["fotos"] if conteos else 0,
+        "video": conteos["VIDEO"]["videos"] if conteos else 0,
+    }
+
+
+# --- Historial de llegadas (2026-11-07) -------------------------------------
+# "¿Cómo llegó este modelo?": por modelo, SKU o descripción, cada packing en que se fotografió
+# con la misma tarjeta del visor (Referencia / Llegó / veredicto) y su detalle. Solo lee.
+
+_MAX_MODELOS_HISTORIAL = 30
+_RE_PACKING_ID = re.compile(r"^P(.+)-(\d+)$")
+
+
+def _sin_tildes(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texto) if unicodedata.category(c) != "Mn").upper()
+
+
+def _indice_capturas_packing(settings: Settings) -> dict[str, list[Path]]:
+    """Modelo (en mayúsculas) -> sus carpetas en cada packing. Un listado por packing, de lo
+    último leído (`_red`)."""
+    base = settings.BIGDATA_DIR / "PACKING"
+    indice: dict[str, list[Path]] = {}
+    for pk in _red(_clave_red("carpetas", base), lambda: _carpetas_packing(base)):
+        for carpeta in _red(_clave_red("carpetas", pk), lambda pk=pk: _carpetas_packing(pk)):
+            indice.setdefault(carpeta.name.upper(), []).append(carpeta)
+    return indice
+
+
+def _modelos_que_coinciden(settings: Settings, q: str, con_capturas: set[str]) -> list[str]:
+    """Código exacto (modelo o SKU, mismo criterio que Independiente) o, si no, todas las palabras
+    en el modelo, el SKU o la descripción de TOTAL_ZK. Solo modelos con fotos en algún packing."""
+    from app.services import zk_consulta_service
+
+    exacto = resolver_codigos_independiente(settings, [q])[0]["modelo"]
+    if exacto and exacto.upper() in con_capturas:
+        return [exacto]
+    palabras = _sin_tildes(q).split()
+    encontrados: dict[str, None] = {}
+    for filas in zk_consulta_service.get_consulta_cache(settings).filas_por_codigo_total_zk.values():
+        for fila in filas:
+            codigo = str(fila.valores.get("CODIGO") or "").strip().replace("/", _BARRA)
+            texto = _sin_tildes(" ".join(str(fila.valores.get(k) or "") for k in ("CODIGO", "SKU", "NOMBRE")))
+            if codigo and codigo.upper() in con_capturas and all(p in texto for p in palabras):
+                encontrados[codigo] = None
+    # Modelos fotografiados que no están en ZK: por su nombre de carpeta.
+    for nombre in con_capturas:
+        if all(p in _sin_tildes(nombre) for p in palabras) and nombre not in {m.upper() for m in encontrados}:
+            encontrados[nombre] = None
+    return list(encontrados)
+
+
+def historial_llegadas(settings: Settings, q: str) -> dict:
+    q = (q or "").strip()
+    if len(q) < 2:
+        raise FotoFuenteError("Escribe al menos 2 letras o números.")
+    indice = _indice_capturas_packing(settings)
+    modelos = _modelos_que_coinciden(settings, q, set(indice))
+    recortado = len(modelos) > _MAX_MODELOS_HISTORIAL
+    capturas = []
+    for modelo in modelos[:_MAX_MODELOS_HISTORIAL]:
+        for root in indice.get(modelo.upper(), []):
+            m = _RE_PACKING_ID.match(root.parent.name)
+            marcador = _marcador_path(root)
+            if m is None or _solo_marcador(root):
+                continue
+            try:
+                creada_at = json.loads(marcador.read_text(encoding="utf-8")).get("creada_at")
+            except (OSError, ValueError):
+                creada_at = None
+            capturas.append((root.name, m[1], int(m[2]), creada_at))
+
+    def resultado(c: tuple[str, str, int, Optional[str]]) -> dict:
+        modelo, prefijo, numero, creada_at = c
+        t = _tarjeta_catalogo(settings, prefijo, numero, modelo, False, contextos[(prefijo, numero)],
+                              conteos_de_este_packing=True)
+        estado = _estado_red(settings.BIGDATA_DIR / "PACKING" / _packing_carpeta_id(prefijo, numero) / modelo)
         return {
-            "modelo": modelo,
-            "sku": str(sku).strip() if sku is not None else None,
-            "descripcion": str(descripcion).strip() if descripcion is not None else None,
-            "excel_row": fila.excel_row if fila else None,
-            "tiene_referencia": ruta_referencia is not None,
-            "tiene_llegada": bool(llegada_vs),
-            "referencia_v": _version_foto(ruta_referencia),
-            "llegada_v": llegada_vs[0] if llegada_vs else None,
-            # Pasarela (2026-10-12): la versión de CADA foto, en orden (el índice 0 repite `*_v`).
-            "referencia_vs": [_version_foto(r) for r in rutas_referencia],
-            "llegada_vs": list(llegada_vs),
-            "estado": _estado_color(conteos_packing),
-            # Fotos de fuentes de ESTE packing: el visor no deja revisar con menos de MIN_FOTOS_VEREDICTO.
-            "fotos_packing": sum(conteos_packing[tipo]["fotos"] for tipo in TIPOS),
-            "observaciones": conteos_packing["observaciones"],
-            "medidas": conteos_packing["medidas"],
-            # 2026-11-03: lo que dice importaciones (GNRL) y la medida ya tomada en otro packing.
-            "importacion": importacion.get(_clave_modelo(modelo)),
-            "medidas_previas": None if conteos_packing["medidas"].get("registrado_por")
-            or (p := previas.get(_clave_modelo(modelo))) is None or p["origen"] == packing_id else
-            {k: p[k] for k in ("peso_kg", "medidas", "origen", "registrado_por")},
-            "es_new": es_new,
-            # El visor los oculta salvo "Incluir repuestos" (ver `es_repuesto`).
-            "es_repuesto": _es_repuesto_zk(cache, modelo),
-            "caso": casos.get(modelo),
-            "man": conteos["MAN"]["fotos"] if conteos else 0,
-            "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
-            "alli": conteos["ALLI"]["fotos"] if conteos else 0,
-            "video": conteos["VIDEO"]["videos"] if conteos else 0,
+            "packing_id": _packing_carpeta_id(prefijo, numero), "prefijo": prefijo, "numero": numero,
+            "creada_at": creada_at, "tarjeta": t,
+            "evidencia": {"fotos": (estado.get("OBS") or {}).get("fotos", 0),
+                          "videos": (estado.get("VIDEO_OBS") or {}).get("videos", 0)},
         }
 
-    # Todos los modelos a la vez (2026-10-19): cada uno son decenas de consultas a la carpeta
-    # de red, uno detrás del otro el catálogo tardaba ~2,7 s (mediana medida).
-    tarjetas = list(_hilos().map(lambda m: tarjeta(*m), modelos_con_new))
-    tarjetas.sort(key=lambda t: (t["excel_row"] is None, t["excel_row"] or 0))
-    return tarjetas
+    contextos = {(c[1], c[2]): _contexto_packing(settings, c[1], c[2]) for c in capturas}  # uno por packing
+    resultados = list(_hilos().map(resultado, capturas))
+    # Lo más reciente primero, agrupado por modelo en el orden en que se encontró.
+    orden = {m.upper(): i for i, m in enumerate(modelos)}
+    resultados.sort(key=lambda r: r["creada_at"] or "", reverse=True)
+    resultados.sort(key=lambda r: orden.get(r["tarjeta"]["modelo"].upper(), len(orden)))
+    return {"q": q, "resultados": resultados, "modelos": len(modelos), "recortado": recortado}
 
 
 def modelos_para_informe(

@@ -214,6 +214,23 @@ export const MIN_FOTOS_VEREDICTO = 3
 /** `todos`: Fase 6 -- por defecto (false) solo los modelos NEW de hoy
  * (comportamiento de siempre); `true` trae TODOS los modelos del packing,
  * NEW o no (la columna NEW se vuelve opcional del lado del servidor). */
+/** Una llegada de un modelo en un packing (historial, 2026-11-07): la tarjeta del visor con los
+ * conteos de ESE packing, cuándo se empezó a fotografiar y su evidencia. */
+export interface LlegadaHistorial {
+  packing_id: string
+  prefijo: string
+  numero: number
+  /** Cuándo se creó la captura de ese packing (ISO, hora de la PC servidora). */
+  creada_at: string | null
+  tarjeta: TarjetaCatalogo
+  evidencia: { fotos: number; videos: number }
+}
+
+export const historialLlegadas = (q: string) =>
+  apiRequest<{ q: string; resultados: LlegadaHistorial[]; modelos: number; recortado: boolean }>(
+    '/api/fotos-fuentes/historial', { query: { q } },
+  )
+
 export const catalogoPacking = (prefijo: string, numero: number, todos = false) =>
   apiRequest<{ tarjetas: TarjetaCatalogo[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo`, {
     query: todos ? { todos: 1 } : undefined,
