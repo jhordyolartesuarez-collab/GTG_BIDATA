@@ -1403,21 +1403,25 @@ def test_vivo_reusa_la_lectura_y_una_foto_nueva_llega_al_instante_con_su_miniatu
     s = cfg
     ff.agregar(s, "PACKING", "AB-72", "ALLI", _jpg("red"), prefijo="2026", numero=1)
     lecturas = []
-    original = ff._vivo_modelo
-    monkeypatch.setattr(ff, "_vivo_modelo", lambda c: (lecturas.append(c), original(c))[1])
+    original = ff._estado_capturas
+    monkeypatch.setattr(ff, "_estado_capturas", lambda r: (lecturas.append(r), original(r))[1])
 
     primera = ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"]
     assert ff.estado_en_vivo(s, "2026", 1, "LUIS")["firma"] == primera
-    assert len(lecturas) == 1  # el segundo sondeo (otro usuario) no volvió a leer
+    assert lecturas == []  # 2026-11-07: ni el primer sondeo relee la carpeta que la app acaba de cambiar
 
     ff.agregar(s, "PACKING", "AB-72", "ALLI", _jpg("green"), prefijo="2026", numero=1)
     assert ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] != primera
 
-    # Copiado a mano, sin pasar por la app: aparece al vencer el tope.
+    # Copiado a mano, sin pasar por la app: el sondeo responde sin esperar a la red y lo nuevo
+    # aparece cuando termina la relectura en segundo plano.
     (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-73" / "ALLI" / "originales").mkdir(parents=True)
     tras_subir = ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"]
-    monkeypatch.setattr(ff, "_VIVO_TOPE_S", 0)
+    monkeypatch.setattr(ff, "_RED_TOPE_S", 0)
     time.sleep(0.01)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] == tras_subir:
+        time.sleep(0.02)
     assert ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] != tras_subir
 
     # La miniatura ya está en la caché local: se sirve sin abrir la foto de la red.
@@ -1478,3 +1482,45 @@ def test_intercambiar_archivo_devuelve_a_a_su_lugar_si_b_esta_en_uso(tmp_path, m
         ff._intercambiar_archivo(a, b)
     assert a.read_bytes() == b"A" and b.read_bytes() == b"B"
     assert not (tmp_path / "001.jpg.swap").exists()
+
+
+def test_estado_capturas_por_listado_igual_que_por_foto(tmp_path):
+    """2026-11-07: `_estado_capturas` lee cada carpeta en un solo listado (`_listar`). Tiene que
+    dar EXACTAMENTE lo mismo que el método anterior (una consulta por foto): mismas cuentas,
+    mismo orden y mismas versiones -- si no, cambian las URL `immutable` y el celular rebaja todo."""
+    import os
+    import time
+
+    root = tmp_path / "MODELO"
+    for tipo, n in (("MAN", 3), ("ESPEC", 2), ("ALLI", 4), ("OBS", 1)):
+        (root / tipo / "originales").mkdir(parents=True)
+        for i in range(1, n + 1):
+            (root / tipo / "originales" / f"{i:03d}.jpg").write_bytes(_jpg())
+    (root / "ALLI" / "corregidas").mkdir()
+    time.sleep(0.01)
+    (root / "ALLI" / "corregidas" / "002.jpg").write_bytes(_jpg("blue"))  # la que se muestra es la corregida
+    (root / "MAN" / ".importado").touch()
+    (root / "ESPEC" / "clasificacion.json").write_text(
+        json.dumps({"sin_placa": False, "nota": "", "fotos": {"002.jpg": "PLACA"}}), encoding="utf-8")
+    (root / "VIDEO").mkdir()
+    for nombre in ("001.webm", "002.mp4", "nota.txt", "003.avi"):
+        (root / "VIDEO" / nombre).write_bytes(b"x")
+
+    def por_foto(tipo):  # el algoritmo anterior, como oráculo
+        carpeta = root / tipo / "originales"
+        fotos = sorted(carpeta.glob("*.jpg")) if carpeta.is_dir() else []
+        return {
+            "fotos": len(fotos),
+            "importado": (root / tipo / ".importado").exists(),
+            "versiones": [str(((c if (c := root / tipo / "corregidas" / p.name).is_file() else p)).stat().st_mtime_ns)
+                          for p in fotos],
+        }
+
+    estado = ff._estado_capturas(root)
+    for tipo in ff.TIPOS_FOTO:
+        assert {k: estado[tipo][k] for k in ("fotos", "importado", "versiones")} == por_foto(tipo), tipo
+    assert estado["ALLI"]["versiones"][1] == str(os.stat(root / "ALLI" / "corregidas" / "002.jpg").st_mtime_ns)
+    assert estado["ESPEC"]["categorias"] == [None, "PLACA"]
+    assert estado["VIDEO"]["videos"] == 2
+    assert [p.name for p in ff._videos(root)] == ["001.webm", "002.mp4"]
+    assert ff._estado_capturas(tmp_path / "NO_EXISTE")["ALLI"] == {"fotos": 0, "importado": False, "versiones": []}
