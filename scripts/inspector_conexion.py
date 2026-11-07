@@ -8,6 +8,9 @@ cada tramo por el que llega un usuario y avisa cuando uno se cae o vuelve.
             Un relay caído = ~la mitad de las conexiones de los celulares fallan.
   netlify   <netlify>/api/health/live: Netlify -> Funnel -> backend. Aquí se ven
             los 500/502/504 que el backend nunca registra.
+  cloudflare  https://api.gtgbidata.org/api/health/live: Cloudflare Tunnel
+            (cloudflared como servicio de Windows) -> backend, para compararlo
+            con el Funnel.
   supabase  <SUPABASE_URL>/auth/v1/health con la clave del .env (nunca se imprime).
 
 Solo LEE: GET a rutas de salud, no inicia sesión ni escribe nada, salvo los
@@ -33,6 +36,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 FUNNEL = "desktop-qsrknno.tail7a3fb3.ts.net"
 NETLIFY = "https://gtg-bidata.netlify.app"
+CLOUDFLARE = "https://api.gtgbidata.org"
 SALUD = "/api/health/live"
 TIMEOUT = 15
 
@@ -70,7 +74,9 @@ def _ms(t0: float) -> str:
 def get(url: str, cabeceras: dict[str, str] | None = None) -> tuple[bool, str]:
     t0 = time.monotonic()
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=cabeceras or {}), timeout=TIMEOUT) as r:
+        # Cloudflare responde 403 (error 1010) al User-Agent "Python-urllib".
+        cabeceras = {"User-Agent": "GTG-inspector", **(cabeceras or {})}
+        with urllib.request.urlopen(urllib.request.Request(url, headers=cabeceras), timeout=TIMEOUT) as r:
             return r.status == 200, f"{r.status} {_ms(t0)}"
     except urllib.error.HTTPError as e:
         return False, f"HTTP {e.code}"
@@ -98,6 +104,7 @@ def ronda(env: dict[str, str]) -> list[tuple[str, bool, str]]:
     ips = relays_funnel()
     r += [(f"funnel {ip}", *get_por_ip(ip)) for ip in ips] or [("funnel", False, "DNS sin respuesta")]
     r.append(("netlify", *get(NETLIFY + SALUD)))
+    r.append(("cloudflare", *get(CLOUDFLARE + SALUD)))
     url, clave = env.get("SUPABASE_URL", ""), env.get("SUPABASE_SERVICE_KEY", "")
     r.append(("supabase", *get(url.rstrip("/") + "/auth/v1/health", {"apikey": clave})) if url and clave
              else ("supabase", True, "sin configurar"))
