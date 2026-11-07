@@ -1,5 +1,8 @@
-# Etapa 1 de docs/PLAN_BUZON_SUPABASE.md: frontend en Netlify. /api/* se reenvia a la PC por el Funnel (mismo
-# origen para la cookie de sesion); si la PC no responde, la app pasa a modo solo lectura (Supabase).
+# Etapa 1 de docs/PLAN_BUZON_SUPABASE.md: frontend en Netlify. /api/* se reenvia a la PC (mismo origen para la
+# cookie de sesion); si la PC no responde, la app pasa a modo solo lectura (Supabase).
+# 2026-11-07: por Cloudflare Tunnel (api.gtgbidata.org, cloudflared como servicio en la PC) en vez del Funnel, que
+# cortaba ~30 s una entrada a la vez (inspector_conexion.log). Volver atras: destino
+# https://desktop-qsrknno.tail7a3fb3.ts.net/api/:splat (el Funnel sigue encendido).
 # VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY se cargan en las variables del sitio en Netlify, no aqui.
 [build]
   base = "frontend"
@@ -8,7 +11,7 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "https://desktop-qsrknno.tail7a3fb3.ts.net/api/:splat"
+  to = "https://api.gtgbidata.org/api/:splat"
   status = 200
   force = true
 
