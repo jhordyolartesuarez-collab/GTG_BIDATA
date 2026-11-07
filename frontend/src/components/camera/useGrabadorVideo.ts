@@ -7,7 +7,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Sin tope de tiempo (pedido del usuario, 2026-10-16): a ~2,5 Mbps una hora son ~1,1 GB y el servidor
 // admite hasta 2 GB por video.
-const BITS_POR_SEGUNDO = 2_500_000
+// 2026-11-07: 2,5 -> 1,5 Mbps: el video pesa 40 % menos y sube y se ve antes por los datos del
+// celular; para mostrar un ruido o una pieza sigue alcanzando. Subirlo si se necesita más detalle.
+const BITS_POR_SEGUNDO = 1_500_000
 
 /** Los formatos que se prefieren, en orden: MP4 primero porque se reproduce en todo. */
 const FORMATOS = [

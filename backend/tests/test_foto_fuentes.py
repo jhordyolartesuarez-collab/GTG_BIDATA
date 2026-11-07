@@ -1403,21 +1403,25 @@ def test_vivo_reusa_la_lectura_y_una_foto_nueva_llega_al_instante_con_su_miniatu
     s = cfg
     ff.agregar(s, "PACKING", "AB-72", "ALLI", _jpg("red"), prefijo="2026", numero=1)
     lecturas = []
-    original = ff._vivo_modelo
-    monkeypatch.setattr(ff, "_vivo_modelo", lambda c: (lecturas.append(c), original(c))[1])
+    original = ff._estado_capturas
+    monkeypatch.setattr(ff, "_estado_capturas", lambda r: (lecturas.append(r), original(r))[1])
 
     primera = ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"]
     assert ff.estado_en_vivo(s, "2026", 1, "LUIS")["firma"] == primera
-    assert len(lecturas) == 1  # el segundo sondeo (otro usuario) no volvió a leer
+    assert lecturas == []  # 2026-11-07: ni el primer sondeo relee la carpeta que la app acaba de cambiar
 
     ff.agregar(s, "PACKING", "AB-72", "ALLI", _jpg("green"), prefijo="2026", numero=1)
     assert ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] != primera
 
-    # Copiado a mano, sin pasar por la app: aparece al vencer el tope.
+    # Copiado a mano, sin pasar por la app: el sondeo responde sin esperar a la red y lo nuevo
+    # aparece cuando termina la relectura en segundo plano.
     (s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-73" / "ALLI" / "originales").mkdir(parents=True)
     tras_subir = ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"]
-    monkeypatch.setattr(ff, "_VIVO_TOPE_S", 0)
+    monkeypatch.setattr(ff, "_RED_TOPE_S", 0)
     time.sleep(0.01)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] == tras_subir:
+        time.sleep(0.02)
     assert ff.estado_en_vivo(s, "2026", 1, "ANA")["firma"] != tras_subir
 
     # La miniatura ya está en la caché local: se sirve sin abrir la foto de la red.
@@ -1478,3 +1482,102 @@ def test_intercambiar_archivo_devuelve_a_a_su_lugar_si_b_esta_en_uso(tmp_path, m
         ff._intercambiar_archivo(a, b)
     assert a.read_bytes() == b"A" and b.read_bytes() == b"B"
     assert not (tmp_path / "001.jpg.swap").exists()
+
+
+def test_estado_capturas_por_listado_igual_que_por_foto(tmp_path):
+    """2026-11-07: `_estado_capturas` lee cada carpeta en un solo listado (`_listar`). Tiene que
+    dar EXACTAMENTE lo mismo que el método anterior (una consulta por foto): mismas cuentas,
+    mismo orden y mismas versiones -- si no, cambian las URL `immutable` y el celular rebaja todo."""
+    import os
+    import time
+
+    root = tmp_path / "MODELO"
+    for tipo, n in (("MAN", 3), ("ESPEC", 2), ("ALLI", 4), ("OBS", 1)):
+        (root / tipo / "originales").mkdir(parents=True)
+        for i in range(1, n + 1):
+            (root / tipo / "originales" / f"{i:03d}.jpg").write_bytes(_jpg())
+    (root / "ALLI" / "corregidas").mkdir()
+    time.sleep(0.01)
+    (root / "ALLI" / "corregidas" / "002.jpg").write_bytes(_jpg("blue"))  # la que se muestra es la corregida
+    (root / "MAN" / ".importado").touch()
+    (root / "ESPEC" / "clasificacion.json").write_text(
+        json.dumps({"sin_placa": False, "nota": "", "fotos": {"002.jpg": "PLACA"}}), encoding="utf-8")
+    (root / "VIDEO").mkdir()
+    for nombre in ("001.webm", "002.mp4", "nota.txt", "003.avi"):
+        (root / "VIDEO" / nombre).write_bytes(b"x")
+
+    def por_foto(tipo):  # el algoritmo anterior, como oráculo
+        carpeta = root / tipo / "originales"
+        fotos = sorted(carpeta.glob("*.jpg")) if carpeta.is_dir() else []
+        return {
+            "fotos": len(fotos),
+            "importado": (root / tipo / ".importado").exists(),
+            "versiones": [str(((c if (c := root / tipo / "corregidas" / p.name).is_file() else p)).stat().st_mtime_ns)
+                          for p in fotos],
+        }
+
+    estado = ff._estado_capturas(root)
+    for tipo in ff.TIPOS_FOTO:
+        assert {k: estado[tipo][k] for k in ("fotos", "importado", "versiones")} == por_foto(tipo), tipo
+    assert estado["ALLI"]["versiones"][1] == str(os.stat(root / "ALLI" / "corregidas" / "002.jpg").st_mtime_ns)
+    assert estado["ESPEC"]["categorias"] == [None, "PLACA"]
+    assert estado["VIDEO"]["videos"] == 2
+    assert [p.name for p in ff._videos(root)] == ["001.webm", "002.mp4"]
+    assert ff._estado_capturas(tmp_path / "NO_EXISTE")["ALLI"] == {"fotos": 0, "importado": False, "versiones": []}
+
+
+def test_video_de_evidencia_se_ve_desde_copia_local_y_se_mueve_entre_grupos(client, cfg):
+    """2026-11-07: el video llega al disco local y pasa a la red en un hilo (no queda nada en
+    `subidas_video`), queda una copia local para verlo sin leer la red, con `v` la URL se guarda en
+    el celular (`immutable`) y un `v` viejo da 409; un video pasa de Evidencia a Producto y vuelve."""
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    q = "?prefijo=P2026&numero=1"
+    webm = b"\x1a\x45\xdf\xa3" + b"y" * 4000
+    base = "/api/fotos-fuentes/packing/AB-91/VIDEO"
+    try:
+        r = client.post(f"{base}{q}&grupo=OBS", content=webm)
+        assert r.status_code == 200, r.text
+        estado = r.json()["data"]
+        assert estado["VIDEO_OBS"]["videos"] == 1 and estado["VIDEO"]["videos"] == 0
+        assert (cfg.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-91" / "OBS" / "videos" / "001.webm").is_file()
+        assert not list((cfg.DATA_DIR / "subidas_video").iterdir())
+        assert len(list((cfg.DATA_DIR / "cache_videos").rglob("*.webm"))) == 1
+
+        v = estado["VIDEO_OBS"]["versiones"][0]
+        g = client.get(f"{base}/0{q}&grupo=OBS&v={v}")
+        assert g.status_code == 200 and g.content == webm and "immutable" in g.headers["cache-control"]
+        assert client.get(f"{base}/0{q}&grupo=OBS&v=123").status_code == 409
+        assert client.post(f"{base}{q}&grupo=OTRO", content=webm).status_code == 400
+
+        m = client.post(f"{base}/0/mover-a-grupo{q}&grupo=OBS&destino=VIDEO")
+        assert m.status_code == 200, m.text
+        assert m.json()["data"]["VIDEO"]["videos"] == 1 and m.json()["data"]["VIDEO_OBS"]["videos"] == 0
+        assert client.get(f"{base}/0{q}").content == webm
+        assert client.post(f"{base}/0/mover-a-grupo{q}&grupo=VIDEO&destino=VIDEO").status_code == 400
+        assert client.post(f"{base}/0/mover-a-grupo{q}&destino=OBS").json()["data"]["VIDEO_OBS"]["videos"] == 1
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+def test_ver_un_modelo_no_crea_su_captura_y_una_vacia_no_es_la_ultima(cfg):
+    """2026-11-07 (THT18803 en P2026-98): abrir un modelo en el visor de un packing creaba su
+    carpeta de captura sin subir nada, y esa captura vacía, por ser la más nueva, le ganaba a la
+    real con fotos -- fichas TOGroup y catálogo veían el modelo sin fotos."""
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-80", "ALLI", _jpg(), prefijo="2026", numero=100)
+    vacia = s.BIGDATA_DIR / "PACKING" / "P2026-98" / "AB-80"
+
+    estado = ff.estado(s, "AB-80", modo="PACKING", prefijo="2026", numero=98)
+    assert estado["ALLI"]["fotos"] == 0
+    assert not vacia.exists()  # solo mirar no crea nada
+
+    # Las que ya quedaron creadas así (solo el marcador) no cuentan como la última.
+    ff._crear_captura_si_no_existe(vacia, "PACKING", "P2026-98")
+    assert ff.ultima_captura(s, "AB-80")["packing_id"] == "P2026-100"
+    ff.agregar(s, "PACKING", "AB-80", "ALLI", _jpg("blue"), prefijo="2026", numero=98)
+    assert ff.ultima_captura(s, "AB-80")["packing_id"] == "P2026-98"  # con una foto, sí

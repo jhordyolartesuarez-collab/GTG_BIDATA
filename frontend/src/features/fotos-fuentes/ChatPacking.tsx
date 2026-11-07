@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import { useAuth } from '../auth/AuthContext'
-import { ErrorBanner } from '../../components/feedback/StateViews'
+import { ErrorBanner, Skeleton } from '../../components/feedback/StateViews'
 import { PUSH_SOPORTADO, suscribirPush, suscripcionActual } from '../../utils/pushSuscripcion'
 
 const SONDEO_MS = 3000
@@ -140,6 +140,13 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
           )}
           <div className="flex flex-1 flex-col gap-2 overflow-y-auto p-3" role="log" aria-live="polite">
             {chat.error && <ErrorBanner error={chat.error} />}
+            {chat.isLoading && (
+              <div role="status" className="flex flex-col gap-2">
+                <span className="sr-only">Cargando mensajes…</span>
+                <Skeleton className="h-10 w-2/3" />
+                <Skeleton className="h-10 w-1/2 self-end" />
+              </div>
+            )}
             {mensajes.length === 0 && !chat.isLoading && (
               <p className="text-sm text-[var(--color-text-muted)]">Todavía no hay mensajes en este packing.</p>
             )}

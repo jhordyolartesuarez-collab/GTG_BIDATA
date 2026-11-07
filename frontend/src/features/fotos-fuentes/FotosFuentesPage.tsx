@@ -17,7 +17,9 @@ import { CATEGORIAS_ESPEC } from '../../api/fotosFuentes'
 import type {
   CapturaParams, CategoriaEspec, ChipObservacion, ClasificacionEspec, EstadoCaptura, Modo, Observaciones, TipoFuente,
 } from '../../api/fotosFuentes'
-import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { ErrorBanner, ImagenCargando, LoadingBlock } from '../../components/feedback/StateViews'
+import { VideoMiniatura } from './VideoMiniatura'
+import { grupoDeVideo, videosDe } from './gruposVideo'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { useAuth } from '../auth/AuthContext'
 import { CameraCapture } from '../../components/camera/CameraCapture'
@@ -468,7 +470,7 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
                   type="button" onClick={() => onVerGrande(itemsDelGrupo, i)} aria-label={`Ver foto ${i + 1} en grande`}
                   className="block aspect-square w-full overflow-hidden rounded-md border border-[var(--color-border)]"
                 >
-                  <img src={itemsDelGrupo[i].srcInicial} alt="" className="h-full w-full object-cover" />
+                  <ImagenCargando src={itemsDelGrupo[i].srcInicial} alt="" className="h-full w-full object-cover" />
                 </button>
                 {/* En Producto la primera es la del producto completo: se marca para que se vea. */}
                 <span className="pointer-events-none absolute bottom-1 left-1 whitespace-nowrap rounded bg-black/65 px-1 text-xs text-white">
@@ -540,19 +542,27 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
 
 /** Videos del modelo: se graban DENTRO del sistema, con la cámara de la app (nunca con la cámara
  * nativa del teléfono, que saca al usuario de la aplicación). Los graba `CameraCapture`, que los
- * entrega a la cola de subida de `CapturaPanel`; acá solo se ven y se borran. Solo si el
- * navegador no puede grabar (muy viejo) se ofrece elegir un video ya hecho. */
-function VideosResumen({ params, modelo, estado, onCambio, onGrabar, subiendo }: {
-  params: CapturaParams; modelo: string; estado: EstadoCaptura; onCambio: (e: EstadoCaptura) => void
+ * entrega a la cola de subida de `CapturaPanel`; acá se ven (a pantalla completa con un toque), se
+ * borran y se pasan entre Producto y Evidencia. Solo si el navegador no puede grabar (muy viejo)
+ * se ofrece elegir un video ya hecho. */
+function VideosResumen({ params, modelo, estado, grupo, onCambio, onGrabar, subiendo }: {
+  params: CapturaParams; modelo: string; estado: EstadoCaptura; grupo: api.GrupoVideo
+  onCambio: (e: EstadoCaptura) => void
   onGrabar: () => void
-  /** Hay un video subiendo ahora (de la cola de CapturaPanel). */
+  /** Hay un video de este grupo subiendo ahora (de la cola de CapturaPanel). */
   subiendo: boolean
 }) {
   const confirm = useConfirm()
   const inputRef = useRef<HTMLInputElement>(null)
-  const cantidad = estado.VIDEO?.videos ?? 0
-  const subir = useMutation({ mutationFn: (f: File) => api.agregarVideo(params, modelo, f), onSuccess: onCambio })
-  const eliminar = useMutation({ mutationFn: (i: number) => api.eliminarVideo(params, modelo, i), onSuccess: onCambio })
+  const videos = videosDe(estado, grupo)
+  const cantidad = videos?.videos ?? 0
+  const titulo = grupo === 'OBS' ? 'Evidencia' : 'Producto'
+  const otro: api.GrupoVideo = grupo === 'OBS' ? 'VIDEO' : 'OBS'
+  // Mover solo si el servidor ya sabe de videos de evidencia (uno sin reiniciar no manda VIDEO_OBS).
+  const puedeMover = estado.VIDEO_OBS !== undefined
+  const subir = useMutation({ mutationFn: (f: File) => api.agregarVideo(params, modelo, f, undefined, grupo), onSuccess: onCambio })
+  const eliminar = useMutation({ mutationFn: (i: number) => api.eliminarVideo(params, modelo, i, grupo), onSuccess: onCambio })
+  const mover = useMutation({ mutationFn: (i: number) => api.moverVideo(params, modelo, i, grupo, otro), onSuccess: onCambio })
   const soportada = grabacionSoportada() && Boolean(navigator.mediaDevices?.getUserMedia)
   useEffect(() => {
     if (!subir.isPending) return
@@ -560,16 +570,23 @@ function VideosResumen({ params, modelo, estado, onCambio, onGrabar, subiendo }:
     window.addEventListener('beforeunload', avisar)
     return () => window.removeEventListener('beforeunload', avisar)
   }, [subir.isPending])
+  // La de evidencia es nueva: sin videos ni grabadora no ocupa lugar.
+  if (grupo === 'OBS' && (cantidad === 0 && !subiendo) && !soportada) return null
 
   return (
     <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-sm" title="Del producto en buen estado: cómo funciona, un ruido, una pieza suelta. Se graban aquí mismo.">
-          {cantidad} video(s)
+        <span
+          className="text-sm"
+          title={grupo === 'OBS'
+            ? 'Lo que muestra la observación: un ruido, una pieza suelta, algo que no funciona.'
+            : 'Del producto en buen estado: cómo funciona, un ruido, una pieza suelta. Se graban aquí mismo.'}
+        >
+          {cantidad} video(s) de {titulo}
         </span>
         {soportada ? (
           <button type="button" className="btn-secondary" disabled={subiendo} onClick={onGrabar}>
-            {subiendo ? 'Subiendo video…' : '🎥 Grabar video'}
+            {subiendo ? 'Subiendo video…' : `🎥 Grabar video${grupo === 'OBS' ? ' de evidencia' : ''}`}
           </button>
         ) : (
           <>
@@ -586,26 +603,47 @@ function VideosResumen({ params, modelo, estado, onCambio, onGrabar, subiendo }:
       {!soportada && (
         <p className="text-xs text-[var(--color-text-muted)]">Este navegador no puede grabar dentro del sistema: elige un video ya grabado.</p>
       )}
+      {(subiendo || subir.isPending) && (
+        <div className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]" role="status">
+          <span className="skeleton-loading h-3 w-3 shrink-0 rounded-full" aria-hidden="true" />
+          Subiendo video… los videos tardan más que las fotos; puedes seguir trabajando.
+        </div>
+      )}
       {subir.error && subir.variables && (
         <ErrorBanner error={subir.error} onRetry={() => subir.mutate(subir.variables!)} />
       )}
       <div className="grid grid-cols-2 gap-2">
         {Array.from({ length: cantidad }, (_, i) => (
-          <div key={i} className="relative">
-            <video src={api.videoUrl(params, modelo, i)} controls playsInline preload="metadata" className="aspect-video w-full rounded bg-black" />
-            <button
-              type="button" aria-label={`Borrar el video ${i + 1}`} disabled={eliminar.isPending}
-              className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white"
-              onClick={async () => {
-                if (await confirm('¿Borrar este video?', { tono: 'danger', textoConfirmar: 'Borrar' })) eliminar.mutate(i)
-              }}
-            >
-              🗑
-            </button>
-          </div>
+          <VideoMiniatura
+            key={`${grupo}-${i}-${videos?.versiones?.[i] ?? ''}`}
+            src={api.videoUrl(params, modelo, i, videos?.versiones?.[i], grupo)} etiqueta={`Video ${i + 1} de ${titulo}`}
+          >
+            <div className="absolute right-1 top-1 flex gap-1">
+              {puedeMover && (
+                <button
+                  type="button" aria-label={`Pasar el video ${i + 1} a ${grupo === 'OBS' ? 'Producto' : 'Evidencia'}`}
+                  disabled={mover.isPending}
+                  className="flex h-8 items-center justify-center rounded-full bg-black/65 px-2 text-xs text-white"
+                  onClick={() => mover.mutate(i)}
+                >
+                  → {grupo === 'OBS' ? 'Producto' : 'Evidencia'}
+                </button>
+              )}
+              <button
+                type="button" aria-label={`Borrar el video ${i + 1}`} disabled={eliminar.isPending}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white"
+                onClick={async () => {
+                  if (await confirm('¿Borrar este video?', { tono: 'danger', textoConfirmar: 'Borrar' })) eliminar.mutate(i)
+                }}
+              >
+                🗑
+              </button>
+            </div>
+          </VideoMiniatura>
         ))}
       </div>
       {eliminar.error && <ErrorBanner error={eliminar.error} />}
+      {mover.error && <ErrorBanner error={mover.error} />}
     </div>
   )
 }
@@ -617,7 +655,7 @@ interface ColaItem {
   file: Blob
   url: string
   grupo: TipoFuente
-  /** Un video grabado en la cámara de la app: sube a `VIDEO/`. */
+  /** Un video grabado en la cámara de la app: sube a los videos de `grupo` (OBS = Evidencia). */
   video?: boolean
   corregida?: File
   /** La cámara detectó un cuadrilátero vigente al disparar -- una
@@ -675,8 +713,8 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   const encolar = (id: string, file: File, grupo: TipoFuente, esperaCorregida = false) => {
     setCola((prev) => [...prev, { id, file, url: URL.createObjectURL(file), grupo, esperaCorregida, estado: 'pendiente' }])
   }
-  const encolarVideo = (id: string, video: Blob) => {
-    setCola((prev) => [...prev, { id, file: video, url: URL.createObjectURL(video), grupo: 'ALLI', video: true, esperaCorregida: false, estado: 'pendiente' }])
+  const encolarVideo = (id: string, video: Blob, grupo: TipoFuente) => {
+    setCola((prev) => [...prev, { id, file: video, url: URL.createObjectURL(video), grupo, video: true, esperaCorregida: false, estado: 'pendiente' }])
   }
   // De a una y en orden (el orden importa para el PDF), cada una reducida antes de entrar a la cola.
   const encolarArchivos = async (files: FileList | null) => {
@@ -726,7 +764,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         // índice recién devuelto -- nunca un mapa id->índice aparte que se
         // desalinee si mientras tanto se reordena/borra/mueve de grupo.
         if (item.video) {
-          cambiar(await api.agregarVideo(params, modelo, item.file))
+          cambiar(await api.agregarVideo(params, modelo, item.file, undefined, grupoDeVideo(item.grupo)))
         } else {
           const corregida = item.esperaCorregida && !item.corregida
             ? await esperarCorregida(item.id)
@@ -784,10 +822,10 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
 
   const subiendoN = cola.filter((it) => it.estado !== 'error').length
 
-  const videos = estado.VIDEO?.videos ?? 0
   const conteoDe = (tipo: TipoFuente) => {
     const g = estado[tipo] ?? SIN_FOTOS
-    return g.importado ? 'PDF' : `${g.fotos}${tipo === 'ALLI' && videos > 0 ? ` +${videos}🎥` : ''}`
+    const videos = tipo === 'ALLI' || tipo === 'OBS' ? videosDe(estado, grupoDeVideo(tipo))?.videos ?? 0 : 0
+    return g.importado ? 'PDF' : `${g.fotos}${videos > 0 ? ` +${videos}🎥` : ''}`
   }
   const reglaActiva = GRUPOS_CAMARA.find((g) => g.valor === grupoActivo)?.regla ?? GRUPOS.find((g) => g.tipo === grupoActivo)?.ayuda
 
@@ -912,10 +950,10 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
           onVerGrande={(items, inicio) => setVistaPrevia({ items, inicio })}
         />
 
-        {grupoActivo === 'ALLI' && (
+        {(grupoActivo === 'ALLI' || grupoActivo === 'OBS') && (
           <VideosResumen
-            params={params} modelo={modelo} estado={estado} onCambio={cambiar}
-            subiendo={cola.some((it) => it.video)}
+            params={params} modelo={modelo} estado={estado} onCambio={cambiar} grupo={grupoDeVideo(grupoActivo)}
+            subiendo={cola.some((it) => it.video && grupoDeVideo(it.grupo) === grupoDeVideo(grupoActivo))}
             onGrabar={() => { setCamaraEnVideo(true); setCamaraAbierta(true) }}
           />
         )}
@@ -939,7 +977,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
           grupoInicial={grupoActivo}
           escaneable={GRUPOS_ESCANEABLES}
           empezarEnVideo={camaraEnVideo}
-          onVideo={({ id, blob }) => encolarVideo(id, blob)}
+          onVideo={({ id, blob, grupo }) => encolarVideo(id, blob, grupo)}
           onCerrar={() => setCamaraAbierta(false)}
           onNoSoportado={() => {
             setCamaraAbierta(false)

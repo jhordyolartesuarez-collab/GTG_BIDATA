@@ -40,11 +40,12 @@ export const GRUPOS_CAMARA: GrupoCamara<TipoFuente>[] = [
     ],
   },
   {
-    valor: 'OBS', etiqueta: 'Evidencia',
+    valor: 'OBS', etiqueta: 'Evidencia', video: true,
     regla: 'Solo lo que muestra la observación: el daño, lo que falta o la diferencia.',
     consejos: [
       'Primer plano del problema y, aparte, una foto que muestre dónde está en el producto o la caja.',
       'Cada foto queda con el motivo de la observación.',
+      'Un ruido, una pieza suelta o algo que no funciona: mejor en Video, con el selector de abajo.',
     ],
   },
 ]

@@ -28,6 +28,7 @@ import {
   borrarOffline, guardarOffline, listarOffline, pedirAlmacenamientoPersistente,
   type RegistroOffline,
 } from './colaOffline'
+import { grupoDeVideo } from './gruposVideo'
 
 export interface FotoEnCola {
   id: string
@@ -39,7 +40,7 @@ export interface FotoEnCola {
   motivo?: ChipObservacion
   file: Blob
   url: string
-  /** Un video (grupo Producto): sube a `VIDEO/`, no a las fotos. */
+  /** Un video: sube a los videos de su grupo (`tipo` OBS = Evidencia, cualquier otro = Producto), no a las fotos. */
   video?: boolean
   /** La versión con perspectiva corregida (Manual / Especificaciones). */
   corregida?: Blob
@@ -92,9 +93,9 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
     void guardarOffline(aRegistro(item)) // la copia en el celular, antes que nada
     setCola((prev) => [...prev, item])
   }
-  /** Un video grabado en la cámara de la app (siempre de Producto). */
-  const encolarVideo = (modelo: string, id: string, video: Blob) => {
-    const item: FotoEnCola = { id, params, modelo, tipo: 'ALLI', file: video, url: URL.createObjectURL(video), video: true, estado: 'pendiente' }
+  /** Un video grabado en la cámara de la app: de Producto, o de Evidencia si se grabó en OBS. */
+  const encolarVideo = (modelo: string, id: string, video: Blob, tipo: TipoFuente = 'ALLI') => {
+    const item: FotoEnCola = { id, params, modelo, tipo, file: video, url: URL.createObjectURL(video), video: true, estado: 'pendiente' }
     pedirAlmacenamientoPersistente()
     void guardarOffline(aRegistro(item))
     setCola((prev) => [...prev, item])
@@ -153,7 +154,7 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
     setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)))
     const subirUno = async () => {
       if (item.video) {
-        await api.agregarVideo(item.params, item.modelo, item.file, item.id)
+        await api.agregarVideo(item.params, item.modelo, item.file, item.id, grupoDeVideo(item.tipo))
         return
       }
       const corregida = item.esperaCorregida && !item.corregida ? await esperarCorregida(item.id) : item.corregida

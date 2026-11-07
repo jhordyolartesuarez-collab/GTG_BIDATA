@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/casos'
 import * as fotos from '../../api/fotosFuentes'
+import { ImagenCargando } from '../../components/feedback/StateViews'
 import type { CasoDetalle } from '../../api/casos'
 import { mensajeErrorCaso } from './errores'
 import { fechaHora } from './formato'
@@ -15,7 +16,7 @@ import { problemaDeArchivo, TIPOS_FOTO } from './archivos'
 function Miniatura({ src, original, alt }: { src: string; original: string; alt: string }) {
   return (
     <a href={original} target="_blank" rel="noopener" className="block overflow-hidden rounded-md border border-[var(--color-border)]">
-      <img src={src} alt={alt} loading="lazy" decoding="async" className="h-24 w-24 object-cover sm:h-28 sm:w-28" />
+      <ImagenCargando src={src} alt={alt} loading="lazy" decoding="async" className="h-24 w-24 object-cover sm:h-28 sm:w-28" />
     </a>
   )
 }

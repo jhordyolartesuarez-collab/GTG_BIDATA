@@ -1,3 +1,4 @@
+import { useState, type ImgHTMLAttributes } from 'react'
 import { ApiClientError } from '../../api/client'
 
 export function Skeleton({ className = 'h-24 w-full' }: { className?: string }) {
@@ -5,6 +6,20 @@ export function Skeleton({ className = 'h-24 w-full' }: { className?: string }) 
   // nunca causa layout shift al desmontarse y dejar el contenido real en su
   // lugar. `skeleton-loading` centraliza duración/opacidad (index.css).
   return <div className={`skeleton-loading ${className}`} aria-hidden="true" />
+}
+
+/** Una foto que tarda en llegar (carpeta de red, datos del celular): late como `Skeleton`
+ * hasta que carga, así nunca queda un hueco vacío que parezca que no hay nada. Mismas props que `<img>`. */
+export function ImagenCargando({ className = '', onLoad, onError, ...props }: ImgHTMLAttributes<HTMLImageElement>) {
+  const [cargada, setCargada] = useState<string | undefined>()
+  return (
+    <img
+      {...props}
+      className={`${className}${cargada === props.src ? '' : ' skeleton-loading'}`}
+      onLoad={(e) => { setCargada(props.src); onLoad?.(e) }}
+      onError={(e) => { setCargada(props.src); onError?.(e) }}
+    />
+  )
 }
 
 export function LoadingBlock({ label = 'Cargando…' }: { label?: string }) {
