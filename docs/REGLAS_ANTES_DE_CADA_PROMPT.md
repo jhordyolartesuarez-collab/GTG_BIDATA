@@ -16,7 +16,10 @@ CLAUDE.md las referencia; si una regla choca con una prisa, gana la regla.
    cualquier commit, `git diff --cached` sin claves, rutas internas nuevas ni datos de clientes.
 
 ## 1. Cómo se verifica que "funciona" (lo que falló)
-6. **"Funciona" se prueba por el camino real del usuario, no por el cómodo.** Desde esta PC, `curl` al dominio
+6. **"Funciona" se prueba por el camino real del usuario, no por el cómodo.** Desde el 2026-11-07 ese camino es
+   Netlify -> Cloudflare Tunnel: `curl -s -D - -o /dev/null https://gtg-bidata.netlify.app/api/health/live` debe dar
+   200 **con** cabecera `Cf-Ray` (sin ella no pasó por Cloudflare); `scripts/inspector_conexion.py` mide cada tramo.
+   Si el Funnel vuelve a usarse (`TAILSCALE_FUNNEL` distinto de false): desde esta PC, `curl` al dominio
    `ts.net` entra por la red interna de Tailscale y da falso positivo. Verificar la entrada **pública**:
 
    ```bash
