@@ -400,10 +400,20 @@ def listar_capturas(settings: Settings, modelo: str) -> list[dict]:
 def ultima_captura(settings: Settings, modelo: str) -> Optional[dict]:
     """La de `creada_at` más reciente -- NUNCA por mtime de carpeta (ver
     docstring del módulo)."""
-    capturas = listar_capturas(settings, modelo)
+    # 2026-11-07: una captura VACÍA (solo su marcador) no cuenta. Abrir un modelo en el visor de
+    # otro packing la creaba sin subir nada (THT18803 en P2026-98) y le ganaba a la real con
+    # 40 fotos: fichas y catálogo veían el modelo sin fotos.
+    capturas = [c for c in listar_capturas(settings, modelo) if not _solo_marcador(c["root"])]
     if not capturas:
         return None
     return max(capturas, key=lambda c: c["creada_at"])
+
+
+def _solo_marcador(root: Path) -> bool:
+    try:
+        return {p.name for p in root.iterdir()} <= {_marcador_path(root).name}
+    except OSError:
+        return False
 
 
 def _resolver_captura(
@@ -1390,7 +1400,7 @@ def ruta_video(
 ) -> tuple[Path, str]:
     """Ruta y tipo MIME del video `indice` -- la ruta solo la usa la respuesta
     de archivo, nunca se muestra."""
-    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
     videos = _videos(root)
     if not 0 <= indice < len(videos):
         raise FotoFuenteNoEncontradaError("Video inexistente.")
@@ -1436,7 +1446,7 @@ def estado(
     `_estado_capturas` sin tocar BD_PRODUCTOS), esta es la única que agrega
     `existe_en_bd` -- el aviso "ya existe en BD" es cosa de la pantalla de
     ver, no de cada subida (evita releer el Excel en cada foto)."""
-    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
     modelo = _validar_modelo(modelo)
     out = _estado_capturas(root)
     out["existe_en_bd"] = product_service.get_by_modelo(settings, modelo) is not None
@@ -1632,7 +1642,7 @@ def obtener_miniatura(
     (borrar/mover una foto corre el resto) -- con `v`, una URL vieja
     apuntando a un índice que ahora es OTRA foto nunca se sirve como si
     fuera la misma."""
-    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
     fotos = _fotos(root, tipo)
     if not 0 <= indice < len(fotos):
         raise FotoFuenteError("Foto inexistente.")
@@ -1673,7 +1683,7 @@ def ruta_foto_original(
     """La foto `indice` de `tipo` tal como está guardada (la corregida si el
     escáner la generó, igual que la miniatura y el PDF): hasta `_MAX_LADO` px por
     lado, nunca una reducción."""
-    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
     fotos = _fotos(root, tipo)
     if not 0 <= indice < len(fotos):
         raise FotoFuenteNoEncontradaError("Foto inexistente.")
