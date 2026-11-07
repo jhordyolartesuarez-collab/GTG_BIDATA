@@ -1563,3 +1563,21 @@ def test_video_de_evidencia_se_ve_desde_copia_local_y_se_mueve_entre_grupos(clie
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+def test_ver_un_modelo_no_crea_su_captura_y_una_vacia_no_es_la_ultima(cfg):
+    """2026-11-07 (THT18803 en P2026-98): abrir un modelo en el visor de un packing creaba su
+    carpeta de captura sin subir nada, y esa captura vacía, por ser la más nueva, le ganaba a la
+    real con fotos -- fichas TOGroup y catálogo veían el modelo sin fotos."""
+    s = cfg
+    ff.agregar(s, "PACKING", "AB-80", "ALLI", _jpg(), prefijo="2026", numero=100)
+    vacia = s.BIGDATA_DIR / "PACKING" / "P2026-98" / "AB-80"
+
+    estado = ff.estado(s, "AB-80", modo="PACKING", prefijo="2026", numero=98)
+    assert estado["ALLI"]["fotos"] == 0
+    assert not vacia.exists()  # solo mirar no crea nada
+
+    # Las que ya quedaron creadas así (solo el marcador) no cuentan como la última.
+    ff._crear_captura_si_no_existe(vacia, "PACKING", "P2026-98")
+    assert ff.ultima_captura(s, "AB-80")["packing_id"] == "P2026-100"
+    ff.agregar(s, "PACKING", "AB-80", "ALLI", _jpg("blue"), prefijo="2026", numero=98)
+    assert ff.ultima_captura(s, "AB-80")["packing_id"] == "P2026-98"  # con una foto, sí
