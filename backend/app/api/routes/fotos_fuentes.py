@@ -490,31 +490,49 @@ async def guardar_observaciones(modo: str, modelo: str, request: Request, prefij
 
 @router.post("/{modo}/{modelo}/VIDEO", dependencies=[_rate])
 async def agregar_video(modo: str, modelo: str, request: Request, prefijo: str | None = None,
-                         numero: int | None = None, foto_id: str | None = None, device_id: str = Depends(get_current_device_id),
-                         settings: Settings = Depends(get_settings)):
-    """Video del modelo (MP4/MOV/WebM), cuerpo crudo, guardado sin recodificar."""
+                         numero: int | None = None, foto_id: str | None = None, grupo: str = "VIDEO",
+                         device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
+    """Video del modelo (MP4/MOV/WebM), cuerpo crudo, guardado sin recodificar. `grupo=OBS`: de evidencia."""
     if int(request.headers.get("content-length") or 0) > fotos.MAX_VIDEO_BYTES:
         raise FotoFuenteError(f"Video demasiado grande (máximo {fotos.MAX_VIDEO_BYTES // 2**20} MB).")
     return success_response(await fotos.agregar_video(
-        settings, _modo(modo), modelo, request.stream(), prefijo=prefijo, numero=numero, device_id=device_id,
-        foto_id=foto_id,
+        settings, _modo(modo), modelo, request.stream(), grupo=grupo, prefijo=prefijo, numero=numero,
+        device_id=device_id, foto_id=foto_id,
     ))
 
 
 @router.post("/{modo}/{modelo}/VIDEO/eliminar/{indice}", dependencies=[_rate])
-def eliminar_video(modo: str, modelo: str, indice: int, prefijo: str | None = None, numero: int | None = None,
-                   device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
+def eliminar_video(modo: str, modelo: str, indice: int, grupo: str = "VIDEO", prefijo: str | None = None,
+                   numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                   settings: Settings = Depends(get_settings)):
     return success_response(fotos.eliminar_video(
-        settings, _modo(modo), modelo, indice, prefijo=prefijo, numero=numero, device_id=device_id,
+        settings, _modo(modo), modelo, indice, grupo=grupo, prefijo=prefijo, numero=numero, device_id=device_id,
+    ))
+
+
+# Antes que "/{modo}/{modelo}/{tipo}/{indice}/mover-a-grupo" (fotos): FastAPI toma la primera que coincide.
+@router.post("/{modo}/{modelo}/VIDEO/{indice}/mover-a-grupo", dependencies=[_rate])
+def mover_video(modo: str, modelo: str, indice: int, destino: str, grupo: str = "VIDEO",
+                prefijo: str | None = None, numero: int | None = None,
+                device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
+    """Pasa un video entre Producto (`VIDEO`) y Evidencia (`OBS`)."""
+    return success_response(fotos.mover_video(
+        settings, _modo(modo), modelo, indice, grupo, destino, prefijo=prefijo, numero=numero, device_id=device_id,
     ))
 
 
 @router.get("/{modo}/{modelo}/VIDEO/{indice}", dependencies=[_rate])
-def ver_video(modo: str, modelo: str, indice: int, prefijo: str | None = None, numero: int | None = None,
+def ver_video(modo: str, modelo: str, indice: int, grupo: str = "VIDEO", v: str | None = None,
+              prefijo: str | None = None, numero: int | None = None,
               device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
-    # FileResponse atiende Range: el celular adelanta el video sin bajarlo entero.
-    ruta, tipo = fotos.ruta_video(settings, _modo(modo), modelo, indice, prefijo=prefijo, numero=numero, device_id=device_id)
-    return FileResponse(ruta, media_type=tipo, headers={"Cache-Control": "private, no-store"})
+    # FileResponse atiende Range: el celular adelanta el video sin bajarlo entero. Con `v` (la
+    # versión que dio el estado) la URL queda atada a ESE archivo y el celular lo guarda: verlo
+    # de nuevo no lo vuelve a bajar (2026-11-07).
+    ruta, tipo = fotos.ruta_video(
+        settings, _modo(modo), modelo, indice, grupo=grupo, v=v, prefijo=prefijo, numero=numero, device_id=device_id,
+    )
+    headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else {"Cache-Control": "private, no-store"}
+    return FileResponse(ruta, media_type=tipo, headers=headers)
 
 
 @router.post("/{modo}/{modelo}/{tipo}", dependencies=[_rate])

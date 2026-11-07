@@ -517,6 +517,8 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/fotos-fuentes/push/suscripcion",
         "/api/fotos-fuentes/{modo}/{modelo}/VIDEO",
         "/api/fotos-fuentes/{modo}/{modelo}/VIDEO/eliminar/{indice}",
+        # 2026-11-07: pasa un video entre Producto y Evidencia (mismo archivo, otra carpeta de la captura).
+        "/api/fotos-fuentes/{modo}/{modelo}/VIDEO/{indice}/mover-a-grupo",
         "/api/lectura/productos",
         "/api/mascota/claude/sesion",
         "/api/mascota/claude/turno",

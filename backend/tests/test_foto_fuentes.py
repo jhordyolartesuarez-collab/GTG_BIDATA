@@ -1524,3 +1524,42 @@ def test_estado_capturas_por_listado_igual_que_por_foto(tmp_path):
     assert estado["VIDEO"]["videos"] == 2
     assert [p.name for p in ff._videos(root)] == ["001.webm", "002.mp4"]
     assert ff._estado_capturas(tmp_path / "NO_EXISTE")["ALLI"] == {"fotos": 0, "importado": False, "versiones": []}
+
+
+def test_video_de_evidencia_se_ve_desde_copia_local_y_se_mueve_entre_grupos(client, cfg):
+    """2026-11-07: el video llega al disco local y pasa a la red en un hilo (no queda nada en
+    `subidas_video`), queda una copia local para verlo sin leer la red, con `v` la URL se guarda en
+    el celular (`immutable`) y un `v` viejo da 409; un video pasa de Evidencia a Producto y vuelve."""
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    q = "?prefijo=P2026&numero=1"
+    webm = b"\x1a\x45\xdf\xa3" + b"y" * 4000
+    base = "/api/fotos-fuentes/packing/AB-91/VIDEO"
+    try:
+        r = client.post(f"{base}{q}&grupo=OBS", content=webm)
+        assert r.status_code == 200, r.text
+        estado = r.json()["data"]
+        assert estado["VIDEO_OBS"]["videos"] == 1 and estado["VIDEO"]["videos"] == 0
+        assert (cfg.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-91" / "OBS" / "videos" / "001.webm").is_file()
+        assert not list((cfg.DATA_DIR / "subidas_video").iterdir())
+        assert len(list((cfg.DATA_DIR / "cache_videos").rglob("*.webm"))) == 1
+
+        v = estado["VIDEO_OBS"]["versiones"][0]
+        g = client.get(f"{base}/0{q}&grupo=OBS&v={v}")
+        assert g.status_code == 200 and g.content == webm and "immutable" in g.headers["cache-control"]
+        assert client.get(f"{base}/0{q}&grupo=OBS&v=123").status_code == 409
+        assert client.post(f"{base}{q}&grupo=OTRO", content=webm).status_code == 400
+
+        m = client.post(f"{base}/0/mover-a-grupo{q}&grupo=OBS&destino=VIDEO")
+        assert m.status_code == 200, m.text
+        assert m.json()["data"]["VIDEO"]["videos"] == 1 and m.json()["data"]["VIDEO_OBS"]["videos"] == 0
+        assert client.get(f"{base}/0{q}").content == webm
+        assert client.post(f"{base}/0/mover-a-grupo{q}&grupo=VIDEO&destino=VIDEO").status_code == 400
+        assert client.post(f"{base}/0/mover-a-grupo{q}&destino=OBS").json()["data"]["VIDEO_OBS"]["videos"] == 1
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)

@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import threading
 import time
 import unicodedata
@@ -1096,12 +1097,25 @@ def agregar(
 
     2026-10-19 (fotos lentas): decodificar y recomprimir la foto y leer el estado de la
     captura en la carpeta de red quedan FUERA del candado global -- antes cada subida tenía
-    a todas las demás esperando por eso. Bajo el candado solo queda elegir el número y escribir."""
+    a todas las demás esperando por eso. Bajo el candado solo queda elegir el número y escribir.
+
+    2026-11-07: tampoco se escribe bajo el candado: la foto viaja a la carpeta de red antes (a un
+    temporal junto a las demás) y bajo el candado solo se le pone su número (`os.replace`, instantáneo).
+    Con la red lenta, antes cada subida tenía a todas las demás esperando lo que tardaba en escribirse."""
     jpg = _normalizar(datos)
-    root, indice, nueva = _agregar_normalizada(
-        settings, modo, modelo, tipo, jpg, prefijo=prefijo, numero=numero, device_id=device_id,
-        categoria=categoria, motivo=motivo, foto_id=foto_id,
-    )
+    # Solo la ruta: la captura se crea bajo el candado (`_agregar_normalizada`), nunca acá -- dos
+    # celulares con la primera foto de un modelo nuevo chocaban al crearla a la vez.
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
+    tmp = _originales(root, tipo) / f".subiendo-{os.urandom(8).hex()}.tmp"  # no es *.jpg: `_fotos` no lo ve
+    tmp.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        tmp.write_bytes(jpg)
+        root, indice, nueva = _agregar_normalizada(
+            settings, modo, modelo, tipo, tmp, prefijo=prefijo, numero=numero, device_id=device_id,
+            categoria=categoria, motivo=motivo, foto_id=foto_id,
+        )
+    finally:
+        tmp.unlink(missing_ok=True)  # reintento ya guardado o error: no queda basura
     if nueva:
         _precalentar_en_segundo_plano(settings, *nueva, jpg)
     return {**_estado_capturas(root), "indice_agregado": indice}
@@ -1109,11 +1123,12 @@ def agregar(
 
 @_con_candado
 def _agregar_normalizada(
-    settings: Settings, modo: str, modelo: str, tipo: str, jpg: bytes, *,
+    settings: Settings, modo: str, modelo: str, tipo: str, tmp: Path, *,
     prefijo: Optional[str], numero: Optional[int], device_id: Optional[str],
     categoria: Optional[str], motivo: Optional[str], foto_id: Optional[str],
 ) -> tuple[Path, int, Optional[tuple[Path, os.stat_result]]]:
-    """(captura, posición de la foto, (archivo nuevo, su stat) -- None si era un reintento ya guardado)."""
+    """(captura, posición de la foto, (archivo nuevo, su stat) -- None si era un reintento ya guardado).
+    `tmp`: la foto ya escrita en la carpeta de destino (ver `agregar`); acá solo se numera."""
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
     modelo = _validar_modelo(modelo)
     foto_id = _foto_id_valido(foto_id)
@@ -1137,7 +1152,7 @@ def _agregar_normalizada(
     n = int(fotos[-1].stem) + 1 if fotos else 1
     nombre = f"{n:03d}.jpg"
     destino = _originales(root, tipo) / nombre
-    _reemplazar(destino, jpg)
+    os.replace(tmp, destino)  # misma carpeta: instantáneo
     st = destino.stat()  # bajo el candado: es ESTE archivo, nadie lo movió todavía
     _marcar_pdf_pendiente(root, modelo, tipo)
     if tipo == "ESPEC" and categoria:
@@ -1372,19 +1387,38 @@ def importar_manual_pdf(
     return _estado_capturas(root)
 
 
-# --- Videos (VIDEO/NNN.mp4|mov|webm) -----------------------------------------
+# --- Videos: Producto (VIDEO/NNN.ext) y Evidencia (OBS/videos/NNN.ext) ------
 
 MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024  # video sin tope de tiempo: ~1 h a 2,5 Mbps cabe
 _MAX_VIDEOS = 10
 _VIDEO_TIPOS = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
 _RE_VIDEO = re.compile(r"^[0-9]{3}\.")  # NNN.ext, como el glob "[0-9][0-9][0-9].*" de antes
+#: Grupo de video -> carpeta de la captura. "OBS" (2026-11-07): video de evidencia de la observación.
+GRUPOS_VIDEO = {"VIDEO": ("VIDEO",), "OBS": ("OBS", "videos")}
 
 
-def _videos(root: Path) -> list[Path]:
+def _carpeta_videos(root: Path, grupo: str = "VIDEO") -> Path:
+    if grupo not in GRUPOS_VIDEO:
+        raise FotoFuenteError(f"Grupo de video desconocido '{grupo}'.")
+    return root.joinpath(*GRUPOS_VIDEO[grupo])
+
+
+def _videos_entradas(root: Path, grupo: str = "VIDEO") -> list[os.DirEntry]:
     return sorted(
-        Path(e.path) for n, e in _listar(root / "VIDEO").items()
-        if _RE_VIDEO.match(n) and Path(n).suffix in _VIDEO_TIPOS and e.is_file()
+        (e for n, e in _listar(_carpeta_videos(root, grupo)).items()
+         if _RE_VIDEO.match(n) and Path(n).suffix in _VIDEO_TIPOS and e.is_file()),
+        key=lambda e: Path(e.path),
     )
+
+
+def _videos(root: Path, grupo: str = "VIDEO") -> list[Path]:
+    return [Path(e.path) for e in _videos_entradas(root, grupo)]
+
+
+def _estado_videos(root: Path, grupo: str) -> dict:
+    """Cuántos hay y la versión de cada uno (para la URL `immutable`, igual que las fotos)."""
+    entradas = _videos_entradas(root, grupo)
+    return {"videos": len(entradas), "versiones": [_version_entrada(e) for e in entradas]}
 
 
 def _extension_video(cabecera: bytes) -> Optional[str]:
@@ -1396,76 +1430,174 @@ def _extension_video(cabecera: bytes) -> Optional[str]:
     return None
 
 
+def _clave_id_video(grupo: str, foto_id: str) -> str:
+    return f"VIDEO:{foto_id}" if grupo == "VIDEO" else f"VIDEO_{grupo}:{foto_id}"
+
+
 async def agregar_video(
-    settings: Settings, modo: str, modelo: str, trozos, *,
+    settings: Settings, modo: str, modelo: str, trozos, *, grupo: str = "VIDEO",
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
     foto_id: Optional[str] = None,
 ) -> dict:
-    """Guarda el video tal cual llega (sin recodificar), por trozos directo a
-    disco -- un video de cientos de MB nunca entra entero en memoria. `foto_id`: ver `agregar`."""
-    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    """Guarda el video tal cual llega (sin recodificar), por trozos -- nunca entero en memoria.
+    `foto_id`: ver `agregar`. `grupo`: "VIDEO" (Producto) u "OBS" (evidencia).
+
+    2026-11-07: llega primero al disco LOCAL (antes cada trozo se escribía en la carpeta de red
+    mientras el celular subía, dentro del proceso que atiende a todos) y recién completo pasa a
+    la red en un hilo; el candado solo cubre el último paso (ponerle número), que es instantáneo.
+    La copia local queda para reproducirlo sin volver a leer la red (`_video_local`)."""
+    _carpeta_videos(Path("."), grupo)  # grupo inválido: error antes de recibir nada
     foto_id = _foto_id_valido(foto_id)
-    if foto_id and _id_ya_subido(root, f"VIDEO:{foto_id}", lambda n: (root / "VIDEO" / n).is_file()):
-        return _estado_capturas(root)  # ya llegó: se descarta lo que sube el reintento
-    carpeta = root / "VIDEO"
-    carpeta.mkdir(parents=True, exist_ok=True)
-    tmp = carpeta / f".subiendo-{os.urandom(8).hex()}.tmp"
+    clave_id = _clave_id_video(grupo, foto_id) if foto_id else None
+
+    def preparar() -> tuple[Path, Path, bool]:
+        root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+        carpeta = _carpeta_videos(root, grupo)
+        ya = bool(clave_id and _id_ya_subido(root, clave_id, lambda n: (carpeta / n).is_file()))
+        return root, carpeta, ya
+
+    root, carpeta, ya = await asyncio.to_thread(preparar)
+    if ya:
+        return await asyncio.to_thread(_estado_capturas, root)  # ya llegó: se descarta lo que sube el reintento
+    subidas = settings.DATA_DIR / "subidas_video"
+    subidas.mkdir(parents=True, exist_ok=True)
+    tmp_local = subidas / f"{os.urandom(8).hex()}.tmp"
     try:
         total = 0
-        # ponytail: escritura síncrona dentro del handler async (trozos de
-        # ~64 KB, milisegundos); pasar a un hilo si frena otras peticiones.
-        with tmp.open("wb") as f:
+        with tmp_local.open("wb") as f:  # disco local: microsegundos por trozo
             async for trozo in trozos:
                 total += len(trozo)
                 if total > MAX_VIDEO_BYTES:
                     raise FotoFuenteError(f"Video demasiado grande (máximo {MAX_VIDEO_BYTES // 2**20} MB).")
                 f.write(trozo)
-        with tmp.open("rb") as f:
+        with tmp_local.open("rb") as f:
             ext = _extension_video(f.read(12))
         if ext is None:
             raise FotoFuenteError("El archivo no es un video MP4, MOV o WebM.")
 
-        @_con_candado
-        def guardar() -> None:
-            videos = _videos(root)
-            if len(videos) >= _MAX_VIDEOS:
+        def lleno() -> None:
+            if len(_videos(root, grupo)) >= _MAX_VIDEOS:
                 raise FotoFuenteError(f"Máximo {_MAX_VIDEOS} videos por modelo.")
-            n = int(videos[-1].stem) + 1 if videos else 1
-            os.replace(tmp, carpeta / f"{n:03d}{ext}")
-            if foto_id:
-                _recordar_id(root, f"VIDEO:{foto_id}", f"{n:03d}{ext}")
 
-        # En un hilo: esperar el candado dentro del handler async frenaba al servidor entero.
-        await asyncio.to_thread(guardar)
-        return await asyncio.to_thread(_estado_capturas, root)
+        @_con_candado
+        def numerar(tmp_red: Path) -> Path:
+            lleno()  # otra vez, ya con el candado: alguien pudo subir otro mientras se copiaba
+            videos = _videos(root, grupo)
+            destino = carpeta / f"{(int(videos[-1].stem) + 1 if videos else 1):03d}{ext}"
+            os.replace(tmp_red, destino)  # misma carpeta de red: instantáneo
+            if clave_id:
+                _recordar_id(root, clave_id, destino.name)
+            return destino
+
+        def a_la_red() -> dict:
+            lleno()
+            carpeta.mkdir(parents=True, exist_ok=True)
+            tmp_red = carpeta / f".subiendo-{os.urandom(8).hex()}.tmp"
+            try:
+                shutil.copyfile(tmp_local, tmp_red)  # lo lento, fuera del candado
+                destino = numerar(tmp_red)
+            finally:
+                tmp_red.unlink(missing_ok=True)
+            try:  # el archivo local queda como copia para reproducirlo; nunca impide guardar
+                archivo = _archivo_video_local(settings, destino, destino.stat())
+                archivo.parent.mkdir(parents=True, exist_ok=True)
+                os.replace(tmp_local, archivo)
+            except OSError:
+                pass
+            return _estado_capturas(root)
+
+        return await asyncio.to_thread(a_la_red)
     finally:
-        tmp.unlink(missing_ok=True)
+        tmp_local.unlink(missing_ok=True)
 
 
 @_con_candado
 def eliminar_video(
-    settings: Settings, modo: str, modelo: str, indice: int, *,
+    settings: Settings, modo: str, modelo: str, indice: int, *, grupo: str = "VIDEO",
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
 ) -> dict:
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
-    videos = _videos(root)
+    videos = _videos(root, grupo)
     if not 0 <= indice < len(videos):
         raise FotoFuenteError("Video inexistente.")
     videos[indice].unlink()
     return _estado_capturas(root)
 
 
+@_con_candado
+def mover_video(
+    settings: Settings, modo: str, modelo: str, indice: int, grupo: str, destino: str, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> dict:
+    """Pasa un video ya subido entre Producto y Evidencia (2026-11-07): mismo archivo, solo
+    cambia de carpeta y toma el siguiente número del destino."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
+    if grupo == destino:
+        raise FotoFuenteError("El destino tiene que ser un grupo distinto del origen.")
+    origen = _videos(root, grupo)
+    if not 0 <= indice < len(origen):
+        raise FotoFuenteError("Video inexistente.")
+    hacia = _videos(root, destino)
+    if len(hacia) >= _MAX_VIDEOS:
+        raise FotoFuenteError(f"Máximo {_MAX_VIDEOS} videos por modelo.")
+    carpeta = _carpeta_videos(root, destino)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    os.replace(origen[indice], carpeta / f"{(int(hacia[-1].stem) + 1 if hacia else 1):03d}{origen[indice].suffix}")
+    return _estado_capturas(root)
+
+
 def ruta_video(
-    settings: Settings, modo: str, modelo: str, indice: int, *,
+    settings: Settings, modo: str, modelo: str, indice: int, *, grupo: str = "VIDEO", v: Optional[str] = None,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
 ) -> tuple[Path, str]:
-    """Ruta y tipo MIME del video `indice` -- la ruta solo la usa la respuesta
-    de archivo, nunca se muestra."""
+    """Ruta y tipo MIME del video `indice` -- la ruta solo la usa la respuesta de archivo, nunca
+    se muestra. Del disco local si ya está copiado (`_video_local`). `v`: mismo contrato que las
+    fotos -- si no es la versión actual, 409 y nunca el archivo nuevo bajo la URL vieja."""
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
-    videos = _videos(root)
-    if not 0 <= indice < len(videos):
+    entradas = _videos_entradas(root, grupo)
+    if not 0 <= indice < len(entradas):
         raise FotoFuenteNoEncontradaError("Video inexistente.")
-    return videos[indice], _VIDEO_TIPOS[videos[indice].suffix]
+    e = entradas[indice]
+    if v is not None and v != _version_entrada(e):
+        raise FotoFuenteVersionDesactualizadaError("El video cambió; vuelve a cargar la lista.")
+    ruta = Path(e.path)
+    return _video_local(settings, ruta, e.stat()), _VIDEO_TIPOS[ruta.suffix]
+
+
+def _archivo_video_local(settings: Settings, ruta: Path, st: os.stat_result) -> Path:
+    # ponytail: sin limpieza (videos de ~5 MB de mediana, medido 2026-11-07); borrar la carpeta si algún día pesa.
+    clave = f"{ruta}|{st.st_mtime_ns}|{st.st_size}"
+    return _archivo_en_cache(settings.DATA_DIR / "cache_videos", clave).with_suffix(ruta.suffix)
+
+
+_COPIANDO_VIDEO: set[str] = set()
+
+
+def _video_local(settings: Settings, ruta: Path, st: os.stat_result) -> Path:
+    """La copia en disco local si ya existe (la red hasta los archivos da ~10 MB/s); si no, esta
+    vez se sirve de la red y se copia en segundo plano para la próxima."""
+    archivo = _archivo_video_local(settings, ruta, st)
+    if archivo.is_file():
+        return archivo
+    with _RED_LOCK:
+        if archivo.name in _COPIANDO_VIDEO:
+            return ruta
+        _COPIANDO_VIDEO.add(archivo.name)
+
+    def copiar() -> None:
+        tmp = archivo.with_name(f"{archivo.name}.{threading.get_ident()}.tmp")
+        try:
+            archivo.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ruta, tmp)
+            os.replace(tmp, archivo)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+        finally:
+            with _RED_LOCK:
+                _COPIANDO_VIDEO.discard(archivo.name)
+
+    threading.Thread(target=copiar, daemon=True, name="video-local").start()
+    return ruta
 
 
 def _version_entrada(e: os.DirEntry) -> Optional[str]:
@@ -1483,7 +1615,7 @@ def _estado_red(root: Path) -> dict:
 
 def _estado_capturas(root: Path) -> dict:
     desde = time.monotonic()
-    out: dict = {"VIDEO": {"videos": len(_videos(root))}}
+    out: dict = {"VIDEO": _estado_videos(root, "VIDEO"), "VIDEO_OBS": _estado_videos(root, "OBS")}
     espec: list[os.DirEntry] = []
     for tipo in TIPOS_FOTO:
         # Una consulta por carpeta, nunca una por foto (ver `_listar`).
