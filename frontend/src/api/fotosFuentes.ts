@@ -90,8 +90,10 @@ export interface EstadoCaptura {
   /** Fase 5: de toda la captura, no solo de ESPEC. */
   observaciones: Observaciones
   medidas?: Medidas
-  /** Videos del modelo (`VIDEO/`), sin recodificar. */
-  VIDEO?: { videos: number }
+  /** Videos del modelo (`VIDEO/`), sin recodificar. `versiones`: para la URL que el celular guarda. */
+  VIDEO?: { videos: number; versiones?: (string | null)[] }
+  /** Videos de evidencia de la observación (`OBS/videos/`). Opcional: un backend sin reiniciar no lo manda. */
+  VIDEO_OBS?: { videos: number; versiones?: (string | null)[] }
   existe_en_bd?: boolean
 }
 
@@ -527,19 +529,35 @@ export const guardarMedidas = (p: CapturaParams, modelo: string, m: { peso_kg: s
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/medidas`, { method: 'POST', query: query(p), body: m })
 
 /** Video grabado con la cámara del celular, crudo (el servidor lo reconoce por sus bytes). */
-export const agregarVideo = (p: CapturaParams, modelo: string, video: Blob, fotoId?: string) =>
+/** Un video es de Producto (`VIDEO/`) o de Evidencia de la observación (`OBS/videos/`). */
+export type GrupoVideo = 'VIDEO' | 'OBS'
+const grupoQuery = (grupo: GrupoVideo) => (grupo === 'VIDEO' ? undefined : grupo)
+
+export const agregarVideo = (p: CapturaParams, modelo: string, video: Blob, fotoId?: string, grupo: GrupoVideo = 'VIDEO') =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO`, {
-    method: 'POST', body: video, signal: conTiempo(TOPE_VIDEO_MS), query: { ...query(p), foto_id: fotoId },
+    method: 'POST', body: video, signal: conTiempo(TOPE_VIDEO_MS),
+    query: { ...query(p), foto_id: fotoId, grupo: grupoQuery(grupo) },
   })
 
-export const eliminarVideo = (p: CapturaParams, modelo: string, indice: number) =>
-  apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO/eliminar/${indice}`, { method: 'POST', query: query(p) })
+export const eliminarVideo = (p: CapturaParams, modelo: string, indice: number, grupo: GrupoVideo = 'VIDEO') =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO/eliminar/${indice}`, {
+    method: 'POST', query: { ...query(p), grupo: grupoQuery(grupo) },
+  })
 
-/** Para un <video src> directo, igual que `miniaturaUrl`. */
-export const videoUrl = (p: CapturaParams, modelo: string, indice: number) => {
+/** Pasa un video ya subido entre Producto y Evidencia. */
+export const moverVideo = (p: CapturaParams, modelo: string, indice: number, grupo: GrupoVideo, destino: GrupoVideo) =>
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO/${indice}/mover-a-grupo`, {
+    method: 'POST', query: { ...query(p), grupo, destino },
+  })
+
+/** Para un <video src> directo, igual que `miniaturaUrl`. Con `v` (la versión del estado) el
+ * celular lo guarda: verlo otra vez no lo vuelve a bajar. */
+export const videoUrl = (p: CapturaParams, modelo: string, indice: number, v?: string | null, grupo: GrupoVideo = 'VIDEO') => {
   const url = new URL(`${base(p, modelo)}/VIDEO/${indice}`, BASE_URL)
   if (p.prefijo) url.searchParams.set('prefijo', p.prefijo)
   if (p.numero !== undefined) url.searchParams.set('numero', String(p.numero))
+  if (grupo !== 'VIDEO') url.searchParams.set('grupo', grupo)
+  if (v) url.searchParams.set('v', v)
   return url.toString()
 }
 

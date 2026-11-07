@@ -7,7 +7,7 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
-import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { ErrorBanner, ImagenCargando, LoadingBlock } from '../../components/feedback/StateViews'
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
 import { ApiClientError } from '../../api/client'
@@ -65,7 +65,7 @@ function Pasarela({ titulo, total, urlChica, onAbrir, altoImagen, cargaInmediata
           {titulo}{total > 1 && <span className="ml-1 font-medium">{actual + 1}/{total}</span>}
         </span>
         {total > 0 ? (
-          <img
+          <ImagenCargando
             src={urlChica(actual)} alt="" loading={cargaInmediata ? 'eager' : 'lazy'} decoding="async"
             className={`${altoImagen} w-full rounded bg-[var(--color-neutral-bg)] object-contain`}
           />

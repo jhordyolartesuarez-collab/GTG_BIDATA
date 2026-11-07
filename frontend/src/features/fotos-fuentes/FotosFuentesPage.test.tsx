@@ -181,12 +181,12 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await waitFor(() => expect(screen.queryByText(/Hay fotos con error/)).not.toBeInTheDocument())
   })
 
-  async function abrirCaptura(user: ReturnType<typeof userEvent.setup>) {
+  async function abrirCaptura(user: ReturnType<typeof userEvent.setup>, estado: EstadoCaptura = estadoVacio()) {
     vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-3', tomado: false } satisfies CandadoEstado)
     vi.mocked(api.tomarCandado).mockResolvedValue(
       { modelo: 'MOD-3', tomado: true, mio: true, device_id: 'este', tomado_at: '2026-09-22T10:00:00' } satisfies CandadoEstado,
     )
-    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    vi.mocked(api.verEstado).mockResolvedValue(estado)
     vi.mocked(api.videoUrl).mockReturnValue('/video/0')
     const pagina = renderPage()
     await user.click(screen.getByRole('tab', { name: 'Independiente' }))
@@ -215,8 +215,8 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
 
     await user.click(await screen.findByRole('button', { name: 'Reintentar' }))
     await waitFor(() => expect(api.agregarVideo).toHaveBeenCalledTimes(2))
-    expect(api.agregarVideo).toHaveBeenLastCalledWith({ modo: 'independiente' }, 'MOD-3', video)
-    await screen.findByText('1 video(s)')
+    expect(api.agregarVideo).toHaveBeenLastCalledWith({ modo: 'independiente' }, 'MOD-3', video, undefined, 'VIDEO')
+    await screen.findByText('1 video(s) de Producto')
   })
 
   it('"Grabar video" abre la cámara de la app directo en video y el video grabado sube solo (con reintento)', async () => {
@@ -236,9 +236,29 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     await waitFor(() => expect(api.agregarVideo).toHaveBeenCalledTimes(2))
     const blob = vi.mocked(api.agregarVideo).mock.calls[1][2] as Blob
     expect(blob.size).toBe(2)
-    await screen.findByText('1 video(s)')
+    await screen.findByText('1 video(s) de Producto')
     vi.unstubAllGlobals()
     Object.defineProperty(navigator, 'mediaDevices', { value: undefined, configurable: true })
+  })
+
+  it('un video se abre a pantalla completa y se pasa de Producto a Evidencia (2026-11-07)', async () => {
+    const user = userEvent.setup()
+    const conVideo = { ...estadoVacio(), VIDEO: { videos: 1, versiones: ['7'] }, VIDEO_OBS: { videos: 0, versiones: [] } }
+    vi.mocked(api.moverVideo).mockResolvedValue({ ...estadoVacio(), VIDEO: { videos: 0, versiones: [] }, VIDEO_OBS: { videos: 1, versiones: ['7'] } })
+
+    await abrirCaptura(user, conVideo)
+    await screen.findByText('1 video(s) de Producto')
+    expect(api.videoUrl).toHaveBeenCalledWith({ modo: 'independiente' }, 'MOD-3', 0, '7', 'VIDEO')
+
+    await user.click(screen.getByRole('button', { name: 'Ver Video 1 de Producto en grande' }))
+    const visor = screen.getByRole('dialog', { name: 'Video 1 de Producto' })
+    expect(visor.querySelector('video')).toHaveAttribute('controls')
+    await user.click(screen.getByRole('button', { name: 'Cerrar video' }))
+    expect(screen.queryByRole('dialog', { name: 'Video 1 de Producto' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Pasar el video 1 a Evidencia' }))
+    await waitFor(() => expect(api.moverVideo).toHaveBeenCalledWith({ modo: 'independiente' }, 'MOD-3', 0, 'VIDEO', 'OBS'))
+    await screen.findByText('0 video(s) de Producto')
   })
 })
 

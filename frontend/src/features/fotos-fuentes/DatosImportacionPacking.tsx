@@ -2,6 +2,7 @@
 // (hoja del año) y los modelos con fotos que ya no figuran en su hoja GNRL. Solo lectura.
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
+import { Skeleton } from '../../components/feedback/StateViews'
 
 const n = (v: number | null) => (v == null ? '—' : v.toLocaleString('es', { maximumFractionDigits: 1 }))
 
@@ -11,6 +12,7 @@ export function DatosImportacionPacking({ prefijo, numero }: { prefijo: string; 
     queryFn: () => api.importacionPacking(prefijo, numero),
     staleTime: 5 * 60_000,
   })
+  if (datos.isLoading) return <div role="status"><span className="sr-only">Cargando datos de importaciones…</span><Skeleton className="h-10 w-full" /></div>
   if (!datos.data) return null
   const { contenedores, fuera_del_excel: fuera, cambios } = datos.data
   if (contenedores.length === 0 && fuera.length === 0 && !cambios) return null

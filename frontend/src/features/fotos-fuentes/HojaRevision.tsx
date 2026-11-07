@@ -387,6 +387,7 @@ export function HojaRevision({
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="btn-secondary" onClick={() => abrirCamara('OBS')}>📷 Foto de evidencia</button>
+            <button type="button" className="btn-secondary" onClick={() => abrirCamara('OBS', undefined, true)}>🎥 Video de evidencia</button>
             <button
               type="button" className="btn-primary" disabled={chips.length === 0 || faltan > 0}
               onClick={() => {
@@ -454,7 +455,7 @@ export function HojaRevision({
           onNoSoportado={() => { setCamara(null); setCamaraNoSoportada(true); archivoRef.current?.click() }}
           onCaptura={({ id, file, grupo, esperaCorregida }) => subida.encolar(t.modelo, id, file, grupo, grupo === 'OBS' ? motivoFoto.current : undefined, esperaCorregida)}
           onCorregida={subida.adjuntarCorregida}
-          onVideo={({ id, blob }) => subida.encolarVideo(t.modelo, id, blob)}
+          onVideo={({ id, blob, grupo }) => subida.encolarVideo(t.modelo, id, blob, grupo)}
           estadoPorId={subida.estadoPorId(t.modelo)}
           onReordenar={(id, pasos) => { subida.reordenar(id, pasos).catch((e) => onError(t.modelo, e)) }}
           referencias={fotosReferencia}
