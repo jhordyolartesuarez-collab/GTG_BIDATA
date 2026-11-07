@@ -1581,3 +1581,38 @@ def test_ver_un_modelo_no_crea_su_captura_y_una_vacia_no_es_la_ultima(cfg):
     assert ff.ultima_captura(s, "AB-80")["packing_id"] == "P2026-100"
     ff.agregar(s, "PACKING", "AB-80", "ALLI", _jpg("blue"), prefijo="2026", numero=98)
     assert ff.ultima_captura(s, "AB-80")["packing_id"] == "P2026-98"  # con una foto, sí
+
+
+def test_historial_de_llegadas_por_sku_descripcion_o_modelo(client, cfg, tmp_path):
+    """2026-11-07: "¿cómo llegó este modelo?" -- cada packing en que se fotografió, lo más
+    reciente primero, con la tarjeta del catálogo contando las fotos de ESE packing. Busca por
+    SKU/modelo exacto o por palabras de la descripción (sin tildes); una captura vacía no cuenta."""
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    s = _con_zk(cfg, tmp_path, [("SIERRA-1", "1001"), ("TALADRO-2", "1002"), ("SIN-FOTO", "1003")])
+    ff.agregar(s, "PACKING", "SIERRA-1", "ALLI", _jpg(), prefijo="2026", numero=98)
+    ff.agregar(s, "PACKING", "SIERRA-1", "ALLI", _jpg("blue"), prefijo="2026", numero=100)
+    ff.agregar(s, "PACKING", "SIERRA-1", "ALLI", _jpg("green"), prefijo="2026", numero=100)
+    ff._crear_captura_si_no_existe(s.BIGDATA_DIR / "PACKING" / "P2026-98" / "TALADRO-2", "PACKING", "P2026-98")
+
+    por_sku = ff.historial_llegadas(s, "1001")
+    assert [r["packing_id"] for r in por_sku["resultados"]] == ["P2026-100", "P2026-98"]
+    assert [r["tarjeta"]["alli"] for r in por_sku["resultados"]] == [2, 1]  # las de ESE packing
+    primero = por_sku["resultados"][0]
+    assert primero["tarjeta"]["modelo"] == "SIERRA-1" and primero["tarjeta"]["sku"] == "1001"
+    assert (primero["prefijo"], primero["numero"]) == ("2026", 100) and len(primero["tarjeta"]["llegada_vs"]) == 2
+
+    assert [r["packing_id"] for r in ff.historial_llegadas(s, "próducto  sierra")["resultados"]] == ["P2026-100", "P2026-98"]
+    assert ff.historial_llegadas(s, "SIN-FOTO")["resultados"] == []
+    assert ff.historial_llegadas(s, "TALADRO")["resultados"] == []  # solo el marcador: no llegó nada
+    with pytest.raises(ff.FotoFuenteError):
+        ff.historial_llegadas(s, " x ")
+
+    fastapi_app.dependency_overrides[get_settings] = lambda: s
+    try:
+        r = client.get("/api/fotos-fuentes/historial", params={"q": "sierra"})
+        assert r.status_code == 200, r.text
+        assert len(r.json()["data"]["resultados"]) == 2
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)

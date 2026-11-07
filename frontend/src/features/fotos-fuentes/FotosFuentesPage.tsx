@@ -29,6 +29,10 @@ import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { DatosImportacionPacking } from './DatosImportacionPacking'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
 import { ControlPackingTablero } from './ControlPackingTablero'
+import { HistorialLlegadas } from './HistorialLlegadas'
+
+/** Las pestañas de la página: los dos modos de captura más el historial de llegadas (solo lectura). */
+type ModoPagina = Modo | 'historial'
 import { useAvisarRevisando } from './usePackingEnVivo'
 import { useVolver } from '../../utils/useVolver'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
@@ -1013,7 +1017,8 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
 
 export function FotosFuentesPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const modo = (searchParams.get('modo') as Modo) || 'packing'
+  const modo = (searchParams.get('modo') as ModoPagina) || 'packing'
+  const historialQ = searchParams.get('q') ?? ''
   const prefijoUrl = searchParams.get('prefijo') ?? ''
   const numeroUrl = searchParams.get('numero') ?? ''
   const modeloUrl = searchParams.get('modelo')
@@ -1029,7 +1034,7 @@ export function FotosFuentesPage() {
     if (guardado) setSearchParams({ modo: 'packing', prefijo: guardado.prefijo, numero: guardado.numero }, { replace: true })
   }, [searchParams, setSearchParams])
 
-  const elegirModo = (nuevo: Modo) => setSearchParams({ modo: nuevo }, { replace: true })
+  const elegirModo = (nuevo: ModoPagina) => setSearchParams({ modo: nuevo }, { replace: true })
 
   const confirmarPacking = (prefijo: string, numero: string) => {
     guardarUltimoPacking(prefijo, numero)
@@ -1045,6 +1050,10 @@ export function FotosFuentesPage() {
   // lo demás acá, que reemplaza) -- así "Volver"/atrás del navegador saca
   // al usuario del modelo y lo deja en la grilla o el selector, nunca fuera
   // de la página entera.
+  // Desde el historial: la captura de ESE packing (atrás vuelve a los resultados).
+  const abrirLlegada = (prefijo: string, numero: number, modelo: string) =>
+    setSearchParams({ modo: 'packing', prefijo, numero: String(numero), modelo })
+
   const abrirModelo = (nuevoModelo: string) => {
     const params: Record<string, string> = { modo, modelo: nuevoModelo }
     if (modo === 'packing') { params.prefijo = prefijoUrl; params.numero = numeroUrl }
@@ -1073,7 +1082,7 @@ export function FotosFuentesPage() {
   // -- CapturaPanel (arriba) se queda en max-w-xl, y el selector/formulario
   // de packing sin confirmar todavía tampoco necesita el ancho extra.
   // Sin packing confirmado, el ancho es para el control de packings (Control Packing UL).
-  const grillaAncha = modo === 'packing'
+  const grillaAncha = modo === 'packing' || modo === 'historial'
 
   return (
     <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
@@ -1101,8 +1110,20 @@ export function FotosFuentesPage() {
         >
           Independiente
         </button>
+        <button
+          type="button" role="tab" aria-selected={modo === 'historial'}
+          className={`btn-secondary ${modo === 'historial' ? 'bg-[var(--color-info-bg)]' : ''}`}
+          onClick={() => elegirModo('historial')}
+        >
+          Historial
+        </button>
       </div>
-      {modo === 'packing' ? (
+      {modo === 'historial' ? (
+        <HistorialLlegadas
+          key={historialQ} q={historialQ} onAbrir={abrirLlegada}
+          onBuscar={(q) => setSearchParams({ modo: 'historial', q }, { replace: true })}
+        />
+      ) : modo === 'packing' ? (
         <SelectorPacking
           prefijoConfirmado={prefijoUrl} numeroConfirmado={numeroUrl}
           onConfirmar={confirmarPacking} onCambiar={cambiarPacking} onAbrir={abrirModelo}

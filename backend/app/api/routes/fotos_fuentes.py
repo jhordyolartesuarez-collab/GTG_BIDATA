@@ -108,6 +108,13 @@ def catalogo_packing(prefijo: str, numero: int, todos: bool = False, _=Depends(r
     return success_response({"tarjetas": tarjetas})
 
 
+@router.get("/historial", dependencies=[_rate])
+def historial_llegadas(q: str = "", _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+    """Cómo llegó un modelo (por modelo, SKU o descripción): cada packing en que se fotografió,
+    con su tarjeta de catálogo y su detalle. Solo lee."""
+    return success_response(fotos.historial_llegadas(settings, q[:100]))
+
+
 # `max-age=60` corto: no depende de índice (no se corre al borrar nada), pero
 # SÍ puede cambiar (nueva captura del equipo, portal actualizado). `private`:
 # son fotos detrás de sesión de admin, nunca en un cache compartido/CDN --
