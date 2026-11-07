@@ -39,6 +39,18 @@ if not exist "%ROOT%\.env" (
   exit /b 1
 )
 
+rem --- Funnel opcional (2026-11-07): con TAILSCALE_FUNNEL=false en .env la entrada publica es el Cloudflare
+rem Tunnel (servicio cloudflared -> 127.0.0.1:8000) y Tailscale deja de ser requisito para arrancar.
+rem Sin esa linea, todo igual que antes.
+set "FUNNEL_VAL=true"
+findstr /R /C:"^TAILSCALE_FUNNEL=false" "%ROOT%\.env" >nul
+if not errorlevel 1 set "FUNNEL_VAL=false"
+if "%FUNNEL_VAL%"=="false" (
+  echo Tailscale Funnel: APAGADO por .env ^(TAILSCALE_FUNNEL=false^). Entrada publica: Cloudflare Tunnel.
+  set "TS_HOSTNAME="
+  goto :sin_tailscale
+)
+
 rem --- 4-6: Tailscale instalado, servicio, conexion ---
 if not exist "C:\Program Files\Tailscale\tailscale.exe" (
   echo ERROR: Tailscale no esta instalado en la ruta oficial esperada.
@@ -83,6 +95,7 @@ echo === Estado de Serve/Funnel ANTES de este inicio (%DATE% %TIME%) === >> "%FU
 "%PYEXE%" "%HELPER%" diagnostico >> "%FUNNEL_EVIDENCE%" 2>&1
 echo. >> "%FUNNEL_EVIDENCE%"
 
+:sin_tailscale
 rem --- 7-8: informar el estado REAL de escritura (nunca se bloquea ni se cambia aqui) ---
 set "WRITE_ENABLED_VAL=false"
 findstr /R /C:"^WRITE_ENABLED=true" "%ROOT%\.env" >nul
@@ -162,6 +175,11 @@ if not defined HEALTH_OK (
 )
 echo Backend local: OK
 
+if "%FUNNEL_VAL%"=="false" (
+  "%PYEXE%" "%HELPER%" funnel-off %PORT% >nul 2>&1
+  set "PUBLIC_URL=https://gtg-bidata.netlify.app"
+  goto :verificar_publica
+)
 rem --- 12-13: activar Funnel SOLO hacia 127.0.0.1:%PORT% ---
 echo Activando Tailscale Funnel (127.0.0.1:%PORT% -^> https://%TS_HOSTNAME%) ...
 "%PYEXE%" "%HELPER%" funnel-on %PORT% > "%TEMP%\gtg_funnel_on.txt" 2>&1
@@ -180,6 +198,7 @@ for /f "tokens=2" %%U in ('type "%TEMP%\gtg_funnel_on.txt" ^| findstr /C:"ON "')
 echo. >> "%FUNNEL_EVIDENCE%"
 echo === Funnel ACTIVADO (%DATE% %TIME%): !PUBLIC_URL! === >> "%FUNNEL_EVIDENCE%"
 
+:verificar_publica
 set "REMOTE_OK="
 for /l %%i in (1,1,10) do (
   if not defined REMOTE_OK (
@@ -199,7 +218,7 @@ if /I "%WRITE_ENABLED_VAL%%ALLOW_REPLACEMENT_VAL%"=="truetrue" (
 echo ================================================================
 echo URL publica HTTPS:  !PUBLIC_URL!
 if defined REMOTE_OK (
-  echo Verificacion remota: OK (^/api/health/live respondio 200 via Funnel^)
+  echo Verificacion remota: OK (^/api/health/live respondio 200 via la URL publica^)
 ) else (
   echo ADVERTENCIA: no se pudo confirmar /api/health/live via la URL publica todavia.
   echo             Puede tardar unos segundos en propagarse -- prueba de nuevo manualmente.
