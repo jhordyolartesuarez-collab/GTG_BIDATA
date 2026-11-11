@@ -118,3 +118,53 @@ def test_seleccion_flexible_ante_cambios_de_etiqueta_del_modo():
         assert not selectors.coincide_opcion_modelo(ajeno, MODELO), ajeno
     # Una palabra de razonamiento en la DESCRIPCIÓN no hace pasar al modo rápido.
     assert not selectors.coincide_opcion_modelo("GPT-5.6 Sol Respuesta rápida\nSin pensar de más", MODELO)
+
+
+class _Boton:
+    def __init__(self, ident="", etiqueta="", texto=""):
+        self.atributos = {"id": ident, "aria-label": etiqueta, "innerText": texto}
+        self.text = texto
+
+    def get_attribute(self, nombre):
+        return self.atributos.get(nombre) or None
+
+
+class _DriverPorSelector:
+    """Devuelve elementos según el valor exacto del selector consultado."""
+
+    def __init__(self, por_valor):
+        self.por_valor = por_valor
+
+    def find_elements(self, by, valor):
+        return self.por_valor.get(valor, [])
+
+
+def test_selector_de_modelos_acepta_aria_label_nuevo_con_modelo():
+    """2026-11-11: ni #gptModeSwitcher ni "Selector de modelos" aparecían.
+    El botón se encuentra también por un aria-label que nombra el modelo."""
+    candidato = selectors.SELECTOR_MODELOS_BOTON.candidatos[3].valor
+    boton = _Boton(etiqueta="Seleccionar modelo", texto="GPT-5.6 Sol Pensar")
+    driver = _DriverPorSelector({candidato: [boton]})
+
+    assert driver_module._boton_selector_modelos(driver, timeout=0.5) is boton
+    assert driver_module._modelo_seleccionado(driver, MODELO)
+
+
+def test_selector_de_modelos_ausente_lista_los_botones_con_menu_vistos():
+    import pytest
+
+    botones = [
+        _Boton(ident="m365-plus", etiqueta="Agregar y administrar orígenes"),
+        _Boton(etiqueta="Herramientas", texto="Herramientas\nmás"),
+        _Boton(etiqueta="Herramientas", texto="Herramientas\nmás"),
+    ]
+    driver = _DriverPorSelector({selectors.BOTONES_CON_MENU_CSS: botones})
+
+    with pytest.raises(RuntimeError) as exc:
+        driver_module._boton_selector_modelos(driver, timeout=0.5)
+
+    mensaje = str(exc.value)
+    assert mensaje.startswith(selectors.SELECTOR_MODELOS_BOTON.error)
+    assert "id=m365-plus aria-label=Agregar y administrar orígenes" in mensaje
+    # Un botón repetido se lista una sola vez.
+    assert mensaje.count("aria-label=Herramientas texto=Herramientas") == 1
