@@ -46,6 +46,7 @@ from app.services import copilot_composer_verification as verification
 from app.services.copilot_selectors import (
     BOTON_ENVIAR,
     BOTON_MAS_CHAT,
+    BOTONES_CON_MENU_CSS,
     BOTONES_QUITAR_ADJUNTO,
     CAJA_MENSAJE,
     PREFIJO_QUITAR_ADJUNTO,
@@ -166,6 +167,39 @@ def _textos_opciones(driver, nombre_modelo: str) -> list[str]:
             if linea and linea[0].strip() and linea[0].strip() not in textos:
                 textos.append(linea[0].strip()[:60])
     return textos[:12]
+
+
+def _botones_con_menu_vistos(driver) -> list[str]:
+    """Describe (id, aria-label, primera línea de texto) los botones con menú
+    presentes, solo para el mensaje de error de `_boton_selector_modelos`."""
+    vistos: list[str] = []
+    for elemento in driver.find_elements(By.CSS_SELECTOR, BOTONES_CON_MENU_CSS)[:40]:
+        try:
+            ident = elemento.get_attribute("id") or ""
+            etiqueta = elemento.get_attribute("aria-label") or ""
+            lineas = _texto_visible(elemento).splitlines()
+        except StaleElementReferenceException:
+            continue
+        texto = lineas[0].strip() if lineas else ""
+        partes = (f"id={ident}" if ident else "", f"aria-label={etiqueta}" if etiqueta else "",
+                  f"texto={texto}" if texto else "")
+        descripcion = " ".join(p for p in partes if p)[:90]
+        if descripcion and descripcion not in vistos:
+            vistos.append(descripcion)
+    return vistos[:12]
+
+
+def _boton_selector_modelos(driver, timeout: float) -> WebElement:
+    """Revisa TODOS los candidatos en cada vuelta: con `_localizar` el
+    primero se llevaba el timeout entero y el resto solo 0,5 s. Si ninguno
+    aparece, el error lista los botones con menú que sí hay en pantalla."""
+    try:
+        return WebDriverWait(driver, timeout).until(
+            lambda d: next(iter(_localizar_todos(d, SELECTOR_MODELOS_BOTON)), None)
+        )
+    except TimeoutException as exc:
+        vistos = _botones_con_menu_vistos(driver)
+        raise RuntimeError(f"{SELECTOR_MODELOS_BOTON.error} Botones con menú vistos: {vistos!r}.") from exc
 
 
 def _modelo_seleccionado(driver, nombre_modelo: str) -> bool:
@@ -391,7 +425,7 @@ class SeleniumCopilotDriver:
     def _seleccionar_modelo_una_vez(self) -> None:
         assert self._webdriver is not None
         timeout = self._settings.COPILOT_LOAD_TIMEOUT_SECONDS
-        _localizar(self._webdriver, SELECTOR_MODELOS_BOTON, timeout).click()
+        _boton_selector_modelos(self._webdriver, timeout).click()
         try:
             submenu = WebDriverWait(self._webdriver, timeout).until(_categoria_gpt)
         except TimeoutException as exc:

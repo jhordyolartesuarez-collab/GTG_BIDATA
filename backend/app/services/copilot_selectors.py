@@ -77,9 +77,30 @@ SELECTOR_MODELOS_BOTON = Selector(
     candidatos=(
         Candidato("css", "#gptModeSwitcher"),
         Candidato("css", 'button[aria-label="Selector de modelos"]'),
+        # 2026-11-11 ("no se puede encontrar el selector de modelos"): ninguno
+        # de los dos de arriba apareció. Sin acceso al DOM nuevo, se agregan
+        # variantes del MISMO botón por atributo: id con "switcher/picker/
+        # selector" de modelo y aria-label que nombra el modelo (modelo,
+        # model). Un botón equivocado nunca envía: sin categoría "GPT" falla
+        # el paso siguiente, y la elección exige el nombre exacto del modelo.
+        Candidato(
+            "css",
+            '[id*="modeswitcher" i], [id*="modelswitcher" i], '
+            '[id*="modelpicker" i], [id*="modelselector" i]',
+        ),
+        Candidato(
+            "css",
+            'button[aria-label*="model" i], [role="button"][aria-label*="model" i], '
+            '[role="combobox"][aria-label*="model" i]',
+        ),
     ),
     error="No se encontró el selector de modelos -- puede que Microsoft haya rediseñado la barra superior.",
 )
+
+#: Solo para el mensaje de error cuando `SELECTOR_MODELOS_BOTON` no aparece:
+#: botones que abren un menú o un desplegable. Lista qué hay en pantalla para
+#: corregir el selector con evidencia real, sin inspeccionar el DOM a mano.
+BOTONES_CON_MENU_CSS = 'button[aria-haspopup], [role="combobox"], [role="button"][aria-haspopup]'
 
 SELECTOR_MODELOS_SUBMENU_GPT = Selector(
     nombre="selector_modelos_submenu_gpt",
