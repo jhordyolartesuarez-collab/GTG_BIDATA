@@ -105,3 +105,32 @@ def test_id_conversacion_url_base_es_none():
 def test_id_conversacion_url_invalida_es_none():
     assert id_conversacion("https://evil.example.com/chat/conversation/" + _UUID) is None
     assert id_conversacion("") is None
+
+
+# --------------------------------------------------------------------------
+# 2026-11-13: dominio nuevo de Copilot Chat. `m365.cloud.microsoft/chat`
+# redirige a `copilot.cloud.microsoft/...?redirfrom=mcmToCcm`.
+# --------------------------------------------------------------------------
+
+_URL_NUEVA = f"https://copilot.cloud.microsoft/chat/conversation/{_UUID}?redirfrom=mcmToCcm"
+
+
+def test_dominio_nuevo_con_redirfrom_aceptado():
+    assert es_url_conversacion_especifica(_URL_NUEVA) is True
+    assert id_conversacion(_URL_NUEVA) == _UUID
+
+
+def test_dominio_nuevo_sin_query_y_combinado_con_ssr():
+    assert es_url_conversacion_especifica(f"https://copilot.cloud.microsoft/chat/conversation/{_UUID}") is True
+    assert es_url_conversacion_especifica(_URL_NUEVA + "&es=SSR") is True
+
+
+def test_redirfrom_con_otro_valor_o_repetido_rechazado():
+    assert es_url_conversacion_especifica(_URL_VALIDA + "?redirfrom=otro") is False
+    assert es_url_conversacion_especifica(_URL_NUEVA + "&redirfrom=mcmToCcm") is False
+    assert es_url_conversacion_especifica(_URL_NUEVA + "&fromcode=abc") is False
+
+
+def test_host_parecido_al_nuevo_rechazado():
+    for host in ("copilot.cloud.microsoft.evil.com", "evilcopilot.cloud.microsoft", "copilot.cloud.microsoft:8443"):
+        assert es_url_conversacion_especifica(f"https://{host}/chat/conversation/{_UUID}") is False
