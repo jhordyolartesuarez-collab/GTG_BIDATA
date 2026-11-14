@@ -42,6 +42,10 @@ if "!ESTADO_CODE!"=="200" (
 )
 
 echo.
+echo -- Acceso remoto --
+call "%ROOT%\scripts\_mostrar_url_remota.cmd"
+
+echo.
 echo -- Tailscale / Funnel --
 "%PYEXE%" "%HELPER%" funnel-status
 "%PYEXE%" "%HELPER%" diagnostico | findstr /C:"BackendState" /C:"Online" /C:"MagicDNS" /C:"DNSName"
