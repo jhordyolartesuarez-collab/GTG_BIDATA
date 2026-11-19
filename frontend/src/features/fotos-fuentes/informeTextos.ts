@@ -2,7 +2,7 @@
 // persona respecto del texto original, y dónde se recuerdan en este dispositivo
 // (por packing y tipo de informe) para no perderlos al cerrar la vista previa.
 // Nunca se guardan en el servidor: solo viajan al pedir el PDF.
-import type { AreaInforme, ModeloInforme, TextosInforme, VistaPreviaInforme } from '../../api/fotosFuentes'
+import type { AreaInforme, ModeloEditado, ModeloInforme, TextosInforme, VistaPreviaInforme } from '../../api/fotosFuentes'
 
 export type CampoModelo = 'encabezado' | 'etiqueta' | 'notas'
 
@@ -37,10 +37,12 @@ export function leerTextosGuardados(clave: string): TextosInforme {
     for (const [modelo, campos] of Object.entries(d.modelos as Record<string, unknown>)) {
       if (!campos || typeof campos !== 'object') continue
       const c = campos as Record<string, unknown>
-      const limpio: { encabezado?: string; etiqueta?: string; notas?: string[] } = {}
+      const limpio: ModeloEditado = {}
       if (esTexto(c.encabezado)) limpio.encabezado = c.encabezado
       if (esTexto(c.etiqueta)) limpio.etiqueta = c.etiqueta
       if (Array.isArray(c.notas) && c.notas.every(esTexto)) limpio.notas = c.notas
+      if (c.quitado === true) limpio.quitado = true
+      if (Array.isArray(c.fotos_quitadas) && c.fotos_quitadas.length && c.fotos_quitadas.every(esTexto)) limpio.fotos_quitadas = c.fotos_quitadas
       if (Object.keys(limpio).length) modelos[modelo] = limpio
     }
     if (Object.keys(modelos).length) textos.modelos = modelos
@@ -75,23 +77,47 @@ export function paraEnviar(textos: TextosInforme): TextosInforme {
   return { ...textos, modelos }
 }
 
-/** Cambia un campo de un modelo; si vuelve a ser igual al original, deja de contar como editado. */
-export function conCampo(
-  textos: TextosInforme, m: ModeloInforme, campo: CampoModelo, valor: string | string[],
-): TextosInforme {
+/** Cambia lo editado de un modelo; un modelo sin nada editado deja de contar. */
+function conModelo(textos: TextosInforme, modelo: string, cambio: (actual: ModeloEditado) => void): TextosInforme {
   const modelos = { ...(textos.modelos ?? {}) }
-  const actual = { ...(modelos[m.modelo] ?? {}) }
-  const original = campo === 'encabezado' ? m.encabezado_original : campo === 'etiqueta' ? m.etiqueta_original : m.notas_originales
-  const igual = Array.isArray(valor) ? igualesNotas(valor, original as string[]) : valor === original
-  if (igual) delete actual[campo]
-  else if (campo === 'notas') actual.notas = valor as string[]
-  else actual[campo] = valor as string
-  if (Object.keys(actual).length) modelos[m.modelo] = actual
-  else delete modelos[m.modelo]
+  const actual = { ...(modelos[modelo] ?? {}) }
+  cambio(actual)
+  if (Object.keys(actual).length) modelos[modelo] = actual
+  else delete modelos[modelo]
   const resto: TextosInforme = { ...textos }
   delete resto.modelos
   return Object.keys(modelos).length ? { ...resto, modelos } : resto
 }
+
+/** Cambia un campo de un modelo; si vuelve a ser igual al original, deja de contar como editado. */
+export function conCampo(
+  textos: TextosInforme, m: ModeloInforme, campo: CampoModelo, valor: string | string[],
+): TextosInforme {
+  const original = campo === 'encabezado' ? m.encabezado_original : campo === 'etiqueta' ? m.etiqueta_original : m.notas_originales
+  const igual = Array.isArray(valor) ? igualesNotas(valor, original as string[]) : valor === original
+  return conModelo(textos, m.modelo, (actual) => {
+    if (igual) delete actual[campo]
+    else if (campo === 'notas') actual.notas = valor as string[]
+    else actual[campo] = valor as string
+  })
+}
+
+/** Saca el modelo entero de este PDF (o lo vuelve a poner). */
+export const conQuitado = (textos: TextosInforme, modelo: string, quitado: boolean) => conModelo(textos, modelo, (actual) => {
+  if (quitado) actual.quitado = true
+  else delete actual.quitado
+})
+
+/** Las fotos del modelo que no van en este PDF (`[]` = vuelven todas); el servidor reacomoda las demás. */
+export const conFotosQuitadas = (textos: TextosInforme, modelo: string, claves: string[]) => conModelo(textos, modelo, (actual) => {
+  if (claves.length) actual.fotos_quitadas = [...new Set(claves)]
+  else delete actual.fotos_quitadas
+})
+
+export const fotosQuitadas = (textos: TextosInforme, modelo: string): string[] => textos.modelos?.[modelo]?.fotos_quitadas ?? []
+
+export const modelosQuitados = (textos: TextosInforme): string[] =>
+  Object.entries(textos.modelos ?? {}).filter(([, c]) => c.quitado).map(([modelo]) => modelo)
 
 export function conPortada(
   textos: TextosInforme, vista: VistaPreviaInforme, campo: 'titulo' | 'subtitulo', valor: string,

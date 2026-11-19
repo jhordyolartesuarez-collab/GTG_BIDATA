@@ -25,7 +25,7 @@ export function vistaFalsa(areas: AreaInforme[] = [], cambios: {
       texto('pie', 'P2026-1 · 1 de 2', { anchor: 'ms', x: 877, y: 1204, color: '#8c8c8c', tam: 21 }),
       texto('parcial', 'INFORME PARCIAL', { anchor: 'rs', x: 1594, y: 56, color: '#92400e', tam: 23 }),
     ],
-    fotos: [{ tipo: 'ALLI', indice: 0, v: '111', x: 160, y: 320, w: 470, h: 400 }],
+    fotos: [{ tipo: 'ALLI', indice: 0, v: '111', clave: 'ALLI:0:111', x: 160, y: 320, w: 470, h: 400 }],
   }
   const hoja2: HojaInforme = {
     indice: 2, modelo: 'MOD-B', parte: 1, partes: 1, notas_recortadas: false,

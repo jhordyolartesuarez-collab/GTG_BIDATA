@@ -1677,7 +1677,7 @@ def estado(
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
     modelo = _validar_modelo(modelo)
     out = _estado_capturas(root)
-    out["existe_en_bd"] = product_service.get_by_modelo(settings, modelo) is not None
+    out["existe_en_bd"] = product_service.get_by_modelo(settings, _modelo_zk(modelo)) is not None
     return out
 
 

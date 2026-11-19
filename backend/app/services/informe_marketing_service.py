@@ -32,7 +32,9 @@ cada hoja tal cual saldrá (`vista_previa`, misma maqueta que el PDF: `_maquetar
 y deja cambiar el título y el subtítulo de la portada y, por modelo, el
 encabezado, la etiqueta "PRODUCTO NUEVO" y las notas (`TextosInforme`). Esos
 cambios solo viven en el PDF que se descarga: nunca tocan las observaciones
-guardadas. El pie de página y la marca INFORME PARCIAL no se editan.
+guardadas. El pie de página y la marca INFORME PARCIAL no se editan. También
+se puede quitar un modelo entero o fotos sueltas (2026-11-19, `quitado` /
+`fotos_quitadas`): la maqueta se rearma con lo que queda y nada se borra del disco.
 
 Solo lectura y sin dependencias nuevas (Pillow). Sin perder calidad
 (2026-10-02): cada foto va al PDF con su JPEG tal cual -- sin recomprimir ni
@@ -208,11 +210,13 @@ def _notas(obs: dict, areas: tuple[str, ...] = ()) -> list[str]:
 def sin_data(settings: Settings, modelo: str) -> bool:
     """True si el modelo no tiene fila en BD_PRODUCTOS (solo lectura). Si el
     Excel no se puede consultar, se asume que sí falta: el informe ID prefiere
-    sobrar un modelo antes que omitir uno."""
+    sobrar un modelo antes que omitir uno. El modelo del packing lleva "∕" en vez
+    de "/" (`ff._modelo_zk`): BD_PRODUCTOS guarda el real (2026-11-19: todo modelo
+    con barra salía "sin data" aunque estuviera en el Excel)."""
     from app.services import product_service
 
     try:
-        return product_service.get_by_modelo(settings, modelo) is None
+        return product_service.get_by_modelo(settings, ff._modelo_zk(modelo)) is None
     except Exception:
         return True
 
@@ -498,6 +502,7 @@ _MAX_ETIQUETA = 60
 _MAX_NOTA = 600
 _MAX_NOTAS = 10
 _MAX_MODELOS = 1000
+_MAX_FOTOS_QUITADAS = 200
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 
@@ -540,10 +545,17 @@ def leer_textos(datos: Any) -> TextosInforme:
             if not isinstance(notas, list) or len(notas) > _MAX_NOTAS:
                 raise ff.FotoFuenteError(f"Las notas de {modelo} no son válidas (máximo {_MAX_NOTAS}).")
             notas = [_linea(n, _MAX_NOTA, f"nota de {modelo}") or "" for n in notas]
+        quitado = campos.get("quitado", False)
+        fotos_quitadas = campos.get("fotos_quitadas") or []
+        if (not isinstance(quitado, bool) or not isinstance(fotos_quitadas, list) or len(fotos_quitadas) > _MAX_FOTOS_QUITADAS
+                or not all(isinstance(f, str) and len(f) <= 60 for f in fotos_quitadas)):
+            raise ff.FotoFuenteError(f"Lo quitado de {modelo} no es válido.")
         modelos[modelo] = {
             "encabezado": _linea(campos.get("encabezado"), _MAX_TITULO, f"encabezado de {modelo}"),
             "etiqueta": _linea(campos.get("etiqueta"), _MAX_ETIQUETA, f"etiqueta de {modelo}"),
             "notas": notas,
+            "quitado": quitado,
+            "fotos_quitadas": frozenset(fotos_quitadas),
         }
     return TextosInforme(
         titulo=_linea(datos.get("titulo"), _MAX_TITULO, "título"),
@@ -659,10 +671,20 @@ def _preparar(
             raise ff.FotoFuenteNoEncontradaError(f"Ningún modelo de este packing tiene observaciones de {' ni '.join(areas)}.")
 
     textos = textos or TextosInforme()
+    # Lo quitado en la vista previa (2026-11-19): modelos enteros y fotos sueltas, solo
+    # de este PDF (nada se borra del disco); la maqueta se rearma sin ellos.
+    hojas = [h for h in hojas if not textos.modelos.get(h.modelo, {}).get("quitado")]
+    if not hojas:
+        raise ff.FotoFuenteError("Quitaste todos los modelos del informe: vuelve a poner al menos uno.")
     for h in hojas:
         editado = textos.modelos.get(h.modelo)
         if editado:
             h.encabezado, h.etiqueta, h.notas_editadas = editado["encabezado"], editado["etiqueta"], editado["notas"]
+            if quitadas := editado.get("fotos_quitadas"):
+                refs = _referencias(settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero) / h.modelo)
+                fuera = {r for r, ref in refs.items() if _clave_foto(ref) in quitadas}
+                h.fotos = [r for r in h.fotos if r not in fuera]
+                h.evidencia = [r for r in h.evidencia if r not in fuera]
     original = _portada_original(numero, areas)
     portada = (
         textos.titulo if textos.titulo is not None else original[0],
@@ -767,6 +789,12 @@ def _referencias(root: Path) -> dict[Path, dict]:
     return refs
 
 
+def _clave_foto(ref: dict) -> str:
+    """Con qué se nombra una foto para quitarla del informe; con la versión, una foto
+    reemplazada en disco ya no queda quitada por error."""
+    return f"{ref['tipo']}:{ref['indice']}:{ref['v']}"
+
+
 def _color(c: tuple[int, int, int]) -> str:
     return "#{:02x}{:02x}{:02x}".format(*c)
 
@@ -789,7 +817,7 @@ def vista_previa(
         for ruta, _t, (x, y, w, alto) in m.fotos:
             ref = refs[h.modelo].get(ruta)
             if ref:
-                fotos.append({**ref, "x": x, "y": y, "w": w, "h": alto})
+                fotos.append({**ref, "clave": _clave_foto(ref), "x": x, "y": y, "w": w, "h": alto})
         paginas.append({
             "indice": indice, "modelo": h.modelo, "parte": h.parte, "partes": h.partes,
             "notas_recortadas": m.notas_recortadas,

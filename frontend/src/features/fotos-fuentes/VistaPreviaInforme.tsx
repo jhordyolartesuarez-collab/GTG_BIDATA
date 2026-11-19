@@ -5,6 +5,8 @@
 // de la portada y, por modelo, el encabezado, la etiqueta y las notas; el PDF se
 // descarga con esos cambios. Lo editado solo va en el PDF: nunca cambia las
 // observaciones guardadas. El pie y la marca INFORME PARCIAL no se editan.
+// También se puede sacar un modelo entero o una foto suelta (2026-11-19): el
+// servidor rearma la hoja con lo que queda; nada se borra del disco.
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
@@ -13,8 +15,8 @@ import type { AreaInforme, CalidadInforme, HojaInforme, ModeloInforme, TextoHoja
 import { describeApiError, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import {
-  campoEditado, claveTextos, conCampo, conPortada, guardarTextos, hayCambios, leerTextosGuardados, notasDelTexto,
-  paraEnviar, valorModelo, type CampoModelo,
+  campoEditado, claveTextos, conCampo, conFotosQuitadas, conPortada, conQuitado, fotosQuitadas, guardarTextos, hayCambios,
+  leerTextosGuardados, modelosQuitados, notasDelTexto, paraEnviar, valorModelo, type CampoModelo,
 } from './informeTextos'
 import { SelectorPesoInforme } from './SelectorPesoInforme'
 
@@ -56,7 +58,11 @@ function enfocar(id: string) {
   el?.focus({ preventScroll: true })
 }
 
-function Hoja({ hoja, vista, prefijo, numero }: { hoja: HojaInforme; vista: Vista; prefijo: string; numero: number }) {
+function Hoja({ hoja, vista, prefijo, numero, quitadas, onQuitarFoto }: {
+  hoja: HojaInforme; vista: Vista; prefijo: string; numero: number
+  /** Claves de fotos ya quitadas: se ocultan al instante, antes de que llegue la hoja rearmada. */
+  quitadas: string[]; onQuitarFoto: (clave: string) => void
+}) {
   const ref = useRef<SVGSVGElement>(null)
   const cerca = useCerca(ref)
   const params = { modo: 'packing' as const, prefijo, numero }
@@ -64,43 +70,57 @@ function Hoja({ hoja, vista, prefijo, numero }: { hoja: HojaInforme; vista: Vist
   const campoDe = (t: TextoHoja) => (t.clave === 'titulo' || t.clave === 'subtitulo'
     ? idCampo(null, t.clave)
     : idCampo(hoja.modelo, t.clave === 'nota' ? 'notas' : t.clave))
+  const fotos = hoja.fotos.filter((f) => !quitadas.includes(f.clave))
   return (
-    <svg
-      ref={ref} viewBox={`0 0 ${vista.ancho} ${vista.alto}`} role="img"
-      aria-label={`Hoja ${hoja.indice} de ${vista.paginas.length}: ${hoja.modelo}`}
-      className="block h-auto w-full rounded-sm bg-white shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
-    >
-      <rect width={vista.ancho} height={vista.alto} fill="#ffffff" />
-      {hoja.fotos.map((f) => (cerca
-        ? (
-          <image
-            key={`${f.tipo}-${f.indice}`} href={api.miniaturaUrl(params, hoja.modelo, f.tipo, f.indice, f.v, true)}
-            x={f.x} y={f.y} width={f.w} height={f.h} preserveAspectRatio="xMidYMid slice"
-          />
-        )
-        : <rect key={`${f.tipo}-${f.indice}`} x={f.x} y={f.y} width={f.w} height={f.h} fill="#e5e5e5" />))}
-      {hoja.textos.filter((t) => !SIGUEN_AL_ENCABEZADO.has(t.clave)).map((t, i) => (
-        <text
-          key={i} x={t.x} y={t.y} fontSize={t.tam} fill={t.color} fontWeight="bold" fontFamily={FUENTE}
-          textAnchor={ANCLA[t.anchor]} dominantBaseline={t.anchor === 'mm' ? 'central' : 'alphabetic'}
-          className={editable(t) ? 'cursor-text' : undefined}
-          onClick={editable(t) ? () => enfocar(campoDe(t)) : undefined}
+    <div className="relative">
+      <svg
+        ref={ref} viewBox={`0 0 ${vista.ancho} ${vista.alto}`} role="img"
+        aria-label={`Hoja ${hoja.indice} de ${vista.paginas.length}: ${hoja.modelo}`}
+        className="block h-auto w-full rounded-sm bg-white shadow-[0_2px_10px_rgba(0,0,0,0.45)]"
+      >
+        <rect width={vista.ancho} height={vista.alto} fill="#ffffff" />
+        {fotos.map((f) => (cerca
+          ? (
+            <image
+              key={`${f.tipo}-${f.indice}`} href={api.miniaturaUrl(params, hoja.modelo, f.tipo, f.indice, f.v, true)}
+              x={f.x} y={f.y} width={f.w} height={f.h} preserveAspectRatio="xMidYMid slice"
+            />
+          )
+          : <rect key={`${f.tipo}-${f.indice}`} x={f.x} y={f.y} width={f.w} height={f.h} fill="#e5e5e5" />))}
+        {hoja.textos.filter((t) => !SIGUEN_AL_ENCABEZADO.has(t.clave)).map((t, i) => (
+          <text
+            key={i} x={t.x} y={t.y} fontSize={t.tam} fill={t.color} fontWeight="bold" fontFamily={FUENTE}
+            textAnchor={ANCLA[t.anchor]} dominantBaseline={t.anchor === 'mm' ? 'central' : 'alphabetic'}
+            className={editable(t) ? 'cursor-text' : undefined}
+            onClick={editable(t) ? () => enfocar(campoDe(t)) : undefined}
+          >
+            {t.texto}
+            {/* La etiqueta y "(hoja 2 de 3)" van a continuación del encabezado en la MISMA línea: así
+             * el espacio entre ellos no depende de que el navegador tenga la misma fuente que el servidor. */}
+            {t.clave === 'encabezado' && hoja.textos.filter((x) => SIGUEN_AL_ENCABEZADO.has(x.clave)).map((x, j) => (
+              <tspan
+                key={j} dx={t.texto ? SEPARACION : 0} fill={x.color}
+                className={editable(x) ? 'cursor-text' : undefined}
+                onClick={editable(x) ? (e) => { e.stopPropagation(); enfocar(campoDe(x)) } : undefined}
+              >
+                {x.texto}
+              </tspan>
+            ))}
+          </text>
+        ))}
+      </svg>
+      {/* Botones HTML encima de la hoja (no dentro del SVG, que es una imagen para el lector de pantalla). */}
+      {fotos.map((f, i) => (
+        <button
+          key={f.clave} type="button" onClick={() => onQuitarFoto(f.clave)}
+          aria-label={`Quitar del informe la foto ${i + 1} de ${hoja.modelo}`} title="Quitar esta foto del informe"
+          className="absolute flex h-7 w-7 -translate-x-full items-center justify-center rounded-full bg-black/65 text-sm leading-none text-white hover:bg-[var(--color-danger)]"
+          style={{ left: `calc(${((f.x + f.w) / vista.ancho) * 100}% - 4px)`, top: `calc(${(f.y / vista.alto) * 100}% + 4px)` }}
         >
-          {t.texto}
-          {/* La etiqueta y "(hoja 2 de 3)" van a continuación del encabezado en la MISMA línea: así
-           * el espacio entre ellos no depende de que el navegador tenga la misma fuente que el servidor. */}
-          {t.clave === 'encabezado' && hoja.textos.filter((x) => SIGUEN_AL_ENCABEZADO.has(x.clave)).map((x, j) => (
-            <tspan
-              key={j} dx={t.texto ? SEPARACION : 0} fill={x.color}
-              className={editable(x) ? 'cursor-text' : undefined}
-              onClick={editable(x) ? (e) => { e.stopPropagation(); enfocar(campoDe(x)) } : undefined}
-            >
-              {x.texto}
-            </tspan>
-          ))}
-        </text>
+          ✕
+        </button>
       ))}
-    </svg>
+    </div>
   )
 }
 
@@ -218,6 +238,9 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, r
   })
 
   const modelos = new Map((vista?.modelos ?? []).map((m) => [m.modelo, m]))
+  const quitados = modelosQuitados(textos)
+  const quitarFoto = (modelo: string) => (clave: string) =>
+    setTextos((t) => conFotosQuitadas(t, modelo, [...fotosQuitadas(t, modelo), clave]))
   // El PDF lleva exactamente lo que muestra la hoja: no se descarga mientras la
   // vista previa todavía no refleja lo último que se escribió.
   const alDia = JSON.stringify(paraEnviar(textos)) === JSON.stringify(paraEnviar(enviados)) && !query.isFetching
@@ -231,7 +254,7 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, r
           <h2 className="truncate text-base font-semibold">Vista previa · {titulo}</h2>
           <p className="text-xs text-[var(--color-text-muted)]">
             {prefijo}-{numero}{vista ? ` · ${vista.paginas.length} hoja${vista.paginas.length === 1 ? '' : 's'}` : ''}
-            <span className="hidden sm:inline"> · Toca un texto de la hoja para cambiarlo. Los cambios solo van en este PDF.</span>
+            <span className="hidden sm:inline"> · Toca un texto de la hoja para cambiarlo; ✕ quita una foto. Los cambios solo van en este PDF.</span>
             {actualizando ? ' · Actualizando…' : ''}
           </p>
         </div>
@@ -257,6 +280,17 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, r
             : `No se pudo actualizar la vista previa: ${describeApiError(query.error)}`}
         </p>
       )}
+      {quitados.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 bg-[var(--color-bg)] px-3 py-1 text-xs">
+          <span>Fuera de este PDF:</span>
+          {quitados.map((modelo) => (
+            <button key={modelo} type="button" className="rounded-full border border-[var(--color-border)] px-2 py-0.5"
+              onClick={() => setTextos((t) => conQuitado(t, modelo, false))} aria-label={`Volver a poner ${modelo} en el informe`}>
+              {modelo} ↺
+            </button>
+          ))}
+        </div>
+      )}
       {vista?.parcial && (
         <p className="bg-[var(--color-warning-bg)] px-3 py-1 text-xs text-[var(--color-warning)]">
           Quedan modelos sin revisar: el PDF sale marcado como INFORME PARCIAL.
@@ -274,7 +308,8 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, r
               return (
                 <li key={`${hoja.modelo}-${hoja.parte}`} className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]" aria-label={`Hoja ${hoja.indice}`}>
                   <div className="flex flex-col gap-1">
-                    <Hoja hoja={hoja} vista={vista} prefijo={prefijo} numero={numero} />
+                    <Hoja hoja={hoja} vista={vista} prefijo={prefijo} numero={numero}
+                      quitadas={fotosQuitadas(textos, hoja.modelo)} onQuitarFoto={quitarFoto(hoja.modelo)} />
                     {hoja.notas_recortadas && (
                       <p className="rounded bg-[var(--color-warning-bg)] px-2 py-1 text-xs text-[var(--color-warning)]">
                         Las notas no entran completas en esta hoja: se cortan en la línea 5. Acórtalas para que salgan enteras.
@@ -286,7 +321,22 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, r
                       {hoja.indice === 1 && <CamposPortada vista={vista} textos={textos} onCambio={setTextos} />}
                       {hoja.parte === 1 && m && (
                         <>
-                          <p className="mt-1 text-xs font-semibold">{m.modelo}{m.sku ? ` · SKU ${m.sku}` : ''}</p>
+                          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-semibold">{m.modelo}{m.sku ? ` · SKU ${m.sku}` : ''}</p>
+                            <button type="button" className="btn-secondary text-xs"
+                              onClick={() => setTextos((t) => conQuitado(t, m.modelo, true))} aria-label={`Quitar ${m.modelo} del informe`}>
+                              Quitar del informe
+                            </button>
+                          </div>
+                          {fotosQuitadas(textos, m.modelo).length > 0 && (
+                            <p className="flex flex-wrap items-center gap-2 text-xs">
+                              {fotosQuitadas(textos, m.modelo).length} foto(s) quitada(s)
+                              <button type="button" className="underline" onClick={() => setTextos((t) => conFotosQuitadas(t, m.modelo, []))}
+                                aria-label={`Volver a poner las fotos quitadas de ${m.modelo}`}>
+                                ↺ volver a ponerlas
+                              </button>
+                            </p>
+                          )}
                           <CamposModelo m={m} textos={textos} onCambio={setTextos} />
                         </>
                       )}
