@@ -151,6 +151,26 @@ describe('VistaPreviaInforme', () => {
     expect(screen.getByRole('button', { name: '⬇ Descargar este PDF' })).toBeDisabled()
   })
 
+  it('✕ quita una foto y "Quitar del informe" saca el modelo; ambos se pueden volver a poner', async () => {
+    const user = userEvent.setup()
+    abrir(['ID'])
+    const hoja1 = await screen.findByRole('img', { name: 'Hoja 1 de 2: MOD-A' })
+
+    await user.click(screen.getByRole('button', { name: 'Quitar del informe la foto 1 de MOD-A' }))
+    expect(hoja1.querySelector('image')).toBeNull() // se oculta al instante, antes de la hoja rearmada
+    await waitFor(() => expect(ultimaLlamada()[3]).toEqual({ modelos: { 'MOD-A': { fotos_quitadas: ['ALLI:0:111'] } } }))
+    expect(screen.getByText(/1 foto\(s\) quitada\(s\)/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Quitar MOD-B del informe' }))
+    await waitFor(() => expect(ultimaLlamada()[3].modelos?.['MOD-B']).toEqual({ quitado: true }))
+    await user.click(screen.getByRole('button', { name: 'Volver a poner MOD-B en el informe' }))
+    await user.click(screen.getByRole('button', { name: 'Volver a poner las fotos quitadas de MOD-A' }))
+    // De vuelta al original: sin nada quitado ni editado (esa hoja ya estaba en caché).
+    expect(screen.queryByRole('button', { name: 'Restaurar textos originales' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/Fuera de este PDF/)).not.toBeInTheDocument()
+    expect(hoja1.querySelector('image')).not.toBeNull()
+  })
+
   it('Escape o Cerrar la cierran', async () => {
     const user = userEvent.setup()
     const onCerrar = abrir()

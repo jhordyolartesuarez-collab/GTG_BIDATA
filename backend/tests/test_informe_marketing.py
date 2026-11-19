@@ -325,10 +325,13 @@ def _textos_de(pagina: dict, clave: str) -> list[str]:
 def test_leer_textos_valida_largo_tipo_y_limpia_saltos():
     t = marketing.leer_textos({"titulo": "  Informe\nde   marzo ", "modelos": {"MOD-A": {"notas": ["Nota: a", None]}}})
     assert t.titulo == "Informe de marzo" and t.subtitulo is None
-    assert t.modelos["MOD-A"] == {"encabezado": None, "etiqueta": None, "notas": ["Nota: a", ""]}
+    assert t.modelos["MOD-A"] == {"encabezado": None, "etiqueta": None, "notas": ["Nota: a", ""],
+                                  "quitado": False, "fotos_quitadas": frozenset()}
     assert marketing.leer_textos(None) == marketing.TextosInforme()
     for malo in ("texto", {"titulo": 5}, {"titulo": "x" * 151}, {"modelos": []},
-                 {"modelos": {"M": {"notas": ["n"] * 11}}}, {"modelos": {"M": {"etiqueta": "x" * 61}}}):
+                 {"modelos": {"M": {"notas": ["n"] * 11}}}, {"modelos": {"M": {"etiqueta": "x" * 61}}},
+                 {"modelos": {"M": {"quitado": "si"}}}, {"modelos": {"M": {"fotos_quitadas": "ALLI:0:1"}}},
+                 {"modelos": {"M": {"fotos_quitadas": [3]}}}):
         with pytest.raises(ff.FotoFuenteError):
             marketing.leer_textos(malo)
 
@@ -392,6 +395,37 @@ def test_lo_editado_va_al_pdf_y_a_la_vista_previa_pero_no_toca_lo_guardado(cfg, 
     editado = marketing.construir_informe(s, "P2026", 1, textos=textos)
     assert editado.pdf != sin_editar and editado.nombre == "Informe_marketing_P2026-1_PARCIAL.pdf"
     assert obs_path.read_bytes() == antes  # nunca cambia la observación guardada
+
+
+def test_sin_data_busca_el_modelo_con_su_barra_real(cfg, monkeypatch):  # noqa: F811
+    # El packing guarda "TG1∕2" (U+2215); BD_PRODUCTOS, "TG1/2". Antes salía "sin data" en el informe ID.
+    from app.services import product_service
+
+    monkeypatch.setattr(product_service, "get_by_modelo", lambda _s, m: object() if m == "TG1/2" else None)
+    assert marketing.sin_data(cfg, "TG1∕2") is False
+    assert marketing.sin_data(cfg, "OTRO") is True
+
+
+def test_quitar_un_modelo_o_una_foto_rearma_el_informe_sin_borrar_nada(cfg, tmp_path):  # noqa: F811
+    s = _escenario_obs(cfg, tmp_path)
+    antes = marketing.vista_previa(s, "P2026", 1)
+    fotos_antes = antes["paginas"][0]["fotos"]
+    textos = marketing.leer_textos({"modelos": {
+        "MOD-A": {"fotos_quitadas": [fotos_antes[1]["clave"]]},  # ALLI 1
+        "MOD-B": {"quitado": True},
+    }})
+
+    vista = marketing.vista_previa(s, "P2026", 1, textos=textos)
+
+    assert [m["modelo"] for m in vista["modelos"]] == ["MOD-A"] and len(vista["paginas"]) == 1
+    fotos = vista["paginas"][0]["fotos"]
+    assert [(f["tipo"], f["indice"]) for f in fotos] == [("ALLI", 0), ("ALLI", 2), ("OBS", 0)]
+    assert fotos[0]["w"] > fotos_antes[0]["w"]  # las que quedan se reacomodan a todo el ancho
+    assert marketing.construir_informe(s, "P2026", 1, textos=textos).paginas == 1
+    assert len(ff._rutas_mostrar(s.BIGDATA_DIR / "PACKING" / "P2026-1" / "MOD-A", "ALLI")) == 3  # nada se borra del disco
+    todos = marketing.leer_textos({"modelos": {"MOD-A": {"quitado": True}, "MOD-B": {"quitado": True}}})
+    with pytest.raises(ff.FotoFuenteError):
+        marketing.vista_previa(s, "P2026", 1, textos=todos)
 
 
 def test_una_nota_que_no_entra_avisa_que_se_recorta(cfg, tmp_path):  # noqa: F811

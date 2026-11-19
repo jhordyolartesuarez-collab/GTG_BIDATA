@@ -364,7 +364,12 @@ export type Repuestos = boolean | 'solo'
 export interface TextosInforme {
   titulo?: string
   subtitulo?: string
-  modelos?: Record<string, { encabezado?: string; etiqueta?: string; notas?: string[] }>
+  modelos?: Record<string, ModeloEditado>
+}
+
+/** `quitado`: el modelo no va en este PDF; `fotos_quitadas`: `clave` de las fotos que no van (2026-11-19). */
+export interface ModeloEditado {
+  encabezado?: string; etiqueta?: string; notas?: string[]; quitado?: boolean; fotos_quitadas?: string[]
 }
 
 /** PDF horizontal "Producto nuevo & observaciones": una página por modelo, con las
@@ -395,7 +400,7 @@ export interface TextoHoja {
   nota: number | null
 }
 
-export interface FotoHoja { tipo: TipoFuente; indice: number; v: string | null; x: number; y: number; w: number; h: number }
+export interface FotoHoja { tipo: TipoFuente; indice: number; v: string | null; clave: string; x: number; y: number; w: number; h: number }
 
 export interface HojaInforme {
   indice: number
