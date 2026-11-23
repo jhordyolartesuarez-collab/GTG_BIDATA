@@ -6,12 +6,20 @@ cada tramo por el que llega un usuario y avisa cuando uno se cae o vuelve.
             --resolve): desde esta PC el nombre .ts.net se resuelve DENTRO de
             Tailscale y daría un falso OK (docs/REGLAS_ANTES_DE_CADA_PROMPT.md, regla 6).
             Un relay caído = ~la mitad de las conexiones de los celulares fallan.
+            Con TAILSCALE_FUNNEL=false en .env (apagado a propósito) no se prueba.
   netlify   <netlify>/api/health/live: Netlify -> Funnel -> backend. Aquí se ven
             los 500/502/504 que el backend nunca registra.
   cloudflare  https://api.gtgbidata.org/api/health/live: Cloudflare Tunnel
             (cloudflared como servicio de Windows) -> backend, para compararlo
             con el Funnel.
   supabase  <SUPABASE_URL>/auth/v1/health con la clave del .env (nunca se imprime).
+  salida a internet  falla solo si netlify, cloudflare y supabase fallan en la
+            misma ronda: supabase ni pasa por el backend, así que lo caído es la
+            red de esta PC, no los servicios.
+
+Cada prueba externa que falla se repite una vez antes de contarla como caída:
+el 2026-11-23 hubo 41 "SE CAYÓ" de un solo TimeoutError (7 de supabase) que
+ni Cloudflare ni Netlify registraron -- cortes cortos de la salida de esta PC.
 
 Solo LEE: GET a rutas de salud, no inicia sesión ni escribe nada, salvo los
 cambios de estado en logs/inspector_conexion.log. Ctrl+C para salir.
@@ -99,16 +107,26 @@ def get_por_ip(ip: str) -> tuple[bool, str]:
         return False, type(e).__name__
 
 
+def con_reintento(prueba, *args) -> tuple[bool, str]:
+    """Solo dos fallas seguidas son caída; una suelta queda a la vista en el detalle."""
+    ok, detalle = prueba(*args)
+    if ok:
+        return ok, detalle
+    ok, segundo = prueba(*args)
+    return ok, f"{segundo} (2º intento; 1º: {detalle})" if ok else segundo
+
+
 def ronda(env: dict[str, str]) -> list[tuple[str, bool, str]]:
     r = [("backend", *get(f"http://127.0.0.1:8000{SALUD}"))]
-    ips = relays_funnel()
-    r += [(f"funnel {ip}", *get_por_ip(ip)) for ip in ips] or [("funnel", False, "DNS sin respuesta")]
-    r.append(("netlify", *get(NETLIFY + SALUD)))
-    r.append(("cloudflare", *get(CLOUDFLARE + SALUD)))
+    if env.get("TAILSCALE_FUNNEL", "").lower() != "false":
+        ips = relays_funnel()
+        r += [(f"funnel {ip}", *con_reintento(get_por_ip, ip)) for ip in ips] or [("funnel", False, "DNS sin respuesta")]
+    externos = [("netlify", *con_reintento(get, NETLIFY + SALUD)), ("cloudflare", *con_reintento(get, CLOUDFLARE + SALUD))]
     url, clave = env.get("SUPABASE_URL", ""), env.get("SUPABASE_SERVICE_KEY", "")
-    r.append(("supabase", *get(url.rstrip("/") + "/auth/v1/health", {"apikey": clave})) if url and clave
-             else ("supabase", True, "sin configurar"))
-    return r
+    externos.append(("supabase", *con_reintento(get, url.rstrip("/") + "/auth/v1/health", {"apikey": clave})) if url and clave
+                    else ("supabase", True, "sin configurar"))
+    salida = any(ok for _, ok, _ in externos)
+    return r + externos + [("salida a internet", salida, "" if salida else "fallan netlify, cloudflare y supabase: es la red de esta PC")]
 
 
 def main() -> None:
