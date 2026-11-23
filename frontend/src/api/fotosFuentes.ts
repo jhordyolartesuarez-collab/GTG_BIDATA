@@ -24,11 +24,13 @@ export interface ClasificacionEspec {
  * de texto corto acompaña con detalle. */
 export type ChipObservacion =
   | 'Accesorio faltante (CCA)' | 'Caja Rota (CCA)' | 'Observación de caja (CCA)' | 'Cambio de descripción (BIDATA)' | 'Diferencia de Diseño (ID)'
-  | 'Agregar a la web (ID)'
+  | 'Agregar a la web (ID)' | 'Producto roto (CCA)' | 'Producto golpeado (CCA)'
 
+/** En el orden en que se muestran (ObservacionChips los agrupa por área). */
 export const OBSERVACIONES_CHIPS: ChipObservacion[] = [
-  'Accesorio faltante (CCA)', 'Caja Rota (CCA)', 'Observación de caja (CCA)', 'Cambio de descripción (BIDATA)', 'Diferencia de Diseño (ID)',
-  'Agregar a la web (ID)',
+  'Producto roto (CCA)', 'Producto golpeado (CCA)', 'Caja Rota (CCA)', 'Observación de caja (CCA)', 'Accesorio faltante (CCA)',
+  'Cambio de descripción (BIDATA)',
+  'Diferencia de Diseño (ID)', 'Agregar a la web (ID)',
 ]
 
 /** QC-A: veredicto de calidad del modelo. Conjunto cerrado; ausente =

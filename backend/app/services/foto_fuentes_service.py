@@ -57,7 +57,7 @@ CATEGORIAS_ESPEC = (
 #: solo la nota de texto corto acompaña con detalle.
 OBSERVACIONES_CHIPS = (
     "Accesorio faltante (CCA)", "Caja Rota (CCA)", "Observación de caja (CCA)", "Cambio de descripción (BIDATA)", "Diferencia de Diseño (ID)",
-    "Agregar a la web (ID)",
+    "Agregar a la web (ID)", "Producto roto (CCA)", "Producto golpeado (CCA)",
 )
 #: 2026-09-29: los `observaciones.json` ya guardados en BIGDATA traen los
 #: nombres anteriores. Se traducen al LEER (nunca se reescribe el archivo);
