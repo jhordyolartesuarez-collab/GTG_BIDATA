@@ -56,6 +56,10 @@ def _bucle(settings: Settings, worker_id: int) -> None:
             # queda registrado en su propio `copilot_error` por
             # `procesar_siguiente_de_cola`/las funciones que llama.
             pass
+        if bridge.limite_diario_alcanzado():
+            # 2026-11-23: con el límite diario de Copilot agotado, el coordinador
+            # se apaga solo (todos los workers) en vez de seguir girando.
+            _detener.set()
 
 
 def iniciar(settings: Settings, n_workers: int = 1) -> None:
@@ -71,6 +75,7 @@ def iniciar(settings: Settings, n_workers: int = 1) -> None:
     global _hilos
     if esta_corriendo():
         return
+    bridge.limpiar_limite_diario()  # encenderlo a mano ES la decisión de reanudar tras el límite
     _detener.clear()
     _hilos = [
         threading.Thread(

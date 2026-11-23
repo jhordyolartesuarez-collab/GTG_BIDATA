@@ -69,6 +69,9 @@ class GeminiApiDriver:
             return False
         return True
 
+    def aviso_limite_diario(self) -> None:
+        return None  # el aviso es de Copilot Chat; la API de Gemini responde con su propio error
+
     def cerrar(self) -> None:
         pass
 

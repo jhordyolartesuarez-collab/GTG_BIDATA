@@ -20,6 +20,7 @@ from app.core.exceptions import (
     TogroupCopilotAdjuntoRechazadoError,
     TogroupCopilotAuditoriaModeloInvalidoError,
     TogroupCopilotItemEstadoInvalidoError,
+    TogroupCopilotLimiteDiarioError,
     TogroupCopilotNavegadorNoAbiertoError,
     TogroupCopilotNoConfiguradoError,
     TogroupCopilotOcupadoError,
@@ -29,6 +30,9 @@ from app.core.exceptions import (
 from app.core import copilot_process_lock
 from app.services import copilot_bridge_service as bridge
 from app.services import history_db, togroup_prompt_templates
+
+#: Texto real visto el 2026-11-23 en Copilot Chat.
+AVISO_LIMITE = "Has usado tu límite diario de chats. Inténtelo de nuevo mañana."
 
 
 class FakeCopilotDriver:
@@ -72,6 +76,11 @@ class FakeCopilotDriver:
         #: chat nuevo (residuo de otro intento) -- ver `nombres_adjuntos_presentes`.
         self.adjuntos_ajenos = list(adjuntos_ajenos or [])
         self._adjuntos_chat: list[str] = []
+        #: 2026-11-23: aviso de límite diario ya en pantalla ANTES de enviar
+        #: (`aviso_limite_diario`), o que aparece recién tras el clic en vez de
+        #: la respuesta (`limite_tras_envio`, lo lanza `esperar_respuesta`).
+        self.aviso_limite: Optional[str] = None
+        self.limite_tras_envio = False
 
     def _quizas_fallar(self, metodo: str) -> None:
         if metodo in self.fallar_en:
@@ -153,6 +162,8 @@ class FakeCopilotDriver:
     def esperar_respuesta(self) -> str:
         self.secuencia.append("esperar_respuesta")
         self._quizas_fallar("esperar_respuesta")
+        if self.limite_tras_envio:
+            raise TogroupCopilotLimiteDiarioError(f"Copilot mostró su aviso de límite diario: «{AVISO_LIMITE}»")
         if not self.respuestas:
             raise AssertionError("FakeCopilotDriver sin respuestas programadas para esperar_respuesta().")
         return self.respuestas.pop(0)
@@ -187,6 +198,9 @@ class FakeCopilotDriver:
     def cerrar(self) -> None:
         self.cerrado = True
 
+    def aviso_limite_diario(self) -> Optional[str]:
+        return self.aviso_limite
+
     def eliminar_chat(self, chat_url: str) -> None:
         self.secuencia.append("eliminar_chat")
         self._quizas_fallar("eliminar_chat")
@@ -203,6 +217,7 @@ def _reset_bridge_workers() -> None:
         if st.driver_lock.locked():
             st.driver_lock.release()
     bridge._workers.clear()
+    bridge.limpiar_limite_diario()
 
 
 @pytest.fixture(autouse=True)

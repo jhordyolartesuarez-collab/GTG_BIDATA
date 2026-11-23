@@ -16,6 +16,7 @@ from app.services import copilot_bridge_service as bridge
 from app.services import history_db, togroup_prompt_templates
 from app.services import togroup_copilot_coordinator as coordinator
 from tests.test_copilot_bridge_service import (
+    AVISO_LIMITE,
     FICHA_VALIDA,
     FakeCopilotDriver,
     _esperar_hilo,
@@ -438,3 +439,73 @@ def test_dos_workers_concurrentes_nunca_toman_el_mismo_item(tmp_path, monkeypatc
     assert _item(settings, "b1", "TAC0501")["estado"] == "LISTO"
     # El envío real (`enviar_prompt`) ocurrió una sola vez en total.
     assert len(fake_w0.enviados) + len(fake_w1.enviados) == 1
+
+
+# --------------------------------------------------------------------------
+# Límite diario de Copilot Chat (2026-11-23).
+# --------------------------------------------------------------------------
+
+def _avisos_de_limite(settings):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        return conn.execute("SELECT * FROM notifications WHERE tipo = 'COPILOT_LIMITE_DIARIO'").fetchall()
+
+
+def test_limite_diario_antes_de_enviar_no_toma_ningun_modelo_y_pausa_la_cola(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _habilitar_para_cola(settings, "b1", "TAC0501")
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+    fake.aviso_limite = AVISO_LIMITE
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    assert bridge.procesar_siguiente_de_cola(settings) is False
+    assert bridge.procesar_siguiente_de_cola(settings) is False  # el tick siguiente tampoco toma nada
+
+    assert bridge.limite_diario_alcanzado() is True
+    assert "enviar_prompt" not in fake.secuencia
+    assert fake.cerrado is False  # el navegador está sano: no se descarta
+    assert _item(settings, "b1", "TAC0501")["estado"] == "ESPERANDO_COPILOT"
+    assert len(_avisos_de_limite(settings)) == 1
+
+
+def test_limite_diario_tras_enviar_queda_para_reintento_manual_y_no_sigue_con_la_cola(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _agregar_item_esperando_copilot(settings, "b1", "TAC0502", "TAC0502")
+    _habilitar_para_cola(settings, "b1", "TAC0501")
+    _habilitar_para_cola(settings, "b1", "TAC0502")
+    fake = FakeCopilotDriver(respuestas=[FICHA_VALIDA, FICHA_VALIDA])
+    fake.limite_tras_envio = True
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: fake)
+
+    assert bridge.procesar_siguiente_de_cola(settings) is True
+    assert bridge.procesar_siguiente_de_cola(settings) is False
+
+    items = [_item(settings, "b1", c) for c in ("TAC0501", "TAC0502")]
+    assert sorted(i["estado"] for i in items) == ["ERROR_REQUIERE_REVISION", "ESPERANDO_COPILOT"]
+    enviado = next(i for i in items if i["estado"] == "ERROR_REQUIERE_REVISION")
+    assert "Reintentar manualmente" in enviado["copilot_error"]
+    assert len(fake.enviados) == 1  # nunca se reenvió solo ni se pasó al siguiente
+    assert bridge.limite_diario_alcanzado() is True
+    assert fake.cerrado is False
+    assert len(_avisos_de_limite(settings)) == 1
+
+
+def test_el_coordinador_se_apaga_solo_con_el_limite_y_encenderlo_lo_reanuda(tmp_path, monkeypatch):
+    settings = _settings(tmp_path, COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS=0.01)
+    monkeypatch.setattr(
+        bridge, "procesar_siguiente_de_cola",
+        lambda s, worker_id=0: bridge._registrar_limite_diario(s, worker_id, AVISO_LIMITE) or False,
+    )
+    coordinator.iniciar(settings, n_workers=2)
+    fin = time.monotonic() + 3
+    while coordinator.esta_corriendo() and time.monotonic() < fin:
+        time.sleep(0.01)
+    assert coordinator.esta_corriendo() is False  # todos los workers se apagaron
+    assert bridge.limite_diario_alcanzado() is True
+    assert len(_avisos_de_limite(settings)) == 1
+
+    monkeypatch.setattr(bridge, "procesar_siguiente_de_cola", lambda s, worker_id=0: False)
+    coordinator.iniciar(settings)  # el paso explícito del usuario
+    assert bridge.limite_diario_alcanzado() is False
+    assert coordinator.esta_corriendo() is True

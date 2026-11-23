@@ -41,6 +41,7 @@ from app.core.exceptions import (
     TogroupCopilotAdjuntoRechazadoError,
     TogroupCopilotComposerEstructuraInvalidaError,
     TogroupCopilotComposerNoVacioError,
+    TogroupCopilotLimiteDiarioError,
 )
 from app.services import copilot_composer_verification as verification
 from app.services.copilot_selectors import (
@@ -61,6 +62,7 @@ from app.services.copilot_selectors import (
     OPCION_ELIMINAR_CHAT,
     SELECTOR_MODELOS_BOTON,
     SELECTOR_MODELOS_SUBMENU_GPT,
+    TEXTOS_AVISO_LIMITE_DIARIO,
     Selector,
     boton_quitar_adjunto,
     chip_adjunto_por_nombre,
@@ -90,6 +92,18 @@ _AVISOS_BENIGNOS_CARGA = frozenset({
     "La carga desde el dispositivo enviará una copia a OneDrive "
     "(trabajo o escuela). Administrar cargas",
 })
+
+_JS_TEXTO_PAGINA = "return document.body ? document.body.innerText : '';"
+
+
+def linea_aviso_limite_diario(texto_pagina: str) -> Optional[str]:
+    """La línea del aviso de límite diario dentro del texto visible de la
+    página, o None. Por texto y no por selector: el markup del aviso no está
+    confirmado (ver `copilot_selectors.TEXTOS_AVISO_LIMITE_DIARIO`)."""
+    for linea in texto_pagina.splitlines():
+        if any(marca in linea.lower() for marca in TEXTOS_AVISO_LIMITE_DIARIO):
+            return linea.strip()
+    return None
 
 
 class _ElementoConTexto(Protocol):
@@ -402,11 +416,24 @@ class SeleniumCopilotDriver:
             ultima_vista = self._webdriver.current_url
             if es_url_conversacion_especifica(ultima_vista):
                 return ultima_vista
+            self._cortar_si_limite_diario()
             time.sleep(self._settings.COPILOT_POLL_INTERVAL_SECONDS)
         raise RuntimeError(
             f"La URL no cambió a una conversación específica dentro de {limite:.0f}s "
             f"(última URL vista: {ultima_vista!r})."
         )
+
+    def aviso_limite_diario(self) -> Optional[str]:
+        """El aviso de límite diario de Copilot si está en pantalla, o None."""
+        assert self._webdriver is not None
+        return linea_aviso_limite_diario(self._webdriver.execute_script(_JS_TEXTO_PAGINA) or "")
+
+    def _cortar_si_limite_diario(self) -> None:
+        """Con el límite agotado Copilot nunca responde: esperar los 480 s solo
+        dejaba el modelo como incierto. Se corta apenas aparece el aviso."""
+        aviso = self.aviso_limite_diario()
+        if aviso:
+            raise TogroupCopilotLimiteDiarioError(f"Copilot mostró su aviso de límite diario: «{aviso}»")
 
     # --- modelo ----------------------------------------------------------
 
@@ -717,12 +744,17 @@ class SeleniumCopilotDriver:
 
         while time.monotonic() < fin:
             if not _localizar_todos(self._webdriver, CAJA_MENSAJE):
+                self._cortar_si_limite_diario()  # el aviso puede ocupar el lugar de la caja
                 raise RuntimeError(
                     "La caja de mensaje desapareció mientras se esperaba la respuesta -- "
                     "¿se perdió la sesión o se cerró el navegador?"
                 )
             turnos = _localizar_todos(self._webdriver, MENSAJE_COPILOT_ULTIMO)
-            if len(turnos) > self._baseline_respuestas:
+            if len(turnos) <= self._baseline_respuestas:
+                # Solo mientras no empezó ninguna respuesta: una vez que Copilot
+                # contesta, el límite no se alcanzó en este turno.
+                self._cortar_si_limite_diario()
+            else:
                 ultimo = turnos[-1]
                 completo = ultimo.find_elements(
                     _BY[MENSAJE_COPILOT_ACCION_COPIAR.candidatos[0].estrategia],

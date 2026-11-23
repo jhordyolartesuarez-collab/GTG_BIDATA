@@ -346,6 +346,15 @@ class TogroupCopilotAdjuntoRechazadoError(DomainError):
     status_code = 409
 
 
+class TogroupCopilotLimiteDiarioError(DomainError):
+    """Copilot mostró su aviso de límite diario de chats en vez de responder
+    (2026-11-23: desde noviembre Microsoft limita Copilot Chat en cuentas sin
+    licencia de Microsoft 365 Copilot). Reintentar no sirve hasta que el
+    límite se renueve: el puente pausa la cola y la reanuda el usuario."""
+    codigo = "TOGROUP_COPILOT_LIMITE_DIARIO"
+    status_code = 429
+
+
 class TogroupCopilotComposerNoVacioError(DomainError):
     """El composer de Copilot tiene contenido ANTES de que `enviar_prompt`
     escriba nada -- nunca se asume que ese contenido pertenece al intento
