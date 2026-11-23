@@ -86,6 +86,7 @@ from app.core.exceptions import (
     TogroupCopilotEnvioDuplicadoError,
     TogroupCopilotFuenteConflictivaError,
     TogroupCopilotItemEstadoInvalidoError,
+    TogroupCopilotLimiteDiarioError,
     TogroupCopilotNavegadorNoAbiertoError,
     TogroupCopilotNoConfiguradoError,
     TogroupCopilotOcupadoError,
@@ -135,6 +136,8 @@ class CopilotDriverPort(Protocol):
     def textos_error_carga(self) -> list[str]: ...
     # --- fase 2026-09-15 (borrado de chats terminados) ---
     def eliminar_chat(self, chat_url: str) -> None: ...
+    # --- 2026-11-23 (límite diario de Copilot Chat) ---
+    def aviso_limite_diario(self) -> Optional[str]: ...
 
 
 def _now() -> str:
@@ -218,6 +221,46 @@ _workers_lock = threading.Lock()
 #: check+transición de `iniciar_envio`, que corre la misma carrera contra el
 #: coordinador).
 _claim_lock = threading.Lock()
+
+#: 2026-11-23: cuándo se vio el aviso de límite diario de Copilot (o None).
+#: Mientras esté puesto, la cola no toma ningún modelo y el coordinador se
+#: detiene solo (`togroup_copilot_coordinator._bucle`). Lo limpia únicamente
+#: `coordinator.iniciar()`, un paso explícito del usuario -- nunca se reanuda
+#: solo al día siguiente. En memoria a propósito: reiniciar el backend también
+#: arranca con el coordinador apagado.
+_limite_diario_visto_en: Optional[str] = None
+_limite_lock = threading.Lock()
+
+
+def limite_diario_alcanzado() -> bool:
+    return _limite_diario_visto_en is not None
+
+
+def limpiar_limite_diario() -> None:
+    global _limite_diario_visto_en
+    with _limite_lock:
+        _limite_diario_visto_en = None
+
+
+def _registrar_limite_diario(settings: Settings, worker_id: int, aviso: str) -> None:
+    """Pausa la cola y avisa UNA sola vez por pausa (varios workers pueden ver
+    el mismo aviso casi a la vez)."""
+    global _limite_diario_visto_en
+    _estado(worker_id).ultimo_error = f"{aviso} La cola quedó en pausa."
+    with _limite_lock:
+        primera = _limite_diario_visto_en is None
+        if primera:
+            _limite_diario_visto_en = _now()
+    if not primera:
+        return
+    logger.warning("Copilot: límite diario alcanzado (worker %s), cola en pausa: %s", worker_id, aviso)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        notification_service.enviar(
+            settings, conn, "COPILOT_LIMITE_DIARIO",
+            "Copilot alcanzó su límite diario de chats. La cola quedó en pausa: "
+            "reanuda el coordinador cuando Copilot vuelva a responder (normalmente al día siguiente).",
+            "/administracion/fichas-togroup",
+        )
 
 
 def _estado(worker_id: int) -> _WorkerState:
@@ -352,6 +395,11 @@ def _asegurar_driver_listo(settings: Settings, worker_id: int = 0) -> None:
     if st.driver is None:
         st.driver = _crear_driver(_settings_para_worker(settings, worker_id))
         st.driver.abrir_sesion()
+    # Antes que `sesion_iniciada`: el aviso ocupa el lugar de la caja de mensaje
+    # y se confundiría con una sesión perdida.
+    aviso = st.driver.aviso_limite_diario()
+    if aviso:
+        raise TogroupCopilotLimiteDiarioError(f"Copilot mostró su aviso de límite diario: «{aviso}»")
     if not st.driver.sesion_iniciada():
         raise TogroupCopilotSesionNoIniciadaError(
             "No hay una sesión de Copilot iniciada en el perfil dedicado. Abrí el perfil "
@@ -377,6 +425,10 @@ def _navegador_listo_para_tomar_item(settings: Settings, worker_id: int) -> bool
                 _asegurar_driver_listo(settings, worker_id)
         else:
             _asegurar_driver_listo(settings, worker_id)
+    except TogroupCopilotLimiteDiarioError as exc:
+        # El navegador está bien: no se descarta ni cuenta como fallo de apertura.
+        _registrar_limite_diario(settings, worker_id, str(exc))
+        return False
     except Exception as exc:  # noqa: BLE001 -- cualquier fallo de apertura se trata igual
         logger.warning("Copilot worker %s: el navegador no abrió bien: %s", worker_id, exc)
         _descartar_driver_roto(worker_id)
@@ -959,6 +1011,12 @@ def _procesar_envio_inicial(
             _descartar_driver_roto(worker_id)
             _revertir_a_error_requiere_revision(settings, batch_id, codigo_ingresado, str(exc), worker_id)
             return
+        except TogroupCopilotLimiteDiarioError as exc:
+            # Nada se envió: el modelo vuelve a la cola tal cual y la cola se pausa
+            # (nunca se reintenta solo, ver `procesar_siguiente_de_cola`).
+            _revertir_a_esperando(settings, batch_id, codigo_ingresado, str(exc), worker_id)
+            _registrar_limite_diario(settings, worker_id, str(exc))
+            return
         except Exception as exc:
             # Genérico -- a diferencia del rechazo de adjunto de arriba, acá
             # no se sabe si la ventana/sesión sigue sana (ver
@@ -1004,6 +1062,9 @@ def _procesar_envio_inicial(
         try:
             assert st.driver is not None
             chat_url = st.driver.esperar_url_conversacion_especifica()
+        except TogroupCopilotLimiteDiarioError as exc:
+            _marcar_limite_tras_envio(settings, batch_id, codigo_ingresado, exc, worker_id)
+            return
         except Exception as exc:
             _marcar_url_no_disponible(settings, batch_id, codigo_ingresado, exc, worker_id)
             return
@@ -1017,6 +1078,9 @@ def _procesar_envio_inicial(
         try:
             assert st.driver is not None
             crudo = st.driver.esperar_respuesta()
+        except TogroupCopilotLimiteDiarioError as exc:
+            _marcar_limite_tras_envio(settings, batch_id, codigo_ingresado, exc, worker_id, chat_url=chat_url)
+            return
         except Exception as exc:
             _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id, chat_url=chat_url)
             return
@@ -1106,6 +1170,28 @@ def _marcar_incierto(
     _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
     _eliminar_chat_best_effort(worker_id, chat_url)
     _descartar_driver_roto(worker_id)
+
+
+def _marcar_limite_tras_envio(
+    settings: Settings, batch_id: str, codigo_ingresado: str, exc: Exception, worker_id: int = 0,
+    chat_url: Optional[str] = None,
+) -> None:
+    """El prompt YA salió (clic en Enviar hecho) y Copilot contestó con su aviso
+    de límite diario en vez de la ficha. Como el envío quedó registrado
+    (token/intentos), NUNCA vuelve solo a la cola -- `verificar_apto_para_envio`
+    lo bloquearía y reenviarlo solo sería duplicar: queda ERROR_REQUIERE_REVISION
+    para "Reintentar manualmente" cuando se renueve el límite. El navegador
+    sigue sano: no se descarta."""
+    mensaje = f"{exc}. No hubo respuesta: usa \"Reintentar manualmente\" cuando Copilot vuelva a responder."
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(
+            conn, batch_id, codigo_ingresado, estado="ERROR_REQUIERE_REVISION",
+            copilot_error=mensaje, actualizado_at=_now(),
+        )
+        pipeline.avisar_si_lote_listo(settings, conn, batch_id)
+    _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
+    _eliminar_chat_best_effort(worker_id, chat_url)
+    _registrar_limite_diario(settings, worker_id, str(exc))
 
 
 def _marcar_url_no_disponible(
@@ -1537,6 +1623,8 @@ def _conducir_reanudacion_auditoria(
             # auditoría nueva PENDIENTE con la MISMA pregunta para que el
             # usuario pueda responderla de nuevo desde la interfaz; la vieja
             # queda RESPONDIDA como registro del intento fallido.
+            if isinstance(exc, TogroupCopilotLimiteDiarioError):
+                _registrar_limite_diario(settings, worker_id, str(exc))
             st.ultimo_error = str(exc)
             with history_db.session(settings.META_DB_PATH) as conn:
                 item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
@@ -1574,6 +1662,9 @@ def _conducir_reanudacion_auditoria(
             return
         try:
             crudo = st.driver.esperar_respuesta()
+        except TogroupCopilotLimiteDiarioError as exc:
+            _marcar_limite_tras_envio(settings, batch_id, codigo_ingresado, exc, worker_id, chat_url=chat_url)
+            return
         except Exception as exc:
             _marcar_incierto(settings, batch_id, codigo_ingresado, exc, worker_id, chat_url=chat_url)
             return
@@ -1618,7 +1709,13 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0, solo_rean
 
     Incidente 2026-09-14: si `st.reservado_para` está seteado, este worker
     SOLO considera ese item específico (ni un item nuevo, ni el reanudar de
-    otro) hasta que se resuelva -- ver `_WorkerState.reservado_para`."""
+    otro) hasta que se resuelva -- ver `_WorkerState.reservado_para`.
+
+    Con el límite diario de Copilot alcanzado no toma nada (ver
+    `_limite_diario_visto_en`): reintentar solo gastaría modelos contra el
+    mismo aviso."""
+    if limite_diario_alcanzado():
+        return False
     st = _estado(worker_id)
     if not st.driver_lock.acquire(blocking=False):
         return False
@@ -1732,7 +1829,7 @@ _DRENAJE_MAX_S = 30 * 60
 def _drenar_reanudaciones(settings: Settings) -> None:
     fin = time.monotonic() + _DRENAJE_MAX_S
     try:
-        while time.monotonic() < fin:
+        while time.monotonic() < fin and not limite_diario_alcanzado():
             with history_db.session(settings.META_DB_PATH) as conn:
                 if history_db.get_togroup_item_lista_para_reanudar(conn) is None:
                     return

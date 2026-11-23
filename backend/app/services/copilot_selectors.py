@@ -452,3 +452,12 @@ MENSAJE_COPILOT_ACCION_COPIAR = Selector(
     candidatos=(Candidato("css", '.fai-CopilotMessage__actions button[aria-label="Copiar respuesta"]'),),
     error="El último turno de Copilot todavía no muestra la barra de acciones (sigue generándose).",
 )
+
+
+#: Aviso de límite diario de Copilot Chat. Texto CONFIRMADO en español (visto el
+#: 2026-11-23, cuenta sin licencia de Microsoft 365 Copilot): "Has usado tu límite
+#: diario de chats. Inténtelo de nuevo mañana." -- ocupa el lugar de la caja de
+#: mensaje. El markup no se confirmó, por eso se busca por texto visible
+#: (`copilot_selenium_driver.linea_aviso_limite_diario`), en minúsculas. La
+#: variante en inglés NO se vio todavía: es la mejor aproximación.
+TEXTOS_AVISO_LIMITE_DIARIO = ("límite diario de chats", "daily chat limit")
