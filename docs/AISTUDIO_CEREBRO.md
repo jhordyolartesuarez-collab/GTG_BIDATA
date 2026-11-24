@@ -87,16 +87,45 @@ administrador). Sin elegir nada, todo sigue con `AI_BRAIN` del `.env` (`copilot`
   Studio aunque se haya cambiado.
 - API: `GET/POST /api/admin/copilot/cerebro` (solo administrador). Interfaz: `CerebroCard` en `StatusPage.tsx`.
 
-## Mapa (graphify, grafo de la rama)
+## Mapa (graphify, grafo de master `a610919`, 2026-11-24)
 
-- `AiStudioSeleniumDriver` ← `_crear_driver()` (import perezoso); usa `abrir_chrome()` (extraído del driver de
-  Copilot, mismo comportamiento) y las excepciones `TogroupCopilot*` de siempre.
-- `cerebro_activo()` ← `estado_bridge`, `abrir_perfil`, `_abrir_driver`, `_ia_configurada`, `_nombre_modelo_ia`,
-  `opciones_cerebro`; → `history_db.get_ia_cerebro`.
-- `_abrir_driver()` ← `_asegurar_driver_listo`, `abrir_perfil`; → `_settings_para_worker`, `_crear_driver`.
-- `CerebroCard()` → `copilotCerebro()` / `copilotCambiarCerebro()` (`api/togroupPipeline.ts`).
+- `_crear_driver()` → `SeleniumCopilotDriver` / `GeminiApiDriver` / `AiStudioSeleniumDriver` (imports perezosos),
+  todos con el contrato `CopilotDriverPort` y las excepciones `TogroupCopilot*` de siempre. ← `_abrir_driver()`.
+- `_abrir_driver()` ← `_asegurar_driver_listo`, `abrir_perfil`; recrea el driver si cambió `cerebro_activo()` o
+  `modelo_gemini_activo()`; → `_settings_para_worker`, `_crear_driver`.
+- `cerebro_activo()` → `history_db.get_ia_cerebro`; `modelo_gemini_activo()` → `history_db.get_ia_gemini_modelo`
+  (← `_abrir_driver`, `opciones_cerebro`, `_nombre_modelo_ia`).
+- `cambiar_modelo_gemini()` ← `copilot_cambiar_modelo_gemini()` (`POST /api/admin/copilot/cerebro/gemini-modelo`);
+  → `set_ia_gemini_modelo`, `opciones_cerebro`.
+- `GeminiApiDriver.adjuntar_archivo()` → `comprimir_pdf()` → `_achicar_imagen()`; suma los adjuntos del historial
+  al tope `_LIMITE_ADJUNTOS_BYTES`. `_generar()`: reintentos, 429/503 → `TogroupCopilotLimiteDiarioError`.
+- Avance visible: `GeminiApiDriver.paso` / `paso_desde` → `estado_bridge()` (`paso`, `paso_segundos`) →
+  `CopilotCard()` y el estado del lote en `TogroupPipelinePage()`.
+- Nombre de la IA en la interfaz: `useNombreIa()` (→ `copilotCerebro()`) ← `TogroupPipelinePage`,
+  `TogroupResultadosLista`, `CopilotCard`, `FuentesReutilizablesCard`; `textoEstadoItem()` ← `TogroupPipelinePage`,
+  `FuentesReutilizablesCard`. En el backend, `_nombre_modelo_ia()`.
+- `CerebroCard()` (`StatusPage.tsx`) → `copilotCerebro()` / `copilotCambiarCerebro()` / `copilotCambiarModeloGemini()`.
 
-Consultas: desde `GTG_GRAPHIFY` (tras actualizarlo a master), `graphify explain "AiStudioSeleniumDriver"`.
+Consultas: desde `GTG_GRAPHIFY` (tras actualizarlo a master), `graphify explain "useNombreIa"`, `explain "_crear_driver"`.
+
+## Textos que todavía dicen «Copilot» fijo (medido 2026-11-24)
+
+graphify mapea la estructura (quién llama a quién), no el texto de las cadenas: no sirve para encontrarlos. Lo que sí
+da es la señal inversa: todo componente de Fichas TOGroup que NO cuelga de `useNombreIa()` (ni el backend de
+`_nombre_modelo_ia()`) es candidato a tener el nombre escrito a mano. Medición por búsqueda de cadenas (sin
+comentarios, nombres internos ni pruebas):
+
+- **Frontend: 27 textos en 10 archivos** -- `TogroupResultadosLista.tsx` (7), `togroupPipelineShared.tsx` (7: los de
+  `ESTADO_ITEM` ya se reemplazan al pintar con `textoEstadoItem()`; queda `advertenciaWorkers`),
+  `TogroupPipelinePage.tsx` (4), `PlantillaPersonalizadaCard.tsx` (3), uno en `FotosFuentesPage.tsx`, `HelpPage.tsx`,
+  `DescripcionesWspCard.tsx`, `FuentesPromptModal.tsx`, `PrepararConPlantillaPersonalizadaBoton.tsx`,
+  `ReprocesarModal.tsx`.
+- **Backend: ~31 mensajes que llegan a la interfaz** en `copilot_bridge_service.py` (25: errores de envío, navegador,
+  candado) y `togroup_pipeline_service.py` (6, entre ellos la notificación «Copilot necesita auditoría: X» y la
+  columna «Estado Copilot» del Excel exportado). Los de `copilot_selenium_driver.py` / `copilot_selectors.py` son
+  propios de Copilot y están bien.
+- Los estados internos `*_COPILOT` y los nombres de funciones/tablas (`copilot_*`) se quedan así a propósito: son
+  datos guardados y contratos de la API; solo el TEXTO visible debe decir la IA elegida.
 
 ## Sin verificar todavía
 

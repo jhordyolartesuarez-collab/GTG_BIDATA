@@ -168,6 +168,9 @@ Se elige en Estado técnico (`ia_cerebro`; sin fila = `AI_BRAIN`); una conversac
 su URL. AI Studio por navegador (PR #116/#117, desplegado) NO sirve: Google rechaza el Chrome de Selenium con
 «Permiso denegado»; nunca disfrazar la automatización. Gemini por API (`GEMINI_API_KEY`, gratis: 20/día Hydrogen,
 500/día Flash Lite, elegible en Estado técnico) probado con una ficha real; PDF > 13 MB se comprimen en memoria. Detalle: docs/AISTUDIO_CEREBRO.md.
+Texto visible con la IA elegida: `useNombreIa()`/`textoEstadoItem()` (frontend), `_nombre_modelo_ia()` (backend);
+quedan ~27 + ~31 textos con «Copilot» fijo (lista en ese doc). graphify NO ve el texto de las cadenas: al agregar un
+cerebro, modelo u opción, buscar también las cadenas visibles.
 
 **Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Se IMPORTA desde la web (Control de packings, admin):
 el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa
