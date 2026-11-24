@@ -116,3 +116,26 @@ def test_adjunto_demasiado_grande_se_rechaza(tmp_path, monkeypatch):
     d.nuevo_chat()
     with pytest.raises(TogroupCopilotAdjuntoRechazadoError):
         d.adjuntar_archivo(pdf)
+
+
+def test_al_reanudar_los_adjuntos_previos_cuentan_para_el_tope(tmp_path, monkeypatch):
+    """La auditoría por fotos adjunta un PDF más a una conversación que ya lleva el
+    manual del primer envío: Gemini recibe todo junto. Se rechaza ANTES de enviar
+    (la auditoría vuelve al humano) en vez de que la API lo corte ya enviado."""
+    monkeypatch.setattr(gemini_api_driver, "_LIMITE_ADJUNTOS_BYTES", 1000)
+    manual, fotos = tmp_path / "M_UNIDO.pdf", tmp_path / "M_FOTOS_EQUIPO.pdf"
+    manual.write_bytes(b"%PDF" + b"x" * 696)
+    fotos.write_bytes(b"%PDF" + b"y" * 396)
+
+    d = GeminiApiDriver(_settings(tmp_path))
+    d.nuevo_chat()
+    d.adjuntar_archivo(manual)
+    d.enviar_prompt("ficha")
+    _api(monkeypatch, texto="AUDITORIA: ¿cuál?")
+    d.esperar_respuesta()
+
+    d.abrir_chat(d.url_actual())  # reanudación: el historial trae el manual en base64
+    with pytest.raises(TogroupCopilotAdjuntoRechazadoError, match="ya le mandó a Gemini"):
+        d.adjuntar_archivo(fotos)
+    d.nuevo_chat()  # sin historial, el mismo PDF entra
+    d.adjuntar_archivo(fotos)
