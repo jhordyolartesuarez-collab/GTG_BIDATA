@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
-import { Celda, ESTADO_ITEM } from './togroupPipelineShared'
+import { Celda, textoEstadoItem, useNombreIa } from './togroupPipelineShared'
 import type { TogroupItemConFuentes } from '../../types/api'
 
 /** Fase 2B.3, encargo explícito: modelos que ya pasaron por el scraper de
@@ -17,6 +17,7 @@ export function FuentesReutilizablesCard({
   onScrapearDeNuevo: (modelo: string) => void
   onReutilizado: (batchId: string) => void
 }) {
+  const ia = useNombreIa()
   const query = useQuery({
     queryKey: ['togroup-items-con-fuentes'],
     queryFn: ({ signal }) => api.itemsConFuentes(signal),
@@ -117,7 +118,7 @@ export function FuentesReutilizablesCard({
                       </td>
                       <td className="p-2 font-mono">{it.modelo_resuelto ?? it.codigo_ingresado}</td>
                       <td className="p-2"><Celda texto={it.descripcion} /></td>
-                      <td className="p-2">{ESTADO_ITEM[it.estado]?.texto ?? it.estado}</td>
+                      <td className="p-2">{textoEstadoItem(it.estado, ia)}</td>
                       <td className="p-2">{it.prompt_version ?? '—'}</td>
                       <td className="p-2">
                         <div className="flex flex-wrap gap-1">

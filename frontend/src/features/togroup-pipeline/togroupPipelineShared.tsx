@@ -10,6 +10,11 @@ export function useNombreIa(): string {
   return nombres[q.data?.cerebro ?? ''] ?? 'Copilot'
 }
 
+/** Texto de `ESTADO_ITEM` con la IA elegida en vez de "Copilot". */
+export function textoEstadoItem(estado: TogroupItemEstado, ia: string): string {
+  return ESTADO_ITEM[estado]?.texto.replace('Copilot', ia) ?? estado
+}
+
 export type ModoPanel = 'fuentes' | 'prompt'
 
 // Lotes activos: se sigue consultando cada 3s. Terminales: se deja de pollear.

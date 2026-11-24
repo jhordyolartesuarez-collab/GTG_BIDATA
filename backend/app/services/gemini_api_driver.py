@@ -107,6 +107,13 @@ class GeminiApiDriver:
         self._historial: list[dict[str, Any]] = []
         self._adjuntos: list[tuple[str, dict[str, Any], int]] = []  # (nombre, parte, bytes)
         self._turno: Optional[dict[str, Any]] = None
+        #: Qué está haciendo ahora (sin navegador no hay ventana que mirar): lo lee
+        #: `estado_bridge` sin el lock, para que la pantalla muestre que avanza.
+        self.paso: Optional[str] = None
+        self.paso_desde = 0.0
+
+    def _paso(self, texto: Optional[str]) -> None:
+        self.paso, self.paso_desde = texto, time.time()
 
     # --- sesión ---------------------------------------------------------
     def _clave(self) -> str:
@@ -139,6 +146,7 @@ class GeminiApiDriver:
     def nuevo_chat(self) -> None:
         self._chat_id = uuid.uuid4().hex
         self._historial, self._adjuntos, self._turno = [], [], None
+        self._paso(None)  # nunca el paso del modelo anterior
 
     def _ruta(self, chat_id: str) -> Path:
         return self._dir / f"{chat_id}.json"
@@ -159,6 +167,7 @@ class GeminiApiDriver:
         self._chat_id = chat_id
         self._historial = json.loads(self._ruta(chat_id).read_text(encoding="utf-8"))
         self._adjuntos, self._turno = [], None
+        self._paso(None)  # nunca el paso del modelo anterior
 
     def url_actual(self) -> str:
         return f"{ESQUEMA}{self._chat_id}" if self._chat_id else ""
@@ -186,6 +195,7 @@ class GeminiApiDriver:
         datos = ruta.read_bytes()
         if mime == "application/pdf" and len(datos) > _UMBRAL_PDF_BYTES:
             original = len(datos)
+            self._paso(f"Comprimiendo {ruta.name} ({original / 2**20:.0f} MB)")
             datos = comprimir_pdf(datos, _UMBRAL_PDF_BYTES)
             logger.info("Gemini: %s comprimido de %.1f a %.1f MB.", ruta.name, original / 2**20, len(datos) / 2**20)
         if sum(b for _, _, b in self._adjuntos) + len(datos) > _LIMITE_ADJUNTOS_BYTES:
@@ -229,7 +239,9 @@ class GeminiApiDriver:
     def _generar(self, contenido: list[dict[str, Any]]) -> str:
         clave = self._clave()
         url = _API.format(modelo=self._settings.GEMINI_MODEL)
-        for espera in (*_ESPERAS_REINTENTO_S, None):
+        intentos = len(_ESPERAS_REINTENTO_S) + 1
+        for n, espera in enumerate((*_ESPERAS_REINTENTO_S, None), start=1):
+            self._paso(f"Esperando la respuesta de Gemini (intento {n} de {intentos})")
             try:
                 r = httpx.post(
                     url, headers={"x-goog-api-key": clave}, json={"contents": contenido},
@@ -238,6 +250,8 @@ class GeminiApiDriver:
             except httpx.HTTPError as exc:
                 raise RuntimeError(f"No se pudo contactar a Gemini ({type(exc).__name__}).") from None
             if r.status_code in (429, 500, 503) and espera is not None:
+                causa = "sin cuota" if r.status_code == 429 else "saturado"
+                self._paso(f"Gemini {causa} ({r.status_code}): reintento en {espera} s")
                 time.sleep(espera)
                 continue
             break

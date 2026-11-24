@@ -5,7 +5,7 @@ import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { AuditoriaForm } from './AuditoriaForm'
 import { CorreccionForm } from './CorreccionForm'
-import { Celda, ESTADO_ITEM, TONOS } from './togroupPipelineShared'
+import { Celda, ESTADO_ITEM, TONOS, useNombreIa } from './togroupPipelineShared'
 import type { TogroupBatchItem } from '../../types/api'
 
 interface Mutacion<TVar> {
@@ -122,6 +122,7 @@ export function TogroupResultadosLista(props: Props) {
 
   const angosta = usePantallaAngosta(BREAKPOINT_TABLA_PX)
   const confirm = useConfirm()
+  const ia = useNombreIa()
   const abrirUbicacion = useMutation({
     mutationFn: (codigo: string) => api.abrirUbicacionFuentes(batchId, codigo),
   })
@@ -191,8 +192,8 @@ export function TogroupResultadosLista(props: Props) {
           onClick={async () => {
             if (
               await confirm(
-                `¿Enviar el prompt preparado de "${f.it.codigo_ingresado}" (${f.it.modelo_resuelto}) a Copilot? ` +
-                  'Esto abre un chat nuevo y envía el mensaje de verdad.',
+                `¿Enviar el prompt preparado de "${f.it.codigo_ingresado}" (${f.it.modelo_resuelto}) a ${ia}? ` +
+                  'Esto abre una conversación nueva y envía el mensaje de verdad.',
                 { tono: 'danger' },
               )
             ) {
@@ -200,7 +201,7 @@ export function TogroupResultadosLista(props: Props) {
             }
           }}
         >
-          {f.enviandoEsteItem ? 'Enviando…' : 'Enviar a Copilot'}
+          {f.enviandoEsteItem ? 'Enviando…' : `Enviar a ${ia}`}
         </button>
       )}
       {f.puedePreparar && (
@@ -397,7 +398,7 @@ export function TogroupResultadosLista(props: Props) {
             <th className="p-2">Modelo</th>
             <th className="p-2">Descripción</th>
             <th className="p-2">Estado scraping</th>
-            <th className="p-2">Estado Copilot</th>
+            <th className="p-2">Estado {ia}</th>
             <th className="p-2">Fuentes</th>
             <th className="p-2">Especificaciones</th>
             <th className="p-2">Aplicación</th>

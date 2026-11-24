@@ -683,6 +683,12 @@ def estado_bridge(settings: Settings, worker_id: int = 0) -> dict[str, Any]:
         "modelo_activo": activo["modelo_resuelto"] if activo is not None else None,
         "estado_item_activo": activo["estado"] if activo is not None else None,
         "ultimo_error": st.ultimo_error,
+        # Solo el driver de Gemini lo tiene (sin navegador, es lo único que muestra que avanza).
+        "paso": getattr(st.driver, "paso", None) if activo is not None else None,
+        "paso_segundos": (
+            int(time.time() - st.driver.paso_desde)
+            if activo is not None and getattr(st.driver, "paso", None) else None
+        ),
         # --- Fase 2B.1: visibilidad del coordinador, nunca rutas ni tokens --
         "coordinador_habilitado": settings.COPILOT_COORDINATOR_ENABLED,
         "coordinador_corriendo": coordinator.esta_corriendo(),

@@ -13,7 +13,7 @@ import { buildCreateFromZkUrl, buildPackingRevisionCompletaUrl } from '../../uti
 import { mapearTogroupItemAGrilla } from './togroupToGrid'
 import {
   ESTADOS_ACTIVOS, ESTADOS_ITEM_COPILOT_ACTIVOS,
-  CODIGO_PACKING_SIN_NEW, PackingSinNewBanner, useNombreIa, type ModoPanel,
+  CODIGO_PACKING_SIN_NEW, PackingSinNewBanner, textoEstadoItem, useNombreIa, type ModoPanel,
 } from './togroupPipelineShared'
 import { RutaConfigCard } from './RutaConfigCard'
 import { PackingPrefijoNumero } from './PackingPrefijoNumero'
@@ -28,6 +28,7 @@ import { RepuestosTotalCard } from './RepuestosTotalCard'
 import { useVistaCompartida } from './useVistaCompartida'
 import type {
   TogroupBatchItem,
+  TogroupItemEstado,
   TogroupModoLote,
 } from '../../types/api'
 
@@ -123,8 +124,11 @@ export function TogroupPipelinePage() {
       const data = query.state.data
       if (!data) return 3000
       const loteActivo = ESTADOS_ACTIVOS.includes(data.estado)
+      // Encolados incluidos: entre un modelo y el siguiente ninguno está "activo" y la
+      // pantalla dejaba de refrescarse aunque la cola siguiera avanzando (2026-11-24).
       const copilotActivo = data.items.some(
-        (it) => ESTADOS_ITEM_COPILOT_ACTIVOS.includes(it.estado) || it.estado === 'ESPERANDO_AUDITORIA',
+        (it) => ESTADOS_ITEM_COPILOT_ACTIVOS.includes(it.estado) || it.estado === 'ESPERANDO_AUDITORIA' ||
+          (it.estado === 'ESPERANDO_COPILOT' && it.copilot_queue_enabled),
       )
       return loteActivo || copilotActivo ? 3000 : false
     },
@@ -280,6 +284,15 @@ export function TogroupPipelinePage() {
     )
   })
   const loteActivo = estadoLote ? ESTADOS_ACTIVOS.includes(estadoLote.estado) : false
+  const cuenta = (f: (it: TogroupBatchItem) => boolean) => estadoLote?.items.filter(f).length ?? 0
+  const avance = {
+    listos: cuenta((it) => it.estado === 'LISTO'),
+    enCurso: cuenta((it) => ESTADOS_ITEM_COPILOT_ACTIVOS.includes(it.estado)),
+    enCola: cuenta((it) => it.estado === 'ESPERANDO_COPILOT' && it.copilot_queue_enabled),
+    sinEncolar: cuenta((it) => it.estado === 'ESPERANDO_COPILOT' && !it.copilot_queue_enabled),
+    revisar: cuenta((it) => ['ERROR', 'ERROR_REQUIERE_REVISION', 'ESPERANDO_AUDITORIA'].includes(it.estado)),
+  }
+  const envio = copilotEstadoQuery.data
   const puedeIniciar =
     modo === 'packing' ? packingPrefijo.trim() !== '' && packingNumero.trim() !== '' : codigosTexto.trim() !== ''
 
@@ -490,6 +503,16 @@ export function TogroupPipelinePage() {
             </p>
             {estadoLote.paso_actual && (
               <p className="mt-1 text-sm text-[var(--color-text-muted)]">{estadoLote.paso_actual}</p>
+            )}
+            <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+              {avance.listos} de {estadoLote.items.length} listos · {avance.enCurso} en curso · {avance.enCola} en
+              cola · {avance.sinEncolar} sin encolar · {avance.revisar} para revisar
+            </p>
+            {envio?.ejecucion_activa && envio.batch_id_activo === estadoLote.batch_id && (
+              <p className="mt-1 text-sm text-[var(--color-info)]" role="status">
+                🔄 {envio.modelo_activo}: {envio.paso ?? textoEstadoItem(envio.estado_item_activo as TogroupItemEstado, ia)}
+                {envio.paso_segundos != null && ` · desde hace ${envio.paso_segundos} s`}
+              </p>
             )}
             {estadoLote.error && (
               <p className="mt-1 text-sm text-[var(--color-danger)]">{estadoLote.error}</p>
