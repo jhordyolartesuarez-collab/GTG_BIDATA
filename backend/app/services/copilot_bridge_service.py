@@ -203,6 +203,9 @@ class _WorkerState:
     #: Cerebro del `driver` abierto ("copilot"/"aistudio"/"gemini"): si se
     #: pide otro, se cierra y se abre el que corresponde.
     cerebro: Optional[str] = None
+    #: Modelo de Gemini del driver abierto (solo cerebro "gemini"): si en Estado
+    #: técnico se elige otro, el driver se recrea al tomar el siguiente modelo.
+    modelo_gemini: Optional[str] = None
 
 
 #: Pedido 2026-09-26: los N workers abrían Chrome todos a la vez. Un worker
@@ -256,12 +259,11 @@ def _registrar_limite_diario(settings: Settings, worker_id: int, aviso: str) -> 
             _limite_diario_visto_en = _now()
     if not primera:
         return
-    logger.warning("Copilot: límite diario alcanzado (worker %s), cola en pausa: %s", worker_id, aviso)
+    logger.warning("IA: aviso de límite o error (worker %s), cola en pausa: %s", worker_id, aviso)
     with history_db.session(settings.META_DB_PATH) as conn:
         notification_service.enviar(
             settings, conn, "COPILOT_LIMITE_DIARIO",
-            "Copilot alcanzó su límite diario de chats. La cola quedó en pausa: "
-            "reanuda el coordinador cuando Copilot vuelva a responder (normalmente al día siguiente).",
+            f"{aviso} La cola quedó en pausa: reanuda el coordinador cuando la IA vuelva a responder.",
             "/administracion/fichas-togroup",
         )
 
@@ -285,15 +287,20 @@ def _perfil_dir_worker(base: Path, worker_id: int) -> Path:
     return base.parent / f"{base.name}_w{worker_id}"
 
 
-def _settings_para_worker(settings: Settings, worker_id: int, cerebro: Optional[str] = None) -> Settings:
+def _settings_para_worker(
+    settings: Settings, worker_id: int, cerebro: Optional[str] = None, modelo_gemini: Optional[str] = None,
+) -> Settings:
     """Copia lógica de `Settings` (mismo patrón ya usado en
     import_service.py/dashboard_service.py/audit_service.py) con el perfil de
     Chrome propio de este worker -- nunca toca `LOCK_DIR` completo (romperia
     otros candados no relacionados con Copilot que viven ahí); el candado
     interproceso de Copilot se deriva aparte, por worker, en
     `_ruta_candado_copilot`. `cerebro` va en `AI_BRAIN` de la copia: así
-    `_crear_driver` sigue recibiendo solo `settings`."""
+    `_crear_driver` sigue recibiendo solo `settings` (y el modelo de Gemini en
+    `GEMINI_MODEL`)."""
     cambios: dict[str, Any] = {"AI_BRAIN": cerebro} if cerebro else {}
+    if modelo_gemini:
+        cambios["GEMINI_MODEL"] = modelo_gemini
     if worker_id != 0:
         for campo in ("COPILOT_CHROME_PROFILE_DIR", "AISTUDIO_CHROME_PROFILE_DIR"):
             if getattr(settings, campo) is not None:
@@ -328,12 +335,26 @@ def _crear_driver(settings: Settings) -> CopilotDriverPort:
     return SeleniumCopilotDriver(settings)
 
 
-#: Cerebros elegibles desde Estado técnico (Gemini por API sigue solo por .env).
-CEREBROS_ELEGIBLES = {"copilot": "Microsoft Copilot", "aistudio": "Google AI Studio"}
+#: Cerebros elegibles desde Estado técnico. AI Studio por navegador queda a la
+#: vista pero Google rechaza el Chrome automatizado (2026-11-24, «Permiso denegado»).
+CEREBROS_ELEGIBLES = {
+    "copilot": "Microsoft Copilot",
+    "gemini": "Google AI Studio por API (Gemini, gratis)",
+    "aistudio": "Google AI Studio por navegador (Google lo bloquea)",
+}
 _NO_CONFIGURADO = (
     "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot), "
     "AISTUDIO_CHROME_PROFILE_DIR (aistudio) o GEMINI_API_KEY (gemini); ver .env.example."
 )
+
+
+#: Modelos de Gemini elegibles en Estado técnico (límites gratuitos de la cuenta,
+#: 2026-11-24). Flash Lite aguanta las horas pico; Hydrogen escribe mejor pero
+#: Google lo satura (503) en horas pico y solo da 20 por día.
+MODELOS_GEMINI = {
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite · 500 por día (horas pico)",
+    "gemini-4-hydrogen": "Gemini 4 Hydrogen · 20 por día, mejor calidad (fuera de horas pico)",
+}
 
 
 def cerebro_activo(settings: Settings) -> str:
@@ -342,6 +363,14 @@ def cerebro_activo(settings: Settings) -> str:
     with history_db.session(settings.META_DB_PATH) as conn:
         fila = history_db.get_ia_cerebro(conn)
     return fila["cerebro"] if fila is not None else settings.AI_BRAIN
+
+
+def modelo_gemini_activo(settings: Settings) -> str:
+    """El elegido en Estado técnico (tabla `ia_gemini_modelo`); si nunca se
+    eligió, `GEMINI_MODEL` del .env."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = history_db.get_ia_gemini_modelo(conn)
+    return fila["modelo"] if fila is not None else settings.GEMINI_MODEL
 
 
 def _cerebro_de_url(chat_url: str) -> str:
@@ -367,18 +396,34 @@ def _ia_configurada(settings: Settings) -> bool:
 
 
 def _nombre_modelo_ia(settings: Settings) -> str:
-    return {"gemini": settings.GEMINI_MODEL, "aistudio": settings.AISTUDIO_MODEL}.get(
-        cerebro_activo(settings), settings.COPILOT_MODEL_NOMBRE,
-    )
+    cerebro = cerebro_activo(settings)
+    if cerebro == "gemini":
+        return modelo_gemini_activo(settings)
+    return settings.AISTUDIO_MODEL if cerebro == "aistudio" else settings.COPILOT_MODEL_NOMBRE
 
 
 def opciones_cerebro(settings: Settings) -> dict[str, Any]:
+    modelo = modelo_gemini_activo(settings)
+    # Un GEMINI_MODEL del .env fuera del catálogo se muestra igual (es el que se usa).
+    modelos = MODELOS_GEMINI if modelo in MODELOS_GEMINI else {modelo: modelo, **MODELOS_GEMINI}
     return {
         "cerebro": cerebro_activo(settings),
         "opciones": [
             {"id": k, "nombre": v, "configurado": _configurado(settings, k)} for k, v in CEREBROS_ELEGIBLES.items()
         ],
+        "modelo_gemini": modelo,
+        "modelos_gemini": [{"id": k, "nombre": v} for k, v in modelos.items()],
     }
+
+
+def cambiar_modelo_gemini(settings: Settings, modelo: str, usuario: str) -> dict[str, Any]:
+    """Solo guarda la elección: lo que ya está en curso termina con su modelo y
+    el siguiente modelo de la cola sale con el nuevo (`_abrir_driver`)."""
+    if modelo not in MODELOS_GEMINI:
+        raise ValueError(f"Modelo de Gemini desconocido: {modelo!r}.")
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.set_ia_gemini_modelo(conn, modelo=modelo, usuario=usuario, ahora=_now())
+    return opciones_cerebro(settings)
 
 
 def cambiar_cerebro(settings: Settings, cerebro: str, usuario: str) -> dict[str, Any]:
@@ -389,7 +434,7 @@ def cambiar_cerebro(settings: Settings, cerebro: str, usuario: str) -> dict[str,
         raise ValueError(f"Cerebro desconocido: {cerebro!r}.")
     if not _configurado(settings, cerebro):
         raise TogroupCopilotNoConfiguradoError(
-            f"{CEREBROS_ELEGIBLES[cerebro]} no tiene perfil configurado en el .env del servidor."
+            f"{CEREBROS_ELEGIBLES[cerebro]} no está configurado en el .env del servidor."
         )
     with history_db.session(settings.META_DB_PATH) as conn:
         history_db.set_ia_cerebro(conn, cerebro=cerebro, usuario=usuario, ahora=_now())
@@ -459,14 +504,16 @@ def _descartar_driver_roto(worker_id: int = 0) -> None:
 
 def _abrir_driver(settings: Settings, worker_id: int, cerebro: Optional[str] = None) -> None:
     """Deja en el worker un driver del cerebro pedido (o el activo): si el
-    abierto es de otro cerebro, lo cierra primero."""
+    abierto es de otro cerebro, o de otro modelo de Gemini, lo cierra primero
+    (para Gemini es instantáneo: no hay navegador)."""
     st = _estado(worker_id)
     deseado = cerebro or cerebro_activo(settings)
-    if st.driver is not None and st.cerebro != deseado:
+    modelo = modelo_gemini_activo(settings) if deseado == "gemini" else None
+    if st.driver is not None and (st.cerebro != deseado or st.modelo_gemini != modelo):
         _descartar_driver_roto(worker_id)
     if st.driver is None:
-        st.driver = _crear_driver(_settings_para_worker(settings, worker_id, deseado))
-        st.cerebro = deseado
+        st.driver = _crear_driver(_settings_para_worker(settings, worker_id, deseado, modelo))
+        st.cerebro, st.modelo_gemini = deseado, modelo
         st.driver.abrir_sesion()
 
 
@@ -1260,7 +1307,7 @@ def _marcar_limite_tras_envio(
     lo bloquearía y reenviarlo solo sería duplicar: queda ERROR_REQUIERE_REVISION
     para "Reintentar manualmente" cuando se renueve el límite. El navegador
     sigue sano: no se descarta."""
-    mensaje = f"{exc}. No hubo respuesta: usa \"Reintentar manualmente\" cuando Copilot vuelva a responder."
+    mensaje = f"{exc}. No hubo respuesta: usa \"Reintentar manualmente\" cuando la IA vuelva a responder."
     with history_db.session(settings.META_DB_PATH) as conn:
         history_db.update_togroup_batch_item(
             conn, batch_id, codigo_ingresado, estado="ERROR_REQUIERE_REVISION",

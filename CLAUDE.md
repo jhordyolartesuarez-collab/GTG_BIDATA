@@ -163,10 +163,11 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
-**Google AI Studio como cerebro de Fichas TOGroup (2026-11-24), rama `claude/aistudio-cerebro`, SIN DESPLEGAR.** Por
-navegador (Selenium + perfil dedicado `AISTUDIO_CHROME_PROFILE_DIR`), NUNCA por API (Jhordy: la API tiene límites más
-cortos). Se elige en Estado técnico (`ia_cerebro`; sin fila = `AI_BRAIN`). Una conversación se reanuda siempre con el
-cerebro de su URL. Gratis verificado: nivel gratuito, sin cuenta de facturación. Detalle: docs/AISTUDIO_CEREBRO.md.
+**Cerebro de IA de Fichas TOGroup (2026-11-24): Copilot / Google AI Studio por API (Gemini) / AI Studio por navegador.**
+Se elige en Estado técnico (`ia_cerebro`; sin fila = `AI_BRAIN`); una conversación se reanuda siempre con el cerebro de
+su URL. AI Studio por navegador (PR #116/#117, desplegado) NO sirve: Google rechaza el Chrome de Selenium con
+«Permiso denegado»; nunca disfrazar la automatización. Gemini por API (`GEMINI_API_KEY`, gratis: 20/día Hydrogen,
+500/día Flash Lite, elegible en Estado técnico) probado con una ficha real; PDF > 13 MB se comprimen en memoria. Detalle: docs/AISTUDIO_CEREBRO.md.
 
 **Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Se IMPORTA desde la web (Control de packings, admin):
 el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa

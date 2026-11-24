@@ -381,7 +381,8 @@ class Settings(BaseSettings):
     AISTUDIO_URL: str = "https://aistudio.google.com/prompts/new_chat"
     AISTUDIO_MODEL: str = "gemini-4-hydrogen"
     GEMINI_API_KEY: Optional[SecretStr] = None
-    GEMINI_MODEL: str = "gemini-flash-latest"  # Pro no tiene cuota gratuita (429)
+    # Por defecto el de horas pico; Estado técnico lo cambia en caliente (tabla ia_gemini_modelo).
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"  # Pro no tiene cuota gratuita (429)
     GEMINI_TIMEOUT_SECONDS: float = 480.0
     COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS: float = 5.0
     # Fase 2C: candado interproceso real (app.core.copilot_process_lock) sobre

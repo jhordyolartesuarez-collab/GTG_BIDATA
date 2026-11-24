@@ -58,6 +58,9 @@ const modelo = turnos.filter(t => rol(t, 'Model'));
 const ult = modelo[modelo.length - 1];
 const texto = ult ? [...ult.querySelectorAll('ms-text-chunk')]
   .filter(e => !e.closest('ms-thought-chunk')).map(e => e.innerText).join('\\n').trim() : '';
+// Ejecución rechazada: AI Studio pone su mensaje en `.model-error` dentro del
+// turno del modelo (2026-11-24: "Permiso denegado. Verifica los permisos...").
+const err = ult ? ult.querySelector('.model-error') : null;
 const run = document.querySelector('ms-run-button button');
 const avisos = [...document.querySelectorAll(
   'mat-snack-bar-container, .mat-mdc-snack-bar-container, [role="alert"]'
@@ -68,6 +71,8 @@ return {
   texto: texto,
   corriendo: !!run && /progress_activity/.test(run.innerText),
   avisos: avisos,
+  error: err ? [...err.children].filter(c => !c.classList.contains('material-symbols-outlined'))
+    .map(c => c.innerText).join(' ').trim() : '',
 };
 """
 
@@ -269,8 +274,8 @@ class AiStudioSeleniumDriver:
         while time.monotonic() < fin:
             est = self._estado()
             ahora = time.monotonic()
+            self._cortar_si_limite(est)
             if est["modelo"] <= self._baseline:
-                self._cortar_si_limite(est)
                 if not est["corriendo"] and ahora - inicio > _MARGEN_SIN_RESPUESTA_S:
                     raise RuntimeError(f"AI Studio no generó respuesta. Avisos: {est['avisos']!r}")
             elif not est["corriendo"]:
@@ -278,7 +283,6 @@ class AiStudioSeleniumDriver:
                     ultimo, estable_desde = est["texto"], ahora
                 elif ahora - estable_desde >= s.COPILOT_STABLE_SECONDS:
                     if not ultimo:
-                        self._cortar_si_limite(est)
                         raise RuntimeError(f"AI Studio terminó sin texto. Avisos: {est['avisos']!r}")
                     return ultimo
             time.sleep(s.COPILOT_POLL_INTERVAL_SECONDS)
@@ -289,10 +293,15 @@ class AiStudioSeleniumDriver:
         return next((a for a in self._estado()["avisos"] if _RE_LIMITE.search(a)), None)
 
     def _cortar_si_limite(self, est: Optional[dict[str, Any]] = None) -> None:
-        avisos = (est or self._estado())["avisos"]
-        aviso = next((a for a in avisos if _RE_LIMITE.search(a)), None)
+        est = est or self._estado()
+        aviso = next((a for a in est["avisos"] if _RE_LIMITE.search(a)), None)
         if aviso:
             raise TogroupCopilotLimiteDiarioError(f"AI Studio mostró un aviso de cuota: «{aviso}»")
+        # Un error en el turno NUEVO del modelo (permiso, cuota, interno) se trata
+        # como el límite: el item queda para "Reintentar manualmente" y la cola se
+        # pausa, en vez de esperar 480 s por modelo (2026-11-24, TAGLI215132).
+        if est["modelo"] > self._baseline and est.get("error"):
+            raise TogroupCopilotLimiteDiarioError(f"Google AI Studio respondió con un error: «{est['error']}»")
 
     # --- adjuntos -----------------------------------------------------------
     def adjuntar_archivo(self, ruta: Path) -> None:

@@ -1,5 +1,32 @@
 # Google AI Studio como cerebro de las Fichas TOGroup (2026-11-24)
 
+## Por API (Gemini): el camino que funciona
+
+Por navegador Google rechaza el Chrome automatizado (ver «Primer envío real» al final). La vía oficial es la API key
+de AI Studio (`GEMINI_API_KEY`, ya en el `.env`), con `GeminiApiDriver` (sin navegador, conversaciones en
+`DATA_DIR/gemini_chats`). En Estado técnico: **Google AI Studio por API (Gemini, gratis)**.
+
+- **Límites gratuitos de la cuenta** (AI Studio → Límite de frecuencia, 2026-11-24): Gemini 4 Hydrogen / 3.x Flash
+  5 por minuto y **20 por día**; Gemini 3.5 Flash Lite 15 por minuto y **500 por día**. Son por proyecto de Google.
+- **Modelo**: lista desplegable en Estado técnico (visible con el cerebro Gemini), catálogo cerrado
+  `MODELOS_GEMINI` (Flash Lite para horas pico, Hydrogen fuera de ellas), guardado en `ia_gemini_modelo`; sin elegir,
+  `GEMINI_MODEL` del `.env` (por defecto `gemini-3.5-flash-lite`). El cambio vale desde el siguiente modelo enviado:
+  `_abrir_driver` recrea el driver si cambió (sin navegador, es instantáneo).
+- **Prueba real 2026-11-24**: Hydrogen y `gemini-flash-latest` respondieron 503 «high demand» tras 3 reintentos;
+  Flash Lite respondió bien con imagen + PDF, y con `TT4506_UNIDO.pdf` comprimido (26,5 → 8 MB) dijo 34 páginas,
+  TOTAL TT4506 y citó la última página. **Ficha real** de TAGLI215132 (prompt de producción de 26 mil caracteres +
+  foto + manual): 4 veces 503 entre 11:26 y 11:49, a las 12:02 respondió en 6 s una ficha completa con las seis
+  etiquetas, que el parser aceptó (`ResultadoFicha`); datos iguales a TOGroup y lo agregado (peso, interruptor de
+  paleta, mango, llave) está en el manual. Los pedidos grandes son los primeros que Google corta en horas pico.
+- **PDF > 13 MB** (`_UMBRAL_PDF_BYTES`) se achican EN MEMORIA (`comprimir_pdf`, pypdf + Pillow; el archivo en disco
+  no se toca): primero sin pérdida, después fotos a 2000/1400/1000/800 px. Con los 8 `_UNIDO.pdf` de más de 13 MB
+  del servidor (de 248): 5 entran (el de 162 MB queda en 12,2 MB sin pérdida); 3 no (190 páginas escaneadas, o una
+  imagen que supera el tope anti-PDF-malicioso de pypdf de 75 MB) y se rechazan antes de enviar → Copilot.
+- **429 o 503 que persisten** tras ~2,5 min de reintentos pausan la cola igual que el límite de Copilot (el item
+  queda para "Reintentar manualmente").
+
+## Por navegador (no sirve: Google lo bloquea)
+
 Alternativa a Copilot (límite diario de chats, 2026-11-23) **por navegador**, no por API: la API gratuita tiene
 límites más cortos que la interfaz web. Mismo esquema que Copilot: Chrome con un perfil DEDICADO automatizado con
 Selenium, sesión de Google iniciada a mano una sola vez. Se elige en **Estado técnico → Cerebro de IA** (solo
@@ -71,3 +98,17 @@ Consultas: desde `GTG_GRAPHIFY` (tras actualizarlo a master), `graphify explain 
   sumarlo ahí. Ante cualquier fallo sin respuesta el driver corta a los 20 s en vez de esperar 480 s.
 - La exportación muestra "SIN CONVERSACION ESPECIFICA" para chats de AI Studio (igual que Gemini API).
 - Automatizar la interfaz web puede no gustarle a Google: usar una cuenta dedicada (la de calidad), no una personal.
+
+## Primer envío real: «Permiso denegado» (2026-11-24) -- AI Studio por Selenium NO sirve
+
+Confirmado el mismo día: en el Chrome automatizado un "hola" sin adjuntos también da «Permiso denegado»; la misma
+cuenta en un Chrome normal responde. AI Studio rechaza el navegador automatizado. Cerebro en uso: Copilot.
+
+
+TAGLI215132 desde el perfil dedicado: AI Studio contestó en el turno del modelo (`.model-error`) «Permiso denegado.
+Verifica los permisos de tu cuenta y la configuración del proyecto.» y no guardó el chat. Lo mismo (misma cuenta,
+`gemini-4-hydrogen`, chat no temporal, imagen + PDF) desde un Chrome normal respondió bien. La guía de Google
+(`ai.google.dev/gemini-api/docs/troubleshoot-ai-studio`) lista, entre las causas de PERMISSION_DENIED, no pasar sus
+controles de seguridad automáticos: la sospecha es el Chrome controlado por Selenium, sin demostrar. Nunca se
+"disfraza" la automatización para esquivar esos controles. Desde ahora el driver lee `.model-error` y lo trata como
+el aviso de límite: el item queda para "Reintentar manualmente" con el texto de AI Studio y la cola se pausa.

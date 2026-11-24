@@ -650,7 +650,7 @@ def copilot_profile_close(
 
 
 class CerebroRequest(BaseModel):
-    cerebro: Literal["copilot", "aistudio"]
+    cerebro: Literal["copilot", "gemini", "aistudio"]
 
 
 @copilot_router.get("/cerebro")
@@ -665,6 +665,20 @@ def copilot_cerebro(settings: Settings = Depends(get_settings)):
 )
 def copilot_cambiar_cerebro(body: CerebroRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings)):
     return success_response(bridge.cambiar_cerebro(settings, body.cerebro, user["username"]))
+
+
+class ModeloGeminiRequest(BaseModel):
+    modelo: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"]  # = bridge.MODELOS_GEMINI
+
+
+@copilot_router.post(
+    "/cerebro/gemini-modelo",
+    dependencies=[Depends(rate_limit("copilot-gemini-modelo", limit=20, window_seconds=60))],
+)
+def copilot_cambiar_modelo_gemini(
+    body: ModeloGeminiRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(bridge.cambiar_modelo_gemini(settings, body.modelo, user["username"]))
 
 
 @copilot_router.get(
