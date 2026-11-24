@@ -3,8 +3,32 @@ import pytest
 
 from app.core.exceptions import TogroupCopilotNoConfiguradoError
 from app.services import copilot_bridge_service as bridge
-from app.services.aistudio_selenium_driver import es_url_prompt
+from app.services.aistudio_selenium_driver import AiStudioSeleniumDriver, es_url_prompt
 from tests.test_copilot_bridge_service import _reset_bridge_workers, _settings
+
+
+def test_cada_adjunto_sube_solo_su_archivo(tmp_path):
+    """El input de AI Studio es `multiple`: WebDriver acumula archivos entre
+    send_keys y AI Studio resubía los anteriores (A.jpg dos veces)."""
+    pasos = []
+
+    class Input:
+        def send_keys(self, ruta):
+            pasos.append(("send_keys", ruta))
+
+    class Navegador:
+        def find_elements(self, *_):
+            return [Input()]
+
+        def execute_script(self, js, *_):
+            pasos.append(("vaciar", js))
+
+    driver = AiStudioSeleniumDriver(_settings(tmp_path))
+    driver._webdriver = Navegador()
+    driver.adjuntar_archivo(tmp_path / "A.jpg")
+    driver.adjuntar_archivo(tmp_path / "UNIDO.pdf")
+    assert [p[0] for p in pasos] == ["vaciar", "send_keys", "vaciar", "send_keys"]
+    assert "value = ''" in pasos[0][1]
 
 
 @pytest.fixture(autouse=True)

@@ -3,11 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
-import { advertenciaWorkers } from './togroupPipelineShared'
+import { advertenciaWorkers, useNombreIa } from './togroupPipelineShared'
 
 export function CopilotCard() {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
+  const ia = useNombreIa()
   const estadoQuery = useQuery({
     queryKey: ['copilot-status'],
     queryFn: ({ signal }) => api.copilotEstado(signal),
@@ -52,8 +53,8 @@ export function CopilotCard() {
 
   return (
     <section className="card-surface space-y-2 text-sm">
-      <h2 className="font-semibold">Copilot</h2>
-      {estadoQuery.isLoading && <LoadingBlock label="Consultando estado de Copilot…" />}
+      <h2 className="font-semibold">{ia}</h2>
+      {estadoQuery.isLoading && <LoadingBlock label={`Consultando estado de ${ia}…`} />}
       {estadoQuery.isError && <ErrorBanner error={estadoQuery.error} />}
       {estado && (
         <p

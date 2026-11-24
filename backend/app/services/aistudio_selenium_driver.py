@@ -296,7 +296,12 @@ class AiStudioSeleniumDriver:
 
     # --- adjuntos -----------------------------------------------------------
     def adjuntar_archivo(self, ruta: Path) -> None:
-        self._esperar(lambda d: d.find_elements(By.CSS_SELECTOR, INPUT_ARCHIVO))[0].send_keys(str(ruta))
+        campo = self._esperar(lambda d: d.find_elements(By.CSS_SELECTOR, INPUT_ARCHIVO))[0]
+        # El input es `multiple`: WebDriver AGREGA a los archivos que ya tenía,
+        # y AI Studio volvía a subir los anteriores (2026-11-24: A.jpg dos
+        # veces). Vaciarlo antes deja solo el archivo nuevo.
+        self._webdriver.execute_script("arguments[0].value = '';", campo)
+        campo.send_keys(str(ruta))
 
     def _adjuntos(self) -> list[dict[str, Any]]:
         return self._webdriver.execute_script(_JS_ADJUNTOS)
