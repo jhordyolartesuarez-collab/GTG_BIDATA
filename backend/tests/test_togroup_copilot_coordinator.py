@@ -398,7 +398,12 @@ def test_dos_workers_concurrentes_nunca_toman_el_mismo_item(tmp_path, monkeypatc
     llamadas secuenciales) -- sin `_claim_lock` protegiendo el SELECT+UPDATE
     que reclama el item, los dos podrían leerlo como disponible antes de que
     cualquiera lo marque tomado y enviarlo dos veces. Con `_claim_lock`,
-    exactamente uno de los dos se lo lleva; el otro nunca toca Selenium."""
+    exactamente uno de los dos se lo lleva; el otro nunca abre un chat ni envía.
+
+    Desde el pedido 2026-09-26 cada worker abre su navegador ANTES de
+    reclamar (`_navegador_listo_para_tomar_item`), así que el perdedor puede
+    haber abierto el suyo: eso no es un envío. La prueba exigía `[]` y fallaba
+    siempre que los dos llegaban a la vez (5 de 5 ya en #115)."""
     import threading
 
     settings = _settings(tmp_path)
@@ -429,13 +434,13 @@ def test_dos_workers_concurrentes_nunca_toman_el_mismo_item(tmp_path, monkeypatc
         h.join(timeout=5)
 
     # Exactamente uno de los dos se llevó el item -- el otro no encontró
-    # nada elegible (ya estaba tomado) y no tocó Selenium.
+    # nada elegible (ya estaba tomado): a lo sumo abrió su navegador.
     assert sorted(resultados.values()) == [False, True]
     ganador = 0 if resultados[0] else 1
     perdedor = 1 - ganador
     fakes = {0: fake_w0, 1: fake_w1}
-    assert fakes[ganador].secuencia != []
-    assert fakes[perdedor].secuencia == []
+    assert "enviar_prompt" in fakes[ganador].secuencia
+    assert set(fakes[perdedor].secuencia) <= {"abrir_sesion"}
     assert _item(settings, "b1", "TAC0501")["estado"] == "LISTO"
     # El envío real (`enviar_prompt`) ocurrió una sola vez en total.
     assert len(fake_w0.enviados) + len(fake_w1.enviados) == 1
