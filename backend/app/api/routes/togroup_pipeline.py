@@ -11,6 +11,7 @@ import hashlib
 import json
 import time
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import StreamingResponse
@@ -646,6 +647,24 @@ def copilot_profile_close(
 ):
     bridge.cerrar_perfil(settings, worker_id=worker_id)
     return success_response(bridge.estado_bridge(settings, worker_id=worker_id))
+
+
+class CerebroRequest(BaseModel):
+    cerebro: Literal["copilot", "aistudio"]
+
+
+@copilot_router.get("/cerebro")
+def copilot_cerebro(settings: Settings = Depends(get_settings)):
+    """Cerebro de IA activo y los elegibles (Estado técnico)."""
+    return success_response(bridge.opciones_cerebro(settings))
+
+
+@copilot_router.post(
+    "/cerebro",
+    dependencies=[Depends(rate_limit("copilot-cerebro", limit=20, window_seconds=60))],
+)
+def copilot_cambiar_cerebro(body: CerebroRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    return success_response(bridge.cambiar_cerebro(settings, body.cerebro, user["username"]))
 
 
 @copilot_router.get(

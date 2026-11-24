@@ -1,9 +1,55 @@
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as statusApi from '../../api/status'
+import { copilotCambiarCerebro, copilotCerebro, type CerebroId } from '../../api/togroupPipeline'
+import { useAuth } from '../auth/AuthContext'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useTheme, type ThemePreference } from '../../hooks/useThemePreference'
+
+/** Cerebro de IA de las fichas TOGroup. Lo empezado sigue con el cerebro de su
+ *  conversación; el cambio vale para los modelos que se envíen desde ahora. */
+function CerebroCard() {
+  const queryClient = useQueryClient()
+  const query = useQuery({ queryKey: ['copilot', 'cerebro'], queryFn: ({ signal }) => copilotCerebro(signal) })
+  const cambiar = useMutation({
+    mutationFn: copilotCambiarCerebro,
+    onSuccess: (data) => queryClient.setQueryData(['copilot', 'cerebro'], data),
+  })
+  return (
+    <div className="card-surface">
+      <h2 className="font-semibold">Cerebro de IA (Fichas TOGroup)</h2>
+      <p className="mt-1 text-sm text-[var(--color-text-muted)]">
+        Con qué IA se generan las fichas desde ahora. Lo que ya está en curso termina con la IA con que empezó.
+      </p>
+      {query.isLoading && <LoadingBlock label="Cargando…" />}
+      {query.isError && <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />}
+      {cambiar.isError && <ErrorBanner error={cambiar.error} />}
+      {query.data && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {query.data.opciones.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={query.data.cerebro === opt.id}
+              disabled={!opt.configurado || cambiar.isPending}
+              title={opt.configurado ? undefined : 'Falta configurar su perfil de Chrome en el servidor'}
+              onClick={() => cambiar.mutate(opt.id as CerebroId)}
+              className={`min-h-11 rounded-md border px-3 text-sm disabled:opacity-50 ${
+                query.data.cerebro === opt.id
+                  ? 'border-[var(--color-info)] bg-[var(--color-info-bg)] font-medium text-[var(--color-info)]'
+                  : 'border-[var(--color-border)]'
+              }`}
+            >
+              {opt.nombre}
+              {!opt.configurado && ' (sin configurar)'}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
   { id: 'sol', label: 'Sol' },
@@ -62,6 +108,7 @@ function Row({
 
 export function StatusPage() {
   useDocumentTitle('Estado técnico')
+  const { user } = useAuth()
   const query = useQuery({
     queryKey: ['status', 'technical'],
     queryFn: ({ signal }) => statusApi.technicalStatus(signal),
@@ -80,6 +127,8 @@ export function StatusPage() {
       </p>
 
       <ThemeCard />
+
+      {user?.role === 'ADMINISTRADOR' && <CerebroCard />}
 
       <div className="card-surface">
         <h2 className="font-semibold">Backend</h2>

@@ -367,10 +367,19 @@ class Settings(BaseSettings):
     # `togroup_copilot_coordinator.MAX_WORKERS`).
     COPILOT_COORDINATOR_WORKERS: int = 1
     # --- Cerebro de IA de las fichas TOGroup ---------------------------------
-    # "copilot" (Selenium, el de siempre) o "gemini" (API REST, sin navegador).
-    # Cambiarlo exige reiniciar el backend. Nunca se mezcla dentro de un mismo
-    # item: una conversación abierta con un cerebro solo se reanuda con ese.
+    # "copilot" (Selenium, el de siempre), "aistudio" (Selenium sobre Google AI
+    # Studio) o "gemini" (API REST, sin navegador). Es solo el valor POR DEFECTO:
+    # Estado técnico lo cambia en caliente (tabla `ia_cerebro`). Nunca se mezcla
+    # dentro de un mismo item: una conversación se reanuda con el cerebro de su
+    # URL (`copilot_bridge_service._cerebro_de_url`).
     AI_BRAIN: str = "copilot"
+    # Google AI Studio por navegador (2026-11-24): perfil DEDICADO, login manual
+    # una sola vez, igual que COPILOT_CHROME_PROFILE_DIR (nunca el mismo perfil).
+    # El modelo va en la URL (?model=); pensamiento y búsqueda de Google salen
+    # de la configuración que el perfil ya tiene guardada en AI Studio.
+    AISTUDIO_CHROME_PROFILE_DIR: Optional[Path] = None
+    AISTUDIO_URL: str = "https://aistudio.google.com/prompts/new_chat"
+    AISTUDIO_MODEL: str = "gemini-4-hydrogen"
     GEMINI_API_KEY: Optional[SecretStr] = None
     GEMINI_MODEL: str = "gemini-flash-latest"  # Pro no tiene cuota gratuita (429)
     GEMINI_TIMEOUT_SECONDS: float = 480.0

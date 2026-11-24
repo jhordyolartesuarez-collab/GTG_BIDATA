@@ -550,6 +550,15 @@ CREATE TABLE IF NOT EXISTS togroup_pipeline_dir_override (
     actualizado_por TEXT NOT NULL
 );
 
+-- Cerebro de IA de las fichas TOGroup elegido en Estado técnico (2026-11-24).
+-- Sin fila = AI_BRAIN del .env.
+CREATE TABLE IF NOT EXISTS ia_cerebro (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    cerebro TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    actualizado_por TEXT NOT NULL
+);
+
 -- Vista de Fichas TOGroup compartida entre dispositivos (2026-10-27): lote que
 -- se mira, formulario y seleccion, por usuario. `version` sube en cada guardado.
 CREATE TABLE IF NOT EXISTS togroup_vista (
@@ -2026,6 +2035,19 @@ def set_togroup_pipeline_dir_override(conn: sqlite3.Connection, *, ruta: str, us
         "ON CONFLICT(id) DO UPDATE SET "
         "ruta = excluded.ruta, actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
         (ruta, ahora, usuario),
+    )
+
+
+def get_ia_cerebro(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM ia_cerebro WHERE id = 1").fetchone()
+
+
+def set_ia_cerebro(conn: sqlite3.Connection, *, cerebro: str, usuario: str, ahora: str) -> None:
+    conn.execute(
+        "INSERT INTO ia_cerebro (id, cerebro, actualizado_at, actualizado_por) VALUES (1, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET cerebro = excluded.cerebro, "
+        "actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
+        (cerebro, ahora, usuario),
     )
 
 
