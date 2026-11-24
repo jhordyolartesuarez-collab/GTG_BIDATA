@@ -297,6 +297,21 @@ export function copilotEstado(signal?: AbortSignal) {
   return apiRequest<CopilotStatus>(`${COPILOT_BASE}/status`, { signal })
 }
 
+/** Cerebro de IA de las fichas TOGroup (Estado técnico). */
+export type CerebroId = 'copilot' | 'aistudio'
+export interface CerebroIa {
+  cerebro: string
+  opciones: { id: CerebroId; nombre: string; configurado: boolean }[]
+}
+
+export function copilotCerebro(signal?: AbortSignal) {
+  return apiRequest<CerebroIa>(`${COPILOT_BASE}/cerebro`, { signal })
+}
+
+export function copilotCambiarCerebro(cerebro: CerebroId) {
+  return apiRequest<CerebroIa>(`${COPILOT_BASE}/cerebro`, { method: 'POST', body: { cerebro } })
+}
+
 export function copilotAbrirPerfil(workerId = 0) {
   return apiRequest<CopilotStatus>(`${COPILOT_BASE}/profile/open?worker_id=${workerId}`, { method: 'POST' })
 }

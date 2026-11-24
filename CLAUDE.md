@@ -163,6 +163,11 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Google AI Studio como cerebro de Fichas TOGroup (2026-11-24), rama `claude/aistudio-cerebro`, SIN DESPLEGAR.** Por
+navegador (Selenium + perfil dedicado `AISTUDIO_CHROME_PROFILE_DIR`), NUNCA por API (Jhordy: la API tiene límites más
+cortos). Se elige en Estado técnico (`ia_cerebro`; sin fila = `AI_BRAIN`). Una conversación se reanuda siempre con el
+cerebro de su URL. Gratis verificado: nivel gratuito, sin cuenta de facturación. Detalle: docs/AISTUDIO_CEREBRO.md.
+
 **Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Se IMPORTA desde la web (Control de packings, admin):
 el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa
 copia; el Excel de importaciones nunca se escribe. Calidad ve GNRL por modelo + contenedores por packing + cambios de

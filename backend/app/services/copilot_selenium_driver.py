@@ -285,6 +285,38 @@ def cerrar_chrome_huerfano(perfil_dir: str) -> list[int]:
     return cerrados
 
 
+def abrir_chrome(settings: Settings, perfil_dir, url: str) -> webdriver.Chrome:
+    """Chrome con un perfil DEDICADO (Copilot o AI Studio), separado del
+    navegador normal del usuario y del perfil de TOGroup -- nunca se comparte."""
+    opciones = Options()
+    opciones.add_argument(f"--user-data-dir={perfil_dir}")
+    if settings.COPILOT_HEADLESS:
+        opciones.add_argument("--headless=new")
+    opciones.add_argument("--start-maximized")
+    # Pedido 2026-09-26: un arranque fallido (`DevToolsActivePort`, ventana
+    # en blanco) no dejaba ningún rastro del motivo. Un log por perfil, solo
+    # WARNING+ para que no crezca con cada consulta al DOM.
+    log_dir = Path(settings.LOG_DIR)
+    log_dir.mkdir(parents=True, exist_ok=True)
+    servicio = Service(
+        log_output=str(log_dir / f"chromedriver_{Path(perfil_dir).name}.log"),
+        service_args=["--log-level=WARNING"],
+    )
+    cerrar_chrome_huerfano(perfil_dir)
+    navegador = webdriver.Chrome(options=opciones, service=servicio)
+    # `set_timeout` es deprecado pero global y de una sola línea -- recién
+    # DESPUÉS de crear el driver, porque `RemoteConnection._client_config`
+    # no existe hasta que se construye la primera conexión (si se llama
+    # antes: `AttributeError: 'NoneType' object has no attribute
+    # 'timeout'`). Sin esto, un chromedriver.exe cuya ventana se cerró por
+    # fuera de Selenium (ver COPILOT_COMMAND_TIMEOUT_SECONDS) deja
+    # cualquier comando HTTP posterior colgado sin límite, nunca una
+    # excepción.
+    RemoteConnection.set_timeout(settings.COPILOT_COMMAND_TIMEOUT_SECONDS)
+    navegador.get(url)
+    return navegador
+
+
 class SeleniumCopilotDriver:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -296,34 +328,9 @@ class SeleniumCopilotDriver:
     # --- ciclo de vida -----------------------------------------------------
 
     def abrir_sesion(self) -> None:
-        opciones = Options()
-        # Perfil DEDICADO, separado del navegador normal del usuario y del
-        # perfil de TOGroup -- nunca se comparte (ver COPILOT_CHROME_PROFILE_DIR).
-        opciones.add_argument(f"--user-data-dir={self._settings.COPILOT_CHROME_PROFILE_DIR}")
-        if self._settings.COPILOT_HEADLESS:
-            opciones.add_argument("--headless=new")
-        opciones.add_argument("--start-maximized")
-        # Pedido 2026-09-26: un arranque fallido (`DevToolsActivePort`, ventana
-        # en blanco) no dejaba ningún rastro del motivo. Un log por perfil, solo
-        # WARNING+ para que no crezca con cada consulta al DOM.
-        log_dir = Path(self._settings.LOG_DIR)
-        log_dir.mkdir(parents=True, exist_ok=True)
-        servicio = Service(
-            log_output=str(log_dir / f"chromedriver_{Path(self._settings.COPILOT_CHROME_PROFILE_DIR).name}.log"),
-            service_args=["--log-level=WARNING"],
+        self._webdriver = abrir_chrome(
+            self._settings, self._settings.COPILOT_CHROME_PROFILE_DIR, self._settings.COPILOT_URL,
         )
-        cerrar_chrome_huerfano(self._settings.COPILOT_CHROME_PROFILE_DIR)
-        self._webdriver = webdriver.Chrome(options=opciones, service=servicio)
-        # `set_timeout` es deprecado pero global y de una sola línea -- recién
-        # DESPUÉS de crear el driver, porque `RemoteConnection._client_config`
-        # no existe hasta que se construye la primera conexión (si se llama
-        # antes: `AttributeError: 'NoneType' object has no attribute
-        # 'timeout'`). Sin esto, un chromedriver.exe cuya ventana se cerró por
-        # fuera de Selenium (ver COPILOT_COMMAND_TIMEOUT_SECONDS) deja
-        # cualquier comando HTTP posterior colgado sin límite, nunca una
-        # excepción.
-        RemoteConnection.set_timeout(self._settings.COPILOT_COMMAND_TIMEOUT_SECONDS)
-        self._webdriver.get(self._settings.COPILOT_URL)
 
     def cerrar(self) -> None:
         if self._webdriver is not None:

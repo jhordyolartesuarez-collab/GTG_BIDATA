@@ -200,6 +200,9 @@ class _WorkerState:
     #: ver `_navegador_listo_para_tomar_item`.
     fallos_apertura: int = 0
     no_abrir_antes_de: float = 0.0
+    #: Cerebro del `driver` abierto ("copilot"/"aistudio"/"gemini"): si se
+    #: pide otro, se cierra y se abre el que corresponde.
+    cerebro: Optional[str] = None
 
 
 #: Pedido 2026-09-26: los N workers abrían Chrome todos a la vez. Un worker
@@ -282,18 +285,20 @@ def _perfil_dir_worker(base: Path, worker_id: int) -> Path:
     return base.parent / f"{base.name}_w{worker_id}"
 
 
-def _settings_para_worker(settings: Settings, worker_id: int) -> Settings:
+def _settings_para_worker(settings: Settings, worker_id: int, cerebro: Optional[str] = None) -> Settings:
     """Copia lógica de `Settings` (mismo patrón ya usado en
     import_service.py/dashboard_service.py/audit_service.py) con el perfil de
     Chrome propio de este worker -- nunca toca `LOCK_DIR` completo (romperia
     otros candados no relacionados con Copilot que viven ahí); el candado
     interproceso de Copilot se deriva aparte, por worker, en
-    `_ruta_candado_copilot`."""
-    if worker_id == 0 or settings.COPILOT_CHROME_PROFILE_DIR is None:
-        return settings
-    return settings.model_copy(update={
-        "COPILOT_CHROME_PROFILE_DIR": _perfil_dir_worker(settings.COPILOT_CHROME_PROFILE_DIR, worker_id),
-    })
+    `_ruta_candado_copilot`. `cerebro` va en `AI_BRAIN` de la copia: así
+    `_crear_driver` sigue recibiendo solo `settings`."""
+    cambios: dict[str, Any] = {"AI_BRAIN": cerebro} if cerebro else {}
+    if worker_id != 0:
+        for campo in ("COPILOT_CHROME_PROFILE_DIR", "AISTUDIO_CHROME_PROFILE_DIR"):
+            if getattr(settings, campo) is not None:
+                cambios[campo] = _perfil_dir_worker(getattr(settings, campo), worker_id)
+    return settings.model_copy(update=cambios) if cambios else settings
 
 
 def _ruta_candado_copilot(settings: Settings, worker_id: int = 0) -> Any:
@@ -314,19 +319,81 @@ def _crear_driver(settings: Settings) -> CopilotDriverPort:
         from app.services.gemini_api_driver import GeminiApiDriver  # import perezoso, igual que el de Selenium
 
         return GeminiApiDriver(settings)
+    if settings.AI_BRAIN == "aistudio":
+        from app.services.aistudio_selenium_driver import AiStudioSeleniumDriver  # import perezoso
+
+        return AiStudioSeleniumDriver(settings)
     from app.services.copilot_selenium_driver import SeleniumCopilotDriver  # import perezoso: ver docstring del módulo
 
     return SeleniumCopilotDriver(settings)
 
 
-def _ia_configurada(settings: Settings) -> bool:
-    if settings.AI_BRAIN == "gemini":
+#: Cerebros elegibles desde Estado técnico (Gemini por API sigue solo por .env).
+CEREBROS_ELEGIBLES = {"copilot": "Microsoft Copilot", "aistudio": "Google AI Studio"}
+_NO_CONFIGURADO = (
+    "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot), "
+    "AISTUDIO_CHROME_PROFILE_DIR (aistudio) o GEMINI_API_KEY (gemini); ver .env.example."
+)
+
+
+def cerebro_activo(settings: Settings) -> str:
+    """El elegido en Estado técnico (tabla `ia_cerebro`); si nunca se eligió,
+    `AI_BRAIN` del .env."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = history_db.get_ia_cerebro(conn)
+    return fila["cerebro"] if fila is not None else settings.AI_BRAIN
+
+
+def _cerebro_de_url(chat_url: str) -> str:
+    """Una conversación se reanuda SIEMPRE con el cerebro que la creó, aunque
+    después se haya elegido otro."""
+    if chat_url.startswith("gemini://"):
+        return "gemini"
+    if chat_url.startswith("https://aistudio.google.com/"):
+        return "aistudio"
+    return "copilot"
+
+
+def _configurado(settings: Settings, cerebro: str) -> bool:
+    if cerebro == "gemini":
         return settings.GEMINI_API_KEY is not None
+    if cerebro == "aistudio":
+        return settings.AISTUDIO_CHROME_PROFILE_DIR is not None
     return settings.COPILOT_CHROME_PROFILE_DIR is not None
 
 
+def _ia_configurada(settings: Settings) -> bool:
+    return _configurado(settings, cerebro_activo(settings))
+
+
 def _nombre_modelo_ia(settings: Settings) -> str:
-    return settings.GEMINI_MODEL if settings.AI_BRAIN == "gemini" else settings.COPILOT_MODEL_NOMBRE
+    return {"gemini": settings.GEMINI_MODEL, "aistudio": settings.AISTUDIO_MODEL}.get(
+        cerebro_activo(settings), settings.COPILOT_MODEL_NOMBRE,
+    )
+
+
+def opciones_cerebro(settings: Settings) -> dict[str, Any]:
+    return {
+        "cerebro": cerebro_activo(settings),
+        "opciones": [
+            {"id": k, "nombre": v, "configurado": _configurado(settings, k)} for k, v in CEREBROS_ELEGIBLES.items()
+        ],
+    }
+
+
+def cambiar_cerebro(settings: Settings, cerebro: str, usuario: str) -> dict[str, Any]:
+    """Solo guarda la elección. Los navegadores abiertos del otro cerebro se
+    cierran solos la próxima vez que un worker trabaje (`_asegurar_driver_listo`),
+    y lo ya empezado sigue con el cerebro de su conversación."""
+    if cerebro not in CEREBROS_ELEGIBLES:
+        raise ValueError(f"Cerebro desconocido: {cerebro!r}.")
+    if not _configurado(settings, cerebro):
+        raise TogroupCopilotNoConfiguradoError(
+            f"{CEREBROS_ELEGIBLES[cerebro]} no tiene perfil configurado en el .env del servidor."
+        )
+    with history_db.session(settings.META_DB_PATH) as conn:
+        history_db.set_ia_cerebro(conn, cerebro=cerebro, usuario=usuario, ahora=_now())
+    return opciones_cerebro(settings)
 
 
 def _liberar_reserva_si_es_este_item(worker_id: int, batch_id: str, codigo_ingresado: str) -> None:
@@ -364,7 +431,7 @@ def _eliminar_chat_best_effort(worker_id: int, chat_url: Optional[str]) -> None:
     if not chat_url:
         return
     st = _estado(worker_id)
-    if st.driver is None:
+    if st.driver is None or st.cerebro != _cerebro_de_url(chat_url):
         return
     try:
         st.driver.eliminar_chat(chat_url)
@@ -390,20 +457,31 @@ def _descartar_driver_roto(worker_id: int = 0) -> None:
         st.driver = None
 
 
-def _asegurar_driver_listo(settings: Settings, worker_id: int = 0) -> None:
+def _abrir_driver(settings: Settings, worker_id: int, cerebro: Optional[str] = None) -> None:
+    """Deja en el worker un driver del cerebro pedido (o el activo): si el
+    abierto es de otro cerebro, lo cierra primero."""
     st = _estado(worker_id)
+    deseado = cerebro or cerebro_activo(settings)
+    if st.driver is not None and st.cerebro != deseado:
+        _descartar_driver_roto(worker_id)
     if st.driver is None:
-        st.driver = _crear_driver(_settings_para_worker(settings, worker_id))
+        st.driver = _crear_driver(_settings_para_worker(settings, worker_id, deseado))
+        st.cerebro = deseado
         st.driver.abrir_sesion()
+
+
+def _asegurar_driver_listo(settings: Settings, worker_id: int = 0, cerebro: Optional[str] = None) -> None:
+    st = _estado(worker_id)
+    _abrir_driver(settings, worker_id, cerebro)
     # Antes que `sesion_iniciada`: el aviso ocupa el lugar de la caja de mensaje
     # y se confundiría con una sesión perdida.
     aviso = st.driver.aviso_limite_diario()
     if aviso:
-        raise TogroupCopilotLimiteDiarioError(f"Copilot mostró su aviso de límite diario: «{aviso}»")
+        raise TogroupCopilotLimiteDiarioError(f"La IA mostró su aviso de límite: «{aviso}»")
     if not st.driver.sesion_iniciada():
         raise TogroupCopilotSesionNoIniciadaError(
-            "No hay una sesión de Copilot iniciada en el perfil dedicado. Abrí el perfil "
-            "(POST /api/admin/copilot/profile/open) e iniciá sesión manualmente antes de enviar."
+            f"No hay una sesión iniciada en el perfil dedicado de {CEREBROS_ELEGIBLES.get(st.cerebro, st.cerebro)}. "
+            "Abrí el perfil (POST /api/admin/copilot/profile/open) e iniciá sesión manualmente antes de enviar."
         )
 
 
@@ -458,13 +536,13 @@ def _navegador_listo_para_tomar_item(settings: Settings, worker_id: int) -> bool
 def abrir_perfil(settings: Settings, worker_id: int = 0) -> None:
     if not _ia_configurada(settings):
         raise TogroupCopilotNoConfiguradoError(
-            "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot) o GEMINI_API_KEY (gemini); ver .env.example."
+            _NO_CONFIGURADO
         )
     st = _estado(worker_id)
     if not st.driver_lock.acquire(blocking=False):
         raise TogroupCopilotOcupadoError("Hay una ejecución de Copilot activa; esperá a que termine.")
     try:
-        if st.driver is None:
+        if st.driver is None or st.cerebro != cerebro_activo(settings):
             # El candado interproceso solo hace falta ALREDEDOR de abrir un
             # Chrome nuevo -- una vez abierto, el candado NATIVO de Chrome
             # sobre `--user-data-dir` protege la sesión mientras siga viva
@@ -475,8 +553,7 @@ def abrir_perfil(settings: Settings, worker_id: int = 0) -> None:
                     _ruta_candado_copilot(settings, worker_id), proposito="abrir_perfil",
                     timeout_seconds=settings.COPILOT_PROCESS_LOCK_TIMEOUT_SECONDS,
                 ):
-                    st.driver = _crear_driver(_settings_para_worker(settings, worker_id))
-                    st.driver.abrir_sesion()
+                    _abrir_driver(settings, worker_id)
             except copilot_process_lock.CopilotProcessLockOcupadoError as exc:
                 raise TogroupCopilotOcupadoError(str(exc)) from exc
     except Exception:
@@ -551,6 +628,7 @@ def estado_bridge(settings: Settings, worker_id: int = 0) -> dict[str, Any]:
     return {
         "worker_id": worker_id,
         "configurado": _ia_configurada(settings),
+        "cerebro": cerebro_activo(settings),
         "navegador_abierto": navegador_abierto,
         "sesion_aparentemente_iniciada": sesion,
         "ejecucion_activa": activo is not None,
@@ -743,7 +821,7 @@ def reintentar_manualmente_tras_revision(
 def iniciar_envio(settings: Settings, batch_id: str, codigo_ingresado: str, worker_id: int = 0) -> None:
     if not _ia_configurada(settings):
         raise TogroupCopilotNoConfiguradoError(
-            "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot) o GEMINI_API_KEY (gemini); ver .env.example."
+            _NO_CONFIGURADO
         )
     st = _estado(worker_id)
     if st.reservado_para is not None:
@@ -1350,7 +1428,7 @@ def enviar_respuesta_auditoria(
 ) -> None:
     if not _ia_configurada(settings):
         raise TogroupCopilotNoConfiguradoError(
-            "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot) o GEMINI_API_KEY (gemini); ver .env.example."
+            _NO_CONFIGURADO
         )
     respuesta = respuesta.strip()
     if not respuesta:
@@ -1526,7 +1604,7 @@ def enviar_correccion_manual(
     una pregunta coherente (no vacía) en vez de un estado inconsistente."""
     if not _ia_configurada(settings):
         raise TogroupCopilotNoConfiguradoError(
-            "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot) o GEMINI_API_KEY (gemini); ver .env.example."
+            _NO_CONFIGURADO
         )
     mensaje = mensaje.strip()
     if not mensaje:
@@ -1593,7 +1671,7 @@ def _conducir_reanudacion_auditoria(
     st = _estado(worker_id)
     try:
         try:
-            _asegurar_driver_listo(settings, worker_id)
+            _asegurar_driver_listo(settings, worker_id, _cerebro_de_url(chat_url))
             assert st.driver is not None
             st.driver.abrir_chat(chat_url)
             if st.driver.url_actual() != chat_url or not st.driver.sesion_iniciada():
