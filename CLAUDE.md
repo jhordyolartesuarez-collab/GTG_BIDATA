@@ -1,9 +1,10 @@
 # GTG.BIDATA
 
-Proyecto productivo funcional localmente y mediante Tailscale Funnel.
+Proyecto productivo funcional localmente y desde internet por Netlify -> Cloudflare Tunnel (`api.gtgbidata.org`,
+desde 2026-11-07). El Tailscale Funnel ya no se usa: no atribuirle latencias ni caidas.
 
 **ANTES DE CUALQUIER PROMPT/TAREA: leer `docs/REGLAS_ANTES_DE_CADA_PROMPT.md` y cumplirlo.** Nace de 5 caidas en
-produccion (carpeta de produccion intocable, verificar por la entrada publica del Funnel, nada de reiniciar sin
+produccion (carpeta de produccion intocable, verificar por la entrada publica Netlify -> Cloudflare Tunnel, nada de reiniciar sin
 autorizacion, cambios chicos y reversibles).
 
 El detalle historico fase por fase (2026-08-24 a 2026-09-05) esta en
@@ -168,6 +169,14 @@ Se elige en Estado técnico (`ia_cerebro`; sin fila = `AI_BRAIN`); una conversac
 su URL. AI Studio por navegador (PR #116/#117, desplegado) NO sirve: Google rechaza el Chrome de Selenium con
 «Permiso denegado»; nunca disfrazar la automatización. Gemini por API (`GEMINI_API_KEY`, gratis: 20/día Hydrogen,
 500/día Flash Lite, elegible en Estado técnico) probado con una ficha real; PDF > 13 MB se comprimen en memoria. Detalle: docs/AISTUDIO_CEREBRO.md.
+Texto visible con la IA elegida: `useNombreIa()`/`textoEstadoItem()` (frontend), `_nombre_modelo_ia()` (backend);
+quedan ~27 + ~31 textos con «Copilot» fijo (lista en ese doc). graphify NO ve el texto de las cadenas: al agregar un
+cerebro, modelo u opción, buscar también las cadenas visibles.
+
+**Rol MARKETING (2026-11-24), SIN DESPLEGAR.** Solo ve los packings de Control Packing UL (grilla, hojas con su
+veredicto, fotos, informes, tablero, historial). `deps.require_ver_packing` (router de fotos-fuentes) le rechaza toda
+escritura salvo los dos POST del informe de marketing, que no guardan nada; sin campana, casos, independiente ni chat.
+Se crea con `crear_usuario.py NOMBRE --rol MARKETING --temporal` despues de desplegar y reiniciar el backend.
 
 **Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Se IMPORTA desde la web (Control de packings, admin):
 el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa
@@ -213,8 +222,8 @@ datos y `version` (409 `CASO_CAMBIO_ENTRE_TANTO`). OT opcional por caso y manual
 Auditoria en `caso_eventos` (nunca se edita ni borra); idempotencia por `(usuario, cliente_id)`. Tiempo real: SSE
 `/api/casos/stream` con `id:`/`Last-Event-ID`, contador en memoria + respaldo en base cada 10 s, sin sondeo; la
 campana (`/api/notifications`, ahora por `destinatario`) tambien para CONTROL_CALIDAD. Requiere
-`OTORGAR_PERMISOS_CASOS.cmd`, reconstruir el frontend y reiniciar el backend. Sin probar todavia a traves de Funnel ni
-en celulares reales. Detalle: docs/CASOS_FOTOS_FUENTES.md.
+`OTORGAR_PERMISOS_CASOS.cmd`, reconstruir el frontend y reiniciar el backend. Sin probar todavia a traves de la entrada
+publica ni en celulares reales. Detalle: docs/CASOS_FOTOS_FUENTES.md.
 
 **Usuario EVENTURA, Fase 3 (2026-10-06): COMMITEADO, SIN DESPLEGAR.** Rol `CONTROL_CALIDAD` (mismos permisos que
 MLUIS/QJOSEPH/JSERNA) + permiso funcional `AUTORIDAD_CASOS` (tabla `permisos_funcionales`, catalogo cerrado en
@@ -232,7 +241,7 @@ del TTL desde una copia local y nunca con un guardado en curso); el esquema SQLi
 (huella en `PRAGMA user_version`); campana sin limite y JSON sin comprimir (441 -> 44 KB y 209 -> 11 KB). Herramientas:
 `Server-Timing`, `logs/tiempos_peticiones.log` + `backend/scripts/resumir_tiempos.py`, boton "Medir mi conexion" en
 Ayuda, `scripts/medir_red.py`, `MEDIR_RENDIMIENTO_GTG.cmd`. Requiere reconstruir el frontend y REINICIAR el backend.
-Pendiente: medir Funnel desde los celulares del equipo. Detalle en docs/RENDIMIENTO_FASE2.md.
+Pendiente: medir la entrada publica (hoy Cloudflare Tunnel) desde los celulares del equipo. Detalle en docs/RENDIMIENTO_FASE2.md.
 
 **Fotos de fuentes -- reglas por tipo, camara propia, original en la web, informes completos (2026-10-05):
 COMMITEADO en la rama `claude/vibrant-thompson-tbsyw7` (`f4f32e3`, `5d85271`, `0f82357`, `70ac3c2`, mas `30a74b7` que

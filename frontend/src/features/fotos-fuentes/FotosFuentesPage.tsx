@@ -22,6 +22,7 @@ import { VideoMiniatura } from './VideoMiniatura'
 import { grupoDeVideo, videosDe } from './gruposVideo'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { useAuth } from '../auth/AuthContext'
+import { esSoloLectura } from '../auth/rutas'
 import { CameraCapture } from '../../components/camera/CameraCapture'
 import { precalentarWorkerEscaner } from '../../components/camera/scannerWorkerSingleton'
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
@@ -98,7 +99,8 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
   prefijoConfirmado: string; numeroConfirmado: string
   onConfirmar: (prefijo: string, numero: string) => void
   onCambiar: () => void
-  onAbrir: (modelo: string) => void
+  /** Sin él (rol de solo lectura) las tarjetas no abren la captura. */
+  onAbrir?: (modelo: string) => void
 }) {
   // Prefijo del año en curso ya puesto (se puede editar para packings de otro año).
   const [prefijo, setPrefijo] = useState(prefijoConfirmado || `P${new Date().getFullYear()}`)
@@ -1023,6 +1025,8 @@ export function FotosFuentesPage() {
   const numeroUrl = searchParams.get('numero') ?? ''
   const modeloUrl = searchParams.get('modelo')
   useDocumentTitle(modeloUrl ? `Control Packing UL -- ${modeloUrl}` : 'Control Packing UL')
+  // MARKETING: solo mira los packings (sin captura, independiente ni casos).
+  const soloLectura = esSoloLectura(useAuth().user?.role)
 
   // Sin ningún parámetro (entrada desde el menú): si hay un packing
   // confirmado antes, reabrirlo directamente -- una sola vez, nunca en loop.
@@ -1052,7 +1056,7 @@ export function FotosFuentesPage() {
   // de la página entera.
   // Desde el historial: la captura de ESE packing (atrás vuelve a los resultados).
   const abrirLlegada = (prefijo: string, numero: number, modelo: string) =>
-    setSearchParams({ modo: 'packing', prefijo, numero: String(numero), modelo })
+    setSearchParams({ modo: 'packing', prefijo, numero: String(numero), ...(soloLectura ? {} : { modelo }) })
 
   const abrirModelo = (nuevoModelo: string) => {
     const params: Record<string, string> = { modo, modelo: nuevoModelo }
@@ -1065,7 +1069,7 @@ export function FotosFuentesPage() {
     : '/fotos-fuentes?modo=independiente'
   const volver = useVolver(fallbackVolver)
 
-  if (modeloUrl) {
+  if (modeloUrl && !soloLectura) {
     const params: CapturaParams = modo === 'packing'
       ? { modo: 'packing', prefijo: prefijoUrl, numero: Number(numeroUrl) }
       : { modo: 'independiente' }
@@ -1088,7 +1092,7 @@ export function FotosFuentesPage() {
     <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="page-title">Control Packing UL</h1>
-        <Link to="/fotos-fuentes/casos" className="btn-secondary text-sm">📋 Casos</Link>
+        {!soloLectura && <Link to="/fotos-fuentes/casos" className="btn-secondary text-sm">📋 Casos</Link>}
       </div>
       {modo === 'independiente' && (
         <p className="text-sm text-[var(--color-text-muted)]">
@@ -1103,13 +1107,15 @@ export function FotosFuentesPage() {
         >
           Por packing
         </button>
-        <button
-          type="button" role="tab" aria-selected={modo === 'independiente'}
-          className={`btn-secondary ${modo === 'independiente' ? 'bg-[var(--color-info-bg)]' : ''}`}
-          onClick={() => elegirModo('independiente')}
-        >
-          Independiente
-        </button>
+        {!soloLectura && (
+          <button
+            type="button" role="tab" aria-selected={modo === 'independiente'}
+            className={`btn-secondary ${modo === 'independiente' ? 'bg-[var(--color-info-bg)]' : ''}`}
+            onClick={() => elegirModo('independiente')}
+          >
+            Independiente
+          </button>
+        )}
         <button
           type="button" role="tab" aria-selected={modo === 'historial'}
           className={`btn-secondary ${modo === 'historial' ? 'bg-[var(--color-info-bg)]' : ''}`}
@@ -1126,7 +1132,7 @@ export function FotosFuentesPage() {
       ) : modo === 'packing' ? (
         <SelectorPacking
           prefijoConfirmado={prefijoUrl} numeroConfirmado={numeroUrl}
-          onConfirmar={confirmarPacking} onCambiar={cambiarPacking} onAbrir={abrirModelo}
+          onConfirmar={confirmarPacking} onCambiar={cambiarPacking} onAbrir={soloLectura ? undefined : abrirModelo}
         />
       ) : (
         <SelectorIndependiente onAbrir={abrirModelo} />

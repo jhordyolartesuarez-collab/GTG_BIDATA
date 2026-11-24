@@ -26,6 +26,8 @@ import type { SubidaEvidencia } from './useSubidaEvidencia'
 import { useAvisarRevisando } from './usePackingEnVivo'
 import { reducirFoto } from './reducirFoto'
 import { BotonCasoObservacion } from '../casos/BotonCasoObservacion'
+import { useAuth } from '../auth/AuthContext'
+import { esSoloLectura } from '../auth/rutas'
 
 // Misma clave (por prefijo) que usan `useResumenCatalogo`/`CatalogoPackingGrid`.
 const CLAVE_CATALOGO = ['fotos-fuentes-catalogo-packing']
@@ -157,6 +159,7 @@ export function HojaRevision({
 }) {
   const qc = useQueryClient()
   const confirm = useConfirm()
+  const soloLectura = esSoloLectura(useAuth().user?.role)
   const obs = t.observaciones
   const veredicto = obs.veredicto
   const [abierta, setAbierta] = useState(false)
@@ -260,6 +263,16 @@ export function HojaRevision({
   const conError = enCola.find((f) => f.estado === 'error')
   const hayVideoEnCola = enCola.some((f) => f.video)
   const cuando = fechaCorta(obs.revisado_at)
+
+  // MARKETING: la tarjeta con sus fotos y el veredicto, sin nada que escriba.
+  if (soloLectura) {
+    return (
+      <TarjetaComparacion
+        t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={mostrarBadgeNew}
+        altoImagen={altoImagen} onVerGrande={onVerGrande} cargaInmediata revisando={revisando}
+      />
+    )
+  }
 
   return (
     <div className="flex flex-col gap-3">

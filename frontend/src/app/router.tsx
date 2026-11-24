@@ -26,7 +26,7 @@ import { HelpPage } from '../features/help/HelpPage'
 import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { LoadingBlock } from '../components/feedback/StateViews'
-import { ROLES_ALMACEN } from '../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_CUENTA } from '../features/auth/rutas'
 
 // Cargadas de forma diferida (React.lazy): son las 3 únicas páginas que
 // importan AG Grid Community (~460 KB gzip) -- así el bundle principal
@@ -277,7 +277,7 @@ const router = createBrowserRouter([
     // en blanco.
     path: '/fotos-fuentes',
     element: (
-      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
+      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD', 'MARKETING']}>
         <FotosFuentesPage />
       </ProtectedRoute>
     ),
@@ -358,7 +358,7 @@ const router = createBrowserRouter([
   {
     path: '/cuenta/contrasena',
     element: (
-      <ProtectedRoute roles={ROLES_ALMACEN}>
+      <ProtectedRoute roles={ROLES_CUENTA}>
         <ChangePasswordPage />
       </ProtectedRoute>
     ),

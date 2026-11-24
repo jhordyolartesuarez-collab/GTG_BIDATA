@@ -13,7 +13,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.routing import APIRoute
 
-from app.api.deps import get_current_device_id, require_admin, require_calidad_o_admin
+from app.api.deps import get_current_device_id, require_admin, require_ver_packing
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AuthorizationError
 from app.core.logging import get_logger
@@ -80,12 +80,12 @@ def _modo(valor: str) -> str:
 
 
 @router.get("/packing/{prefijo}/{numero}", dependencies=[_rate])
-def modelos_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+def modelos_packing(prefijo: str, numero: int, _=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     return success_response({"modelos": fotos.listar_modelos_packing(settings, prefijo, numero)})
 
 
 @router.get("/packing/{prefijo}/{numero}/importacion", dependencies=[_rate])
-def importacion_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_admin),
+def importacion_packing(prefijo: str, numero: int, _=Depends(require_ver_packing),
                         settings: Settings = Depends(get_settings)):
     """Contenedores del packing según importaciones (hoja del año) + cruce con GNRL."""
     packing_id = fotos._packing_carpeta_id(prefijo, numero)
@@ -101,7 +101,7 @@ def importacion_packing(prefijo: str, numero: int, _=Depends(require_calidad_o_a
 
 
 @router.get("/packing/{prefijo}/{numero}/catalogo", dependencies=[_rate])
-def catalogo_packing(prefijo: str, numero: int, todos: bool = False, _=Depends(require_calidad_o_admin),
+def catalogo_packing(prefijo: str, numero: int, todos: bool = False, _=Depends(require_ver_packing),
                       settings: Settings = Depends(get_settings)):
     tarjetas = fotos.catalogo_packing(settings, prefijo, numero, solo_new=not todos)
     fotos.precalentar_miniaturas(settings, prefijo, numero)  # el informe de este packing abre al instante
@@ -109,7 +109,7 @@ def catalogo_packing(prefijo: str, numero: int, todos: bool = False, _=Depends(r
 
 
 @router.get("/historial", dependencies=[_rate])
-def historial_llegadas(q: str = "", _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+def historial_llegadas(q: str = "", _=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """Cómo llegó un modelo (por modelo, SKU o descripción): cada packing en que se fotografió,
     con su tarjeta de catálogo y su detalle. Solo lee."""
     return success_response(fotos.historial_llegadas(settings, q[:100]))
@@ -131,7 +131,7 @@ _FOTO_CATALOGO_HEADERS_INMUTABLE = {"Cache-Control": "private, max-age=31536000,
 
 @router.get("/catalogo/{modelo}/referencia", dependencies=[_rate_catalogo])
 def foto_referencia(modelo: str, grande: bool = False, original: bool = False, v: str | None = None, i: int = 0,
-                     _=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                     _=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
     if original:  # el archivo tal cual, para verla a tamaño original (2026-10-05)
         ruta, tipo = fotos.ruta_referencia_original(settings, modelo, v=v, i=i)
@@ -142,7 +142,7 @@ def foto_referencia(modelo: str, grande: bool = False, original: bool = False, v
 
 @router.get("/packing/{prefijo}/{numero}/catalogo/{modelo}/llegada", dependencies=[_rate_catalogo])
 def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, original: bool = False,
-                  v: str | None = None, i: int = 0, _=Depends(require_calidad_o_admin),
+                  v: str | None = None, i: int = 0, _=Depends(require_ver_packing),
                   settings: Settings = Depends(get_settings)):
     headers = _FOTO_CATALOGO_HEADERS_INMUTABLE if v is not None else _FOTO_CATALOGO_HEADERS
     if original:  # el archivo tal cual, para verla a tamaño original (2026-10-05)
@@ -153,7 +153,7 @@ def foto_llegada(prefijo: str, numero: int, modelo: str, grande: bool = False, o
 
 
 @router.get("/packing/{prefijo}/{numero}/pdf/{modelo}/{tipo}", dependencies=[_rate])
-def descargar_pdf_fuente(prefijo: str, numero: int, modelo: str, tipo: str, _=Depends(require_calidad_o_admin),
+def descargar_pdf_fuente(prefijo: str, numero: int, modelo: str, tipo: str, _=Depends(require_ver_packing),
                           settings: Settings = Depends(get_settings)):
     """Descarga de solo lectura del PDF de un grupo (MAN/ESPEC/ALLI) de este
     packing -- ver `foto_fuentes_service.obtener_pdf_fuente`."""
@@ -185,7 +185,7 @@ async def _responder(request: Request, user: dict, hacer: Callable[[], Any]):
 
 
 @router.get("/trabajos/{tid}", dependencies=[_rate_trabajos])
-def resultado_trabajo(tid: str, user=Depends(require_calidad_o_admin)):
+def resultado_trabajo(tid: str, user=Depends(require_ver_packing)):
     """202 mientras sigue; al terminar, la respuesta que habría dado la petición
     original (PDF o JSON, o su error), una sola vez."""
     try:
@@ -200,7 +200,7 @@ def resultado_trabajo(tid: str, user=Depends(require_calidad_o_admin)):
 @router.get("/packing/{prefijo}/{numero}/informe", dependencies=[_rate_informe])
 async def informe_calidad(prefijo: str, numero: int, request: Request, todos: bool = False, calidad: str | None = None,
                           repuestos: Repuestos = False,
-                          user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                          user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """Informe PDF de control de calidad del packing (QC-B), de solo lectura --
     ver `informe_calidad_service`. Con modelos pendientes sale marcado
     PARCIAL (portada, pie de cada página y nombre del archivo). Sin repuestos
@@ -212,7 +212,7 @@ async def informe_calidad(prefijo: str, numero: int, request: Request, todos: bo
 @router.get("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_packing(prefijo: str, numero: int, request: Request, area: str | None = None,
                                     calidad: str | None = None, repuestos: Repuestos = False,
-                                    user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                                    user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """PDF horizontal "Producto nuevo & observaciones" para marketing: una
     página por modelo -- ver `informe_marketing_service`. `area` (CCA /
     BIDATA / ID, o varias separadas por coma) deja solo los modelos con
@@ -243,7 +243,7 @@ async def _textos_del_cuerpo(request: Request) -> informe_marketing.TextosInform
 async def opciones_peso_informe(prefijo: str, numero: int, request: Request,
                                 informe_: str = Query("marketing", alias="informe"),
                                 area: str | None = None, todos: bool = False, repuestos: Repuestos = False,
-                                user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                                user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """Versiones ofrecidas para descargar un informe y lo que pesaría cada una
     (original / medio / bajo, solo las más livianas que la original) -- ver
     `informe_peso`. Solo lectura: no arma ni guarda el PDF."""
@@ -261,7 +261,7 @@ async def opciones_peso_informe(prefijo: str, numero: int, request: Request,
 @router.post("/packing/{prefijo}/{numero}/informe-marketing/vista-previa", dependencies=[_rate_vista_previa])
 async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Request, area: str | None = None,
                                          repuestos: Repuestos = False,
-                                         user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                                         user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """Cada hoja del informe tal cual saldrá (misma maqueta que el PDF), con los
     textos editables. Cuerpo opcional `{"textos": {...}}` con lo editado; nunca
     se guarda nada (ver `informe_marketing_service.vista_previa`)."""
@@ -273,7 +273,7 @@ async def vista_previa_informe_marketing(prefijo: str, numero: int, request: Req
 @router.post("/packing/{prefijo}/{numero}/informe-marketing", dependencies=[_rate_informe])
 async def informe_marketing_editado(prefijo: str, numero: int, request: Request, area: str | None = None,
                                     calidad: str | None = None, repuestos: Repuestos = False,
-                                    user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                                    user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """El mismo PDF que el GET, con los textos editados en la vista previa
     (`{"textos": {...}}`). Lo editado solo va en este PDF: no cambia nada guardado."""
     textos = await _textos_del_cuerpo(request)
@@ -287,7 +287,7 @@ _rate_vivo = Depends(rate_limit("fotos_fuentes_vivo", limit=120, window_seconds=
 
 
 @router.get("/packing/{prefijo}/{numero}/vivo", dependencies=[_rate_vivo])
-def vivo_packing(prefijo: str, numero: int, user=Depends(require_calidad_o_admin),
+def vivo_packing(prefijo: str, numero: int, user=Depends(require_ver_packing),
                  settings: Settings = Depends(get_settings)):
     """`firma` del estado del packing + quién más tiene abierto cada modelo."""
     return success_response(fotos.estado_en_vivo(settings, prefijo, numero, user["username"]))
@@ -295,7 +295,7 @@ def vivo_packing(prefijo: str, numero: int, user=Depends(require_calidad_o_admin
 
 @router.post("/packing/{prefijo}/{numero}/revisando/{modelo}", dependencies=[_rate_vivo])
 def marcar_revisando(prefijo: str, numero: int, modelo: str, salir: bool = False,
-                     user=Depends(require_calidad_o_admin)):
+                     user=Depends(require_ver_packing)):
     """"Estoy revisando este modelo" (se repite cada ~20 s); `salir=true` lo quita.
     Solo es un aviso para los demás: no bloquea a nadie."""
     from app.services import fotos_fuentes_presencia as presencia
@@ -310,7 +310,7 @@ def marcar_revisando(prefijo: str, numero: int, modelo: str, salir: bool = False
 
 
 @router.get("/packing/{prefijo}/{numero}/chat", dependencies=[_rate_catalogo])
-def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_calidad_o_admin),
+def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_ver_packing),
                  settings: Settings = Depends(get_settings)):
     """Mensajes del chat del packing con id mayor que `desde` (sondeo)."""
     return success_response({"mensajes": packing_chat.listar(settings, prefijo, numero, desde)})
@@ -318,7 +318,7 @@ def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_ca
 
 @router.post("/packing/{prefijo}/{numero}/chat", dependencies=[_rate])
 async def enviar_chat_packing(prefijo: str, numero: int, request: Request, tareas: BackgroundTasks,
-                              user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                              user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     body = await request.json()
     mensaje = await run_in_threadpool(
         packing_chat.enviar, settings, prefijo, numero, usuario=user["username"],
@@ -330,13 +330,13 @@ async def enviar_chat_packing(prefijo: str, numero: int, request: Request, tarea
 
 
 @router.get("/push/clave", dependencies=[_rate])
-def clave_push(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+def clave_push(_=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """Clave pública VAPID para que el equipo de calidad active los avisos del chat."""
     return success_response({"public_key": settings.VAPID_PUBLIC_KEY})
 
 
 @router.post("/push/suscripcion", dependencies=[_rate])
-def suscribir_push(body: PushSubscriptionRequest, user=Depends(require_calidad_o_admin),
+def suscribir_push(body: PushSubscriptionRequest, user=Depends(require_ver_packing),
                    settings: Settings = Depends(get_settings)):
     """Avisos del chat del packing en este dispositivo, a nombre de la sesión
     (así nunca le llega el aviso de su propio mensaje). El equipo de calidad
@@ -349,7 +349,7 @@ def suscribir_push(body: PushSubscriptionRequest, user=Depends(require_calidad_o
 
 
 @router.get("/packing/{prefijo}/{numero}/pesos-medidas", dependencies=[_rate_informe])
-def excel_pesos_medidas(prefijo: str, numero: int, _=Depends(require_calidad_o_admin),
+def excel_pesos_medidas(prefijo: str, numero: int, _=Depends(require_ver_packing),
                          settings: Settings = Depends(get_settings)):
     """Excel de pesos y medidas del packing (uno por packing, solo lectura)."""
     contenido, nombre = fotos.obtener_excel_pesos_medidas(settings, prefijo, numero)
@@ -361,7 +361,7 @@ def excel_pesos_medidas(prefijo: str, numero: int, _=Depends(require_calidad_o_a
 
 
 @router.post("/independiente/resolver", dependencies=[_rate])
-async def resolver_codigos_independiente(request: Request, _=Depends(require_calidad_o_admin),
+async def resolver_codigos_independiente(request: Request, _=Depends(require_ver_packing),
                                           settings: Settings = Depends(get_settings)):
     body = await request.json()
     codigos = [str(c) for c in (body.get("codigos") or [])]
@@ -382,7 +382,7 @@ def tomar_candado(modelo: str, nueva: bool = False, device_id: str = Depends(get
 
 @router.post("/candado/{modelo}/liberar", dependencies=[_rate])
 def liberar_candado(modelo: str, forzar: bool = False, device_id: str = Depends(get_current_device_id),
-                     user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                     user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     # `forzar` libera el candado de OTRO dispositivo -- CONTROL_CALIDAD puede
     # liberar el suyo propio (forzar=False, cubierto arriba) pero no el ajeno.
     if forzar and user["role"] != "ADMINISTRADOR":
@@ -395,7 +395,7 @@ def liberar_candado(modelo: str, forzar: bool = False, device_id: str = Depends(
 # Va ANTES de las rutas `/{modo}/{modelo}/...`: si no, `POST /{modo}/{modelo}/{tipo}`
 # se queda con `/control/P2026-104/estado` ("Modo desconocido 'control'").
 @router.get("/control", dependencies=[_rate])
-def control_packings(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+def control_packings(_=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     return success_response({"packings": control_packing.tablero(settings), "estados": list(control_packing.ESTADOS)})
 
 
@@ -409,7 +409,7 @@ def elegir_estado_packing(packing_id: str, estado: str | None = None, user=Depen
 
 # Excel DESCARGA CONTENEDORES (2026-11-03): se importa desde la web; el sistema lee su copia.
 @router.get("/importaciones/excel", dependencies=[_rate])
-def ultima_importacion_excel(_=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+def ultima_importacion_excel(_=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     return success_response(descarga_contenedores.ultima_importacion(settings))
 
 
@@ -422,7 +422,7 @@ async def importar_excel(request: Request, user=Depends(require_admin), settings
 
 
 @router.get("/importaciones/gnrl-corregido", dependencies=[_rate_informe])
-def gnrl_corregido(packing: str | None = None, _=Depends(require_calidad_o_admin),
+def gnrl_corregido(packing: str | None = None, _=Depends(require_ver_packing),
                    settings: Settings = Depends(get_settings)):
     """GNRL con nuestros datos encima (descripción de la base, medidas y peso de calidad)."""
     nombre = f"GNRL_CORREGIDO{'_' + packing if packing else ''}.xlsx".replace("-", "_")
@@ -451,7 +451,7 @@ def ver(modo: str, modelo: str, prefijo: str | None = None, numero: int | None =
 @router.post("/{modo}/{modelo}/veredicto", dependencies=[_rate])
 async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: str | None = None,
                              numero: int | None = None, device_id: str = Depends(get_current_device_id),
-                             user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                             user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """Veredicto de calidad del modelo (CONFORME / OBSERVACION). Quién revisó
     sale de la sesión (`user`), nunca del cuerpo del pedido."""
     body = await request.json()
@@ -474,7 +474,7 @@ async def guardar_veredicto(modo: str, modelo: str, request: Request, prefijo: s
 @router.post("/{modo}/{modelo}/medidas", dependencies=[_rate])
 async def guardar_medidas(modo: str, modelo: str, request: Request, prefijo: str | None = None,
                            numero: int | None = None, device_id: str = Depends(get_current_device_id),
-                           user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings)):
+                           user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     """Peso y medidas del modelo; en packing deja el Excel del packing al día."""
     body = await request.json()
     return success_response(await run_in_threadpool(

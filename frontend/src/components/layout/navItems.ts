@@ -1,4 +1,4 @@
-import { ROLES_ALMACEN } from '../../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_CUENTA } from '../../features/auth/rutas'
 
 export interface NavItem {
   to: string
@@ -32,7 +32,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/agregar', label: 'Agregar productos', icon: '➕', grupo: 'Productos' },
   { to: '/historial', label: 'Historial', icon: '🕒', grupo: 'Productos' },
   { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦', grupo: 'Productos' },
-  { to: '/fotos-fuentes', label: 'Control Packing UL', icon: '📷', roles: ROLES_TODOS, grupo: 'Control de calidad' },
+  { to: '/fotos-fuentes', label: 'Control Packing UL', icon: '📷', roles: [...ROLES_TODOS, 'MARKETING'], grupo: 'Control de calidad' },
   { to: '/fotos-fuentes/casos', label: 'Casos', icon: '📋', roles: ROLES_TODOS, grupo: 'Control de calidad' },
   { to: '/almacen', label: 'Almacén de repuestos', icon: '🔧', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/almacen/solicitudes', label: 'Solicitudes de repuestos', icon: '💬', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
@@ -49,6 +49,6 @@ export const NAV_ITEMS: NavItem[] = [
   },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'Avanzado' },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'Avanzado' },
-  { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_ALMACEN },
+  { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_CUENTA },
   { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
 ]
