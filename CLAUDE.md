@@ -173,6 +173,11 @@ Texto visible con la IA elegida: `useNombreIa()`/`textoEstadoItem()` (frontend),
 quedan ~27 + ~31 textos con «Copilot» fijo (lista en ese doc). graphify NO ve el texto de las cadenas: al agregar un
 cerebro, modelo u opción, buscar también las cadenas visibles.
 
+**Rol MARKETING (2026-11-24), SIN DESPLEGAR.** Solo ve los packings de Control Packing UL (grilla, hojas con su
+veredicto, fotos, informes, tablero, historial). `deps.require_ver_packing` (router de fotos-fuentes) le rechaza toda
+escritura salvo los dos POST del informe de marketing, que no guardan nada; sin campana, casos, independiente ni chat.
+Se crea con `crear_usuario.py NOMBRE --rol MARKETING --temporal` despues de desplegar y reiniciar el backend.
+
 **Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Se IMPORTA desde la web (Control de packings, admin):
 el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa
 copia; el Excel de importaciones nunca se escribe. Calidad ve GNRL por modelo + contenedores por packing + cambios de

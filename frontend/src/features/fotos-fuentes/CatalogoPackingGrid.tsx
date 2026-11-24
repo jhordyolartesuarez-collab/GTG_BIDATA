@@ -3,7 +3,7 @@
 // (SelectorPacking, dentro de AppShell) COMO la plantilla en ventana propia
 // (FotosFuentesPlantillaPage, sin AppShell, más columnas) -- misma consulta,
 // mismas tarjetas, sin duplicar la lógica de fetch/error/resumen.
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
@@ -105,7 +105,8 @@ const ETIQUETA_VEREDICTO = { CONFORME: '✓ Sin observaciones', OBSERVACION: '�
  * datos, nunca un botón anidado dentro de otro. */
 export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbrir, onVerGrande, altoImagen = 'h-32', cargaInmediata = false, revisando = [], mostrarVeredicto = true }: {
   t: TarjetaCatalogo; prefijo: string; numero: string; mostrarBadgeNew: boolean
-  onAbrir: (modelo: string) => void
+  /** Sin `onAbrir` (rol de solo lectura) la tarjeta no abre la captura. */
+  onAbrir?: (modelo: string) => void
   onVerGrande: (items: ItemVisor[], inicio: number) => void
   /** Clase de alto de las dos fotos -- la hoja del visor en ventana propia
    * (FotosFuentesPlantillaPage) las agranda; la grilla normal usa el valor
@@ -169,7 +170,7 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
           {ETIQUETA_VEREDICTO[veredicto]}{t.observaciones.revisado_por && ` · ${t.observaciones.revisado_por}`}
         </p>
       )}
-      <button type="button" className="flex flex-col gap-1 text-left" onClick={() => onAbrir(t.modelo)}>
+      <Abrible onAbrir={onAbrir && (() => onAbrir(t.modelo))}>
         <p className="text-base font-semibold">
           {t.modelo}
           {mostrarBadgeNew && t.es_new && (
@@ -196,9 +197,16 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
             ))}
           </div>
         )}
-      </button>
+      </Abrible>
     </div>
   )
+}
+
+/** Mismo contenido con o sin botón: sin `onAbrir` es solo para mirar. */
+function Abrible({ onAbrir, children }: { onAbrir?: () => void; children: ReactNode }) {
+  return onAbrir
+    ? <button type="button" className="flex flex-col gap-1 text-left" onClick={onAbrir}>{children}</button>
+    : <div className="flex flex-col gap-1">{children}</div>
 }
 
 /** Fase 6: segmentado "Solo nuevos"/"Todos" -- mismo patrón de chip
@@ -277,7 +285,7 @@ export function CatalogoPackingGrid({
 }: {
   prefijo: string; numero: string; todos: boolean
   repuestos?: boolean; onRepuestos?: (repuestos: boolean) => void
-  onAbrir: (modelo: string) => void
+  onAbrir?: (modelo: string) => void
   /** Botón "Ver Todos" en el banner de error cuando `!todos` -- ver comentario abajo. */
   onVerTodos: (todos: boolean) => void
   gridClassName?: string

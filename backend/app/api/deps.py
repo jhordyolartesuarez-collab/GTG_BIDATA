@@ -142,6 +142,27 @@ def require_calidad_o_admin(user=Depends(require_authenticated_user)):
     return user
 
 
+#: MARKETING (2026-11-24): solo VE los packings de fotos-fuentes, nunca escribe.
+#: Pasa con GET y con los dos POST del informe de marketing, que arman el PDF
+#: con los textos editados sin guardar nada (ver `informe_marketing_service`).
+_POST_DE_MARKETING = (
+    "/api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing",
+    "/api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing/vista-previa",
+)
+
+
+def require_ver_packing(request: Request, user=Depends(require_authenticated_user)):
+    """Router de fotos-fuentes: calidad y administración como siempre; MARKETING
+    solo lectura. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
+    cruda (`/{modo}/{modelo}/{tipo}` calzaría con cualquier texto)."""
+    if user["role"] != "MARKETING":
+        return require_calidad_o_admin(user)
+    plantilla = getattr(request.scope.get("route"), "path", "")
+    if request.method in ("GET", "HEAD") or (request.method == "POST" and plantilla in _POST_DE_MARKETING):
+        return user
+    raise AuthorizationError("Tu usuario solo puede ver los packings.")
+
+
 #: SOLICITANTE (2026-10-22): técnicos y personal de otras áreas. Solo alcanza el
 #: almacén de repuestos (consultar y pedir) y su campana -- ningún otro router.
 ROLES_TODOS = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE")
@@ -175,7 +196,7 @@ def require_permiso(permiso: str):
 
 
 def get_current_device_id(
-    request: Request, _user=Depends(require_calidad_o_admin), settings: Settings = Depends(get_settings),
+    request: Request, _user=Depends(require_ver_packing), settings: Settings = Depends(get_settings),
 ) -> str:
     """Identidad del dispositivo que hace la petición -- dueño del candado
     independiente de captura de fuentes (docs/CAPTURA_FUENTES_EQUIPO.md).

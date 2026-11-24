@@ -25,7 +25,7 @@ dispositivo principal (`device_service.puede_administrar_dispositivos`). Un
 usuario nuevo tampoco entra sin un dispositivo aprobado por ese principal.
 
 Uso:
-    python backend/scripts/crear_usuario.py NUEVO_USUARIO [--rol ADMINISTRADOR|CONTROL_CALIDAD|SOLICITANTE]
+    python backend/scripts/crear_usuario.py NUEVO_USUARIO [--rol ADMINISTRADOR|CONTROL_CALIDAD|SOLICITANTE|MARKETING]
     python backend/scripts/crear_usuario.py EVENTURA --rol CONTROL_CALIDAD --temporal --permiso AUTORIDAD_CASOS
 """
 from __future__ import annotations
@@ -43,7 +43,8 @@ from app.services import auth_service, history_db, permisos_service  # noqa: E40
 from app.services.auth_service import AuthError  # noqa: E402
 
 #: SOLICITANTE (2026-10-22): técnicos y otras áreas, solo almacén de repuestos.
-ROLES = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE")
+#: MARKETING (2026-11-24): solo ve los packings de Control Packing UL.
+ROLES = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE", "MARKETING")
 MIN_LARGO = 8  # mismo mínimo que ChangePasswordRequest.new_password
 
 

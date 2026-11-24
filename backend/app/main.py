@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.deps import require_admin, require_calidad_o_admin, require_usuario
+from app.api.deps import require_admin, require_calidad_o_admin, require_usuario, require_ver_packing
 from app.api.routes import (
     actualizar_data, almacen_repuestos, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, zk_import,
     history, mascota, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
@@ -288,8 +288,9 @@ app.include_router(drafts.router, dependencies=[Depends(require_admin)])
 # CONTROL_CALIDAD (equipo de calidad) alimenta este router entero -- es su
 # única función además de la ficha en lectura (ver app/api/deps.py). La
 # excepción de `forzar` (liberar el candado de otro dispositivo) queda
-# restringida a ADMINISTRADOR dentro de la propia ruta.
-app.include_router(fotos_fuentes.router, dependencies=[Depends(require_calidad_o_admin)])
+# restringida a ADMINISTRADOR dentro de la propia ruta. MARKETING (2026-11-24) entra
+# solo a mirar: `require_ver_packing` le rechaza toda escritura.
+app.include_router(fotos_fuentes.router, dependencies=[Depends(require_ver_packing)])
 # Casos de Fotos de fuentes (Fase 4, 2026-10-06; docs/CASOS_FOTOS_FUENTES.md):
 # mismos usuarios que fotos-fuentes; las autoridades (AUTORIDAD_CASOS,
 # INFORMES_OT) las valida `casos_service` en cada acción.

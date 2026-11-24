@@ -20,7 +20,9 @@ vi.mock('../../api/fotosFuentes', async (importOriginal) => {
   return Object.fromEntries(Object.entries(real).map(([k, v]) => [k, typeof v === 'function' ? vi.fn() : v]))
 })
 // El chat del packing (en la barra) muestra quién escribe: necesita la sesión.
-vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'MLUIS', role: 'CONTROL_CALIDAD' } }) }))
+// `sesion.role` cambia en la prueba del rol MARKETING (solo lectura).
+const sesion = vi.hoisted(() => ({ role: 'CONTROL_CALIDAD' }))
+vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'MLUIS', role: sesion.role } }) }))
 
 function estadoVacio(): EstadoCaptura {
   return {
@@ -489,6 +491,20 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     expect(sello(2)).toHaveAttribute('data-veredicto', 'CONFORME')
     expect(sello(2)).toHaveTextContent('Revisó MLUIS')
     screen.getByText('1 de 3 revisados')
+  })
+
+  it('MARKETING mira las hojas con su veredicto, sin botones de revisión ni chat del equipo', async () => {
+    sesion.role = 'MARKETING'
+    try {
+      await abrir({ 'MOD-B': { chips: [], texto: '', veredicto: 'CONFORME', revisado_por: 'MLUIS' } })
+      expect(within(hoja(2)).getByText(/MLUIS/)).toBeInTheDocument()
+      expect(screen.queryByRole('status', { name: 'Veredicto de calidad' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Conforme/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Chat del packing/ })).not.toBeInTheDocument()
+      expect(within(hoja(1)).queryByRole('button', { name: /MOD-A/ })).not.toBeInTheDocument()
+    } finally {
+      sesion.role = 'CONTROL_CALIDAD'
+    }
   })
 
   it('muestra lo que dice importaciones y propone la medida tomada en otro packing', async () => {
