@@ -9,8 +9,8 @@ CLAUDE.md las referencia; si una regla choca con una prisa, gana la regla.
    sube a GitHub y se despliega con `ACTUALIZAR_DESDE_GITHUB.cmd`. Debe quedar siempre en `master` y limpia.
 2. **Nada de código nuevo llega a producción sin PR mergeado + `ACTUALIZAR_DESDE_GITHUB.cmd`.** Ese script ya hace
    respaldo y vuelta atrás; no replicarlo a mano.
-3. **Nunca reiniciar, detener ni reconfigurar el backend, Tailscale o el Funnel sin autorización explícita del
-   usuario en el chat.** Reiniciar corta a quien está trabajando.
+3. **Nunca reiniciar, detener ni reconfigurar el backend, cloudflared (Cloudflare Tunnel), Tailscale o el Funnel
+   sin autorización explícita del usuario en el chat.** Reiniciar corta a quien está trabajando.
 4. No escribir ni borrar en el XLSM, el ZK ni `data/`. Pruebas que toquen archivos: solo sobre copias en `tmp_path`.
 5. No generar archivos sensibles en el proyecto (certificados, claves, `.env`). El repo es **público**: antes de
    cualquier commit, `git diff --cached` sin claves, rutas internas nuevas ni datos de clientes.
