@@ -26,7 +26,7 @@ def test_estados_puros_de_scraping(estado, esperado_scraping):
 
 
 @pytest.mark.parametrize("estado,etiqueta_copilot", [
-    ("ESPERANDO_COPILOT", "Esperando"),
+    ("ESPERANDO_COPILOT", "Sin encolar"),
     ("ENVIANDO_COPILOT", "Enviando"),
     ("PROCESANDO_COPILOT", "Procesando"),
     ("ESPERANDO_AUDITORIA", "Auditoría pendiente"),
@@ -38,6 +38,11 @@ def test_estados_exclusivos_de_copilot(estado, etiqueta_copilot):
     scraping, copilot = derivar_estados_presentacion(_item(estado))
     assert scraping == "Encontrado"
     assert copilot == etiqueta_copilot
+
+
+def test_esperando_dice_si_esta_en_la_cola():
+    """Sin encolar el coordinador no lo toma nunca: "Esperando" a secas confundía."""
+    assert derivar_estados_presentacion(_item("ESPERANDO_COPILOT", copilot_queue_enabled=1))[1] == "En cola"
 
 
 def test_error_de_scraping_nunca_se_muestra_como_error_de_copilot():

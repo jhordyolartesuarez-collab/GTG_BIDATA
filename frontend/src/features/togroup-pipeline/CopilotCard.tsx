@@ -22,6 +22,8 @@ export function CopilotCard() {
   const abrir = useMutation({ mutationFn: () => api.copilotAbrirPerfil(), onSuccess: invalidar })
   const cerrar = useMutation({ mutationFn: () => api.copilotCerrarPerfil(), onSuccess: invalidar })
   const estado = estadoQuery.data
+  // Gemini va por API: sin navegador ni perfil que abrir.
+  const porApi = estado?.cerebro === 'gemini'
 
   const [nWorkers, setNWorkers] = useState(1)
   const workersQuery = useQuery({
@@ -71,9 +73,14 @@ export function CopilotCard() {
       )}
       {estado && (
         <ul className="space-y-1 text-[var(--color-text-muted)]">
-          <li>{estado.configurado ? '✅' : '⚠️'} Perfil {estado.configurado ? 'configurado' : 'sin configurar (COPILOT_CHROME_PROFILE_DIR)'}</li>
-          <li>{estado.navegador_abierto ? '✅' : '⬜'} Navegador {estado.navegador_abierto ? 'abierto' : 'cerrado'}</li>
-          {estado.navegador_abierto && (
+          <li>
+            {estado.configurado ? '✅' : '⚠️'} {porApi ? 'Clave de API' : 'Perfil'}{' '}
+            {estado.configurado ? 'configurada' : 'sin configurar en el .env del servidor'}
+          </li>
+          {!porApi && (
+            <li>{estado.navegador_abierto ? '✅' : '⬜'} Navegador {estado.navegador_abierto ? 'abierto' : 'cerrado'}</li>
+          )}
+          {!porApi && estado.navegador_abierto && (
             <li>
               {estado.sesion_aparentemente_iniciada ? '✅' : '⚠️'} Sesión{' '}
               {estado.sesion_aparentemente_iniciada === null
@@ -84,7 +91,8 @@ export function CopilotCard() {
           <li>
             {estado.ejecucion_activa ? '🔄' : '⬜'}{' '}
             {estado.ejecucion_activa
-              ? `Procesando ${estado.modelo_activo ?? ''} (${estado.estado_item_activo})`
+              ? `Procesando ${estado.modelo_activo ?? ''}: ${estado.paso ?? estado.estado_item_activo}` +
+                (estado.paso_segundos != null ? ` · desde hace ${estado.paso_segundos} s` : '')
               : 'Sin ejecución activa'}
           </li>
           {estado.ultimo_error && (
@@ -96,7 +104,7 @@ export function CopilotCard() {
             {estado.coordinador_habilitado && ` · ${estado.coordinador_corriendo ? 'corriendo' : 'detenido'}`}
           </li>
           <li>
-            En cola: {estado.cola_lista_para_reanudar} auditoría(s) respondida(s) · {estado.cola_esperando_copilot} esperando Copilot
+            En cola: {estado.cola_lista_para_reanudar} auditoría(s) respondida(s) · {estado.cola_esperando_copilot} esperando {ia}
             {estado.cola_prompt_version_autorizada &&
               ` · solo plantilla ${estado.cola_prompt_version_autorizada}`}
           </li>
@@ -109,15 +117,17 @@ export function CopilotCard() {
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs disabled:opacity-50"
-          disabled={!estado?.configurado || estado?.navegador_abierto || abrir.isPending}
-          onClick={() => abrir.mutate()}
-        >
-          {abrir.isPending ? 'Abriendo…' : 'Abrir perfil para iniciar sesión'}
-        </button>
-        {estado?.navegador_abierto && (
+        {!porApi && (
+          <button
+            type="button"
+            className="rounded-md border border-[var(--color-border)] px-3 py-1.5 text-xs disabled:opacity-50"
+            disabled={!estado?.configurado || estado?.navegador_abierto || abrir.isPending}
+            onClick={() => abrir.mutate()}
+          >
+            {abrir.isPending ? 'Abriendo…' : 'Abrir perfil para iniciar sesión'}
+          </button>
+        )}
+        {!porApi && estado?.navegador_abierto && (
           <button
             type="button"
             className="rounded-md border border-[var(--color-danger)] px-3 py-1.5 text-xs text-[var(--color-danger)] disabled:opacity-50"
@@ -149,8 +159,10 @@ export function CopilotCard() {
           Workers (paralelización)
         </h3>
         <p className="text-xs text-[var(--color-text-muted)]">
-          Cada worker es un perfil de Chrome DISTINTO logueado con la MISMA cuenta de Copilot -- nunca arranca
-          solo, exige este paso explícito.
+          {porApi
+            ? 'Con Gemini cada worker es un envío en paralelo con la MISMA clave: comparten el límite por minuto y por día.'
+            : `Cada worker es un perfil de Chrome DISTINTO logueado con la MISMA cuenta de ${ia}.`}{' '}
+          Nunca arranca solo, exige este paso explícito.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-xs" htmlFor="copilot-n-workers">Cantidad de workers</label>
@@ -195,7 +207,7 @@ export function CopilotCard() {
               className="rounded-md border border-[var(--color-danger)] px-3 py-1.5 text-xs text-[var(--color-danger)] disabled:opacity-50"
               disabled={vaciarCola.isPending}
               onClick={async () => {
-                const mensaje = `¿Sacar de la cola los ${estado?.cola_esperando_copilot} modelo(s) que esperan Copilot?
+                const mensaje = `¿Sacar de la cola los ${estado?.cola_esperando_copilot} modelo(s) que esperan ${ia}?
 
 ` +
                   'Siguen preparados y se pueden volver a encolar. No afecta al que ya se está enviando ni a las auditorías.'
@@ -221,10 +233,9 @@ export function CopilotCard() {
               <li key={w.worker_id} className="rounded-md border border-[var(--color-border)] p-1.5 text-xs">
                 <span className="font-medium">Worker {w.worker_id}</span>
                 {' -- '}
-                {w.navegador_abierto ? '✅ perfil abierto' : '⬜ perfil cerrado'}
-                {' · '}
-                {w.ejecucion_activa ? `🔄 ${w.estado_item_activo ?? 'activo'}` : 'inactivo'}
-                {!w.navegador_abierto && (
+                {!porApi && (w.navegador_abierto ? '✅ perfil abierto · ' : '⬜ perfil cerrado · ')}
+                {w.ejecucion_activa ? `🔄 ${w.modelo_activo ?? ''} ${w.paso ?? w.estado_item_activo ?? 'activo'}` : 'inactivo'}
+                {!porApi && !w.navegador_abierto && (
                   <button
                     type="button"
                     className="ml-2 underline disabled:opacity-50"

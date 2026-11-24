@@ -30,7 +30,7 @@ TABLA EXACTA DE DERIVACIÓN (estado -> estado_scraping / estado_copilot):
 | ERROR                  | sí  | "Encontrado"           | "Error"                |
 | INTERRUMPIDO           | no  | "Interrumpido"         | "—"                    |
 | INTERRUMPIDO           | sí  | "Encontrado"           | "Interrumpido"         |
-| ESPERANDO_COPILOT      |  -  | "Encontrado"           | "Esperando"            |
+| ESPERANDO_COPILOT      |  -  | "Encontrado"           | "En cola" / "Sin encolar" (`copilot_queue_enabled`) |
 | ENVIANDO_COPILOT       |  -  | "Encontrado"           | "Enviando"             |
 | PROCESANDO_COPILOT     |  -  | "Encontrado"           | "Procesando"           |
 | ESPERANDO_AUDITORIA    |  -  | "Encontrado"           | "Auditoría pendiente"  |
@@ -53,7 +53,6 @@ _ETIQUETA_SCRAPING_POR_ESTADO = {
 }
 
 _ETIQUETA_COPILOT_POR_ESTADO = {
-    "ESPERANDO_COPILOT": "Esperando",
     "ENVIANDO_COPILOT": "Enviando",
     "PROCESANDO_COPILOT": "Procesando",
     "ESPERANDO_AUDITORIA": "Auditoría pendiente",
@@ -93,6 +92,10 @@ def derivar_estados_presentacion(item: dict[str, Any]) -> tuple[str, str]:
         if _fue_activo_en_copilot(item):
             return "Encontrado", "Interrumpido"
         return "Interrumpido", _SIN_ETAPA
+
+    if estado == "ESPERANDO_COPILOT":
+        # "Esperando" a secas confundía (2026-11-24): sin encolar, el coordinador no lo toma nunca.
+        return "Encontrado", "En cola" if item.get("copilot_queue_enabled") else "Sin encolar"
 
     if estado in _ETIQUETA_COPILOT_POR_ESTADO:
         return "Encontrado", _ETIQUETA_COPILOT_POR_ESTADO[estado]

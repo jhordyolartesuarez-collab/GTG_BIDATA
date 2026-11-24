@@ -1268,6 +1268,39 @@ describe('TogroupPipelinePage', () => {
       expect(tarjeta.getByText('Sí')).toBeInTheDocument() // Auditoría pendiente
     })
 
+    it('el lote muestra cuánto avanzó y el paso del envío en curso', async () => {
+      vi.mocked(api.copilotEstado).mockResolvedValue({
+        configurado: true, navegador_abierto: false, sesion_aparentemente_iniciada: null,
+        ejecucion_activa: true, batch_id_activo: 'abc', modelo_activo: 'TAC0502',
+        estado_item_activo: 'PROCESANDO_COPILOT', ultimo_error: null, cerebro: 'gemini',
+        paso: 'Esperando la respuesta de Gemini (intento 1 de 4)', paso_segundos: 12,
+        worker_id: 0, coordinador_habilitado: true, coordinador_corriendo: true, coordinador_n_workers: 1,
+        cola_lista_para_reanudar: 0, cola_esperando_copilot: 1,
+        cola_prompt_version_autorizada: 'v2',
+        candado_interproceso_ocupado: true, candado_interproceso_proposito: null,
+      })
+      vi.mocked(api.crearLoteModelos).mockResolvedValue({ batch_id: 'abc' })
+      vi.mocked(api.estado).mockResolvedValue({
+        ...BASE_ESTADO, batch_id: 'abc', estado: 'ESPERANDO_COPILOT', items: [
+          { ...ITEM_BASE, estado: 'LISTO' },
+          { ...ITEM_BASE, codigo_ingresado: 'TAC0502', estado: 'PROCESANDO_COPILOT' },
+          { ...ITEM_BASE, codigo_ingresado: 'TAC0503', copilot_queue_enabled: true },
+          { ...ITEM_BASE, codigo_ingresado: 'TAC0504' },
+        ],
+      })
+
+      renderPage()
+      const user = userEvent.setup()
+      await user.type(screen.getByLabelText('Modelos o SKU (uno por línea)'), 'TAC0501')
+      await user.click(screen.getByRole('button', { name: 'Iniciar lote' }))
+
+      expect(await screen.findByText(/1 de 4 listos · 1 en curso · 1 en\s+cola · 1 sin encolar · 0 para revisar/))
+        .toBeInTheDocument()
+      // En el estado del lote y en la tarjeta de la IA.
+      expect(await screen.findAllByText(/TAC0502: Esperando la respuesta de Gemini \(intento 1 de 4\) · desde hace 12 s/))
+        .toHaveLength(2)
+    })
+
     it('la casilla de selección y "Enviar a Copilot" en la tarjeta funcionan igual que en la tabla', async () => {
       mockMatchMedia(true)
       vi.mocked(api.copilotEstado).mockResolvedValue({

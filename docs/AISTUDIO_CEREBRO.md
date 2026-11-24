@@ -22,6 +22,10 @@ de AI Studio (`GEMINI_API_KEY`, ya en el `.env`), con `GeminiApiDriver` (sin nav
   no se toca): primero sin pérdida, después fotos a 2000/1400/1000/800 px. Con los 8 `_UNIDO.pdf` de más de 13 MB
   del servidor (de 248): 5 entran (el de 162 MB queda en 12,2 MB sin pérdida); 3 no (190 páginas escaneadas, o una
   imagen que supera el tope anti-PDF-malicioso de pypdf de 75 MB) y se rechazan antes de enviar → Copilot.
+- **Avance visible** (sin navegador no hay ventana que mirar): `GeminiApiDriver.paso` dice qué hace (comprimiendo,
+  esperando la respuesta con el intento, reintento por saturación) y `estado_bridge` lo expone con los segundos en ese
+  paso (`paso`, `paso_segundos`). Se ve en el estado del lote (junto al conteo listos / en curso / en cola / sin encolar
+  / para revisar) y en la tarjeta de la IA. Un modelo «Sin encolar» no lo toma el coordinador: hay que encolarlo.
 - **429 o 503 que persisten** tras ~2,5 min de reintentos pausan la cola igual que el límite de Copilot (el item
   queda para "Reintentar manualmente").
 

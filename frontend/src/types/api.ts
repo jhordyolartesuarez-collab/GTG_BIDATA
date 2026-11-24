@@ -1250,6 +1250,10 @@ export interface CopilotStatus {
   modelo_activo: string | null
   estado_item_activo: string | null
   ultimo_error: string | null
+  cerebro?: string
+  /** Paso actual del envío (solo Gemini por API: no hay navegador que mirar) y segundos en él. */
+  paso?: string | null
+  paso_segundos?: number | null
   /** Fase 2B.1 -- visibilidad del coordinador, nunca rutas ni tokens. */
   coordinador_habilitado: boolean
   coordinador_corriendo: boolean

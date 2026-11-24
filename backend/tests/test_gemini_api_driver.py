@@ -78,6 +78,8 @@ def test_cuota_agotada_pausa_la_cola_sin_filtrar_la_clave(tmp_path, monkeypatch)
         with pytest.raises(TogroupCopilotLimiteDiarioError) as exc:
             d.esperar_respuesta()
         assert CLAVE not in str(exc.value)
+        # Sin navegador, el paso es lo único que muestra que avanza (estado_bridge lo expone).
+        assert d.paso == "Esperando la respuesta de Gemini (intento 4 de 4)"
 
 
 def test_pdf_grande_se_achica_en_memoria_sin_tocar_el_archivo(tmp_path, monkeypatch):
