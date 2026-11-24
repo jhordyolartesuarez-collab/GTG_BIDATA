@@ -26,6 +26,10 @@ de AI Studio (`GEMINI_API_KEY`, ya en el `.env`), con `GeminiApiDriver` (sin nav
   esperando la respuesta con el intento, reintento por saturación) y `estado_bridge` lo expone con los segundos en ese
   paso (`paso`, `paso_segundos`). Se ve en el estado del lote (junto al conteo listos / en curso / en cola / sin encolar
   / para revisar) y en la tarjeta de la IA. Un modelo «Sin encolar» no lo toma el coordinador: hay que encolarlo.
+- **Auditorías**: se responden desde GTG.BIDATA o solas con `_FOTOS_EQUIPO.pdf` (`TOGROUP_AUTO_AUDITORIA_FOTOS`),
+  reanudando la misma conversación (`DATA_DIR/gemini_chats`, que guarda los adjuntos ya comprimidos). Cada envío
+  reenvía toda la conversación, así que los adjuntos previos cuentan para el tope de ~14 MB: si las fotos no entran,
+  se rechazan antes de enviar y la auditoría vuelve a la persona.
 - **429 o 503 que persisten** tras ~2,5 min de reintentos pausan la cola igual que el límite de Copilot (el item
   queda para "Reintentar manualmente").
 

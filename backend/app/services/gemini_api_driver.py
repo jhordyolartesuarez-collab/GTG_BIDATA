@@ -198,8 +198,16 @@ class GeminiApiDriver:
             self._paso(f"Comprimiendo {ruta.name} ({original / 2**20:.0f} MB)")
             datos = comprimir_pdf(datos, _UMBRAL_PDF_BYTES)
             logger.info("Gemini: %s comprimido de %.1f a %.1f MB.", ruta.name, original / 2**20, len(datos) / 2**20)
-        if sum(b for _, _, b in self._adjuntos) + len(datos) > _LIMITE_ADJUNTOS_BYTES:
+        # Cada petición reenvía TODA la conversación: al reanudar una auditoría, los adjuntos
+        # del primer envío (guardados en el historial, en base64) cuentan para el mismo tope.
+        previos = sum(
+            len(p["inline_data"]["data"]) * 3 // 4
+            for turno in self._historial for p in turno["parts"] if "inline_data" in p
+        )
+        if previos + sum(b for _, _, b in self._adjuntos) + len(datos) > _LIMITE_ADJUNTOS_BYTES:
             raise TogroupCopilotAdjuntoRechazadoError(
+                f"{ruta.name} no entra junto con lo que esta conversación ya le mandó a Gemini "
+                "(tope por envío): hay que responder a mano." if previos else
                 "Los adjuntos de este modelo pesan demasiado para enviarlos a Gemini (aun comprimidos)."
             )
         parte = {"inline_data": {"mime_type": mime, "data": base64.b64encode(datos).decode("ascii")}}
