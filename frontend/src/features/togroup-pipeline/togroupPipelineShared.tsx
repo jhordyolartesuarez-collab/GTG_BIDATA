@@ -1,4 +1,13 @@
+import { useQuery } from '@tanstack/react-query'
+import { copilotCerebro } from '../../api/togroupPipeline'
 import type { TogroupBatchEstadoLote, TogroupItemEstado } from '../../types/api'
+
+/** Nombre de la IA elegida en Estado técnico, para los textos de esta pantalla
+ *  (los estados internos siguen llamándose *_COPILOT). */
+export function useNombreIa(): string {
+  const q = useQuery({ queryKey: ['copilot', 'cerebro'], queryFn: ({ signal }) => copilotCerebro(signal) })
+  return q.data?.cerebro === 'aistudio' ? 'Google AI Studio' : 'Copilot'
+}
 
 export type ModoPanel = 'fuentes' | 'prompt'
 

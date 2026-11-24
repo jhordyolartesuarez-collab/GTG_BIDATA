@@ -13,7 +13,7 @@ import { buildCreateFromZkUrl, buildPackingRevisionCompletaUrl } from '../../uti
 import { mapearTogroupItemAGrilla } from './togroupToGrid'
 import {
   ESTADOS_ACTIVOS, ESTADOS_ITEM_COPILOT_ACTIVOS,
-  CODIGO_PACKING_SIN_NEW, PackingSinNewBanner, type ModoPanel,
+  CODIGO_PACKING_SIN_NEW, PackingSinNewBanner, useNombreIa, type ModoPanel,
 } from './togroupPipelineShared'
 import { RutaConfigCard } from './RutaConfigCard'
 import { PackingPrefijoNumero } from './PackingPrefijoNumero'
@@ -34,6 +34,7 @@ import type {
 export function TogroupPipelinePage() {
   useDocumentTitle('Fichas técnicas TOGroup')
   const confirm = useConfirm()
+  const ia = useNombreIa()
   const [modo, setModo] = useState<TogroupModoLote>('modelos')
   const [codigosTexto, setCodigosTexto] = useState('')
   const [packingPrefijo, setPackingPrefijo] = useState('')
@@ -392,7 +393,7 @@ export function TogroupPipelinePage() {
             disabled={crear.isPending || loteActivo}
           />
           <span>
-            Mandar repuestos (-SP-) a Copilot
+            Mandar repuestos (-SP-) a {ia}
             <span className="block text-xs text-[var(--color-text-muted)]">
               {incluirRepuestos
                 ? 'Van con la foto de AMS y la ficha de Repuestos TOTAL (usa el Chrome del recolector).'
@@ -480,7 +481,7 @@ export function TogroupPipelinePage() {
         <div className="page-shell space-y-4">
           <div className="card-surface">
             <p className="font-semibold">
-              Estado del lote: {estadoLote.estado}
+              Estado del lote: {estadoLote.estado.replace('_COPILOT', ` ${ia.toUpperCase()}`)}
               {estadoLote.modo === 'packing' && estadoLote.packing_prefix && (
                 <span className="ml-2 text-sm font-normal text-[var(--color-text-muted)]">
                   (packing {estadoLote.packing_prefix}-{estadoLote.packing_numero})
@@ -507,7 +508,7 @@ export function TogroupPipelinePage() {
                   const codigos = [...seleccionados]
                   if (
                     await confirm(
-                      `¿Encolar ${codigos.length} item(s) para Copilot? Quedan habilitados para que el ` +
+                      `¿Encolar ${codigos.length} item(s) para ${ia}? Quedan habilitados para que el ` +
                         'coordinador de cola los envíe de a uno; no se envían en este momento.',
                       { tono: 'danger' },
                     )
@@ -518,7 +519,7 @@ export function TogroupPipelinePage() {
               >
                 {encolarLote.isPending
                   ? 'Encolando…'
-                  : `Encolar ${seleccionados.size} seleccionado(s) a Copilot`}
+                  : `Encolar ${seleccionados.size} seleccionado(s) a ${ia}`}
               </button>
               {itemsListo.length > 0 && (
                 <button
