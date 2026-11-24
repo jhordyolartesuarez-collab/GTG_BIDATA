@@ -67,6 +67,45 @@ def test_errores_no_filtran_la_clave_ni_aceptan_respuestas_cortadas(tmp_path, mo
         d.esperar_respuesta()
 
 
+def test_cuota_agotada_pausa_la_cola_sin_filtrar_la_clave(tmp_path, monkeypatch):
+    from app.core.exceptions import TogroupCopilotLimiteDiarioError
+
+    for status in (429, 503):  # cuota agotada / modelo saturado
+        d = GeminiApiDriver(_settings(tmp_path))
+        d.nuevo_chat()
+        d.enviar_prompt("x")
+        _api(monkeypatch, status=status)
+        with pytest.raises(TogroupCopilotLimiteDiarioError) as exc:
+            d.esperar_respuesta()
+        assert CLAVE not in str(exc.value)
+
+
+def test_pdf_grande_se_achica_en_memoria_sin_tocar_el_archivo(tmp_path, monkeypatch):
+    import io
+    import random
+
+    from PIL import Image
+    from pypdf import PdfReader
+
+    ruido = Image.frombytes("RGB", (2400, 1800), random.Random(1).randbytes(2400 * 1800 * 3))
+    pdf = tmp_path / "MODELO_UNIDO.pdf"
+    ruido.save(pdf, "PDF", quality=95)
+    original = pdf.read_bytes()
+    monkeypatch.setattr(gemini_api_driver, "_UMBRAL_PDF_BYTES", len(original) // 3)
+
+    achicado = gemini_api_driver.comprimir_pdf(original, len(original) // 3)
+    assert len(achicado) <= len(original) // 3
+    assert len(PdfReader(io.BytesIO(achicado)).pages) == 1
+
+    d = GeminiApiDriver(_settings(tmp_path))
+    d.nuevo_chat()
+    d.adjuntar_archivo(pdf)
+    assert pdf.read_bytes() == original  # el archivo en disco no se toca
+    assert d._adjuntos[0][2] <= len(original) // 3
+    # Lo que pypdf no entiende vuelve tal cual (después decide el límite de 14 MB).
+    assert gemini_api_driver.comprimir_pdf(b"no es un pdf", 1) == b"no es un pdf"
+
+
 def test_adjunto_demasiado_grande_se_rechaza(tmp_path, monkeypatch):
     monkeypatch.setattr(gemini_api_driver, "_LIMITE_ADJUNTOS_BYTES", 3)
     pdf = tmp_path / "grande.pdf"

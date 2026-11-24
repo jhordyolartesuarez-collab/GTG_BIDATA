@@ -20,17 +20,24 @@ import mimetypes
 import re
 import time
 import uuid
+from io import BytesIO
 from pathlib import Path
 from typing import Any, Optional
 
 import httpx
+from PIL import Image
+from pypdf import PdfReader, PdfWriter
 
 from app.core.config import Settings
 from app.core.exceptions import (
     TogroupCopilotAdjuntoRechazadoError,
+    TogroupCopilotLimiteDiarioError,
     TogroupCopilotSesionNoIniciadaError,
     TogroupCopilotUrlConversacionNoDisponibleError,
 )
+from app.core.logging import get_logger
+
+logger = get_logger()
 
 ESQUEMA = "gemini://"
 _API = "https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
@@ -40,6 +47,56 @@ _LIMITE_ADJUNTOS_BYTES = 14 * 1024 * 1024
 # Cuota gratuita: 429/5xx son normales. Esperas entre reintentos, en segundos.
 _ESPERAS_REINTENTO_S = (15, 45, 90)
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
+# Un PDF más pesado se achica EN MEMORIA antes de mandarlo (pedido 2026-11-24);
+# el archivo en disco nunca se toca.
+_UMBRAL_PDF_BYTES = 13 * 1024 * 1024
+# Primero sin pérdida; después fotos con el lado mayor en N px y calidad JPEG.
+_ESCALONES_PDF = ((None, 0), (2000, 80), (1400, 70), (1000, 60), (800, 50))
+
+
+def _achicar_imagen(pagina: Any, nombre: str, lado: int, calidad: int) -> None:
+    # ponytail: una imagen que supera el tope de pypdf contra PDFs maliciosos
+    # (FLATE_MAX_BUFFER_SIZE, 75 MB) queda como está; subirlo es global al proceso.
+    try:
+        img = pagina.images[nombre]
+        im = img.image
+        if max(im.size) <= lado:
+            return
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            im = Image.new("RGB", im.size, "white")
+            im.paste(rgba, mask=rgba.split()[-1])
+        elif im.mode not in ("RGB", "L"):
+            im = im.convert("RGB")
+        im.thumbnail((lado, lado))
+        img.replace(im, quality=calidad)
+    except Exception:  # noqa: BLE001 -- una imagen rara queda como estaba
+        pass
+
+
+def comprimir_pdf(datos: bytes, limite: int) -> bytes:
+    """Devuelve el PDF más chico que logra (aunque no baje del límite: el
+    llamador decide). Nunca más grande que el original."""
+    mejor = datos
+    for lado, calidad in _ESCALONES_PDF:
+        try:
+            w = PdfWriter(clone_from=PdfReader(BytesIO(datos)))
+            for pagina in w.pages:
+                pagina.compress_content_streams()
+                if lado:
+                    for nombre in pagina.images.keys():  # leer una por una: una rota no corta el resto
+                        _achicar_imagen(pagina, nombre, lado, calidad)
+            w.compress_identical_objects()  # duplicados y objetos sin referencia
+            buf = BytesIO()
+            w.write(buf)
+        except Exception as exc:  # noqa: BLE001 -- PDF que pypdf no entiende: queda el original
+            logger.warning("Gemini: no se pudo comprimir un PDF (%s).", type(exc).__name__)
+            return mejor
+        if buf.tell() < len(mejor):
+            mejor = buf.getvalue()
+        if len(mejor) <= limite:
+            break
+    return mejor
 
 
 class GeminiApiDriver:
@@ -127,9 +184,13 @@ class GeminiApiDriver:
         if mime is None:
             raise TogroupCopilotAdjuntoRechazadoError(f"Tipo de archivo no reconocido: {ruta.name}.")
         datos = ruta.read_bytes()
+        if mime == "application/pdf" and len(datos) > _UMBRAL_PDF_BYTES:
+            original = len(datos)
+            datos = comprimir_pdf(datos, _UMBRAL_PDF_BYTES)
+            logger.info("Gemini: %s comprimido de %.1f a %.1f MB.", ruta.name, original / 2**20, len(datos) / 2**20)
         if sum(b for _, _, b in self._adjuntos) + len(datos) > _LIMITE_ADJUNTOS_BYTES:
             raise TogroupCopilotAdjuntoRechazadoError(
-                "Los adjuntos de este modelo pesan demasiado para enviarlos a Gemini."
+                "Los adjuntos de este modelo pesan demasiado para enviarlos a Gemini (aun comprimidos)."
             )
         parte = {"inline_data": {"mime_type": mime, "data": base64.b64encode(datos).decode("ascii")}}
         self._adjuntos.append((ruta.name, parte, len(datos)))
@@ -185,7 +246,14 @@ class GeminiApiDriver:
                 motivo = r.json()["error"]["message"]
             except Exception:  # noqa: BLE001 -- cuerpo no JSON: solo el código
                 motivo = ""
-            raise RuntimeError(f"Gemini respondió {r.status_code}: {motivo[:200].replace(clave, '***')}")
+            motivo = motivo[:200].replace(clave, "***")
+            if r.status_code in (429, 503):
+                # Sigue así tras ~2,5 min de reintentos: cuota del día agotada (429; nivel
+                # gratuito: 20/día con Hydrogen) o modelo saturado (503, visto el 2026-11-24
+                # con Hydrogen). Pausa la cola como Copilot en vez de mandar cada modelo a revisión.
+                causa = "agotó su cuota gratuita" if r.status_code == 429 else "está saturado"
+                raise TogroupCopilotLimiteDiarioError(f"Gemini {causa}: «{motivo}»")
+            raise RuntimeError(f"Gemini respondió {r.status_code}: {motivo}")
         data = r.json()
         bloqueo = (data.get("promptFeedback") or {}).get("blockReason")
         if bloqueo:

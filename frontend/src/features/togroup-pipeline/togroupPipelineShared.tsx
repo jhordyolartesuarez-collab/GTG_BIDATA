@@ -6,7 +6,8 @@ import type { TogroupBatchEstadoLote, TogroupItemEstado } from '../../types/api'
  *  (los estados internos siguen llamándose *_COPILOT). */
 export function useNombreIa(): string {
   const q = useQuery({ queryKey: ['copilot', 'cerebro'], queryFn: ({ signal }) => copilotCerebro(signal) })
-  return q.data?.cerebro === 'aistudio' ? 'Google AI Studio' : 'Copilot'
+  const nombres: Record<string, string> = { aistudio: 'Google AI Studio', gemini: 'Gemini' }
+  return nombres[q.data?.cerebro ?? ''] ?? 'Copilot'
 }
 
 export type ModoPanel = 'fuentes' | 'prompt'

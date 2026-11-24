@@ -1,7 +1,9 @@
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as statusApi from '../../api/status'
-import { copilotCambiarCerebro, copilotCerebro, type CerebroId } from '../../api/togroupPipeline'
+import {
+  copilotCambiarCerebro, copilotCambiarModeloGemini, copilotCerebro, type CerebroId,
+} from '../../api/togroupPipeline'
 import { useAuth } from '../auth/AuthContext'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
@@ -14,6 +16,10 @@ function CerebroCard() {
   const query = useQuery({ queryKey: ['copilot', 'cerebro'], queryFn: ({ signal }) => copilotCerebro(signal) })
   const cambiar = useMutation({
     mutationFn: copilotCambiarCerebro,
+    onSuccess: (data) => queryClient.setQueryData(['copilot', 'cerebro'], data),
+  })
+  const cambiarModelo = useMutation({
+    mutationFn: copilotCambiarModeloGemini,
     onSuccess: (data) => queryClient.setQueryData(['copilot', 'cerebro'], data),
   })
   return (
@@ -33,7 +39,7 @@ function CerebroCard() {
               type="button"
               aria-pressed={query.data.cerebro === opt.id}
               disabled={!opt.configurado || cambiar.isPending}
-              title={opt.configurado ? undefined : 'Falta configurar su perfil de Chrome en el servidor'}
+              title={opt.configurado ? undefined : 'Falta configurarla en el .env del servidor'}
               onClick={() => cambiar.mutate(opt.id as CerebroId)}
               className={`min-h-11 rounded-md border px-3 text-sm disabled:opacity-50 ${
                 query.data.cerebro === opt.id
@@ -47,6 +53,26 @@ function CerebroCard() {
           ))}
         </div>
       )}
+      {query.data?.cerebro === 'gemini' && (
+        <label className="mt-3 block text-sm">
+          Modelo de Gemini
+          <select
+            className="input-field mt-1"
+            value={query.data.modelo_gemini}
+            disabled={cambiarModelo.isPending}
+            onChange={(e) => cambiarModelo.mutate(e.target.value)}
+          >
+            {query.data.modelos_gemini.map((m) => (
+              <option key={m.id} value={m.id}>{m.nombre}</option>
+            ))}
+          </select>
+          <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
+            En horas pico Google satura Hydrogen y la cola se pausa sola: conviene Flash Lite. Vale desde el
+            próximo modelo que se envíe.
+          </span>
+        </label>
+      )}
+      {cambiarModelo.isError && <ErrorBanner error={cambiarModelo.error} />}
     </div>
   )
 }

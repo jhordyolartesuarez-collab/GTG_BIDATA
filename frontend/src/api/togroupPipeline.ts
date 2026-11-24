@@ -298,10 +298,13 @@ export function copilotEstado(signal?: AbortSignal) {
 }
 
 /** Cerebro de IA de las fichas TOGroup (Estado técnico). */
-export type CerebroId = 'copilot' | 'aistudio'
+export type CerebroId = 'copilot' | 'gemini' | 'aistudio'
 export interface CerebroIa {
   cerebro: string
   opciones: { id: CerebroId; nombre: string; configurado: boolean }[]
+  /** Modelo de Gemini en uso (cerebro "gemini") y los elegibles. */
+  modelo_gemini: string
+  modelos_gemini: { id: string; nombre: string }[]
 }
 
 export function copilotCerebro(signal?: AbortSignal) {
@@ -310,6 +313,10 @@ export function copilotCerebro(signal?: AbortSignal) {
 
 export function copilotCambiarCerebro(cerebro: CerebroId) {
   return apiRequest<CerebroIa>(`${COPILOT_BASE}/cerebro`, { method: 'POST', body: { cerebro } })
+}
+
+export function copilotCambiarModeloGemini(modelo: string) {
+  return apiRequest<CerebroIa>(`${COPILOT_BASE}/cerebro/gemini-modelo`, { method: 'POST', body: { modelo } })
 }
 
 export function copilotAbrirPerfil(workerId = 0) {
