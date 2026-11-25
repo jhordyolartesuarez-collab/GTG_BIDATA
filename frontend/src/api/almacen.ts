@@ -159,3 +159,28 @@ export const enviarMensaje = (id: number, texto: string) =>
 export const obtenerClavePush = () => apiRequest<{ public_key: string }>('/api/almacen/push/clave')
 export const registrarPush = (subscription: PushSubscriptionJSON) =>
   post<{ ok: boolean }>('/api/almacen/push/suscripcion', subscription)
+
+// Sistema de Garantías, solo lectura (2026-11-25). `disponible=false`: apagado o caído, no se muestra nada.
+export interface FichaGarantias {
+  tipo: 'TK' | 'OT'
+  numero: string
+  estado: string
+  tecnico: string
+  sku: string
+  producto: string
+  marca: string
+  cantidad: string
+  problema: string
+  solucion: string
+  fecha: string
+  ticket?: string // OT: el TK de origen
+  modelo?: string
+  ot?: string // TK: la OT ligada
+  tipo_solicitud?: string
+  tipo_problema?: string
+  tipo_solucion?: string
+  repuestos?: { codigo: string; descripcion: string; cantidad: string }[]
+}
+export const consultarGarantias = (tipo: 'TK' | 'OT', numero: string, signal?: AbortSignal) =>
+  apiRequest<{ disponible: boolean; motivo?: string; referencia: FichaGarantias | null }>(
+    `/api/almacen/garantias/${tipo}/${encodeURIComponent(numero)}`, { signal })

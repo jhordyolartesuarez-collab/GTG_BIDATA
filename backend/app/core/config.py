@@ -413,6 +413,13 @@ class Settings(BaseSettings):
     REPUESTOS_TOGROUP_PASSWORD: SecretStr = SecretStr("")
     REPUESTOS_AMS_USUARIO: str = ""
     REPUESTOS_AMS_PASSWORD: SecretStr = SecretStr("")
+    # Sistema de Garantías (TK/OT) de la LAN (2026-11-25): SOLO LECTURA con un
+    # usuario propio, para mostrar en el almacén la OT/TK de cada solicitud.
+    # Vacío (default) = apagado: las solicitudes funcionan igual, sin ese detalle.
+    # Ej.: http://<servidor>/garantias. Usuario y clave solo en el `.env` del servidor.
+    GARANTIAS_URL: str = ""
+    GARANTIAS_USUARIO: str = ""
+    GARANTIAS_PASSWORD: SecretStr = SecretStr("")
 
     # --- Procesamiento de fondo de imágenes (fase 2026-08-29) --------------
     # Carpeta PROPIA para los derivados (fondo procesado) -- nunca dentro de
