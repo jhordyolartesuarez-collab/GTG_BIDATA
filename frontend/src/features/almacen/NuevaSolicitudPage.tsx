@@ -7,6 +7,7 @@ import * as api from '../../api/almacen'
 import type { RefTipo } from '../../api/almacen'
 import { EmptyState, ErrorBanner, LoadingBlock, describeApiError } from '../../components/feedback/StateViews'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { ReferenciaGarantias } from './ReferenciaGarantias'
 import { CLAVE_CARRITO, type ItemCarrito, usePersistente } from './comun'
 
 interface Borrador {
@@ -101,6 +102,7 @@ export function NuevaSolicitudPage() {
           </label>
         )}
       </div>
+      <ReferenciaGarantias tipo={b.ref_tipo} numero={b.ref_numero} />
       {b.ref_tipo && (
         <label className="flex flex-col gap-1 text-sm">{b.ref_tipo === 'NOTA' ? 'Nota: para qué es el repuesto (obligatoria)' : 'Nota (opcional)'}
           <textarea className="input-field text-base" rows={2} value={b.nota} onChange={(e) => cambiar('nota', e.target.value)} />

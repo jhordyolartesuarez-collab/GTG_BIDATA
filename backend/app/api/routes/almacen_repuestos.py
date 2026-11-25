@@ -7,7 +7,7 @@ ALMACEN_REPUESTOS. El usuario de cada acción es SIEMPRE el de la sesión.
 """
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Response
 from pydantic import BaseModel, Field
@@ -18,7 +18,7 @@ from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.notification import PushSubscriptionRequest
 from app.services import almacen_repuestos_service as almacen
-from app.services import history_db, notification_service
+from app.services import garantias_service, history_db, notification_service
 
 router = APIRouter(prefix="/api/almacen", tags=["almacen"])
 
@@ -163,3 +163,13 @@ def suscribir_push(body: PushSubscriptionRequest, user=Depends(require_usuario),
             conn, body.endpoint, body.keys.p256dh, body.keys.auth, user["username"], user["role"],
         )
     return success_response({"ok": True})
+
+
+@router.get("/garantias/{tipo}/{numero}", dependencies=[_rate])
+def garantias(tipo: Literal["TK", "OT"], numero: str, settings: Settings = Depends(get_settings)):
+    """La OT o el TK del sistema de Garantías, solo lectura. Apagado o caído no es un error:
+    `disponible=False` y la pantalla simplemente no muestra el detalle."""
+    try:
+        return success_response({"disponible": True, "referencia": garantias_service.consultar(settings, tipo, numero)})
+    except garantias_service.GarantiasNoDisponible as exc:
+        return success_response({"disponible": False, "motivo": str(exc), "referencia": None})

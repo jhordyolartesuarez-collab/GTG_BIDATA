@@ -297,6 +297,13 @@ def test_api_solicitante_consulta_pide_y_ve_su_campana(api):
         assert api("TECNICO1").get(ruta).status_code == 403, ruta
 
 
+
+def test_api_garantias_apagada_responde_sin_detalle(api):
+    r = api("TECNICO1").get("/api/almacen/garantias/OT/3064")
+    assert r.status_code == 200 and r.json()["data"] == {
+        "disponible": False, "motivo": "La conexión con Garantías no está configurada.", "referencia": None}
+    assert api("TECNICO1").get("/api/almacen/garantias/XX/3064").status_code == 422
+
 def test_el_chat_del_packing_nunca_avisa_a_un_solicitante(s, monkeypatch):
     enviados = []
     monkeypatch.setattr(notification_service, "_push", lambda _s, _c, subs, _p: enviados.extend(x["usuario"] for x in subs))

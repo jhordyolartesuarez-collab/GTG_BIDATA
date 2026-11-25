@@ -11,6 +11,7 @@ import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { ErrorBanner, LoadingBlock, describeApiError } from '../../components/feedback/StateViews'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useAuth } from '../auth/AuthContext'
+import { ReferenciaGarantias } from './ReferenciaGarantias'
 import { ESTADO_TEXTO, fechaHora, tonoEstado, ubicacion, usePersistente } from './comun'
 
 export function SolicitudPage() {
@@ -38,6 +39,7 @@ export function SolicitudPage() {
         <p className="text-xs text-[var(--color-text-muted)]">
           Enviada {fechaHora(s.creado_at)}{s.atendido_por && ` · atendida por ${s.atendido_por}`}
         </p>
+        <ReferenciaGarantias tipo={s.ref_tipo} numero={s.ref_numero} />
         <ul className="flex flex-col gap-2">
           {s.lineas.map((l) => (
             <li key={l.codigo} className="card-surface flex flex-col gap-1 p-3 text-sm">

@@ -48,6 +48,24 @@ Estados: ENVIADA → APROBADA (reserva) | RECHAZADA | CANCELADA; APROBADA → EN
 RECHAZADA | CANCELADA; ENTREGADA admite DEVOLUCION (ingreso ligado a la solicitud). Avisos: in-app + push a
 la otra parte (`notificar_usuario` + `push_a_usuario` tras confirmar la transacción).
 
+## Sistema de Garantías (TK/OT), solo lectura (2026-11-25)
+
+La solicitud con referencia TK u OT muestra esa ficha tal como está en el sistema de Garantías de la LAN (al
+escribir el número en «Nueva solicitud» y en el detalle de la solicitud): estado, técnico, TK/OT ligada,
+SKU · producto · marca, problema, solución y los repuestos ya cargados en la OT. Si no existe, un aviso que no
+bloquea («Revisa el número»).
+
+- `garantias_service.py` + `GET /api/almacen/garantias/{TK|OT}/{numero}`. El sistema no tiene API: se leen las
+  páginas de detalle (`OrdenTrabajoV.php`, `modificar.php`) con un usuario propio. Solo GET; el único POST es el
+  inicio de sesión. La página del TK es de edición: se lee, nunca se envía.
+- Nunca devuelve datos del cliente: solo los campos de `_CAMPOS`.
+- Apagado por defecto: `GARANTIAS_URL` vacío. Caído, lento (5 s) o sin sesión → `disponible=false` y la pantalla
+  no muestra nada; la solicitud funciona igual. Cada número se guarda 1 minuto.
+- Para encenderlo: crear en Garantías un usuario que solo pueda ver, y en el `.env` del servidor poner
+  `GARANTIAS_URL` (hasta `/garantias`), `GARANTIAS_USUARIO` y `GARANTIAS_PASSWORD`; reiniciar el backend.
+- Sus códigos de repuesto no son los del almacén (no se cruzan) y la OT casi nunca registra repuestos: la salida
+  del almacén con esa OT sigue siendo el dato real.
+
 ## Decisiones por defecto (sección 9 del plan; se cambian en una constante)
 
 1. Stock base = físico del archivo 2026 a la fecha de corte (`--fecha-corte`, por defecto 2026-01-01);
