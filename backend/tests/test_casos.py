@@ -309,6 +309,14 @@ def test_matriz_de_quien_decide_que(s, accion, estado, persona, permitido):
             _accion(s, persona, caso, accion, comentario=comentario)
 
 
+def test_jserna_cierra_casos_y_te_toca_no_cuenta_el_cierre_sin_tratamiento(s):
+    caso = _poner_en(s, "REPORTADO")
+    assert _accion(s, "JSERNA", caso, "cerrar_sin_tratamiento", comentario="No procede")["cerrado_por"] == "JSERNA"
+    caso = _poner_en(s, "INFORME_PENDIENTE")  # le toca a JSERNA (el informe), no a EVENTURA
+    assert casos_service.detalle(s, u("JSERNA"), caso["id"])["te_toca"] is True
+    assert casos_service.detalle(s, u("EVENTURA"), caso["id"])["te_toca"] is False
+
+
 def test_jolarte_colabora_pero_no_tiene_la_decision_final(s):
     caso = _poner_en(s, "PENDIENTE_VISTO_BUENO")
     detalle = casos_service.detalle(s, u("JOLARTE"), caso["id"])

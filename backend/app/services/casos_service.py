@@ -21,7 +21,8 @@ se vuelve a validar aquí):
 - Permiso funcional INFORMES_OT (JSERNA): solución propuesta y aplicada,
   número de Orden de Trabajo del otro sistema (o "sin OT": hay casos que no
   la llevan) y enviar el informe al visto bueno.
-- Ejecutar (iniciar/terminar la ejecución): AUTORIDAD_CASOS o INFORMES_OT.
+- Ejecutar (iniciar/terminar la ejecución) y cerrar (con o sin tratamiento,
+  2026-11-25): AUTORIDAD_CASOS o INFORMES_OT.
 
 Ser ADMINISTRADOR no da ninguna de estas autoridades por sí solo.
 
@@ -182,8 +183,8 @@ ACCIONES: dict[str, Regla] = {
                               "Devolver el informe", True),
     "dar_visto_bueno": Regla(frozenset({"PENDIENTE_VISTO_BUENO"}), "APROBADO", SOLO_AUTORIDAD,
                              "Dar visto bueno final", requisitos=_requisitos_informe),
-    "cerrar": Regla(frozenset({"APROBADO"}), "CERRADO", SOLO_AUTORIDAD, "Cerrar caso"),
-    "cerrar_sin_tratamiento": Regla(ABIERTOS - {"APROBADO"}, "CERRADO", SOLO_AUTORIDAD,
+    "cerrar": Regla(frozenset({"APROBADO"}), "CERRADO", AUTORIDAD_O_INFORMES, "Cerrar caso"),
+    "cerrar_sin_tratamiento": Regla(ABIERTOS - {"APROBADO"}, "CERRADO", AUTORIDAD_O_INFORMES,
                                     "Cerrar sin tratamiento", True),
 }
 
@@ -294,8 +295,10 @@ def campos_editables(actor: Actor, caso: dict) -> list[str]:
 
 
 def te_toca(actor: Actor, caso: dict) -> bool:
-    """Hay algo que SOLO esta persona (o su autoridad) puede mover ahora."""
-    if any(ACCIONES[a["accion"]].quien != PARTICIPANTE for a in acciones_disponibles(actor, caso)):
+    """Hay algo que SOLO esta persona (o su autoridad) puede mover ahora. Cerrar sin
+    tratamiento no cuenta: se puede en casi todo estado y marcaría todos los casos."""
+    if any(ACCIONES[a["accion"]].quien != PARTICIPANTE for a in acciones_disponibles(actor, caso)
+           if a["accion"] != "cerrar_sin_tratamiento"):
         return True
     return caso["estado"] == "REQUIERE_INFORMACION" and caso["creado_por"] == actor.username
 
