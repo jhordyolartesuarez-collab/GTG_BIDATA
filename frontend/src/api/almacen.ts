@@ -18,6 +18,9 @@ export interface Repuesto {
   familia: string | null
   subfamilia: string | null
   marca: string | null
+  // Foto propia (por SKU) o, con `foto_modelo`, la del producto de ese modelo: referencia, no el repuesto.
+  foto_sku: string | null
+  foto_modelo: string | null
   saldo: number
   reservado: number
   disponible: number
@@ -74,6 +77,19 @@ export interface SolicitudResumen {
   actualizado_at: string
   n_lineas: number
   unidades: number
+  lineas: LineaResumen[]
+}
+
+export interface LineaResumen {
+  codigo: string
+  descripcion: string
+  unidad: string
+  estante: string | null
+  fila: string | null
+  cantidad_pedida: number
+  cantidad_aprobada: number | null
+  foto_sku: string | null
+  foto_modelo: string | null
 }
 
 export interface LineaSolicitud {
@@ -89,7 +105,7 @@ export interface LineaSolicitud {
   disponible: number
 }
 
-export interface Solicitud extends Omit<SolicitudResumen, 'n_lineas' | 'unidades'> {
+export interface Solicitud extends Omit<SolicitudResumen, 'n_lineas' | 'unidades' | 'lineas'> {
   acciones: Accion[]
   lineas: LineaSolicitud[]
 }

@@ -24,6 +24,7 @@ import json
 import logging
 import re
 import sqlite3
+import time
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any, Optional
@@ -216,22 +217,60 @@ _SALDOS = """
 """
 
 
-def _fila_repuesto(fila: sqlite3.Row, zk: tuple[dict, dict]) -> dict:
+_fotos_cache: tuple[float, frozenset[str]] = (0.0, frozenset())
+
+
+def _skus_con_foto(settings: Settings) -> frozenset[str]:
+    """SKU con foto en las carpetas de imágenes de producto: un listado por carpeta cada
+    10 minutos, no un acceso al disco por repuesto. Sin carpetas: ninguna foto."""
+    global _fotos_cache
+    if time.monotonic() - _fotos_cache[0] < 600:
+        return _fotos_cache[1]
+    extensiones = set(settings.product_image_extensions_list)
+    skus: set[str] = set()
+    for carpeta in (settings.PRODUCT_IMAGES_SAFARI_DIR, settings.PRODUCT_IMAGES_AUTOPARTES_DIR):
+        try:
+            if carpeta:
+                skus |= {a.stem for a in carpeta.iterdir() if a.suffix.lower() in extensiones}
+        except OSError as exc:
+            logger.warning("Almacén: no se pudo listar las fotos (%s)", type(exc).__name__)
+    _fotos_cache = (time.monotonic(), frozenset(skus))
+    return _fotos_cache[1]
+
+
+def _foto(zk: tuple[dict, dict], fotos: frozenset[str], sku: Optional[str], descripcion: str) -> dict:
+    """La foto propia del repuesto (por su SKU) o, si no tiene, la del producto cuyo modelo
+    nombra la descripción («P/ TH308268»): solo por coincidencia exacta y si nombra un
+    único modelo. `foto_modelo` marca que es una foto de referencia, no del repuesto."""
+    if sku and sku in fotos:
+        return {"foto_sku": sku, "foto_modelo": None}
+    palabras = set(_MODELO_EN_TEXTO.findall((descripcion or "").upper()))
+    modelos = {p: zk[1][p] for p in palabras if p in zk[1]}
+    if len(modelos) == 1:
+        ((modelo, filas),) = modelos.items()
+        for candidato in sorted({zk_consulta_service.sku_de_fila(f) for f in filas} - {None}):
+            if candidato in fotos:
+                return {"foto_sku": candidato, "foto_modelo": modelo}
+    return {"foto_sku": None, "foto_modelo": None}
+
+
+def _fila_repuesto(fila: sqlite3.Row, zk: tuple[dict, dict], fotos: frozenset[str]) -> dict:
     modelo, estado_zk = _zk_de(zk[0], fila["sku"])
     return {
         "codigo": fila["codigo"], "sku": fila["sku"], "descripcion": fila["descripcion"],
         "unidad": fila["unidad"], "estante": fila["estante"], "fila": fila["fila"], "activo": bool(fila["activo"]),
         "modelo": modelo, "estado_zk": estado_zk, **_clasificacion(zk, fila["sku"], fila["descripcion"]),
+        **_foto(zk, fotos, fila["sku"], fila["descripcion"]),
         "saldo": fila["saldo"], "reservado": fila["reservado"], "disponible": fila["saldo"] - fila["reservado"],
     }
 
 
 def listar_repuestos(settings: Settings) -> list[dict]:
     """Catálogo completo con saldo (~2.000 filas): el buscador filtra en el navegador."""
-    zk = _zk(settings)
+    zk, fotos = _zk(settings), _skus_con_foto(settings)
     with history_db.session(settings.META_DB_PATH) as conn:
         filas = conn.execute(_SALDOS + " ORDER BY r.descripcion").fetchall()
-    return [_fila_repuesto(f, zk) for f in filas]
+    return [_fila_repuesto(f, zk, fotos) for f in filas]
 
 
 def excel_repuestos(settings: Settings, codigos: list[str]) -> bytes:
@@ -286,7 +325,7 @@ def kardex(settings: Settings, codigo: str) -> dict:
     """Línea de tiempo de un repuesto con el saldo después de cada movimiento."""
     zk = _zk(settings)
     with history_db.session(settings.META_DB_PATH) as conn:
-        repuesto = _fila_repuesto(_repuesto(conn, codigo), zk)
+        repuesto = _fila_repuesto(_repuesto(conn, codigo), zk, _skus_con_foto(settings))
         filas = conn.execute(
             "SELECT m.*, a.id AS anulado_por FROM repuesto_movimientos m "
             "LEFT JOIN repuesto_movimientos a ON a.anula_id = m.id "
@@ -615,7 +654,21 @@ def listar_solicitudes(settings: Settings, user: dict, *, estado: Optional[str] 
             f"FROM repuesto_solicitudes s LEFT JOIN repuesto_solicitud_lineas l ON l.solicitud_id = s.id "
             f"{donde} GROUP BY s.id ORDER BY s.id DESC LIMIT 300", params,
         ).fetchall()
-    return [dict(f) for f in filas]
+        ids = [f["id"] for f in filas]
+        lineas = conn.execute(
+            f"SELECT l.solicitud_id, l.codigo, l.cantidad_pedida, l.cantidad_aprobada, r.sku, r.descripcion, "
+            f"  r.unidad, r.estante, r.fila FROM repuesto_solicitud_lineas l JOIN repuestos r ON r.codigo = l.codigo "
+            f"WHERE l.solicitud_id IN ({','.join('?' * len(ids))}) ORDER BY r.descripcion", ids,
+        ).fetchall() if ids else []
+    # Lo pedido se ve en la bandeja, con su foto, antes de abrir la solicitud.
+    zk, fotos = _zk(settings), _skus_con_foto(settings)
+    por_solicitud: dict[int, list[dict]] = {}
+    for l in lineas:
+        por_solicitud.setdefault(l["solicitud_id"], []).append({
+            **{k: l[k] for k in ("codigo", "descripcion", "unidad", "estante", "fila", "cantidad_pedida", "cantidad_aprobada")},
+            **_foto(zk, fotos, l["sku"], l["descripcion"]),
+        })
+    return [{**dict(f), "lineas": por_solicitud.get(f["id"], [])} for f in filas]
 
 
 def _cambiar_estado(conn: sqlite3.Connection, fila: sqlite3.Row, desde: tuple[str, ...], hacia: str,
