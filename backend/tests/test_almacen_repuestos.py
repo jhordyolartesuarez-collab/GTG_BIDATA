@@ -86,6 +86,30 @@ def test_familia_por_sku_o_por_el_modelo_que_nombra_la_descripcion():
     assert alm._clasificacion(({}, {}), None, "P/ ZJQ4116")["familia"] is None  # ZK caído
 
 
+def test_foto_propia_o_del_modelo_que_nombra_la_descripcion_marcada_como_referencia():
+    def f(sku):
+        return SimpleNamespace(valores={"SKU": sku})
+    zk = ({}, {"TH308268": [f("6900002"), f("6900001")], "EZ1": [f("6900003")], "ZJ9": [f("6900009")]})
+    fotos = frozenset({"22749", "6900002", "6900003"})
+    assert alm._foto(zk, fotos, "22749", "P/ TH308268") == {"foto_sku": "22749", "foto_modelo": None}
+    # sin SKU (o sin foto propia): la del producto del modelo, la primera de sus SKU que tenga foto
+    assert alm._foto(zk, fotos, None, "2 SP 7 P/ TH308268") == {"foto_sku": "6900002", "foto_modelo": "TH308268"}
+    assert alm._foto(zk, fotos, "11111", "CARBON P/ EZ1") == {"foto_sku": "6900003", "foto_modelo": "EZ1"}
+    nada = {"foto_sku": None, "foto_modelo": None}
+    assert alm._foto(zk, fotos, None, "P/ TH308268 Y EZ1") == nada  # dos modelos: no se adivina
+    assert alm._foto(zk, fotos, None, "P/ ZJ9") == nada  # el modelo existe pero no tiene foto
+    assert alm._foto(({}, {}), fotos, None, "P/ TH308268") == nada  # ZK caído
+
+
+def test_skus_con_foto_lista_las_carpetas_y_tolera_que_falten(tmp_path, monkeypatch):
+    monkeypatch.setattr(alm, "_fotos_cache", (0.0, frozenset()))
+    (tmp_path / "123.png").write_bytes(b"x")
+    (tmp_path / "456.JPG").write_bytes(b"x")
+    (tmp_path / "789.txt").write_bytes(b"x")
+    s = Settings(PRODUCT_IMAGES_SAFARI_DIR=tmp_path, PRODUCT_IMAGES_AUTOPARTES_DIR=tmp_path / "no-existe")
+    assert alm._skus_con_foto(s) == {"123", "456"}
+
+
 def test_stock_es_la_suma_del_kardex_y_el_codigo_sin_sku_es_correlativo(s):
     assert _saldos(s) == {"22749": (5, 5), "100001": (2, 2)}
     alm.registrar_salida(s, u("JSERNA"), _salida())
@@ -205,6 +229,13 @@ def test_rechazo_no_mueve_stock_y_avisa_con_motivo(s):
     assert sol["estado"] == "RECHAZADA" and _saldos(s)["22749"] == (5, 5)
     assert _avisos(s, "TECNICO1")[0]["mensaje"] == "JSERNA rechazó tu solicitud: No es garantía"
     assert [p[0] for p in avisos.push] == ["TECNICO1"]
+
+
+def test_la_bandeja_trae_lo_pedido_para_verlo_sin_abrir_la_solicitud(s):
+    _pedir(s, cantidad=3)
+    (sol,) = alm.listar_solicitudes(s, u("TECNICO1"))
+    assert [(l["codigo"], l["cantidad_pedida"], l["estante"]) for l in sol["lineas"]] == [("22749", 3, "2")]
+    assert sol["lineas"][0]["foto_sku"] is None  # sin carpetas de fotos configuradas
 
 
 def test_cada_uno_ve_solo_lo_suyo_y_el_estado_se_revalida(s):

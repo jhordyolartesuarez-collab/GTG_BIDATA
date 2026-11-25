@@ -28,10 +28,21 @@ auxiliar; nunca toca el XLSM ni el ZK (el ZK solo se lee para mostrar modelo y e
 - `/almacen` Consulta: buscador (código, SKU, modelo ZK, familia/subfamilia/marca ZK, descripción; sin tildes y
   sin guiones), disponible, «+ Pedir». Sin SKU, la familia sale del modelo del ZK que nombra la descripción
   («P/ ZJ4120»): solo coincidencia exacta y solo si todo lo nombrado da la misma (`_clasificacion`).
+  Rediseño 2026-11-25: el pedido es un carrito (− cantidad + en la misma tarjeta, tope = disponible) con barra
+  fija «Revisar y enviar».
+- Fotos (`_foto`): la del repuesto por su SKU o, si no tiene, la del producto cuyo modelo nombra la
+  descripción (misma regla exacta que la familia; dos modelos = sin foto). Se marca como referencia
+  (`foto_modelo`: borde punteado + «ref. MODELO»), nunca como foto del repuesto. Qué SKU tienen foto sale de
+  un listado de las carpetas de imágenes cada 10 min (`_skus_con_foto`), no de un acceso al disco por repuesto.
 - `/almacen/solicitudes[/nueva|/:id]`: pedido con área, motivo y referencia; chat por solicitud (sondeo 5 s)
-  con los cambios de estado escritos como EVENTO; bandeja del encargado.
-- `/almacen/io`: formularios del encargado + kardex general con filtros y anulación.
-- `/almacen/kardex/:codigo`: kardex de un repuesto con saldo después de cada movimiento.
+  con los cambios de estado escritos como EVENTO; bandeja del encargado. La bandeja trae las líneas (con foto)
+  y una barra de pasos, para ver lo pedido sin abrir la solicitud.
+- `/almacen/io`: el encargado elige qué pasó (Ingreso / Salida / Ajuste / Repuesto nuevo) y carga los
+  repuestos como filas de hoja: Enter salta a la siguiente, se pega «código⇥cantidad» copiado del Excel, cada
+  fila muestra «saldo → queda». Cada fila se registra por separado; las que fallan quedan con su motivo.
+  Tras crear un repuesto, «Registrar su ingreso» lo deja listo en Ingreso. Abajo, kardex general con filtros.
+- `/almacen/kardex/:codigo`: foto, saldo/disponible/reservado, trazo del saldo en el tiempo y línea de tiempo
+  (entradas / salidas) con anulación.
 
 Estados: ENVIADA → APROBADA (reserva) | RECHAZADA | CANCELADA; APROBADA → ENTREGADA (genera las SALIDAS) |
 RECHAZADA | CANCELADA; ENTREGADA admite DEVOLUCION (ingreso ligado a la solicitud). Avisos: in-app + push a

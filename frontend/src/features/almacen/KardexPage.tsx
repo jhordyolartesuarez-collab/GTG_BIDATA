@@ -1,16 +1,17 @@
-// Kardex de un repuesto: su ficha, saldo y todos sus movimientos con el saldo
-// después de cada uno. El encargado edita ubicación, descripción, unidad o lo
-// da de baja (queda auditado).
-import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+// Kardex de un repuesto: su foto, saldo, cómo fue cambiando y todos sus movimientos
+// como línea de tiempo (entradas / salidas). El encargado edita la ficha (ubicación,
+// descripción, unidad o la baja, auditado) y anula movimientos: nunca se borran.
+import { useEffect, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/almacen'
-import type { Repuesto } from '../../api/almacen'
+import type { Movimiento, Repuesto } from '../../api/almacen'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { ErrorBanner, LoadingBlock, describeApiError } from '../../components/feedback/StateViews'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { TablaMovimientos } from './TablaMovimientos'
-import { ubicacion } from './comun'
+import { FormAnular } from './TablaMovimientos'
+import { TIPO_TEXTO, cantidadConSigno, referenciaTexto, ubicacion } from './comun'
+import { FotoRepuesto } from './Piezas'
 
 export function KardexPage() {
   const codigo = useParams().codigo ?? ''
@@ -26,23 +27,137 @@ export function KardexPage() {
 
   return (
     <div className="page-shell flex flex-col gap-3">
-      <header className="flex flex-wrap items-center gap-2">
-        <h1 className="page-title">Kardex {r.codigo}</h1>
-        {!r.activo && <StatusBadge label="dado de baja" tone="danger" />}
-        {esAlmacen && !editando && <button type="button" className="btn-secondary ml-auto text-sm" onClick={() => setEditando(true)}>Editar ficha</button>}
+      <header className="card-surface flex flex-col gap-3 p-4">
+        <div className="flex items-start gap-3">
+          <FotoRepuesto foto_sku={r.foto_sku} foto_modelo={r.foto_modelo} tam={72} />
+          <div className="min-w-0 flex-1">
+            <h1 className="page-title flex flex-wrap items-center gap-2">
+              Kardex {r.codigo} {!r.activo && <StatusBadge label="dado de baja" tone="danger" />}
+            </h1>
+            <p className="text-sm">{r.descripcion}</p>
+            <p className="text-xs text-[var(--color-text-muted)]">
+              {r.sku ? `SKU ${r.sku}` : 'sin SKU'}{r.modelo && ` · ${r.modelo}`}{r.estado_zk && ` · ${r.estado_zk.toLowerCase()} en ZK`} · ubic. {ubicacion(r)}
+            </p>
+          </div>
+          {esAlmacen && !editando && <button type="button" className="btn-secondary text-sm" onClick={() => setEditando(true)}>Editar ficha</button>}
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <Cifra etiqueta="Saldo" n={r.saldo} unidad={r.unidad} tono="info" />
+          <Cifra etiqueta="Disponible" n={r.disponible} tono={r.disponible > 0 ? 'success' : 'danger'} />
+          <Cifra etiqueta="Reservado" n={r.reservado} tono="warning" />
+        </div>
+        <Trazo movimientos={movimientos} />
       </header>
-      <p className="text-sm">{r.descripcion}</p>
-      <div className="flex flex-wrap gap-2 text-sm">
-        <StatusBadge label={`Saldo ${r.saldo} ${r.unidad}`} tone="info" />
-        <StatusBadge label={`Disponible ${r.disponible}`} tone={r.disponible > 0 ? 'success' : 'danger'} />
-        {r.reservado > 0 && <StatusBadge label={`Reservado ${r.reservado}`} tone="warning" />}
-        <span className="text-[var(--color-text-muted)]">
-          {r.sku ? `SKU ${r.sku}` : 'sin SKU'}{r.modelo && ` · modelo ${r.modelo}`}{r.estado_zk && ` · ${r.estado_zk.toLowerCase()} en ZK`} · ubicación {ubicacion(r)}
-        </span>
-      </div>
       {editando && catalogos.data && <EditarFicha r={r} unidades={catalogos.data.unidades} onListo={() => setEditando(false)} />}
-      <TablaMovimientos movimientos={movimientos} esAlmacen={esAlmacen} />
+      <LineaTiempo movimientos={movimientos} esAlmacen={esAlmacen} />
     </div>
+  )
+}
+
+/** Cuenta hasta `n` desde lo último que mostró (con «reducir movimiento», de golpe). */
+function useContador(n: number): number {
+  const [valor, setValor] = useState(0)
+  const desde = useRef(0)
+  useEffect(() => {
+    const duracion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 700
+    const inicio = desde.current
+    let t0 = 0
+    let raf = 0
+    const paso = (t: number) => {
+      t0 ||= t
+      const p = duracion ? Math.min(1, (t - t0) / duracion) : 1
+      const v = Math.round(inicio + (n - inicio) * (1 - (1 - p) ** 3))
+      setValor(v)
+      desde.current = v
+      if (p < 1) raf = requestAnimationFrame(paso)
+    }
+    raf = requestAnimationFrame(paso)
+    return () => cancelAnimationFrame(raf)
+  }, [n])
+  return valor
+}
+
+function Cifra({ etiqueta, n, unidad, tono }: { etiqueta: string; n: number; unidad?: string; tono: 'info' | 'success' | 'danger' | 'warning' }) {
+  const valor = useContador(n)
+  return (
+    <div className="rounded-[var(--radius-md)] p-2.5" style={{ background: `var(--color-${tono}-bg)`, color: `var(--color-${tono})` }}>
+      <p className="text-xs">{etiqueta}</p>
+      <p className="text-2xl font-semibold tabular-nums" aria-label={`${etiqueta} ${n}`}>
+        {valor}{unidad && <span className="ml-1 text-xs font-normal">{unidad}</span>}
+      </p>
+    </div>
+  )
+}
+
+/** Cómo fue cambiando el saldo, de izquierda (primer movimiento) a derecha (hoy). */
+function Trazo({ movimientos }: { movimientos: Movimiento[] }) {
+  const saldos = movimientos.map((m) => m.saldo_despues ?? 0).reverse()
+  if (saldos.length < 2) return null
+  const max = Math.max(...saldos, 1)
+  const ancho = saldos.length - 1
+  const puntos = saldos.map((s, i) => `${i},${(56 - (s / max) * 50).toFixed(2)}`).join(' ')
+  return (
+    <svg className="alm-trazo block h-14 w-full" viewBox={`0 0 ${ancho} 60`} preserveAspectRatio="none" role="img"
+      aria-label={`Saldo en el tiempo: de ${saldos[0]} a ${saldos[ancho]}`}>
+      <polygon points={`0,60 ${puntos} ${ancho},60`} fill="var(--color-info-bg)" />
+      <polyline points={puntos} fill="none" stroke="var(--color-info)" strokeWidth="2" vectorEffect="non-scaling-stroke"
+        strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+const FILTROS = [['', 'Todo'], ['entra', '↓ Entradas'], ['sale', '↑ Salidas']] as const
+type Filtro = (typeof FILTROS)[number][0]
+
+function icono(m: Movimiento): [string, string] {
+  if (m.tipo === 'ANULACION') return ['↺', 'neutral']
+  return m.cantidad > 0 ? ['↓', 'success'] : ['↑', 'danger']
+}
+
+function LineaTiempo({ movimientos, esAlmacen }: { movimientos: Movimiento[]; esAlmacen: boolean }) {
+  const [filtro, setFiltro] = useState<Filtro>('')
+  const [anulando, setAnulando] = useState<number | null>(null)
+  const vistos = movimientos.filter((m) => !filtro || (filtro === 'entra') === m.cantidad > 0)
+  return (
+    <section className="flex flex-col gap-2">
+      <div role="group" aria-label="Qué movimientos ver" className="flex flex-wrap gap-1">
+        {FILTROS.map(([v, t]) => (
+          <button key={v} type="button" aria-pressed={filtro === v} className={filtro === v ? 'btn-primary text-sm' : 'btn-secondary text-sm'}
+            onClick={() => setFiltro(v)}>{t}</button>
+        ))}
+      </div>
+      <ol key={filtro} className="card-surface section-enter flex flex-col p-0">
+        {vistos.length === 0 && <li className="p-3 text-sm text-[var(--color-text-muted)]">Sin movimientos.</li>}
+        {vistos.map((m) => {
+          const [signo, tono] = icono(m)
+          const anulado = Boolean(m.anulado_por)
+          return (
+            <li key={m.id} className={`flex flex-wrap items-center gap-3 border-t border-[var(--color-border)] px-3 py-2.5 first:border-t-0 ${anulado ? 'opacity-60' : ''}`}>
+              <span className="alm-icono" aria-hidden="true" style={{ background: `var(--color-${tono}-bg)`, color: `var(--color-${tono})` }}>{signo}</span>
+              <div className="min-w-0 flex-1">
+                <p className={`text-sm ${anulado ? 'line-through' : ''}`}>
+                  {TIPO_TEXTO[m.tipo]}{m.anula_id && ` de #${m.anula_id}`}
+                  {m.solicitud_id && <> · <Link to={`/almacen/solicitudes/${m.solicitud_id}`} className="underline">solicitud #{m.solicitud_id}</Link></>}
+                  {anulado && <span className="ml-1 no-underline"><StatusBadge label="anulado" tone="neutral" /></span>}
+                </p>
+                <p className="text-xs text-[var(--color-text-muted)]">
+                  {m.fecha.split('-').reverse().join('/')} · {referenciaTexto(m)}{m.motivo && ` · ${m.motivo.toLowerCase()}`}
+                  {m.solicitante && ` · pidió ${m.solicitante}`} · {m.registrado_por} #{m.id}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className={`font-semibold tabular-nums ${anulado ? 'line-through' : ''}`} style={{ color: `var(--color-${tono})` }}>{cantidadConSigno(m)}</p>
+                <p className="text-xs text-[var(--color-text-muted)]">queda {m.saldo_despues}</p>
+              </div>
+              {esAlmacen && m.tipo !== 'ANULACION' && !anulado && anulando !== m.id && (
+                <button type="button" className="btn-secondary px-2 text-xs" onClick={() => setAnulando(m.id)}>Anular</button>
+              )}
+              {anulando === m.id && <div className="dropdown-enter basis-full"><FormAnular id={m.id} onListo={() => setAnulando(null)} /></div>}
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }
 
