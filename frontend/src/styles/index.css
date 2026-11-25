@@ -1275,3 +1275,109 @@ dialog[open]::backdrop {
     display: none;
   }
 }
+
+/* -------------------------------------------------------------------------
+   Almacén de repuestos (rediseño 2026-11-25). Solo opacity/transform/clip-path
+   con los tiempos y curvas del sistema de movimiento de arriba; el bloque
+   prefers-reduced-motion los acorta a ~0 sin perder el estado final. */
+.alm-foto {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--color-info-bg);
+  color: var(--color-info);
+}
+.alm-foto img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fff;
+}
+/* Foto de referencia (producto del modelo, no el repuesto): borde punteado. */
+.alm-foto--ref {
+  border: 1.5px dashed var(--color-text-muted);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+.alm-barra {
+  display: flex;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--color-neutral-bg);
+}
+.alm-barra > span,
+.alm-paso > span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  animation: alm-crece var(--motion-duration-page) var(--motion-ease-decelerate) both;
+}
+@keyframes alm-crece {
+  from {
+    transform: scaleX(0);
+  }
+}
+.alm-paso {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--color-neutral-bg);
+}
+.alm-rebote {
+  display: inline-block;
+  animation: alm-rebote 360ms var(--ease-resorte);
+}
+@keyframes alm-rebote {
+  40% {
+    transform: scale(1.18);
+  }
+}
+.alm-late {
+  animation: alm-late 1.6s ease-in-out infinite;
+}
+@keyframes alm-late {
+  50% {
+    opacity: 0.35;
+  }
+}
+.alm-acordeon {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-duration-card) var(--motion-ease-standard);
+}
+.alm-acordeon[data-abierto='true'] {
+  grid-template-rows: 1fr;
+}
+.alm-acordeon > div {
+  min-height: 0;
+  overflow: hidden;
+}
+.alm-chev {
+  display: inline-block;
+  transition: transform var(--motion-duration-card) var(--motion-ease-standard);
+}
+[aria-expanded='true'] > .alm-chev {
+  transform: rotate(180deg);
+}
+.alm-trazo {
+  animation: alm-trazo 1.1s var(--motion-ease-decelerate) both;
+}
+@keyframes alm-trazo {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+.alm-icono {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9999px;
+  font-size: 1rem;
+}

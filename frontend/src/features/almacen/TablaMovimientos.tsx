@@ -71,7 +71,7 @@ export function TablaMovimientos({ movimientos, esAlmacen, conRepuesto = false }
   )
 }
 
-function FormAnular({ id, onListo }: { id: number; onListo: () => void }) {
+export function FormAnular({ id, onListo }: { id: number; onListo: () => void }) {
   const qc = useQueryClient()
   const [nota, setNota] = useState('')
   const anular = useMutation({
