@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ApiClientError } from '../../api/client'
+import * as almacen from '../../api/almacen'
 import * as api from '../../api/casos'
 import * as fotos from '../../api/fotosFuentes'
 import type { CasoDetalle } from '../../api/casos'
@@ -19,6 +20,10 @@ vi.mock('../../api/casos', async (original) => ({
   subirEvidencia: vi.fn(),
   marcarPresencia: vi.fn(),
   abrirEnVentanaPropia: vi.fn(),
+}))
+vi.mock('../../api/almacen', async (original) => ({
+  ...(await original<typeof import('../../api/almacen')>()),
+  consultarGarantias: vi.fn(),
 }))
 vi.mock('../../api/fotosFuentes', async (original) => ({
   ...(await original<typeof import('../../api/fotosFuentes')>()),
@@ -153,6 +158,25 @@ describe('CasoDetallePage', () => {
     await waitFor(() => expect(api.ejecutarAccion).toHaveBeenCalledWith(7, 'enviar_informe', expect.objectContaining({
       datos: { solucion_aplicada: 'Se cambió la caja', ot_numero: null, sin_ot: true },
     })))
+  })
+
+  it('la OT del caso se ve como está en Garantías, al escribirla y ya guardada', async () => {
+    const user = userEvent.setup()
+    vi.mocked(almacen.consultarGarantias).mockImplementation(async (_tipo, numero) => ({
+      disponible: true,
+      referencia: {
+        tipo: 'OT', numero: `OT${numero.padStart(10, '0')}`, estado: 'TERMINADO', tecnico: 'JPEREZ', sku: '6001',
+        producto: 'TALADRO', marca: 'SAFARI', cantidad: '1', problema: 'Caja rota', solucion: 'Cambio de caja', fecha: '',
+      },
+    }))
+    vi.mocked(api.obtenerCaso).mockResolvedValue(caso({
+      estado: 'INFORME_PENDIENTE', acciones: [accion('enviar_informe', 'Enviar informe al visto bueno', 'PENDIENTE_VISTO_BUENO')],
+    }))
+    renderDetalle()
+    await user.click(await screen.findByRole('button', { name: 'Enviar informe al visto bueno' }))
+    await user.type(screen.getByLabelText('N° de Orden de Trabajo'), '3064')
+    expect(await screen.findByRole('region', { name: 'OT0000003064 en Garantías' })).toHaveTextContent('Cambio de caja')
+    expect(almacen.consultarGarantias).toHaveBeenCalledWith('OT', '3064', expect.anything())
   })
 
   it('si otra persona cambió el caso (409), avisa, recarga y deja el panel abierto para confirmar sobre lo último', async () => {

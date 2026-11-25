@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import * as api from '../../api/casos'
 import type { AccionDisponible, CasoDetalle } from '../../api/casos'
+import { ReferenciaGarantias } from '../almacen/ReferenciaGarantias'
 import { esCambioEntreTanto, mensajeErrorCaso } from './errores'
 import { ESTADO_TEXTO } from './formato'
 
@@ -129,6 +130,7 @@ function PanelAccion({ caso, accion, onCerrar, onExito, onDesactualizado }: {
               Este caso no lleva OT
             </label>
           </div>
+          {!datos.sin_ot && <ReferenciaGarantias tipo="OT" numero={valor('ot_numero')} />}
         </div>
       )}
 

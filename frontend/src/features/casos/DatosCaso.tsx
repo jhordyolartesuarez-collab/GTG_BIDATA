@@ -6,6 +6,7 @@ import { useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import * as api from '../../api/casos'
 import type { CasoDetalle } from '../../api/casos'
+import { ReferenciaGarantias } from '../almacen/ReferenciaGarantias'
 import { esCambioEntreTanto, mensajeErrorCaso } from './errores'
 import { fechaHora } from './formato'
 
@@ -189,6 +190,8 @@ export function DatosCaso({ caso, onCambio }: { caso: CasoDetalle; onCambio: () 
           </dl>
         </fieldset>
       ))}
+
+      <ReferenciaGarantias tipo="OT" numero={editando && editables.includes('ot_numero') ? String(valores.ot_numero ?? '') : caso.ot_numero} />
 
       {(caso.visto_bueno_por || caso.cerrado_por) && (
         <dl className="grid grid-cols-1 gap-2 border-t border-[var(--color-border)] pt-2 sm:grid-cols-2">

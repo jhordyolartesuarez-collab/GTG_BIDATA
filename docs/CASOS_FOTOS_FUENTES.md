@@ -19,7 +19,7 @@ La autoridad dentro de los casos sale de **permisos funcionales**, no del rol
 | Persona | Rol | Permiso funcional | En los casos |
 |---|---|---|---|
 | EVENTURA | CONTROL_CALIDAD | `AUTORIDAD_CASOS` | Máxima autoridad: toma en revisión, pide información, decide solución en la misma sede, aprueba o rechaza movimientos, puede iniciar/terminar la ejecución, devuelve el informe, da el visto bueno final, cierra (o cierra sin tratamiento). Asigna responsable y prioridad. **No** es administradora global: no ve guardado, conciliación, dispositivos, historial ni dashboard. |
-| JSERNA | CONTROL_CALIDAD | `INFORMES_OT` | Inicia y termina la ejecución, registra la solución propuesta y la aplicada, el número de **Orden de Trabajo** (a mano: no hay integración con el otro sistema) o marca "no lleva OT", y envía el informe al visto bueno. |
+| JSERNA | CONTROL_CALIDAD | `INFORMES_OT` | Inicia y termina la ejecución, registra la solución propuesta y la aplicada, el número de **Orden de Trabajo** (a mano; desde 2026-11-25 se ve al lado la ficha de esa OT en Garantías) o marca "no lleva OT", y envía el informe al visto bueno. |
 | MLUIS | CONTROL_CALIDAD | — | Control y packing: abre casos desde la observación, completa código/cantidad/sedes/motivo, solicita movimientos, responde pedidos de información, comenta, menciona y sube fotos. |
 | QJOSEPH | CONTROL_CALIDAD | — | Contenedor: igual que MLUIS (observaciones, evidencia, comentarios). |
 | JOLARTE | ADMINISTRADOR | — | Colaborador: comenta, menciona, sube fotos, completa datos y solicita movimientos. **Sin** autoridad final (el backend le responde 403 a esas decisiones). |
@@ -201,8 +201,9 @@ disco con nombre generado por el servidor.
 - "Está escribiendo" y el aviso inmediato viven en la memoria del proceso
   (un solo uvicorn); con más de un proceso los cambios igual llegan por el
   respaldo de 10 s.
-- La OT se escribe a mano: no hay integración con el otro sistema (no
-  existe API).
+- La OT se escribe a mano. Desde 2026-11-25, al escribirla y en «Datos del caso» se ve la ficha de esa OT
+  tal como está en el sistema de Garantías (solo lectura, mismo lector que el almacén: docs/ALMACEN_REPUESTOS.md).
+  Apagado o caído, no se muestra nada. No se cruzan listas de Garantías: filtran con texto SQL desde el navegador.
 - Los comentarios y las fotos del caso no se editan ni se borran (es la
   auditoría). Cambiar la observación en la hoja después de abrir el caso no
   cambia la copia guardada en el caso (`observacion_origen_json`).
