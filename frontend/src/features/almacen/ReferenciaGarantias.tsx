@@ -1,4 +1,4 @@
-// La OT o el TK de una solicitud tal como está en el sistema de Garantías (solo lectura,
+// La OT o el TK de una solicitud del almacén o de un caso, tal como está en el sistema de Garantías (solo lectura,
 // docs/ALMACEN_REPUESTOS.md). Apagado o caído: no se muestra nada y la solicitud sigue igual.
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/almacen'
