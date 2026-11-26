@@ -608,6 +608,16 @@ export const fotoOriginalUrl = (p: CapturaParams, modelo: string, tipo: TipoFuen
   return url.toString()
 }
 
+export type FotosPorHoja = 1 | 4 | 9
+
+/** PDF (A4) con las fotos guardadas de `tipos`, en ese orden, `porHoja` por hoja y
+ * cada una con su etiqueta («Producto 3»). Lo arma el servidor; solo lee. */
+export const exportarPdf = (p: CapturaParams, modelo: string, tipos: TipoFuente[], porHoja: FotosPorHoja) =>
+  descargarBinario(`${base(p, modelo)}/exportar-pdf`, {
+    tipos: tipos.join(','), por_hoja: String(porHoja),
+    ...(p.prefijo ? { prefijo: p.prefijo } : {}), ...(p.numero !== undefined ? { numero: String(p.numero) } : {}),
+  }, `${modelo}_fotos.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'))
+
 /** Chat del packing: un mensaje del equipo, opcionalmente sobre un modelo. */
 export interface MensajeChat {
   id: number

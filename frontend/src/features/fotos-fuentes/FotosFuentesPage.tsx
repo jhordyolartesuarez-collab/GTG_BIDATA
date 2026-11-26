@@ -408,6 +408,48 @@ function ObservacionesForm({ params, modelo, observaciones, onGuardado }: {
 /** Las fotos de UN tipo (la pestaña activa) como miniaturas en cuadrícula: tocar una la abre a
  * tamaño original con flechas entre todas; el "⋯" de cada una trae lo que se hace de vez en cuando
  * (mover, pasar a otro tipo, categoría, quitar) para no llenar la pantalla de controles. */
+/** Exportar fotos a PDF (2026-11-26): las de esta pestaña o las de todas, 1, 4 o 9 por hoja. */
+function ExportarPdf({ params, modelo, tipo }: { params: CapturaParams; modelo: string; tipo: TipoFuente }) {
+  const [abierto, setAbierto] = useState(false)
+  const [todas, setTodas] = useState(false)
+  const [porHoja, setPorHoja] = useState<api.FotosPorHoja>(1)
+  const exportar = useMutation({
+    mutationFn: () => api.exportarPdf(params, modelo, todas ? GRUPOS.map((g) => g.tipo) : [tipo], porHoja),
+  })
+  if (!abierto) {
+    return (
+      <button type="button" className="self-start text-xs underline" onClick={() => setAbierto(true)}>
+        📄 Exportar a PDF
+      </button>
+    )
+  }
+  const titulo = GRUPOS.find((g) => g.tipo === tipo)?.titulo ?? tipo
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2 text-sm">
+      <select
+        aria-label="Qué fotos van en el PDF" className="input-field w-auto" value={todas ? 'todas' : 'esta'}
+        onChange={(e) => setTodas(e.target.value === 'todas')}
+      >
+        <option value="esta">Solo {titulo}</option>
+        <option value="todas">Todas las pestañas</option>
+      </select>
+      <select
+        aria-label="Fotos por hoja" className="input-field w-auto" value={porHoja}
+        onChange={(e) => setPorHoja(Number(e.target.value) as api.FotosPorHoja)}
+      >
+        <option value={1}>1 foto por hoja (grande)</option>
+        <option value={4}>4 fotos por hoja</option>
+        <option value={9}>9 fotos por hoja</option>
+      </select>
+      <button type="button" className="btn-primary" disabled={exportar.isPending} onClick={() => exportar.mutate()}>
+        {exportar.isPending ? 'Armando el PDF…' : 'Descargar PDF'}
+      </button>
+      <button type="button" className="text-xs underline" onClick={() => setAbierto(false)}>Cerrar</button>
+      {exportar.error && <div className="basis-full"><ErrorBanner error={exportar.error} /></div>}
+    </div>
+  )
+}
+
 function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: {
   params: CapturaParams; modelo: string; tipo: TipoFuente
   estado: EstadoCaptura; onCambio: (e: EstadoCaptura) => void
@@ -469,6 +511,7 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
               Deshacer última
             </button>
           </div>
+          <ExportarPdf params={params} modelo={modelo} tipo={tipo} />
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
             {Array.from({ length: cantidad }, (_, i) => (
               <li key={i} className="relative">
@@ -994,6 +1037,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
           onCorregida={adjuntarCorregida}
           estadoPorId={Object.fromEntries(cola.map((it) => [it.id, it.estado]))}
           referencias={[api.fotoReferenciaUrl(modelo, true)]}
+          modelo={modelo}
         />
       )}
 

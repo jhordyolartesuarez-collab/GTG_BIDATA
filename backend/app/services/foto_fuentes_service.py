@@ -1918,6 +1918,57 @@ def ruta_foto_original(
     return _ruta_original(_ruta_mostrar(root, tipo, fotos[indice]), v)
 
 
+#: Grupo -> nombre de su pestaña (etiqueta de cada foto en el PDF exportado).
+_NOMBRE_GRUPO = {"ALLI": "Producto", "MAN": "Manual", "ESPEC": "Especificaciones", "OBS": "Evidencia"}
+#: Fotos por hoja -> columnas (y filas) de la grilla.
+_GRILLA_PDF = {1: 1, 4: 2, 9: 3}
+
+
+def exportar_pdf(
+    settings: Settings, modo: str, modelo: str, tipos: list[str], por_hoja: int, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> tuple[bytes, str]:
+    """PDF (A4) con las fotos guardadas de `tipos`, en el orden de la pantalla,
+    `por_hoja` por hoja y cada una con su etiqueta («Producto 3»). Solo lee: no
+    cambia fotos ni el PDF de cada grupo."""
+    # Perezoso: informe_calidad_service importa este módulo.
+    from PIL import ImageDraw
+
+    from app.services.informe_calidad_service import ALTO, ANCHO, _cargar, _fuente
+
+    tipos = list(dict.fromkeys(t.strip().upper() for t in tipos if t.strip()))
+    if por_hoja not in _GRILLA_PDF or not tipos or any(t not in _NOMBRE_GRUPO for t in tipos):
+        raise FotoFuenteError("Opciones de PDF no válidas.")
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
+    fotos = [(f"{_NOMBRE_GRUPO[t]} {i}", _ruta_mostrar(root, t, f))
+             for t in tipos for i, f in enumerate(_fotos(root, t), 1)]
+    if not fotos:
+        raise FotoFuenteNoEncontradaError("No hay fotos para exportar en lo elegido.")
+    # ponytail: todas las hojas en memoria (~6,5 MB cada una), como los informes; si un
+    # PDF de cientos de fotos pesara, armarlo por partes y unirlo con pypdf.
+    cols, margen, cabecera, etiqueta, sep = _GRILLA_PDF[por_hoja], 60, 70, 40, 20
+    ancho = (ANCHO - 2 * margen - (cols - 1) * sep) // cols
+    alto = (ALTO - 2 * margen - cabecera - cols * etiqueta - (cols - 1) * sep) // cols
+    hojas_total = -(-len(fotos) // por_hoja)
+    hojas = []
+    for n in range(hojas_total):
+        hoja = Image.new("RGB", (ANCHO, ALTO), "white")
+        d = ImageDraw.Draw(hoja)
+        d.text((margen, margen), f"{modelo} · hoja {n + 1} de {hojas_total}", font=_fuente(32, True), fill=(33, 37, 41))
+        for i, (nombre, ruta) in enumerate(fotos[n * por_hoja:(n + 1) * por_hoja]):
+            fila, col = divmod(i, cols)
+            x, y = margen + col * (ancho + sep), margen + cabecera + fila * (alto + etiqueta + sep)
+            img = _cargar(ruta, (ancho, alto))
+            if img is not None:
+                hoja.paste(img, (x + (ancho - img.width) // 2, y + (alto - img.height) // 2))
+            d.text((x, y + alto + 6), nombre if img is not None else f"{nombre} (no se pudo leer)",
+                   font=_fuente(26), fill=(107, 114, 128))
+        hojas.append(hoja)
+    buf = io.BytesIO()
+    hojas[0].save(buf, "PDF", save_all=True, append_images=hojas[1:], resolution=150, quality=88)
+    return buf.getvalue(), re.sub(r"[^A-Za-z0-9._-]+", "_", f"{modelo}_fotos") + ".pdf"
+
+
 def ruta_llegada_original(
     settings: Settings, prefijo: str, numero: int, modelo: str, *, v: Optional[str] = None, i: int = 0,
 ) -> tuple[Path, str]:
@@ -1951,25 +2002,21 @@ def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
     SAFARI/AUTOPARTES: `None` (nunca vuelve a BASURA_UI, nunca bloquea el
     catálogo entero -- el llamador muestra "sin foto" para esa tarjeta).
 
-    Prioridad (2026-10-01, invierte la de 2026-09-29): primero la
-    `<MODELO>_ALLI/<MODELO>_A.*` que dejó el scrapeo (TOTAL/JADEVER) en
-    `BASURA_UI`, misma búsqueda exacta que usa Copilot
-    (`togroup_pipeline_service._encontrar_imagen`: siempre la "A", nunca "la
-    primera que aparezca"); si el scrapeo no la tiene, SAFARI/AUTOPARTES."""
+    Prioridad (2026-11-26, invierte la de 2026-10-01): primero SAFARI/AUTOPARTES
+    (lo que muestra nuestra página, para que el equipo vea las diferencias con lo
+    que llegó); si no hay, la `<MODELO>_ALLI/<MODELO>_A.*` que dejó el scrapeo
+    (TOTAL/JADEVER) en `BASURA_UI`, misma búsqueda exacta que usa Copilot
+    (`togroup_pipeline_service._encontrar_imagen`: siempre la "A")."""
     modelo = _validar_modelo(modelo)
-    # 2026-10-01: TOTAL/JADEVER siempre tienen foto tras el scrapeo -- se toma de
-    # `BASURA_UI/<MODELO>_ALLI/<MODELO>_A.*` (pedido del usuario) y SAFARI/AUTOPARTES
-    # queda de respaldo para los modelos que el scrapeo no cubre.
-    return _foto_referencia_scrapeo(settings, modelo) or _foto_referencia_safari(settings, modelo)
+    return _foto_referencia_safari(settings, modelo) or _foto_referencia_scrapeo(settings, modelo)
 
 
 def fotos_referencia(settings: Settings, modelo: str) -> list[Path]:
     """TODAS las fotos de "Referencia" de un modelo (pasarela de la tarjeta, 2026-10-12).
 
-    La primera es siempre la de `foto_referencia` (la `MODELO_A` del scrapeo, o
-    SAFARI/AUTOPARTES si el scrapeo no la tiene), así el índice 0 es lo que la
-    tarjeta mostraba antes; detrás van el resto de las imágenes de
-    `BASURA_UI/<MODELO>_ALLI/`, por nombre."""
+    La primera es siempre la de `foto_referencia` (SAFARI/AUTOPARTES, o la
+    `MODELO_A` del scrapeo si no hay), así el índice 0 es lo que muestra la
+    tarjeta; detrás van las imágenes de `BASURA_UI/<MODELO>_ALLI/`, por nombre."""
     modelo = _validar_modelo(modelo)
     principal = foto_referencia(settings, modelo)
     rutas = [principal] if principal is not None else []

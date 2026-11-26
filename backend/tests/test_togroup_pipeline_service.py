@@ -1656,7 +1656,7 @@ def test_armar_lote_desde_packing_deja_listos_los_ya_scrapeados(tmp_path, settin
     zk_consulta_service.invalidate_cache()
     _escribir_specs(specs_path, [("MOD1", "Especificacion propia de MOD1", "10x10x10 cm", "1.5 kg")])
     monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
-    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1", "MOD2"])
+    monkeypatch.setattr(pipeline, "modelos_packing_para_lote", lambda _s, _d, _p, _n: ["MOD1", "MOD2"])
 
     fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")
     _batch_de_un_item(s, "origen-viejo", "MOD1", "MOD1", fuentes, prompt_version="v1")
@@ -1704,7 +1704,7 @@ def test_armar_lote_desde_modelos_resuelve_sku_y_omite_lo_no_scrapeado(tmp_path,
 def test_armar_lote_desde_packing_sin_ningun_scraping_previo_falla(tmp_path, settings, monkeypatch):
     s, _basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
     monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
-    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD9"])
+    monkeypatch.setattr(pipeline, "modelos_packing_para_lote", lambda _s, _d, _p, _n: ["MOD9"])
     with pytest.raises(pipeline.TogroupReprocesoInvalidoError):
         pipeline.armar_lote_desde_packing(s, usuario="qa", prefijo="P2026", numero=91)
 
@@ -1721,7 +1721,7 @@ def test_armar_lote_desde_packing_recupera_specs_del_ultimo_scrap_guardado(tmp_p
     zk_consulta_service.invalidate_cache()
     _escribir_specs(specs_path, [("MOD1", "Spec actual del Excel", "1x1x1 cm", "1 kg")])
     monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
-    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1", "MOD3", "MOD4"])
+    monkeypatch.setattr(pipeline, "modelos_packing_para_lote", lambda _s, _d, _p, _n: ["MOD1", "MOD3", "MOD4"])
 
     for modelo, specs in (
         ("MOD1", ["Spec VIEJA de MOD1"]),
@@ -1757,7 +1757,7 @@ def test_crear_lote_packing_ya_scrapeado_reutiliza_fuentes_sin_scrapear(tmp_path
     zk_consulta_service.invalidate_cache()
     _escribir_specs(specs_path, [("MOD1", "Especificacion propia de MOD1", "10x10x10 cm", "1.5 kg")])
     monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
-    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1"])
+    monkeypatch.setattr(pipeline, "modelos_packing_para_lote", lambda _s, _d, _p, _n: ["MOD1"])
     lanzados = []
     monkeypatch.setattr(pipeline, "_ejecutar_lote", lambda *_a, **_k: lanzados.append(1))
 
@@ -1780,7 +1780,7 @@ def test_crear_lote_separa_los_repuestos_sp_salvo_que_se_incluyan(tmp_path, sett
     bajarle la foto de AMS. Encendido: entra como cualquier modelo."""
     s, _basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
     monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
-    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1", "TWLC1256-SP-55"])
+    monkeypatch.setattr(pipeline, "modelos_packing_para_lote", lambda _s, _d, _p, _n: ["MOD1", "TWLC1256-SP-55"])
     lanzados = []
     monkeypatch.setattr(pipeline, "_ejecutar_lote", lambda _s, batch_id, solo_fotos: lanzados.append(solo_fotos))
 
@@ -1805,7 +1805,7 @@ def test_crear_lote_con_codigos_repetidos_los_carga_una_sola_vez(tmp_path, setti
     """Regresión 2026-11-03: un código repetido daba error 500 (UNIQUE de togroup_batch_items)."""
     s, _basura_ui, _specs = _settings_con_fuentes(tmp_path, settings, zk_rows=[])
     monkeypatch.setattr(pipeline, "_requerir_pipeline_configurado", lambda _s: (tmp_path, tmp_path))
-    monkeypatch.setattr(pipeline, "resolver_modelos_packing", lambda _d, _p, _n: ["MOD1", "MOD2", "MOD1", "mod2"])
+    monkeypatch.setattr(pipeline, "modelos_packing_para_lote", lambda _s, _d, _p, _n: ["MOD1", "MOD2", "MOD1", "mod2"])
     monkeypatch.setattr(pipeline, "_ejecutar_lote", lambda *_a, **_k: None)
 
     batch_id = pipeline.crear_lote(s, usuario="qa", modo="packing", packing_prefix="P2026", packing_numero=95,
@@ -1813,6 +1813,26 @@ def test_crear_lote_con_codigos_repetidos_los_carga_una_sola_vez(tmp_path, setti
 
     modelos = sorted(it["codigo_ingresado"].upper() for it in pipeline.get_estado(s, batch_id)["items"])
     assert modelos == ["MOD1", "MOD2"]
+
+
+def test_lote_de_packing_toma_los_new_y_los_que_no_tienen_ficha(settings, monkeypatch):
+    """2026-11-26: entra todo NEW (tenga ficha o no) y todo modelo sin ficha en BD_PRODUCTOS aunque
+    el Excel no lo marque NEW. Uno con ficha y sin NEW no se scrapea."""
+    from types import SimpleNamespace
+
+    from app.services import excel_reader
+    from app.utils.normalization import normalize_modelo
+
+    pares = [("NUEVO_CON_FICHA", True), ("CON_FICHA", False), ("sin_ficha", False), ("NUEVO", True)]
+    monkeypatch.setattr(pipeline, "resolver_modelos_packing_con_new", lambda _d, _p, _n, solo_new: pares)
+    con_ficha = {normalize_modelo(m).normalized: i for i, m in enumerate(["NUEVO_CON_FICHA", "CON_FICHA"])}
+    monkeypatch.setattr(excel_reader, "get_bd_productos_cache", lambda _s: SimpleNamespace(index_modelo=con_ficha))
+
+    assert pipeline.modelos_packing_para_lote(settings, Path("."), "P2026", 122) == ["NUEVO_CON_FICHA", "sin_ficha", "NUEVO"]
+
+    monkeypatch.setattr(pipeline, "resolver_modelos_packing_con_new", lambda _d, _p, _n, solo_new: [("CON_FICHA", False)])
+    with pytest.raises(pipeline.TogroupPackingInvalidoError, match="sin ficha"):
+        pipeline.modelos_packing_para_lote(settings, Path("."), "P2026", 122)
 
 
 def test_repuesto_incluido_lleva_la_ficha_de_repuestos_total_como_especificaciones(tmp_path, settings, monkeypatch):

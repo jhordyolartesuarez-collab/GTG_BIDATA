@@ -472,6 +472,7 @@ export function HojaRevision({
           estadoPorId={subida.estadoPorId(t.modelo)}
           onReordenar={(id, pasos) => { subida.reordenar(id, pasos).catch((e) => onError(t.modelo, e)) }}
           referencias={fotosReferencia}
+          modelo={t.modelo}
           descripcion={t.descripcion}
           sinSubir={{ total: subida.cola.length, conError: subida.cola.some((f) => f.estado === 'error') }}
         />,

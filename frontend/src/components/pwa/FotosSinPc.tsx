@@ -92,6 +92,7 @@ export function FotosSinPc({ token, usuario }: { token: string; usuario: string 
           onCorregida={subida.adjuntarCorregida}
           estadoPorId={subida.estadoPorId(camara.modelo)}
           descripcion={camara.descripcion}
+          modelo={camara.modelo}
           sinSubir={{ total: subida.cola.length, conError: errores.length > 0 }}
         />,
         document.body,

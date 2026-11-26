@@ -79,6 +79,21 @@ def _modo(valor: str) -> str:
     return modo
 
 
+# Antes que `/packing/{prefijo}/{numero}`: con 3 segmentos, esa la tomaría primero.
+@router.get("/{modo}/{modelo}/exportar-pdf", dependencies=[_rate_informe])
+def exportar_pdf(modo: str, modelo: str, tipos: str = "ALLI", por_hoja: int = 1, prefijo: str | None = None,
+                 numero: int | None = None, device_id: str = Depends(get_current_device_id),
+                 settings: Settings = Depends(get_settings)):
+    """PDF con las fotos de los grupos `tipos` (separados por coma), `por_hoja` (1, 4 o 9) por hoja. Solo lee."""
+    contenido, nombre = fotos.exportar_pdf(settings, _modo(modo), modelo, tipos.split(","), por_hoja,
+                                           prefijo=prefijo, numero=numero, device_id=device_id)
+    return Response(content=contenido, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{nombre}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
 @router.get("/packing/{prefijo}/{numero}", dependencies=[_rate])
 def modelos_packing(prefijo: str, numero: int, _=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     return success_response({"modelos": fotos.listar_modelos_packing(settings, prefijo, numero)})

@@ -722,9 +722,9 @@ def test_foto_referencia_version_desactualizada_da_409_y_sin_foto_da_404(cfg, tm
     assert exc_info2.value.status_code == 404
 
 
-def test_referencia_prefiere_la_foto_del_scrapeo_y_safari_es_respaldo(cfg, tmp_path):
-    """2026-10-01: la `<MODELO>_ALLI/<MODELO>_A.*` del scrapeo en BASURA_UI
-    (TOTAL/JADEVER) gana siempre; SAFARI solo cubre lo que el scrapeo no tiene."""
+def test_referencia_prefiere_safari_y_el_scrapeo_es_respaldo(cfg, tmp_path):
+    """2026-11-26 (invierte 2026-10-01): SAFARI (lo que muestra nuestra página) gana siempre;
+    la `<MODELO>_ALLI/<MODELO>_A.*` del scrapeo solo cubre lo que SAFARI no tiene."""
     s = _con_zk(cfg, tmp_path, [("MOD-A", "24001"), ("MOD-NEW", "24009")])
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A", "MOD-NEW"])
     s = _con_safari(s, tmp_path, {"24001": _png_rgb("blue")})
@@ -736,14 +736,11 @@ def test_referencia_prefiere_la_foto_del_scrapeo_y_safari_es_respaldo(cfg, tmp_p
     tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
     assert tarjetas["MOD-NEW"]["tiene_referencia"] is True
     verde = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-NEW"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
-    rojo = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
-    assert verde[1] > verde[0] and verde[1] > verde[2]
-    assert rojo[0] > rojo[1] and rojo[0] > rojo[2]  # el scrapeo gana sobre SAFARI
-    # Sin carpeta del scrapeo, SAFARI responde.
-    import shutil
-    shutil.rmtree(s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / "MOD-A_ALLI")
     azul = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, "MOD-A"))).convert("RGB").resize((1, 1)).getpixel((0, 0))
-    assert azul[2] > azul[0] and azul[2] > azul[1]
+    assert verde[1] > verde[0] and verde[1] > verde[2]  # sin SAFARI, responde el scrapeo
+    assert azul[2] > azul[0] and azul[2] > azul[1]  # SAFARI gana sobre el scrapeo
+    # La pasarela sigue con la del scrapeo detrás de la de SAFARI.
+    assert [p.name for p in ff.fotos_referencia(s, "MOD-A")][1:] == ["MOD-A_A.jpg"]
 
 
 def test_a_rgb_compone_sobre_blanco_en_vez_de_dejar_basura_bajo_alfa_0():
@@ -1637,3 +1634,46 @@ def test_historial_de_llegadas_por_sku_descripcion_o_modelo(client, cfg, tmp_pat
         assert len(r.json()["data"]["resultados"]) == 2
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
+
+
+def test_exportar_pdf_junta_los_grupos_elegidos_con_las_fotos_por_hoja_pedidas(cfg):
+    from pypdf import PdfReader
+
+    s = cfg
+    for color in ("red", "green", "blue", "white", "black"):
+        ff.agregar(s, "PACKING", "AB-71", "ALLI", _jpg(color), prefijo="2026", numero=1)
+    ff.agregar(s, "PACKING", "AB-71", "MAN", _jpg("gray"), prefijo="2026", numero=1)
+
+    def hojas(tipos, por_hoja):
+        pdf, nombre = ff.exportar_pdf(s, "PACKING", "AB-71", tipos, por_hoja, prefijo="2026", numero=1)
+        assert nombre == "AB-71_fotos.pdf"
+        return len(PdfReader(io.BytesIO(pdf)).pages)
+
+    assert hojas(["ALLI"], 1) == 5
+    assert hojas(["ALLI", "MAN"], 1) == 6
+    assert hojas(["alli", "MAN", "ALLI"], 4) == 2  # 6 fotos, 4 por hoja; sin repetir grupos
+    assert hojas(["ALLI", "MAN"], 9) == 1
+    with pytest.raises(ff.FotoFuenteNoEncontradaError):
+        ff.exportar_pdf(s, "PACKING", "AB-71", ["OBS"], 1, prefijo="2026", numero=1)
+    for tipos, por_hoja in ((["ALLI"], 2), (["VIDEO"], 1), ([], 1)):
+        with pytest.raises(ff.FotoFuenteError):
+            ff.exportar_pdf(s, "PACKING", "AB-71", tipos, por_hoja, prefijo="2026", numero=1)
+
+
+def test_ruta_exportar_pdf_no_la_toma_la_lista_del_packing(cfg, client):
+    """`/packing/{prefijo}/{numero}` también calza con 3 segmentos: la de exportar va antes."""
+    from app.api.deps import get_current_device_id
+    from app.core.config import get_settings
+    from app.main import app as fastapi_app
+
+    ff.agregar(cfg, "PACKING", "AB-72", "ALLI", _jpg("red"), prefijo="2026", numero=1)
+    fastapi_app.dependency_overrides[get_settings] = lambda: cfg
+    fastapi_app.dependency_overrides[get_current_device_id] = lambda: "pytest-device"
+    try:
+        r = client.get("/api/fotos-fuentes/PACKING/AB-72/exportar-pdf?tipos=ALLI,MAN&por_hoja=4&prefijo=2026&numero=1")
+        assert r.status_code == 200 and r.content.startswith(b"%PDF")
+        assert r.headers["content-disposition"] == 'attachment; filename="AB-72_fotos.pdf"'
+        assert client.get("/api/fotos-fuentes/PACKING/AB-72/exportar-pdf?por_hoja=3&prefijo=2026&numero=1").status_code == 400
+    finally:
+        fastapi_app.dependency_overrides.pop(get_settings, None)
+        fastapi_app.dependency_overrides.pop(get_current_device_id, None)
