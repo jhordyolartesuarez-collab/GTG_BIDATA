@@ -40,6 +40,13 @@ Las celdas entrecomilladas con saltos de línea (como las copia Excel) se leen b
   CANTIDADES DE PEDIDO (el buscador es el campo junto a «Buscar», nunca uno dentro de `.r-table-row`); la lista
   de partes es virtual (solo "está" con la fila exacta, "no está" solo con la lista filtrada vacía). Ante un
   fallo el backend deja en el log (`repuestos-recolector: ... pagina=`) el diagnóstico de la página.
+- **Por API (2026-11-26)**: AMS se consulta a `fittingInfo` (la API que llama su página, con el token de esa
+  pestaña; `amsApi` en el JS) y los compatibles se leen de la respuesta `find*PartsList` que la página del equipo
+  ya recibió (registro de red de Chrome, `goog:loggingPrefs`), sin el buscador virtual ni el modal. El paso de la
+  lista de togroup (clic al equipo de AMS) sigue igual. Reglas comprobadas en vivo con 4 repuestos: `unit` 1 = pcs y
+  `isEasyDamage` 1 = Yes (la ficha trata pcs = pzas y Yes = Si), el modal es `shareparts` en su orden, y sin
+  «Compatible» cuando `shareparts` es solo el propio repuesto. Todo lo demás (`SinApi`: otro código, filas
+  distintas, sin token, un Chrome abierto antes de este cambio) sigue por la página, como antes.
 
 ## Envío a Copilot desde el lote (2026-11-03)
 Con el interruptor "Mandar repuestos (-SP-) a Copilot" del lote, `_preparar_repuestos` corre el recolector y le

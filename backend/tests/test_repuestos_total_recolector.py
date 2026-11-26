@@ -49,6 +49,7 @@ def _respuestas(**cambios):
         "tgModalLeer": {"texto": MODAL},
         "tgDiagnostico": {}, "amsDiagnostico": {},
         "amsCerrarAvisoClave": {"cerrado": False},
+        "amsApi": {"error": "SIN_TOKEN"},  # la API se prueba aparte: acá, la vía de la página
     }
     return {**base, **cambios}
 
@@ -275,3 +276,97 @@ def test_togroup_check_que_llega_con_retraso_igual_se_detecta(correr):
     finally:
         globals()["Navegador"] = original
     assert len(e["fallos"]) == 1 and "verificar este dispositivo" in e["fallos"][0]["motivo"]
+
+
+# --------------------------------------------------------------------------
+# Vía API (2026-11-26): respuestas con la forma real, recortadas, de la 2.a
+# corrida de prueba; lo esperado es lo que dio la página para esos repuestos.
+# --------------------------------------------------------------------------
+
+def _ams_json(**data):
+    base = {"fittingPartNo": "AA048S00050", "fittingName": "Stator", "unit": 1, "netWeight": 0.81, "isEasyDamage": 1,
+            "fittingDetailPage": {"total": 1, "list": [
+                {"productNo": "TWLC1256", "productName": "Cortadora De Cerámica", "fittingNo": "TWLC1256-SP-55"}]}}
+    return {"code": "0", "message": "Successful operation", "data": {**base, **data}}
+
+
+def _partes(*shareparts, parts_no="TWLC1256-SP-55"):
+    fila = {"item_no": "AA048S00050", "parts_no": parts_no, "is_easy_damage": 0, "net_weight": 0.81,
+            "shareparts": [{"item_no": "AA048S00050", "parts_no": r, "product_no": c} for r, c in shareparts]}
+    return {"result": "SUCCESS", "info": {"partsList": [{"item_no": "X", "parts_no": "OTRO-SP-1", "shareparts": []}, fila]}}
+
+
+COMPAT_TWLC = ("Número de parte|Número de repuesto|Código|AA048S00050|TWLC1256-SP-55|TG11512526-SP-33|"
+               "TG11515026-SP-33|TWLC1256|TG11512526|TG11515026")
+SHARE_TWLC = (("TWLC1256-SP-55", "TWLC1256"), ("TG11512526-SP-33", "TG11512526"), ("TG11515026-SP-33", "TG11515026"))
+
+
+def test_ams_por_api_da_lo_mismo_que_la_pagina():
+    assert rec.interpretar_ams_api(_ams_json(), "twlc1256-sp-55") == (
+        {"numero_parte": "AA048S00050", "unidad": "pcs", "peso": "0.81", "facil": "Yes"},
+        "TWLC1256;Cortadora De Cerámica", 1)
+    assert rec.interpretar_ams_api(_ams_json(netWeight=2.0), "TWLC1256-SP-55")[0]["peso"] == "2"
+
+
+def test_ams_api_sin_el_repuesto_es_el_mismo_fallo_y_sin_esperar():
+    with pytest.raises(rec.Fallo, match="AMS no encontró el repuesto"):
+        rec.interpretar_ams_api(_ams_json(fittingPartNo=None, unit=None, netWeight=None, isEasyDamage=None,
+                                          fittingDetailPage={"total": 0, "list": []}), "TX-SP-1")
+
+
+@pytest.mark.parametrize("cambio", [{"unit": 2}, {"isEasyDamage": 0}, {"netWeight": None}, {"netWeight": "0.81"},
+                                    {"fittingDetailPage": {"list": [{"productNo": "TWLC1256", "fittingNo": "OTRO"}]}}])
+def test_ams_api_con_algo_no_comprobado_sigue_por_la_pagina(cambio):
+    with pytest.raises(rec.SinApi):
+        rec.interpretar_ams_api(_ams_json(**cambio), "TWLC1256-SP-55")
+    with pytest.raises(rec.SinApi):
+        rec.interpretar_ams_api({"code": "401", "data": None}, "TWLC1256-SP-55")
+
+
+def test_compatibles_por_api_igual_al_modal_y_al_aviso():
+    # La página pide findNewPartsList y findPartsList: la misma fila dos veces no es ambigua.
+    assert rec.compat_desde_api([_partes(*SHARE_TWLC), _partes(*SHARE_TWLC)], "TWLC1256-SP-55") == (COMPAT_TWLC, None)
+    solo = _partes(("TDLI206686-SP-9/12/14", "TDLI206686"), parts_no="TDLI206686-SP-9/12/14")
+    assert rec.compat_desde_api([solo], "TDLI206686-SP-9/12/14") == (
+        "", "togroup no muestra «Compatible» para este repuesto.")
+    texto, _ = rec.compat_desde_api([_partes(*SHARE_TWLC)], "TWLC1256-SP-55")
+    assert svc.parsear_modal_compatibles(texto, "AA048S00050")[1] == ("TWLC1256", "TG11512526", "TG11515026")
+
+
+@pytest.mark.parametrize("respuestas", [
+    [],
+    [{"result": "FAIL", "info": None}],
+    [_partes(*SHARE_TWLC, parts_no="OTRO-SP-2")],  # el equipo no lo lista: lo decide la página
+    [_partes(*SHARE_TWLC), _partes(*SHARE_TWLC[:2])],  # dos filas distintas
+    [_partes()],  # shareparts vacío
+    [_partes(("OTRO-SP-9", "OTRO"))],  # solo uno, y no es este repuesto
+])
+def test_compatibles_por_api_sin_certeza_sigue_por_la_pagina(respuestas):
+    with pytest.raises(rec.SinApi):
+        rec.compat_desde_api(respuestas, "TWLC1256-SP-55")
+
+
+def test_por_api_no_busca_en_las_paginas(correr):
+    """Con token de AMS y registro de red, la fila sale igual sin usar los
+    buscadores ni el modal (que acá fallarían)."""
+    import json
+
+    cuerpo = json.dumps(_partes(*SHARE_TWLC))
+    eventos = [{"message": json.dumps({"message": m})} for m in (
+        {"method": "Network.requestWillBeSent",
+         "params": {"requestId": "7", "request": {"url": "https://totalwebapi.togroup.com/web/parts/findNewPartsList"}}},
+        {"method": "Network.requestWillBeSent", "params": {"requestId": "8", "request": {"url": "https://x/otra"}}},
+        {"method": "Network.loadingFinished", "params": {"requestId": "8"}},
+        {"method": "Network.loadingFinished", "params": {"requestId": "7"}},
+    )]
+    lecturas = iter([[], eventos])
+    Navegador.get_log = lambda self, tipo: next(lecturas, [])
+    Navegador.execute_cdp_cmd = lambda self, cmd, p: {"body": cuerpo} if p["requestId"] == "7" else pytest.fail(p)
+    nunca = lambda *a: pytest.fail("no debía usar la página")  # noqa: E731
+    try:
+        e = correr(_respuestas(amsApi={"json": _ams_json()}, amsBuscar=nunca, amsLeer=nunca,
+                               tgProductoBuscar=nunca, tgProductoFilas=nunca, tgModalLeer=nunca))
+    finally:
+        del Navegador.get_log, Navegador.execute_cdp_cmd
+    assert e["fallos"] == [] and e["avisos"] == []
+    assert e["filas"] == [f"TWLC1256-SP-55		AA048S00050	pcs	0.81	Yes	TWLC1256;Cortadora De Cerámica	{COMPAT_TWLC}"]

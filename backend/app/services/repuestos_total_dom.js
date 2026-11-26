@@ -72,6 +72,23 @@ export function amsDiagnostico() {
   }
 }
 
+/** La misma consulta que hace «Part Infos» al buscar (solo lectura), con el token
+ * de la sesión de ESTA pestaña (AMS lo guarda por pestaña). El token nunca sale. */
+export async function amsApi(url) {
+  let token = sessionStorage.getItem('ams_token')
+  try {
+    const v = JSON.parse(token)
+    token = typeof v === 'string' ? v : v && (v.token || v.access_token || v.value)
+  } catch (e) { /* el token sin comillas */ }
+  if (!token) return { error: 'SIN_TOKEN' }
+  try {
+    const r = await fetch(url, { headers: { Authorization: token }, signal: AbortSignal.timeout(15000) })
+    return r.ok ? { json: await r.json() } : { error: 'HTTP_' + r.status }
+  } catch (e) {
+    return { error: 'RED' }
+  }
+}
+
 // ------------------------------------------------------------- togroup
 /** Lista de resultados (/part?keywords=...): captura la URL que el resultado
  * abriría con window.open, en vez de abrir una pestaña nueva. Se deshace con

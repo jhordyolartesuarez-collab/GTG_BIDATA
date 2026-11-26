@@ -14,16 +14,24 @@ cualquier duda el modelo va a `fallos` con su motivo y no genera fila; "no
 está en togroup" solo se concluye con evidencia (aviso de sin resultados, o una
 lista que cargó y no trae el modelo). Las demás validaciones (modal de otro
 repuesto, Yes/No, fórmulas) las hace `parsear_tsv` al generar.
+
+Por API (2026-11-26): los datos de AMS se piden a la misma API que usa su
+página (con el token de la sesión de esa pestaña) y los compatibles de togroup
+se leen de la respuesta que la página del equipo ya recibió (registro de red de
+Chrome), sin buscar en su lista ni abrir el modal. Solo se acepta lo que se
+comprobó en vivo que da lo mismo que la página; cualquier otra forma
+(`SinApi`) sigue por la página, como antes.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Optional
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urlencode, urljoin
 
 from app.core.config import Settings
 from app.core.exceptions import TogroupRepuestosRecolectorOcupadoError, TogroupRepuestosTotalEntradaInvalidaError
@@ -34,6 +42,15 @@ _log = logging.getLogger(__name__)
 AMS_URL = "https://ams-de.totalbusiness.com/#/fitting/product/accessories/product"
 _AMS_RUTA = "#/fitting/product/accessories/product"
 TG_BASE = "https://web.togroup.com"
+#: La API que llama la pestaña «Part Infos» de AMS al buscar un repuesto.
+AMS_API_REPUESTO = "https://gatewayapi-de.rdmcenter.com/ams/product/fittingInfo"
+#: Códigos de AMS -> lo que muestra su página, comprobados en vivo (2026-11-26, 4 repuestos).
+#: ponytail: solo los vistos; un código nuevo sigue por la página hasta agregarlo acá.
+_AMS_UNIDAD = {1: "pcs"}
+_AMS_FACIL = {1: "Yes"}
+#: Respuestas de la página de un equipo de togroup que traen sus repuestos.
+_TG_RUTA_PARTES = re.compile(r"/web/parts/find\w*PartsList")
+_ENCABEZADO_COMPAT = "Número de parte|Número de repuesto|Código"
 
 _DOM_JS = re.sub(r"^export ", "", (Path(__file__).with_name("repuestos_total_dom.js")).read_text(encoding="utf-8"),
                  flags=re.MULTILINE)
@@ -45,6 +62,10 @@ _reloj: Callable[[], float] = time.monotonic
 
 class Fallo(Exception):
     """El modelo no se pudo recolectar; el mensaje va al usuario tal cual."""
+
+
+class SinApi(Exception):
+    """La API no dio algo que se sepa leer igual que la página: se sigue por la página."""
 
 
 class SesionRequerida(Fallo):
@@ -116,6 +137,69 @@ def fila_tsv(modelo: str, ams: dict[str, str], equipo: str, compat: str) -> str:
         # `parsear_tsv` lee con csv: una comilla inicial correría las columnas.
         raise Fallo("Un valor empieza por comillas: se leería mal al pegarlo.")
     return "\t".join(celdas)
+
+
+def _numero(v: Any) -> str:
+    """Número de la API como lo escribe la página (0.81 -> "0.81", 1.0 -> "1")."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise SinApi
+    return str(int(v)) if float(v).is_integer() else repr(float(v))
+
+
+def interpretar_ams_api(j: Any, modelo: str) -> tuple[dict[str, str], str, int]:
+    """Respuesta de `fittingInfo` -> lo mismo que lee la página: (campos, equipo,
+    n.º de productos aplicables)."""
+    if not isinstance(j, dict) or str(j.get("code")) != "0" or not isinstance(j.get("data"), dict):
+        raise SinApi
+    data = j["data"]
+    lista = (data.get("fittingDetailPage") or {}).get("list")
+    if not isinstance(lista, list):
+        raise SinApi
+    if not data.get("fittingPartNo") and not lista:
+        raise Fallo("AMS no encontró el repuesto (N.º de parte vacío).")
+    # Misma condición que la página: la tabla de productos trae ESTE repuesto exacto.
+    if not data.get("fittingPartNo") or not any(
+            isinstance(x, dict) and limpiar(x.get("fittingNo")).upper() == modelo.upper() for x in lista):
+        raise SinApi
+    unidad, facil = _AMS_UNIDAD.get(data.get("unit")), _AMS_FACIL.get(data.get("isEasyDamage"))
+    if unidad is None or facil is None:
+        raise SinApi
+    ams = {"numero_parte": limpiar(data["fittingPartNo"]), "unidad": unidad, "peso": _numero(data.get("netWeight")),
+           "facil": facil}
+    equipo = f"{limpiar(lista[0].get('productNo'))};{limpiar(lista[0].get('productName'))}"
+    if equipo.startswith(";"):
+        raise SinApi
+    return ams, equipo, len(lista)
+
+
+def compat_desde_api(respuestas: list[Any], modelo: str) -> tuple[str, Optional[str]]:
+    """Respuestas `find*PartsList` de la página del equipo -> lo mismo que el modal
+    «Compatible» (o su aviso). Visto en vivo (2026-11-26, 4 repuestos): el modal
+    lista `shareparts` en su orden (repuestos y luego códigos) y la página no
+    ofrece «Compatible» cuando `shareparts` es solo el propio repuesto."""
+    filas = []
+    for j in respuestas:
+        if not isinstance(j, dict) or j.get("result") != "SUCCESS":
+            continue
+        info = j.get("info")
+        lista = info.get("partsList") if isinstance(info, dict) else info
+        filas += [x for x in (lista if isinstance(lista, list) else [])
+                  if isinstance(x, dict) and limpiar(x.get("parts_no")).upper() == modelo.upper()]
+    # Ninguna fila o filas distintas: que decida la página (que da su propio aviso o fallo).
+    if len({json.dumps([x.get("item_no"), x.get("shareparts")], sort_keys=True) for x in filas}) != 1:
+        raise SinApi
+    item, share = limpiar(filas[0].get("item_no")), filas[0].get("shareparts")
+    if not item or not isinstance(share, list) or not share or not all(isinstance(c, dict) for c in share):
+        raise SinApi
+    repuestos = [limpiar(c.get("parts_no")) for c in share]
+    codigos = [limpiar(c.get("product_no")) for c in share]
+    if not all(repuestos) or not all(codigos) or any(limpiar(c.get("item_no")) != item for c in share):
+        raise SinApi
+    if len(share) == 1:
+        if repuestos[0].upper() != modelo.upper():
+            raise SinApi
+        return "", "togroup no muestra «Compatible» para este repuesto."
+    return "|".join([_ENCABEZADO_COMPAT, item, *repuestos, *codigos]), None
 
 
 # --------------------------------------------------------------------------
@@ -218,6 +302,11 @@ def _cerrar_aviso_clave_ams(d) -> bool:
 
 def _consultar_ams(d, modelo: str) -> tuple[dict[str, str], str, int]:
     _cerrar_aviso_clave_ams(d)  # al cerrarlo AMS vuelve al tablero: por eso antes de mirar la URL
+    try:
+        consulta = urlencode({"pageNum": 1, "pageSize": 10, "fittingNo": modelo})
+        return interpretar_ams_api((_js(d, "amsApi", f"{AMS_API_REPUESTO}?{consulta}") or {}).get("json"), modelo)
+    except SinApi:
+        pass  # sin token / respuesta distinta: la búsqueda de la página, como siempre
     if _AMS_RUTA not in d.current_url:
         d.get(AMS_URL)
         _dormir(1.5)
@@ -256,6 +345,7 @@ def _consultar_togroup(d, modelo: str, codigo_equipo: str) -> tuple[str, Optiona
     Buscar el repuesto en togroup lista el EQUIPO al que pertenece (verificado en
     vivo 2026-09-30): se entra al equipo que dio AMS y ahí se filtra el repuesto."""
     url_lista = f"{TG_BASE}/part?keywords={quote(modelo)}"
+    red = _vaciar_red(d)  # lo que llegue desde acá es de este modelo
     d.get(url_lista)
     _js(d, "tgInstalarGancho")
     # 1) Lista de resultados: UN solo clic sobre el equipo exacto.
@@ -294,6 +384,11 @@ def _consultar_togroup(d, modelo: str, codigo_equipo: str) -> tuple[str, Optiona
     if destino.split("#")[0] != d.current_url.split("#")[0]:
         d.get(destino)
     _dormir(0.5)
+    if red:
+        try:
+            return _compat_por_api(d, modelo)
+        except SinApi:
+            pass  # la búsqueda en la página y el modal, como siempre
     # 2) Página del producto: filtrar por el modelo y abrir «Compatible» de SU fila.
     # Primero que termine de cargar: una búsqueda antes de eso se pierde, y el
     # spinner de la carga no es el de la búsqueda.
@@ -334,6 +429,48 @@ def _consultar_togroup(d, modelo: str, codigo_equipo: str) -> tuple[str, Optiona
     raise Fallo("togroup: el modal de compatibles no se abrió o no se estabilizó.")
 
 
+def _vaciar_red(d) -> bool:
+    """Descarta el registro de red acumulado. False si este Chrome no lo lleva
+    (abierto antes de este cambio): entonces todo va por la página."""
+    try:
+        d.get_log("performance")
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _compat_por_api(d, modelo: str) -> tuple[str, Optional[str]]:
+    pedidas: set[str] = set()
+    respuestas: list[Any] = []
+
+    def leer() -> list[Any]:
+        for ent in d.get_log("performance"):
+            try:
+                msg = json.loads(ent["message"])["message"]
+            except (KeyError, TypeError, ValueError):
+                continue
+            p = msg.get("params") or {}
+            if msg.get("method") == "Network.requestWillBeSent" and _TG_RUTA_PARTES.search(
+                    str((p.get("request") or {}).get("url", ""))):
+                pedidas.add(p.get("requestId"))
+            elif msg.get("method") == "Network.loadingFinished" and p.get("requestId") in pedidas:
+                try:
+                    respuestas.append(json.loads(
+                        d.execute_cdp_cmd("Network.getResponseBody", {"requestId": p["requestId"]})["body"]))
+                except Exception:  # noqa: BLE001 -- cuerpo ya liberado / no es JSON
+                    pass
+        return respuestas
+
+    limite = _reloj() + 10
+    while not leer():
+        if _reloj() >= limite:
+            raise SinApi
+        _cortar_si_detenido()
+        _dormir(0.3)
+    _dormir(0.5)  # la página pide dos listas casi juntas
+    return compat_desde_api(leer(), modelo)
+
+
 # --------------------------------------------------------------------------
 # Navegador y trabajo en segundo plano
 # --------------------------------------------------------------------------
@@ -348,6 +485,9 @@ def _abrir_chrome(settings: Settings):
     opciones = Options()
     opciones.add_argument(f"--user-data-dir={settings.REPUESTOS_CHROME_PROFILE_DIR}")
     opciones.add_argument("--start-maximized")
+    # Registro de red: de ahí se leen las respuestas que ya recibió la página de togroup.
+    opciones.set_capability("goog:loggingPrefs", {"performance": "ALL"})
+    opciones.add_experimental_option("perfLoggingPrefs", {"enableNetwork": True, "enablePage": False})
     Path(settings.LOG_DIR).mkdir(parents=True, exist_ok=True)
     servicio = Service(log_output=str(Path(settings.LOG_DIR) / "chromedriver_repuestos.log"),
                        service_args=["--log-level=WARNING"])

@@ -184,8 +184,18 @@ def test_get_batch_devuelve_sku_ingresado_con_el_nombre_exacto(togroup_client, t
     assert "codigo_sku" not in item
 
 
-def test_packing_sin_columna_new_via_http(togroup_client, tmp_path):
+def test_packing_sin_columna_new_via_http(togroup_client, tmp_path, monkeypatch):
+    """Desde 2026-11-26 la columna NEW es opcional para "Iniciar lote": sin ella entran
+    los modelos sin ficha. Si todos tienen ficha, no hay nada que scrapear: 400 y sin lote."""
+    from types import SimpleNamespace
+
     from openpyxl import Workbook
+
+    from app.services import excel_reader
+    from app.services.togroup_pipeline_service import normalize_modelo
+
+    monkeypatch.setattr(excel_reader, "get_bd_productos_cache",
+                        lambda _s: SimpleNamespace(index_modelo={normalize_modelo("MOD1").normalized: 0}))
 
     tc, settings = togroup_client
     pipeline_dir = tmp_path / "pipeline"
@@ -212,11 +222,11 @@ def test_packing_sin_columna_new_via_http(togroup_client, tmp_path):
     r = tc.post("/api/admin/togroup-pipeline/batches", json={
         "modo": "packing", "codigos": [], "packing_prefix": "P2026", "packing_numero": 55,
     })
-    assert r.status_code == 422
+    assert r.status_code == 400
     cuerpo = r.json()
     assert cuerpo["success"] is False
-    assert cuerpo["errors"][0]["codigo"] == "TOGROUP_PACKING_SIN_COLUMNA_NEW"
-    assert "columna NEW" in cuerpo["errors"][0]["mensaje"]
+    assert cuerpo["errors"][0]["codigo"] == "PACKING_TOGROUP_INVALIDO"
+    assert "ni modelos sin ficha" in cuerpo["errors"][0]["mensaje"]
     # No se creó ningún lote real.
     with history_db.session(s.META_DB_PATH) as conn:
         assert history_db.batch_en_curso_existe(conn) is False
