@@ -41,12 +41,14 @@ import io
 import json
 import logging
 import os
+import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -1406,12 +1408,32 @@ def _ruta_segura_dentro_de(base: Path, candidato: Path) -> bool:
         return False
 
 
-def _carpeta_modelo_segura(base_dir: Path, modelo: str, sufijo: str) -> Optional[Path]:
-    nombre = f"{modelo}{sufijo}"
+def _nombre_scrapeo(modelo: str) -> str:
+    """Nombre con que el scraper guarda carpetas y fotos (`normalizar_nombre_archivo` de
+    bot_togroup.py): "TGT11336-SP-H.P" -> "TGT11336-SP-H_P", "TB20078-SP-14/15" -> "TB20078-SP-14_15"."""
+    texto = "".join(c for c in unicodedata.normalize("NFKD", modelo.strip()) if not unicodedata.combining(c))
+    return re.sub(r"_+", "_", re.sub(r"[^A-Za-z0-9_-]+", "_", texto)).strip("_").upper()
+
+
+def _carpeta_si_segura(base_dir: Path, nombre: str) -> Optional[Path]:
     if "/" in nombre or "\\" in nombre or ".." in nombre:
         return None
     carpeta = base_dir / nombre
     return carpeta if _ruta_segura_dentro_de(base_dir, carpeta) else None
+
+
+def _carpeta_modelo_segura(base_dir: Path, modelo: str, sufijo: str) -> Optional[Path]:
+    """`<modelo><sufijo>`; si no existe, la que dejó el scraper con `_nombre_scrapeo` (2026-11-26:
+    con "/" o "." en el modelo, P2026-122 tenía 9 carpetas que la web nunca encontraba)."""
+    carpeta = _carpeta_si_segura(base_dir, f"{modelo}{sufijo}")
+    if carpeta is not None and carpeta.is_dir():
+        return carpeta
+    limpio = _nombre_scrapeo(modelo)
+    if limpio and limpio != modelo.strip().upper():
+        otra = _carpeta_si_segura(base_dir, f"{limpio}{sufijo}")
+        if otra is not None and otra.is_dir():
+            return otra
+    return carpeta
 
 
 def _encontrar_imagen(base_dir: Path, modelo: str) -> tuple[Optional[Path], str]:
@@ -1424,7 +1446,8 @@ def _encontrar_imagen(base_dir: Path, modelo: str) -> tuple[Optional[Path], str]
         return None, "Modelo con caracteres no permitidos para ruta de archivo."
     if not carpeta.is_dir():
         return None, "Carpeta de imagen no encontrada"
-    objetivo = f"{modelo}_A".strip().upper()
+    # Las fotos llevan el mismo nombre que su carpeta (el del modelo o el de `_nombre_scrapeo`).
+    objetivo = f"{carpeta.name[:-len('_ALLI')]}_A".strip().upper()
     candidatas = [
         p for p in carpeta.iterdir()
         if p.is_file() and p.stem.strip().upper() == objetivo

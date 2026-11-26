@@ -1372,6 +1372,27 @@ def test_pasarela_catalogo_lista_todas_las_fotos_de_referencia_y_de_llegada(cfg,
         ff.obtener_foto_referencia(s, "MOD-A", i=2, v="123")
 
 
+def test_referencia_encuentra_la_carpeta_del_scrapeo_con_nombre_limpio(cfg, tmp_path):
+    """2026-11-26, P2026-122: el scraper guarda "TGT11336-SP-H.P" como `TGT11336-SP-H_P_ALLI/
+    TGT11336-SP-H_P_A.jpg` ("/" y "." pasan a "_"); la web buscaba el nombre crudo y no la veía."""
+    modelos = ["TGT11336-SP-H.P", "TB20078-SP-14/15"]
+    s = _con_zk(cfg, tmp_path, [(m, f"2400{i}") for i, m in enumerate(modelos)])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, modelos)
+    for limpio in ("TGT11336-SP-H_P", "TB20078-SP-14_15"):
+        carpeta = s.TOGROUP_PIPELINE_DIR / "BASURA_UI" / f"{limpio}_ALLI"
+        carpeta.mkdir(parents=True)
+        (carpeta / f"{limpio}_B.jpg").write_bytes(_jpg("blue"))
+        (carpeta / f"{limpio}_A.jpg").write_bytes(_jpg("red"))
+
+    tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
+    assert set(tarjetas) == {"TGT11336-SP-H.P", "TB20078-SP-14∕15"}
+    for modelo, t in tarjetas.items():
+        assert t["tiene_referencia"] is True and len(t["referencia_vs"]) == 2
+        assert ff.fotos_referencia(s, modelo)[0].name.endswith("_A.jpg")  # la "A" sigue primero
+        rojo = Image.open(io.BytesIO(ff.obtener_foto_referencia(s, modelo))).convert("RGB").resize((1, 1)).getpixel((0, 0))
+        assert rojo[0] > rojo[1] and rojo[0] > rojo[2]
+
+
 def test_estado_en_vivo_cambia_la_firma_y_muestra_quien_revisa(cfg, tmp_path):
     from app.services import fotos_fuentes_presencia as presencia
 
