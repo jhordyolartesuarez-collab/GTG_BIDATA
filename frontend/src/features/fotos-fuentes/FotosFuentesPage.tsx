@@ -1037,6 +1037,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
           onCorregida={adjuntarCorregida}
           estadoPorId={Object.fromEntries(cola.map((it) => [it.id, it.estado]))}
           referencias={[api.fotoReferenciaUrl(modelo, true)]}
+          modelo={modelo}
         />
       )}
 

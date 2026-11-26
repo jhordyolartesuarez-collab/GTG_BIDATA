@@ -306,8 +306,8 @@ export function TogroupPipelinePage() {
         <h1 className="page-title">Fichas técnicas TOGroup</h1>
         <p className="text-sm text-[var(--color-text-muted)]">
           Lista de modelos: pegá un Modelo o SKU por línea (un SKU se resuelve automáticamente
-          contra ZK_ORDENAMIENTO.xlsx). Packing: filtra los modelos NEW de un packing directamente
-          desde DESCARGA CONTENEDORES.xlsx, igual que el extractor original. El scraping de TOGroup
+          contra ZK_ORDENAMIENTO.xlsx). Packing: toma de DESCARGA CONTENEDORES.xlsx los modelos
+          marcados NEW y también los que todavía no tienen ficha en la base de productos. El scraping de TOGroup
           corre en esta PC; un solo item puede estar en Copilot a la vez en toda la app.
         </p>
       </header>

@@ -2002,25 +2002,21 @@ def foto_referencia(settings: Settings, modelo: str) -> Optional[Path]:
     SAFARI/AUTOPARTES: `None` (nunca vuelve a BASURA_UI, nunca bloquea el
     catálogo entero -- el llamador muestra "sin foto" para esa tarjeta).
 
-    Prioridad (2026-10-01, invierte la de 2026-09-29): primero la
-    `<MODELO>_ALLI/<MODELO>_A.*` que dejó el scrapeo (TOTAL/JADEVER) en
-    `BASURA_UI`, misma búsqueda exacta que usa Copilot
-    (`togroup_pipeline_service._encontrar_imagen`: siempre la "A", nunca "la
-    primera que aparezca"); si el scrapeo no la tiene, SAFARI/AUTOPARTES."""
+    Prioridad (2026-11-26, invierte la de 2026-10-01): primero SAFARI/AUTOPARTES
+    (lo que muestra nuestra página, para que el equipo vea las diferencias con lo
+    que llegó); si no hay, la `<MODELO>_ALLI/<MODELO>_A.*` que dejó el scrapeo
+    (TOTAL/JADEVER) en `BASURA_UI`, misma búsqueda exacta que usa Copilot
+    (`togroup_pipeline_service._encontrar_imagen`: siempre la "A")."""
     modelo = _validar_modelo(modelo)
-    # 2026-10-01: TOTAL/JADEVER siempre tienen foto tras el scrapeo -- se toma de
-    # `BASURA_UI/<MODELO>_ALLI/<MODELO>_A.*` (pedido del usuario) y SAFARI/AUTOPARTES
-    # queda de respaldo para los modelos que el scrapeo no cubre.
-    return _foto_referencia_scrapeo(settings, modelo) or _foto_referencia_safari(settings, modelo)
+    return _foto_referencia_safari(settings, modelo) or _foto_referencia_scrapeo(settings, modelo)
 
 
 def fotos_referencia(settings: Settings, modelo: str) -> list[Path]:
     """TODAS las fotos de "Referencia" de un modelo (pasarela de la tarjeta, 2026-10-12).
 
-    La primera es siempre la de `foto_referencia` (la `MODELO_A` del scrapeo, o
-    SAFARI/AUTOPARTES si el scrapeo no la tiene), así el índice 0 es lo que la
-    tarjeta mostraba antes; detrás van el resto de las imágenes de
-    `BASURA_UI/<MODELO>_ALLI/`, por nombre."""
+    La primera es siempre la de `foto_referencia` (SAFARI/AUTOPARTES, o la
+    `MODELO_A` del scrapeo si no hay), así el índice 0 es lo que muestra la
+    tarjeta; detrás van las imágenes de `BASURA_UI/<MODELO>_ALLI/`, por nombre."""
     modelo = _validar_modelo(modelo)
     principal = foto_referencia(settings, modelo)
     rutas = [principal] if principal is not None else []
