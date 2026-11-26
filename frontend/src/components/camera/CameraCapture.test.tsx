@@ -63,6 +63,13 @@ describe('CameraCapture -- orientación', () => {
     expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeEnabled()
   })
 
+  it('muestra siempre el modelo que se está fotografiando', async () => {
+    render(<CameraCapture {...props} modelo="TWLC1256-SP-55" />)
+
+    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    expect(screen.getByText('TWLC1256-SP-55')).toBeInTheDocument()
+  })
+
   it('sin matchMedia (jsdom por defecto) el disparador queda habilitado', async () => {
     render(<CameraCapture {...props} />)
 

@@ -133,6 +133,8 @@ interface CameraCaptureProps<T extends string> {
   /** Mantener presionada una miniatura ya subida y arrastrarla la mueve
    * `pasos` lugares dentro de su grupo (negativo = antes). Omitido: sin reordenar. */
   onReordenar?: (id: string, pasos: number) => void
+  /** Modelo que se está fotografiando: siempre a la vista, arriba, para no confundirse de caja. */
+  modelo?: string
 }
 
 const nuevoId = () => Math.random().toString(36).slice(2)
@@ -159,7 +161,7 @@ const formatoTiempo = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).pad
 
 export function CameraCapture<T extends string>({
   grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, onVideo, empezarEnVideo = false, estadoPorId, onCerrar, onNoSoportado,
-  referencias = [], descripcion, sinSubir, onReordenar,
+  referencias = [], descripcion, sinSubir, onReordenar, modelo,
 }: CameraCaptureProps<T>) {
   const [vistaPrevia, setVistaPrevia] = useState<{ url: string; video: boolean } | null>(null)
   const [arrastrando, setArrastrando] = useState<string | null>(null)
@@ -543,6 +545,11 @@ export function CameraCapture<T extends string>({
 
   const barraSuperior = (
     <div className="flex flex-wrap items-center justify-between gap-2 p-2">
+      {modelo && (
+        <p className="basis-full break-all rounded bg-[var(--color-accent-gold)] px-3 py-1 text-center text-xl font-bold text-black">
+          <span className="sr-only">Modelo: </span>{modelo}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {conPanel && (
           <button

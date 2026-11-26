@@ -669,6 +669,23 @@ def resolver_modelos_packing(pipeline_dir: Path, prefijo: str, numero: int) -> l
     return [modelo for modelo, _es_new in resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=True)]
 
 
+def modelos_packing_para_lote(settings: Settings, pipeline_dir: Path, prefijo: str, numero: int) -> list[str]:
+    """Lo que "Iniciar lote" scrapea de un packing (2026-11-26): los marcados NEW y, además, todo
+    modelo que no tenga ficha en la base de productos (BD_PRODUCTOS). El Excel de packings no
+    siempre marca NEW, y un modelo sin marcar quedaba sin scrapear y sin foto de referencia. La
+    columna NEW pasa a ser opcional: sin ella, entran solo los que no tienen ficha."""
+    from app.services import excel_reader  # perezoso: el módulo del pipeline no carga el XLSM al importarse
+
+    pares = resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=False)
+    con_ficha = excel_reader.get_bd_productos_cache(settings).index_modelo
+    modelos = [m for m, es_new in pares if es_new or normalize_modelo(m).normalized not in con_ficha]
+    if not modelos:
+        raise TogroupPackingInvalidoError(
+            f"El packing {prefijo}-{numero} no tiene modelos NEW ni modelos sin ficha en la base de productos."
+        )
+    return modelos
+
+
 # --------------------------------------------------------------------------
 # Recuperación de lotes huérfanos (corte 1.1)
 # --------------------------------------------------------------------------
@@ -753,14 +770,18 @@ def crear_lote(
     recuperar_lotes_huerfanos(settings)  # antes de aceptar un lote nuevo -- ver docstring
     codigos = codigos or []
 
+    # Fuera de la transacción de abajo: leer la base de productos puede tardar (caché fría).
+    modelos_packing: list[str] = []
+    if modo == "packing":
+        if not packing_prefix or packing_numero is None:
+            raise TogroupPackingInvalidoError("El modo packing requiere prefijo y número.")
+        modelos_packing = modelos_packing_para_lote(settings, pipeline_dir, packing_prefix, packing_numero)
+
     # Un packing cuyos modelos YA se scrapearon nunca se vuelve a scrapear por
     # descuido: se arma con lo guardado (fuentes recalculadas del disco). Solo
     # `forzar_scraping` (botón "Scrapear de nuevo") salta esta regla.
-    if modo == "packing" and packing_prefix and packing_numero is not None and not forzar_scraping:
-        modelos = [
-            m for m in resolver_modelos_packing(pipeline_dir, packing_prefix, packing_numero)
-            if incluir_repuestos or not es_repuesto(m)
-        ]
+    if modo == "packing" and not forzar_scraping:
+        modelos = [m for m in modelos_packing if incluir_repuestos or not es_repuesto(m)]
         with history_db.session(settings.META_DB_PATH) as conn:
             todos_scrapeados = bool(modelos) and all(
                 history_db.list_togroup_items_scrapeados_por_modelo(conn, m) for m in modelos
@@ -786,16 +807,13 @@ def crear_lote(
             workers_copilot=workers_copilot, estado="RESOLVIENDO",
             paso_actual=(
                 "Resolviendo códigos contra ZK_ORDENAMIENTO.xlsx" if modo == "modelos"
-                else f"Buscando modelos NEW del packing {packing_prefix}-{packing_numero}"
+                else f"Buscando modelos NEW y sin ficha del packing {packing_prefix}-{packing_numero}"
             ),
             error=None, instance_token=INSTANCE_TOKEN, backend_pid=os.getpid(),
             heartbeat_at=ahora, actualizado_at=ahora,
         )
 
         if modo == "packing":
-            if not packing_prefix or packing_numero is None:
-                raise TogroupPackingInvalidoError("El modo packing requiere prefijo y número.")
-            modelos_packing = resolver_modelos_packing(pipeline_dir, packing_prefix, packing_numero)
             items: list[dict[str, Any]] = [
                 {
                     "codigo_ingresado": modelo, "modelo_resuelto": modelo, "estado": "PENDIENTE",
@@ -952,18 +970,16 @@ def reutilizar_fuentes_lote(
 def armar_lote_desde_packing(
     settings: Settings, *, usuario: str, prefijo: str, numero: int, incluir_repuestos: bool = False,
 ) -> dict[str, Any]:
-    """Un packing ya scrapeado -> UN lote nuevo con todos sus modelos NEW listos
+    """Un packing ya scrapeado -> UN lote nuevo con sus modelos NEW y sin ficha listos
     para encolar a Copilot, sin volver a tocar TOGroup. Modelos: los mismos que
-    resuelve el scraping por packing (`resolver_modelos_packing`). Por modelo, de
+    resuelve el scraping por packing (`modelos_packing_para_lote`). Por modelo, de
     su ocurrencia más reciente en cualquier lote se toma medida/peso (dato del
     scraper) y las fuentes se RECALCULAN del disco con la plantilla autorizada de
     la cola (`preparar_fuentes_y_prompt`): así reflejan las fotos/specs de hoy.
     Nunca encola ni envía: encolar sigue siendo un clic explícito. Un modelo sin
     scraping previo va a `omitidos`; uno cuya preparación falló, a `con_problemas`."""
     pipeline_dir, _venv = _requerir_pipeline_configurado(settings)
-    modelos = resolver_modelos_packing(pipeline_dir, prefijo, numero)
-    if not modelos:
-        raise TogroupPackingInvalidoError(f"El packing {prefijo}-{numero} no tiene modelos NEW.")
+    modelos = modelos_packing_para_lote(settings, pipeline_dir, prefijo, numero)
     return _armar_lote_con_scraping_previo(
         settings, usuario=usuario, modelos=modelos, incluir_repuestos=incluir_repuestos,
         origen=f"el packing {prefijo}-{numero}", modo="packing", packing_prefix=prefijo, packing_numero=numero,
