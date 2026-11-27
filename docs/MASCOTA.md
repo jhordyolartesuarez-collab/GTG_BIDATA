@@ -6,9 +6,10 @@ código del repo).
 
 ## Decisiones
 
-- Piloto **solo para JOLARTE**: permiso funcional `MASCOTA` (`permisos_service.PERMISOS`), otorgado con
-  `OTORGAR_PERMISO_MASCOTA.cmd`. Abrírsela a otra persona = `permisos_usuario.py USUARIO --otorgar MASCOTA`,
-  sin tocar código.
+- Permiso funcional `MASCOTA` (`permisos_service.PERMISOS`). Desde el 2026-11-27 (pedido de Jhordy) es **para
+  todos los usuarios activos**: `OTORGAR_PERMISO_MASCOTA.cmd` (`permisos_usuario.py --todos --otorgar MASCOTA`); un
+  usuario nuevo no la recibe solo, se vuelve a correr. Quitársela a uno = `permisos_usuario.py USUARIO --revocar
+  MASCOTA`. `MASCOTA_ARCHIVOS` (leer el código) sigue solo para JOLARTE. Antes fue piloto solo de JOLARTE.
 - Cada usuario elige su personaje (Pulpo, Bit, Lupa, Miso, Gota) tocando la mascota; se recuerda por usuario en
   `localStorage` (`gtg_mascota_personaje_<usuario>`, por dispositivo). Por defecto, Bit. Jhordy usa el Pulpo.
 - La revisión arranca sola en cada pantalla que se abre.
