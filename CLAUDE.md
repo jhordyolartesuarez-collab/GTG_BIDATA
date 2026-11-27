@@ -188,7 +188,8 @@ con credenciales correctas el dispositivo queda APROBADO solo y sin vencimiento 
 JOLARTE). Cookie, `/dispositivos` (revocar) y recuperacion del principal siguen igual; `true` en `.env` vuelve al flujo
 anterior. Detalle: docs/DEVICE_AUTHORIZATION.md.
 
-**Mascota (2026-10-23, fase 4 2026-11-27): piloto solo JOLARTE (permiso funcional `MASCOTA`).** Revisa cada
+**Mascota (2026-10-23, fase 4 2026-11-27): para todos los usuarios activos desde el 2026-11-27 (permiso funcional
+`MASCOTA`, `OTORGAR_PERMISO_MASCOTA.cmd`; `MASCOTA_ARCHIVOS` solo JOLARTE).** Revisa cada
 pantalla y senala lo que la interfaz ya marca (`role="alert"`, `aria-invalid`, `data-mascota-aviso`) y los errores de
 la API; nunca decide por su cuenta que es un error ni reimplementa reglas. "Llévame a corregirlo" lleva al campo del
 editor que indica `campo_editor` del catálogo de pendientes. Fase 4: el modo Claude (API, `MASCOTA_CLAUDE`) se QUITO

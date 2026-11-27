@@ -260,6 +260,21 @@ def test_el_script_crea_eventura_muestra_la_temporal_una_vez_y_no_duplica(isolat
     assert _correr("permisos_usuario.py", "NADIE", settings=s).returncode == 1
 
 
+def test_permisos_usuario_todos_otorga_a_cada_activo(isolated_auth_settings):
+    """OTORGAR_PERMISO_MASCOTA.cmd: la mascota para todos los usuarios activos, nunca a un usuario dado de baja."""
+    s = isolated_auth_settings
+    with history_db.session(s.META_DB_PATH) as conn:
+        for nombre in ("ANA", "LUIS", "BAJA"):
+            auth_service.create_user(conn, username=nombre, password="Clave-de-prueba-1", role="CONTROL_CALIDAD")
+        conn.execute("UPDATE users SET active = 0 WHERE username = 'BAJA'")
+    r = _correr("permisos_usuario.py", "--todos", "--otorgar", "MASCOTA", settings=s)
+    assert r.returncode == 0, r.stderr
+    with history_db.session(s.META_DB_PATH) as conn:
+        assert [permisos_service.tiene(conn, n, "MASCOTA") for n in ("ANA", "LUIS", "BAJA")] == [True, True, False]
+    assert _correr("permisos_usuario.py", "--todos", settings=s).returncode == 2  # sin --otorgar/--revocar
+    assert _correr("permisos_usuario.py", "ANA", "--todos", "--otorgar", "MASCOTA", settings=s).returncode == 2
+
+
 def test_cambiar_la_contrasena_cierra_las_otras_sesiones(crear_usuario, auth_client, isolated_auth_settings):
     client, settings = auth_client
     temporal = _crear_eventura(crear_usuario, settings)
