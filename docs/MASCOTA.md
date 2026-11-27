@@ -153,6 +153,17 @@ sesión del navegador de quien escribe, así que nunca puede más que su rol (el
 Ejemplo: «corrige el peso del TWLC… a 2,5 kg» abre el editor, escribe 2.5 en Peso y señala «Guardar cambios».
 Despliegue de la fase 6: `ACTUALIZAR_DESDE_GITHUB.cmd` (frontend + reinicio del backend, por el catálogo).
 
+### Fase 6.1 (2026-11-27): Gemini primero, las reglas de respaldo
+
+Jhordy: «no siento libertad completa». Con las reglas primero, toda frase con una palabra conocida («productos»)
+caía en una regla y nunca llegaba a Gemini («los productos a los que les falta empaque» solo abría la lista). Ahora
+el chat le pregunta **primero a Gemini**; las reglas (`comandos.ts`) responden solo si el servidor no tiene clave
+(`MASCOTA_IA_APAGADA`: no se vuelve a preguntar en esa sesión del chat), si se acabó la cuota o si Gemini falla (se
+avisa y responden las reglas). Gemini recibe el catálogo de pendientes (`pending_flags.CATALOGO`, id = etiqueta) y
+la orden de llevar a `/productos?pendiente=ID` y contar con `/api/products?pendiente=ID&page_size=1`;
+`ir_a_pantalla` acepta filtros en la ruta (se valida solo la pantalla). Las reglas también entienden «prepara» y
+«scrap» para Fichas TOGroup. Cada mensaje gasta ahora al menos una consulta de la cuota de Gemini.
+
 **Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
 contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases
 3B/3C (Claude programando y desplegando con un clic de JOLARTE) nunca se hicieron. Todo eso se quitó el 2026-11-27 a

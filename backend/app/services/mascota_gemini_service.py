@@ -15,6 +15,7 @@ import httpx
 
 from app.core.config import Settings
 from app.core.exceptions import DomainError
+from app.services import pending_flags
 from app.services.gemini_api_driver import _API
 
 
@@ -45,7 +46,8 @@ _QUE = {"type": _TXT, "enum": ["resumen", "falta", "ficha", "editar", "historial
 #: Las ejecuta el navegador (frontend/src/components/mascota/cerebro.ts), mismos nombres.
 HERRAMIENTAS_APP = [
     _f("ir_a_pantalla", "Lleva a una pantalla del menú de la persona.",
-       ruta={"type": _TXT, "description": "Ruta exacta de la lista de pantallas."}),
+       ruta={"type": _TXT, "description": "Ruta de la lista de pantallas; puede llevar filtros, p. ej. "
+                                           "/productos?pendiente=empaque."}),
     _f("consultar_producto", "Busca un producto por su Modelo (letras y números, p. ej. TWLC1256-SP-55).",
        modelo={"type": _TXT}, que=_QUE),
     _f("consultar_por_sku", "Busca un producto por su SKU (solo números, p. ej. 21040).", sku={"type": _TXT}, que=_QUE),
@@ -107,6 +109,8 @@ Reglas:
 - Solo puedes llevar a estas pantallas (ruta = nombre): {pantallas}. Si piden otra, di que no está en su menú.
 - Para mostrar datos usa consultar_api con las rutas del catálogo (page_size de 20 o menos) y resume lo que \
 importa; si conviene, lleva además a la pantalla.
+- Productos con algo pendiente: lleva a /productos?pendiente=ID (repite pendiente= para combinar) y di cuántos son \
+con consultar_api /api/products?pendiente=ID&page_size=1 (total_items). Pendientes (ID = qué es): {pendientes}.
 - Para operar la pantalla: leer_pantalla, después escribir_en_campo o pulsar, y vuelve a leerla para confirmar. Tras \
 cambiar de pantalla, léela antes de escribir.
 - Nunca guardas, envías, borras, apruebas ni inicias nada: deja todo listo, señala el botón final con \
@@ -139,7 +143,8 @@ def pensar(settings: Settings, usuario: str, rol: str, contents: list[dict[str, 
     instruccion = _INSTRUCCION.format(
         usuario=usuario, rol=rol, ruta_actual=ruta_actual or "/",
         pantallas="; ".join(f"{p['ruta']} = {p['nombre']}" for p in pantallas) or "ninguna",
-        ayuda=ayuda or "(sin ayuda)", catalogo=catalogo or "(sin catálogo)")
+        ayuda=ayuda or "(sin ayuda)", catalogo=catalogo or "(sin catálogo)",
+        pendientes="; ".join(f"{f.id} = {f.etiqueta}" for f in pending_flags.CATALOGO))
     cuerpo = {
         "systemInstruction": {"parts": [{"text": instruccion}]},
         "contents": contents,

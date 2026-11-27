@@ -6,8 +6,8 @@ import { pensarConIa } from './cerebro'
 import { responder, type AccionMascota, type Respuesta } from './comandos'
 
 /** Chat del bot de texto ("Escríbeme", docs/MASCOTA.md). Panel NO modal, para que la mascota
- * siga a la vista mientras guía. Primero las reglas (`comandos.ts`); lo que no entienden va a Gemini
- * (`cerebro.ts`) si el servidor lo tiene encendido. La conversación y el borrador viven en sessionStorage
+ * siga a la vista mientras guía. Primero Gemini (`cerebro.ts`), si el servidor lo tiene encendido; las reglas
+ * (`comandos.ts`) responden solo si está apagado, sin cuota o caído. La conversación y el borrador viven en sessionStorage
  * para que una recarga no los pierda. */
 
 interface Mensaje {
@@ -43,6 +43,7 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fin = useRef<HTMLDivElement>(null)
+  const iaApagada = useRef(false)
 
   useEffect(() => {
     try {
@@ -64,16 +65,22 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
     setBorrador('')
     setOcupado(true)
     try {
-      let r = await responder(texto, rol)
-      if (r.entendido === false) {
+      let r: Respuesta | null = null
+      let aviso = ''
+      if (!iaApagada.current) {
         try {
           const ia = await pensarConIa(conversa, texto, rol, onAcciones)
           setConversa(ia.conversa)
           r = ia.respuesta
         } catch (err) {
-          // Sin IA configurada: queda la respuesta de las reglas. Sin cuota o caída: se dice y también.
-          if (!(err instanceof ApiClientError && err.codigo === 'MASCOTA_IA_APAGADA')) r = { texto: `${describeApiError(err)}\n${r.texto}` }
+          // Sin IA configurada: reglas, y no se vuelve a preguntar. Sin cuota o caída: se dice y responden las reglas.
+          if (err instanceof ApiClientError && err.codigo === 'MASCOTA_IA_APAGADA') iaApagada.current = true
+          else aviso = `${describeApiError(err)}\n`
         }
+      }
+      if (!r) {
+        r = await responder(texto, rol)
+        r = { ...r, texto: aviso + r.texto }
       }
       setMensajes((m) => [...m, { de: 'bot', texto: r.texto, botones: r.botones }])
       if (r.acciones?.length) onAcciones(r.acciones)

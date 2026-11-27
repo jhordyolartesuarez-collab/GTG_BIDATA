@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { entender, responder, type Intencion } from './comandos'
+import { ejecutar, entender, responder, type Intencion } from './comandos'
 import * as productsApi from '../../api/products'
 import * as dashboardApi from '../../api/dashboard'
 import * as almacenApi from '../../api/almacen'
@@ -29,6 +29,7 @@ describe('entender (frase -> intención, sin IA)', () => {
     ['abre el packing 122 en TWLC1256-SP-55', { tipo: 'packing', prefijo: 'P2026', numero: 122, modelo: 'TWLC1256-SP-55' }],
     ['caso #45', { tipo: 'caso', numero: 45 }],
     ['sube las fichas del packing 122', { tipo: 'fichas_packing', prefijo: 'P2026', numero: 122 }],
+    ['prepara el scrap para el packing 117', { tipo: 'fichas_packing', prefijo: 'P2026', numero: 117 }],
     ['genera el lote de P2025-88', { tipo: 'fichas_packing', prefijo: 'P2025', numero: 88 }],
     ['muéstrame repuestos de bomba de agua', { tipo: 'repuestos', q: 'bomba de agua' }],
     ['stock del ZJ5132-S', { tipo: 'repuestos', q: 'zj5132-s' }],
@@ -91,5 +92,13 @@ describe('responder (con el poder del rol, nunca más)', () => {
     expect(uno.texto).toContain('ZJ5132-S — Bomba de agua (3 UND, ubic. A-2)')
     expect(uno.botones?.[1]).toEqual({ etiqueta: 'Kardex', ruta: '/almacen/kardex/ZJ5132-S' })
     expect((await responder('repuestos de bomba', 'MARKETING')).texto).toMatch(/no está en tu menú/)
+  })
+})
+
+describe('ir con filtros (Gemini lleva a la lista ya filtrada)', () => {
+  it('acepta la query si la pantalla está en el menú del rol', async () => {
+    const r = await ejecutar({ tipo: 'ir', ruta: '/productos?pendiente=empaque' }, 'ADMINISTRADOR')
+    expect(r.acciones).toEqual([{ tipo: 'navegar', ruta: '/productos?pendiente=empaque' }])
+    expect((await ejecutar({ tipo: 'ir', ruta: '/productos?pendiente=empaque' }, 'SOLICITANTE')).acciones).toBeUndefined()
   })
 })
