@@ -3,7 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../features/auth/AuthContext'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
-import { GRUPOS, NAV_ITEMS, type NavItem } from './navItems'
+import { GRUPOS, NAV_ITEMS, itemsVisibles, type NavItem } from './navItems'
 import { InstallPwaButton } from '../pwa/InstallPwaButton'
 import { NotificationBell } from './NotificationBell'
 import { ReconciliationBanner } from './ReconciliationBanner'
@@ -76,7 +76,7 @@ function NavItemLink({ item, onNavigate }: { item: NavItem; onNavigate?: () => v
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation()
   const { user } = useAuth()
-  const visibles = NAV_ITEMS.filter((item) => (item.roles ?? ['ADMINISTRADOR']).includes(user?.role ?? ''))
+  const visibles = itemsVisibles(user?.role)
   const grupos = GRUPOS.map((nombre) => ({ nombre, items: visibles.filter((item) => item.grupo === nombre) }))
     .filter((g) => g.items.length > 0)
   const plegar = (items: NavItem[]) => items.length > 1 && grupos.length > 1

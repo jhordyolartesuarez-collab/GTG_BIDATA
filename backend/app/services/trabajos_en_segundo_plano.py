@@ -29,8 +29,7 @@ def registrar(usuario: str) -> tuple[str, Callable[[Any, Optional[BaseException]
     with _lock:
         for viejo in [t for t, v in _trabajos.items() if ahora - v["inicio"] > _EXPIRA_S]:
             del _trabajos[viejo]
-        _trabajos[tid] = {"usuario": usuario, "inicio": ahora, "listo": False, "resultado": None, "error": None,
-                          "avance": ""}
+        _trabajos[tid] = {"usuario": usuario, "inicio": ahora, "listo": False, "resultado": None, "error": None}
 
     def terminar(resultado: Any, error: Optional[BaseException] = None) -> None:
         with _lock:
@@ -40,20 +39,13 @@ def registrar(usuario: str) -> tuple[str, Callable[[Any, Optional[BaseException]
     return tid, terminar
 
 
-def iniciar(usuario: str, hacer: Callable[..., Any], *, con_avance: bool = False) -> str:
-    """Corre `hacer` en un hilo propio y devuelve el número de trabajo. Con
-    `con_avance`, `hacer` recibe una función para contar por dónde va (lo lee
-    `avance()` mientras el cliente espera)."""
+def iniciar(usuario: str, hacer: Callable[[], Any]) -> str:
+    """Corre `hacer` en un hilo propio y devuelve el número de trabajo."""
     tid, terminar = registrar(usuario)
-
-    def reportar(texto: str) -> None:
-        with _lock:
-            if tid in _trabajos:
-                _trabajos[tid]["avance"] = texto
 
     def correr() -> None:
         try:
-            resultado, error = (hacer(reportar) if con_avance else hacer()), None
+            resultado, error = hacer(), None
         except BaseException as exc:  # noqa: BLE001 -- se re-lanza al retirarlo, ahí lo traduce el manejador de siempre
             resultado, error = None, exc
         terminar(resultado, error)
@@ -76,10 +68,3 @@ def retirar(tid: str, usuario: str) -> tuple[bool, Optional[Any]]:
     if t["error"] is not None:
         raise t["error"]
     return True, t["resultado"]
-
-
-def avance(tid: str, usuario: str) -> str:
-    """Último paso que contó un trabajo `con_avance` ("" si no contó nada o ya no existe)."""
-    with _lock:
-        t = _trabajos.get(tid)
-        return t["avance"] if t is not None and t["usuario"] == usuario else ""

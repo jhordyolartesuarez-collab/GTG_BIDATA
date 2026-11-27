@@ -217,11 +217,6 @@ class Settings(BaseSettings):
     SUPABASE_BUZON: bool = False
     #: Copia .xlsx de solo lectura para diseno tras cada guardado real (vacio = apagada). Ruta fija en la red.
     DESIGN_COPY_PATH: str = ""
-    #: Modo Claude de la mascota (docs/MASCOTA.md, fase 3). Apagado por defecto; ademas exige el permiso
-    #: MASCOTA_CLAUDE y la contrasena al abrirlo. La clave vive SOLO aqui (nunca en el frontend ni en el repo).
-    MASCOTA_CLAUDE: bool = False
-    ANTHROPIC_API_KEY: SecretStr = SecretStr("")
-    MASCOTA_CLAUDE_MODELO: str = "claude-sonnet-5-5"  # elegido por Jhordy (2026-10-23)
     # Ahora es un PISO, no el único criterio: la cookie es Secure si esto es
     # true O si la petición llegó por HTTPS (request.url.scheme=="https",
     # ver app/api/routes/auth.py). En false, HTTP local (desarrollo) sigue

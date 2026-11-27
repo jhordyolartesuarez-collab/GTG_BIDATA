@@ -501,8 +501,7 @@ Las fuentes son `frontend/src/app/router.tsx` (rutas) y `components/layout/navIt
 | `AUTORIDAD_CASOS` | EVENTURA | Decisión final de los casos |
 | `INFORMES_OT` | JSERNA | Informes y OT |
 | `ALMACEN_REPUESTOS` | JSERNA | Encargado del almacén |
-| `MASCOTA` | JOLARTE | Ver la mascota |
-| `MASCOTA_CLAUDE` | JOLARTE | Chat con Claude dentro de la mascota (además requiere `MASCOTA_CLAUDE=true` y la clave de la API en el `.env`) |
+| `MASCOTA` | JOLARTE | Ver la mascota y su bot de texto «Escríbeme» (sin IA, con el poder del rol) |
 
 JOLARTE es administrador, pero **no** tiene la autoridad final de los casos.
 
@@ -518,8 +517,7 @@ JOLARTE es administrador, pero **no** tiene la autoridad final de los casos.
   - productos y guardado: `/api/dashboard`, `/api/audit`, `/api/save`, `/api/history`, `/api/drafts`, `/api/exports`;
   - herramientas: `/api/actualizar-data`, `/api/admin/zk`, `/api/admin/reconciliation`, `/api/admin/global-migration`;
   - TOGroup y Copilot: `/api/admin/togroup-pipeline`, `/api/admin/copilot`;
-  - estado y metadatos: `/api/status`, `/api/metadata`, `GET /api/health`;
-  - mascota: `/api/mascota/claude`.
+  - estado y metadatos: `/api/status`, `/api/metadata`, `GET /api/health`.
 - **Dispositivo principal:** las acciones de `/api/devices`.
 
 ---

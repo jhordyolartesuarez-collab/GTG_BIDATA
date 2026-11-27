@@ -1,7 +1,8 @@
 # Plan: mascota sin modo Claude, bot de texto con acceso a todo el sistema (2026-11-26)
 
 Pedido de Jhordy: quitar el modo Claude de la mascota y que ella misma entienda lo que se le escribe, con acceso
-a cada categoría y función del sistema, "como eran los bots antes de la IA". Estado: **PLAN, sin código todavía**.
+a cada categoría y función del sistema, "como eran los bots antes de la IA". Estado: **fase 1 hecha (2026-11-27),
+SIN DESPLEGAR**; fases 2-4 pendientes.
 
 ## 1. Cómo entiende un bot sin IA
 

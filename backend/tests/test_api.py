@@ -520,8 +520,6 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # 2026-11-07: pasa un video entre Producto y Evidencia (mismo archivo, otra carpeta de la captura).
         "/api/fotos-fuentes/{modo}/{modelo}/VIDEO/{indice}/mover-a-grupo",
         "/api/lectura/productos",
-        "/api/mascota/claude/sesion",
-        "/api/mascota/claude/turno",
     }
     assert "/api/save/reconciliar" not in posts, "el cierre sin reautenticación no debe volver"
     assert not any("force" in p or "forzar" in p for p in spec["paths"]), (

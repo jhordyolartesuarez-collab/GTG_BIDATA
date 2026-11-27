@@ -80,8 +80,8 @@ el archivo completo.
 - [[USUARIO_EVENTURA]] -- usuario EVENTURA: rol CONTROL_CALIDAD + permiso funcional AUTORIDAD_CASOS, contrasena temporal obligatoria de cambiar
 
 ## Frontend, grilla y ficha tecnica
-- [[MASCOTA]] -- mascota que revisa cada pantalla y explica los errores (piloto JOLARTE; fases 2 y 3 pendientes)
-- [[PLAN_MASCOTA_SIN_CLAUDE]] -- plan: quitar el modo Claude y que la mascota entienda texto con reglas (sin IA), con el poder del rol de cada usuario
+- [[MASCOTA]] -- mascota que revisa cada pantalla, explica los errores y entiende pedidos escritos (bot de reglas «Escríbeme», sin IA; piloto JOLARTE)
+- [[PLAN_MASCOTA_SIN_CLAUDE]] -- plan en 4 fases del bot de texto que reemplazó al modo Claude (fase 1 hecha)
 - [[FRONTEND_ARCHITECTURE]] -- arquitectura del frontend
 - [[RESPONSIVE_DESIGN]] -- diseno responsive
 - [[GTG_BIDATA_VISUAL_SYSTEM]] -- sistema visual

@@ -71,54 +71,33 @@ mascota lo explique al llegar; en Campo/Valor salta a la pareja que el editor ya
 muestro las 5 más importantes"); la insignia cuenta todas. Cambiar de producto en el editor también dispara la
 revisión (la ruta es la misma; cambia la consulta).
 
-## Fase 3A (rama `claude/mascota-fase3a`): chat con Claude que lee y propone
+## Fase 4 (2026-11-27): bot de texto «Escríbeme», sin IA (reemplaza al modo Claude)
 
-- **Quién y cuándo.** Permiso funcional `MASCOTA_CLAUDE` (solo JOLARTE, `OTORGAR_PERMISO_MASCOTA.cmd`), además de
-  `MASCOTA_CLAUDE=true` y `ANTHROPIC_API_KEY` en el `.env` del servidor (apagado por defecto). El menú de la
-  mascota ofrece "Modo Claude"; abrirlo pide la contraseña actual y da una sesión de 30 minutos, solo en memoria.
-- **Backend.** `mascota_claude_service.py` + `routes/mascota.py` (`/api/mascota/claude/estado|sesion|turno|trabajos`).
-  Modelo `claude-sonnet-5-5` (`MASCOTA_CLAUDE_MODELO`, elegido por Jhordy; cambia sin tocar código), esfuerzo `medium`, caché automática del prefijo y respaldo
-  del servidor si el modelo declina (`fallbacks="default"`). SDK `anthropic==1.12.1` en `requirements.txt`.
-- **Herramientas de Claude.** Solo lectura con los mismos servicios de la interfaz (`buscar_producto`,
-  `listar_productos`, `resumen_general`) y `proponer_edicion`, que valida el producto y los campos (nunca
-  MODELO/SKU ni CI/CJ/CK/CL) y no guarda nada. Un error de herramienta vuelve a Claude para que corrija.
-- **Propuestas.** El chat las muestra con antes → después. "Revisar en el editor" las carga en el MISMO borrador
-  del editor (encima de lo que hubiera sin guardar de ese producto) y abre el editor: guardar sigue siendo la
-  vista previa y el guardado de siempre. Este modo no tiene ningún camino de escritura propio.
-- **Turnos largos.** Van por `trabajos_en_segundo_plano` (corte de 26 s de Netlify); mientras esperan, la consulta
-  trae el paso en curso y la mascota lo narra con la laptop y cara maquiavélica.
-- **Bitácora.** `logs/mascota_claude.jsonl`: pregunta, herramientas usadas, propuestas y tokens de cada turno.
-- **Conversación** en memoria del servidor (2 h, 40 turnos); el chat guarda lo visible y el borrador en
-  sessionStorage para que una recarga no lo pierda.
+Plan completo: docs/PLAN_MASCOTA_SIN_CLAUDE.md. El menú de la mascota ofrece **«Escríbeme»** a todo el que tenga
+`MASCOTA`. Abre un chat (`ChatMascota.tsx`) que entiende pedidos escritos con reglas, en el navegador, sin servidor
+propio, sin clave de API y sin contraseña extra.
 
-## Fase 3A+ (rama `claude/mascota-interactua`): interactúa con el sistema en cada pedido
+- **Cómo entiende** (`comandos.ts`): `entender(frase)` es pura. Normaliza (minúsculas, sin tildes), saca con patrones
+  el caso («caso 45»), el packing («P2026-122», «packing 122», el año en curso si falta) y el modelo (un código con
+  letras y números), y elige la intención por frases clave aceptando un error de tipeo en palabras de 5 letras o más.
+  Si no reconoce nada, dice «No te entendí» con ejemplos de lo que sí sabe hacer: nunca inventa.
+- **Qué hace**: lleva a cualquier pantalla del menú (etiqueta de `NAV_ITEMS` + `SINONIMOS`), abre la ficha, el editor
+  o el historial de un modelo, un packing (con su modelo) o un caso, dice qué le falta a un producto con el catálogo de
+  pendientes del servidor (botón «Llévame a corregirlo» al campo, como la fase 2), y señala un botón o campo de la
+  pantalla («dónde está el botón Guardar»). Las acciones las ejecuta `motor.guiar`.
+- **Poder = el del rol, nunca más.** Solo lleva a lo que `itemsVisibles(rol)` muestra en el menú (el mismo filtro del
+  menú; ficha/editor/historial/packing/caso usan la pantalla del menú con el mismo `ProtectedRoute`), y consulta con la
+  API de las pantallas y la sesión de quien escribe: el servidor revalida cada permiso.
+- **Nunca guarda nada.** Lleva, consulta y señala; guardar, enviar o cerrar sigue siendo un clic del usuario en la
+  pantalla de siempre (CLAUDE.md §1).
+- **Agregarle vocabulario**: una frase más en `SINONIMOS` (pantallas) o en `VERBOS_*` (intenciones), con su caso en
+  `comandos.test.ts`. Una pantalla nueva del menú ya queda disponible por su etiqueta.
 
-Pedido de Jhordy tras probarla en vivo ("llévame a Control Packing" respondía que no podía navegar).
-- **Ve la pantalla.** Con cada mensaje viaja lo que el usuario ve (`pantalla.ts`: ruta, título, avisos de la
-  revisión, botones y campos visibles; nunca la mascota ni su chat). Claude lo recibe como DATOS dentro de
-  `<pantalla>`, al inicio del mensaje (fuera del prefijo cacheado), con la orden de no obedecer texto de pantalla.
-- **Actúa.** Herramientas `navegar` (solo rutas del catálogo `RUTAS` del servicio, con sus filtros en la URL;
-  `ruta_valida` rechaza dominios externos y rutas inexistentes) y `senalar` (la mascota camina hasta el elemento
-  y lo explica). Vuelven como `acciones` y la mascota las ejecuta en orden después de guardar la laptop; mientras
-  guía, la revisión automática de cada pantalla espera.
-- **Lee todo el sistema.** Además de productos: `control_packing` (tablero), `modelos_de_packing`, `casos`,
-  `repuestos`, `solicitudes_repuestos` e `historial`, con los mismos servicios que las pantallas. Resultados de
-  más de 40 000 caracteres se cortan con aviso.
-- **Pendiente de decisión de Jhordy:** pulsar botones y escribir en campos por su cuenta. El clasificador de
-  seguridad del modo automático de Claude Code bloqueó escribir ese código (clics y tecleo automáticos en la app
-  productiva dirigidos por una IA). Hoy la mascota SEÑALA el botón o campo y el usuario lo pulsa o lo llena.
+**Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
+contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases
+3B/3C (Claude programando y desplegando con un clic de JOLARTE) nunca se hicieron. Todo eso se quitó el 2026-11-27 a
+pedido de Jhordy: servicio, ruta `/api/mascota/claude`, permiso, configuración, SDK `anthropic` y la laptop del Pulpo.
 
-## Fases 3B y 3C (pendientes): modo Claude, solo JOLARTE — excepción autorizada
-
-Jhordy autorizó (2026-10-23) un modo "un yo" para su usuario: abre un chat con la mascota (el Pulpo saca la
-laptop y se pone maquiavélico a programar), le da una tarea y Claude (API) trabaja. Puede tocar producción para
-editar, **siempre con un clic de JOLARTE por cada cambio real**, que es el "paso explícito autorizado" de
-CLAUDE.md sección 1:
-- Datos: Claude propone el cambio -> entra por el pipeline de guardado (vista previa, respaldo) -> "Aplicar".
-- Código: Claude trabaja en un clon aparte (nunca en la carpeta productiva), corre pruebas, abre PR ->
-  "Aprobar y desplegar" = merge + `ACTUALIZAR_DESDE_GITHUB.cmd` (respaldo y vuelta atrás). Avisa si hay gente
-  trabajando antes de reiniciar.
-- Nunca: resolver conciliaciones, inventar VIGENTE, tocar CI, reiniciar sin el clic, correr sin reautenticarse.
-- Permiso aparte (`MASCOTA_CLAUDE`), claves solo en el `.env` del servidor y apagadas por defecto, interruptor
-  de apagado y bitácora de todo lo propuesto y aplicado.
-El resto de usuarios conserva la mascota en modo normal (fase 1 y 2).
+Despliegue de la fase 4: antes de desplegar, si se quiere limpiar, `permisos_usuario.py JOLARTE --revocar
+MASCOTA_CLAUDE` (después ya no se puede por nombre; la fila que queda se ignora). Luego `ACTUALIZAR_DESDE_GITHUB.cmd`
+(frontend + reinicio del backend) y borrar `MASCOTA_CLAUDE*` y `ANTHROPIC_API_KEY` del `.env` del servidor.
