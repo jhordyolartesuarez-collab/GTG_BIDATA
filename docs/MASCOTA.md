@@ -84,7 +84,10 @@ propio, sin clave de API y sin contraseña extra.
 - **Qué hace**: lleva a cualquier pantalla del menú (etiqueta de `NAV_ITEMS` + `SINONIMOS`), abre la ficha, el editor
   o el historial de un modelo, un packing (con su modelo) o un caso, dice qué le falta a un producto con el catálogo de
   pendientes del servidor (botón «Llévame a corregirlo» al campo, como la fase 2), y señala un botón o campo de la
-  pantalla («dónde está el botón Guardar»). Las acciones las ejecuta `motor.guiar`.
+  pantalla («dónde está el botón Guardar»). Un número de 4 a 6 cifras es un SKU («ficha 23419»): primero busca su
+  Modelo. Las acciones las ejecuta `motor.guiar`.
+- **El chat es translúcido** y la mascota nunca se queda detrás de él: `zonaLibre` cuenta el panel como ocupado,
+  así que se va a un hueco libre al lado (en un celular angosto, si no hay hueco, se ve a través del chat).
 - **Poder = el del rol, nunca más.** Solo lleva a lo que `itemsVisibles(rol)` muestra en el menú (el mismo filtro del
   menú; ficha/editor/historial/packing/caso usan la pantalla del menú con el mismo `ProtectedRoute`), y consulta con la
   API de las pantallas y la sesión de quien escribe: el servidor revalida cada permiso.

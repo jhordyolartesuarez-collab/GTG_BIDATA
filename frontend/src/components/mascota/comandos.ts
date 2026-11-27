@@ -22,6 +22,7 @@ export type Intencion =
   | { tipo: 'ayuda' }
   | { tipo: 'ir'; ruta: string }
   | { tipo: 'producto'; que: QueDeProducto; modelo: string }
+  | { tipo: 'sku'; que: QueDeProducto; sku: string }
   | { tipo: 'packing'; prefijo: string; numero: number; modelo?: string }
   | { tipo: 'caso'; numero: number }
   | { tipo: 'senalar'; texto: string }
@@ -118,6 +119,8 @@ function destinoNombrado(texto: string[]): string | null {
 const RE_PACKING = /\bp ?(20\d\d) ?- ?(\d{1,4})\b/
 const RE_PACKING_NUMERO = /\bpacking (?:n[°º.o]? ?|numero |nro\.? ?|#)?(\d{1,4})\b/
 const RE_CASO = /\bcaso (?:n[°º.o]? ?|numero |nro\.? ?|#)?(\d{1,6})\b/
+/** El SKU es solo números (21040, 241208). */
+const RE_SKU = /\b\d{4,6}\b/
 /** Un código con letras y números (TWLC1256-SP-55, 8100B-S/24, TG10911576). */
 const RE_MODELO = /(?<![a-z0-9])(?=[a-z0-9./-]*\d)(?=[a-z0-9./-]*[a-z])[a-z0-9][a-z0-9./-]{2,}[a-z0-9](?![a-z0-9])/
 const RE_SENALAR = /^(?:donde (?:esta|estan|queda)|senala(?:me)?) (?:el |la |los |las )?(?:boton |campo |pestana )?(?:de )?(.+?)\??$/
@@ -141,11 +144,11 @@ export function entender(frase: string, anio = new Date().getFullYear()): Intenc
   }
 
   const w = palabras(texto)
+  const que = VERBOS_PRODUCTO.find(([, frases]) => algunaEn(w, frases))?.[0] ?? 'resumen'
   const modelo = RE_MODELO.exec(texto)?.[0].toUpperCase()
-  if (modelo) {
-    const que = VERBOS_PRODUCTO.find(([, frases]) => algunaEn(w, frases))?.[0] ?? 'resumen'
-    return { tipo: 'producto', que, modelo }
-  }
+  if (modelo) return { tipo: 'producto', que, modelo }
+  const sku = RE_SKU.exec(texto)?.[0]
+  if (sku) return { tipo: 'sku', que, sku }
 
   const destino = destinoNombrado(w)
   if (destino && algunaEn(w, VERBOS_IR)) return { tipo: 'ir', ruta: destino }
@@ -162,6 +165,7 @@ function ejemplos(puede: (ruta: string) => boolean): string[] {
     puede('/fotos-fuentes') && '«packing 122»',
     puede('/buscar') && '«qué le falta a TWLC1256-SP-55»',
     puede('/buscar') && '«ficha de TWLC1256-SP-55»',
+    puede('/buscar') && '«ficha 21040» (por SKU)',
     puede('/productos') && '«edita TWLC1256-SP-55»',
     puede('/fotos-fuentes/casos') && '«caso 45»',
     puede('/almacen') && '«abre el kardex»',
@@ -201,6 +205,12 @@ export async function responder(frase: string, rol: string | undefined): Promise
     }
     case 'producto':
       return producto(i.que, i.modelo, puede)
+    case 'sku': {
+      if (!puede('/buscar')) return fuera('/buscar')
+      const r = await productsApi.buscarPorSku(i.sku)
+      if (!r.producto) return { texto: `No encontré ningún producto con SKU ${i.sku}.` }
+      return producto(i.que, String(r.producto.modelo).toUpperCase(), puede)
+    }
   }
 }
 

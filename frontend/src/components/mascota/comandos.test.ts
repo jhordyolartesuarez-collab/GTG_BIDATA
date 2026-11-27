@@ -3,7 +3,7 @@ import { entender, responder, type Intencion } from './comandos'
 import * as productsApi from '../../api/products'
 import * as dashboardApi from '../../api/dashboard'
 
-vi.mock('../../api/products', () => ({ listarProductos: vi.fn() }))
+vi.mock('../../api/products', () => ({ listarProductos: vi.fn(), buscarPorSku: vi.fn() }))
 vi.mock('../../api/dashboard', () => ({ catalogoFiltros: vi.fn() }))
 
 describe('entender (frase -> intención, sin IA)', () => {
@@ -21,6 +21,8 @@ describe('entender (frase -> intención, sin IA)', () => {
     ['corrige los errores de TG10911576', { tipo: 'producto', que: 'editar', modelo: 'TG10911576' }],
     ['quién cambió TG10911576', { tipo: 'producto', que: 'historial', modelo: 'TG10911576' }],
     ['TG10911576', { tipo: 'producto', que: 'resumen', modelo: 'TG10911576' }],
+    ['ficha 23419', { tipo: 'sku', que: 'ficha', sku: '23419' }],
+    ['revisa el 23419', { tipo: 'sku', que: 'resumen', sku: '23419' }],
     ['packing P2025-88', { tipo: 'packing', prefijo: 'P2025', numero: 88, modelo: undefined }],
     ['abre el packing 122 en TWLC1256-SP-55', { tipo: 'packing', prefijo: 'P2026', numero: 122, modelo: 'TWLC1256-SP-55' }],
     ['caso #45', { tipo: 'caso', numero: 45 }],
@@ -53,5 +55,12 @@ describe('responder (con el poder del rol, nunca más)', () => {
     const r = await responder('qué le falta a tg10911576', 'ADMINISTRADOR')
     expect(r.texto).toBe('TG10911576: Le falta: Aplicación.')
     expect(r.botones?.[0]).toEqual({ etiqueta: 'Llévame a corregirlo', ruta: '/productos/editar?modelo=TG10911576&pendiente=sin_aplicacion' })
+  })
+
+  it('por SKU busca primero su Modelo', async () => {
+    vi.mocked(productsApi.buscarPorSku).mockResolvedValue({ producto: { modelo: 'th215456' } } as unknown as Awaited<ReturnType<typeof productsApi.buscarPorSku>>)
+    expect((await responder('ficha 21040', 'CONTROL_CALIDAD')).acciones).toEqual([{ tipo: 'navegar', ruta: '/ficha?modelo=TH215456' }])
+    vi.mocked(productsApi.buscarPorSku).mockResolvedValue({ producto: null } as unknown as Awaited<ReturnType<typeof productsApi.buscarPorSku>>)
+    expect((await responder('ficha 99999', 'ADMINISTRADOR')).texto).toBe('No encontré ningún producto con SKU 99999.')
   })
 })
