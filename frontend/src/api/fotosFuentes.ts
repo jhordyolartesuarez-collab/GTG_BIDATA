@@ -297,7 +297,8 @@ export async function descargarBinario(
     response = await fetchConEspera(url.toString(), cuerpo === undefined
       ? { credentials: 'include' }
       : { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo) })
-  } catch {
+  } catch (err) {
+    if (err instanceof ApiClientError) throw err // el candado de la mascota (client.ts)
     throw new ApiClientError(0, 'SIN_CONEXION', 'No se pudo conectar con el backend. Verifica que esté en ejecución.')
   }
   if (!response.ok) {

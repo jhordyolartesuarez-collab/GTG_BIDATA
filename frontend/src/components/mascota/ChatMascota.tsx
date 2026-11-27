@@ -67,7 +67,7 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
       let r = await responder(texto, rol)
       if (r.entendido === false) {
         try {
-          const ia = await pensarConIa(conversa, texto, rol)
+          const ia = await pensarConIa(conversa, texto, rol, onAcciones)
           setConversa(ia.conversa)
           r = ia.respuesta
         } catch (err) {
@@ -89,7 +89,7 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
     <section className="mascota-chat" role="dialog" aria-label="Escríbeme">
       <header className="mascota-chat-cabecera">
         <strong>Escríbeme</strong>
-        <span className="text-xs text-[var(--color-text-muted)]">Te llevo, busco y señalo; guardar es tuyo</span>
+        <span className="text-xs text-[var(--color-text-muted)]">Consulto, te llevo y dejo todo listo; guardar es tuyo</span>
         <button type="button" className="ml-auto text-xl" aria-label="Cerrar el chat" onClick={onCerrar}>
           ×
         </button>

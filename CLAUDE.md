@@ -197,7 +197,9 @@ IA (`comandos.ts`), que lleva, consulta y senala con el poder del rol de quien e
 pantalla o filtro, agregar su frase en `SINONIMOS`. Fase 5: tecla «|», repuestos, fichas de un packing (deja el lote
 listo, «Iniciar» lo pulsa la persona) y cerebro Gemini (`MASCOTA_GEMINI_API_KEY`, apagado sin clave): el servidor solo
 piensa, las herramientas las corre el navegador con la sesion del usuario; leer codigo solo con `MASCOTA_ARCHIVOS`.
-Detalle: docs/MASCOTA.md.
+Fase 6: lee cualquier GET del catalogo (`catalogo_lecturas`, sin flujos/archivos/conciliacion), lee la pantalla,
+escribe en campos y pulsa lo que no es final; NUNCA guarda: `FINALES` en `pantalla.ts` + candado de `api/client.ts`
+(423 `MASCOTA_NO_GUARDA` tras un gesto suyo, lo abre un toque real). Detalle: docs/MASCOTA.md.
 
 **Almacén de repuestos (2026-10-22): rama `claude/almacen-repuestos`, SIN DESPLEGAR.** Consulta / Kardex / I/O /
 solicitudes con chat, todo en la base auxiliar (nunca XLSM ni ZK). Stock = suma del kardex; kardex, chat y código

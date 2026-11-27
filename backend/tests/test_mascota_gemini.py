@@ -77,3 +77,17 @@ def test_la_ruta_lee_el_rol_de_una_fila_de_sqlite(client, monkeypatch):
     r = client.post("/api/mascota/pensar", json={"contents": [{"role": "user", "parts": [{"text": "hola"}]}]})
     assert r.status_code == 200, r.text
     assert r.json()["data"]["content"]["parts"][0]["text"] == "JOLARTE ADMINISTRADOR"
+
+
+def test_catalogo_de_lecturas_sin_flujos_archivos_ni_conciliacion():
+    from app.main import app
+
+    catalogo = cerebro.catalogo_lecturas(app.openapi())
+    rutas = [linea.split("?")[0].split(":")[0] for linea in catalogo.splitlines()]
+    assert "/api/products" in rutas and "/api/almacen/solicitudes" in rutas and "/api/casos" in rutas
+    assert any(linea.startswith("/api/products?page,page_size,") for linea in catalogo.splitlines())
+    prohibidas = [r for r in rutas if r.endswith(("/stream", "/image", "/miniatura", "/original", "/informe"))
+                  or r.startswith(("/api/admin/reconciliation", "/api/mascota"))]
+    assert prohibidas == []
+    # Ninguna escritura: el catálogo sale solo de los GET.
+    assert all(not linea.startswith("/api/mascota") for linea in catalogo.splitlines())
