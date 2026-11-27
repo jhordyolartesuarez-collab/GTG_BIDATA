@@ -67,7 +67,8 @@ const SINONIMOS: Record<string, string[]> = {
 
 const VERBOS_IR = ['lleva', 'llevame', 'ir', 'ir a', 'vamos', 'abre', 'abrir', 'abreme', 'muestrame', 'ensename', 'quiero ver', 've a']
 /** Con un packing: «sube las fichas del packing 122» prepara el lote en Fichas TOGroup. */
-const VERBOS_FICHAS = ['fichas', 'sube', 'subir', 'genera', 'generar', 'lote', 'togroup']
+const VERBOS_FICHAS = ['fichas', 'sube', 'subir', 'genera', 'generar', 'lote', 'togroup', 'prepara', 'preparar',
+  'scrap', 'scrapea', 'scrapear', 'scrapeo']
 const VERBOS_AYUDA = ['ayuda', 'ayudame', 'que puedes hacer', 'que sabes hacer', 'que haces', 'comandos', 'opciones', 'hola', 'buenas']
 /** Por producto, en orden de prioridad: "corrige los errores de X" es editar, no "qué le falta". */
 const VERBOS_PRODUCTO: [QueDeProducto, string[]][] = [
@@ -225,8 +226,10 @@ export async function ejecutar(i: Intencion, rol: string | undefined): Promise<R
       }
     case 'senalar':
       return { texto: 'Te lo señalo.', acciones: [{ tipo: 'senalar', texto: i.texto, explicacion: 'Aquí está.' }] }
-    case 'ir':
-      return puede(i.ruta) ? ir(i.ruta, `Vamos a ${nombreDe(i.ruta)}.`) : fuera(i.ruta)
+    case 'ir': {
+      const base = i.ruta.split('?')[0] // Gemini puede pedir la lista ya filtrada: /productos?pendiente=empaque
+      return puede(base) ? ir(i.ruta, `Vamos a ${nombreDe(base)}.`) : fuera(base)
+    }
     case 'caso':
       return puede(BASE.caso) ? ir(`/fotos-fuentes/casos/${i.numero}`, `Abro el caso ${i.numero}.`) : fuera(BASE.caso)
     case 'packing': {

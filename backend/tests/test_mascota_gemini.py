@@ -51,6 +51,7 @@ def test_devuelve_el_content_tal_cual_y_archivos_solo_con_permiso(tmp_path, monk
     nombres = {f["name"] for f in enviados[0]["tools"][0]["functionDeclarations"]}
     assert "buscar_repuestos" in nombres and "leer_archivo" not in nombres
     assert "/almacen = Almacén" in enviados[0]["systemInstruction"]["parts"][0]["text"]
+    assert "empaque = Pendientes de Empaque" in enviados[0]["systemInstruction"]["parts"][0]["text"]
     cerebro.pensar(s, "U", "ADMINISTRADOR", conversa, [], "/", "", True)
     assert "leer_archivo" in {f["name"] for f in enviados[1]["tools"][0]["functionDeclarations"]}
 
