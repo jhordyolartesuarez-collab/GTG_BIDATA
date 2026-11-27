@@ -151,11 +151,16 @@ _POST_DE_MARKETING = (
 )
 
 
+#: Roles que solo VEN los packings. GARANTIAS (2026-11-27): igual que MARKETING
+#: en los packings y, además, pide repuestos en el almacén (ver ROLES_TODOS).
+_ROLES_SOLO_VER_PACKING = ("MARKETING", "GARANTIAS")
+
+
 def require_ver_packing(request: Request, user=Depends(require_authenticated_user)):
     """Router de fotos-fuentes: calidad y administración como siempre; MARKETING
-    solo lectura. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
+    y GARANTIAS solo lectura. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
     cruda (`/{modo}/{modelo}/{tipo}` calzaría con cualquier texto)."""
-    if user["role"] != "MARKETING":
+    if user["role"] not in _ROLES_SOLO_VER_PACKING:
         return require_calidad_o_admin(user)
     plantilla = getattr(request.scope.get("route"), "path", "")
     if request.method in ("GET", "HEAD") or (request.method == "POST" and plantilla in _POST_DE_MARKETING):
@@ -165,7 +170,8 @@ def require_ver_packing(request: Request, user=Depends(require_authenticated_use
 
 #: SOLICITANTE (2026-10-22): técnicos y personal de otras áreas. Solo alcanza el
 #: almacén de repuestos (consultar y pedir) y su campana -- ningún otro router.
-ROLES_TODOS = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE")
+#: GARANTIAS: lo mismo que SOLICITANTE, más ver los packings (require_ver_packing).
+ROLES_TODOS = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE", "GARANTIAS")
 
 
 def require_usuario(user=Depends(require_authenticated_user)):

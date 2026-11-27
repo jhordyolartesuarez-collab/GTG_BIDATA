@@ -181,7 +181,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <div className="flex items-center gap-1.5 sm:gap-3">
-          <NotificationBell enabled={Boolean(user) && user?.role !== 'MARKETING'} esAdministrador={esAdministrador} esSolicitante={user?.role === 'SOLICITANTE'} />
+          <NotificationBell enabled={Boolean(user) && user?.role !== 'MARKETING'} esAdministrador={esAdministrador} esSolicitante={user?.role === 'SOLICITANTE' || user?.role === 'GARANTIAS'} />
           <InstallPwaButton />
           {user && (
             <span className="hidden text-sm text-[var(--color-text-muted)] sm:inline">{user.username}</span>
