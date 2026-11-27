@@ -128,6 +128,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
       for (const dx of [-22, 0, 22]) {
         for (const dy of [10, 34, 58]) {
           const el = document.elementFromPoint(x + dx * s, pies - dy * s)
+          if (el?.closest('.mascota-chat')) return false // detrás del chat quedaría escondida
           if (!el || el.closest('.mascota-capa')) continue
           if (el.closest(INTERACTIVO) || textoPropio(el)) return false
         }

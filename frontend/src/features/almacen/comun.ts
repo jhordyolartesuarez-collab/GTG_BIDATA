@@ -1,7 +1,8 @@
 // Textos y estado compartido del almacén de repuestos.
 import { useEffect, useState } from 'react'
 import type { BadgeTone } from '../../components/common/StatusBadge'
-import type { EstadoSolicitud, Movimiento, TipoMovimiento } from '../../api/almacen'
+import type { EstadoSolicitud, Movimiento, Repuesto, TipoMovimiento } from '../../api/almacen'
+import { normalizar } from '../fotos-fuentes/busquedaCatalogo'
 
 export const ESTADO_TEXTO: Record<EstadoSolicitud, string> = {
   ENVIADA: 'Por atender',
@@ -27,6 +28,18 @@ export const TIPO_TEXTO: Record<TipoMovimiento, string> = {
 export function referenciaTexto(m: { ref_tipo: string | null; ref_numero: string | null; nota: string | null }): string {
   if (m.ref_numero) return m.ref_numero
   return m.nota ? `Nota: ${m.nota}` : '-'
+}
+
+// Sin tildes ni mayúsculas, y "zj5132s" encuentra "ZJ5132-S" (se compara también sin guiones ni espacios).
+const compactar = (t: string) => t.replace(/[^a-z0-9]/g, '')
+
+export function textoBuscable(r: Repuesto): string {
+  return normalizar([r.codigo, r.sku, r.modelo, r.descripcion, r.familia, r.subfamilia, r.marca].filter(Boolean).join(' '))
+}
+
+export function coincide(texto: string, palabras: string[]): boolean {
+  const compacto = compactar(texto)
+  return palabras.every((p) => texto.includes(p) || (compactar(p) !== '' && compacto.includes(compactar(p))))
 }
 
 export function ubicacion(r: { estante: string | null; fila: string | null }): string {

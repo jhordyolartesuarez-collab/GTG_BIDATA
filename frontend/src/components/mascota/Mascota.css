@@ -159,7 +159,8 @@
   to { transform: translate(var(--dx), var(--dy)) scale(1.2) rotate(90deg); opacity: 0; }
 }
 
-/* Chat del bot de texto ("Escríbeme"): panel lateral NO modal (la mascota sigue a la vista y guía).
+/* Chat del bot de texto ("Escríbeme"): panel lateral NO modal y translúcido, para ver la página y
+   a la mascota a través de él (el motor además la saca de detrás del chat).
    z-index 25: sobre la mascota y el contenido, debajo del menú móvil (30) y de todo modal. */
 .mascota-chat {
   position: fixed;
@@ -172,9 +173,11 @@
   height: min(560px, calc(100vh - 96px));
   border: 1px solid var(--color-border);
   border-radius: 14px;
-  background: var(--color-surface);
+  background: color-mix(in srgb, var(--color-surface) 55%, transparent);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
   color: var(--color-text);
-  box-shadow: 0 10px 30px color-mix(in srgb, var(--color-text) 20%, transparent);
+  box-shadow: 0 10px 30px color-mix(in srgb, var(--color-text) 14%, transparent);
   pointer-events: auto; /* la capa de la mascota no recibe toques; el chat sí */
 }
 .mascota-chat-cabecera {

@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ApiClientError } from '../../api/client'
+import type { ContenidoGemini } from '../../api/mascota'
 import { describeApiError } from '../feedback/StateViews'
+import { pensarConIa } from './cerebro'
 import { responder, type AccionMascota, type Respuesta } from './comandos'
 
 /** Chat del bot de texto ("Escríbeme", docs/MASCOTA.md). Panel NO modal, para que la mascota
- * siga a la vista mientras guía. Entiende con reglas (`comandos.ts`), sin IA ni servidor propio;
- * la conversación y el borrador viven en sessionStorage para que una recarga no los pierda. */
+ * siga a la vista mientras guía. Primero las reglas (`comandos.ts`); lo que no entienden va a Gemini
+ * (`cerebro.ts`) si el servidor lo tiene encendido. La conversación y el borrador viven en sessionStorage
+ * para que una recarga no los pierda. */
 
 interface Mensaje {
   de: 'tu' | 'bot'
@@ -14,14 +18,16 @@ interface Mensaje {
 
 const CLAVE = 'gtg_mascota_chat'
 
-function leerGuardado(): { mensajes: Mensaje[]; borrador: string } {
+function leerGuardado(): { mensajes: Mensaje[]; borrador: string; conversa: ContenidoGemini[] } {
   try {
     const v = JSON.parse(sessionStorage.getItem(CLAVE) ?? '')
-    if (v && Array.isArray(v.mensajes)) return { mensajes: v.mensajes, borrador: v.borrador ?? '' }
+    if (v && Array.isArray(v.mensajes)) {
+      return { mensajes: v.mensajes, borrador: v.borrador ?? '', conversa: Array.isArray(v.conversa) ? v.conversa : [] }
+    }
   } catch {
     // vacío o ilegible: conversación nueva
   }
-  return { mensajes: [], borrador: '' }
+  return { mensajes: [], borrador: '', conversa: [] }
 }
 
 export function ChatMascota({ rol, onCerrar, onAcciones }: {
@@ -33,20 +39,21 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
   const [guardado] = useState(leerGuardado)
   const [mensajes, setMensajes] = useState<Mensaje[]>(guardado.mensajes)
   const [borrador, setBorrador] = useState(guardado.borrador)
+  const [conversa, setConversa] = useState<ContenidoGemini[]>(guardado.conversa)
   const [ocupado, setOcupado] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const fin = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     try {
-      sessionStorage.setItem(CLAVE, JSON.stringify({ mensajes, borrador }))
+      sessionStorage.setItem(CLAVE, JSON.stringify({ mensajes, borrador, conversa }))
     } catch {
       // sin almacenamiento: dura hasta recargar
     }
-  }, [mensajes, borrador])
+  }, [mensajes, borrador, conversa])
   useEffect(() => {
     fin.current?.scrollIntoView({ block: 'end' })
-  }, [mensajes])
+  }, [mensajes, ocupado])
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
@@ -57,7 +64,17 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
     setBorrador('')
     setOcupado(true)
     try {
-      const r = await responder(texto, rol)
+      let r = await responder(texto, rol)
+      if (r.entendido === false) {
+        try {
+          const ia = await pensarConIa(conversa, texto, rol)
+          setConversa(ia.conversa)
+          r = ia.respuesta
+        } catch (err) {
+          // Sin IA configurada: queda la respuesta de las reglas. Sin cuota o caída: se dice y también.
+          if (!(err instanceof ApiClientError && err.codigo === 'MASCOTA_IA_APAGADA')) r = { texto: `${describeApiError(err)}\n${r.texto}` }
+        }
+      }
       setMensajes((m) => [...m, { de: 'bot', texto: r.texto, botones: r.botones }])
       if (r.acciones?.length) onAcciones(r.acciones)
     } catch (err) {
@@ -98,6 +115,7 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
             )}
           </div>
         ))}
+        {ocupado && <p className="mascota-chat-msj bot text-[var(--color-text-muted)]">Pensando…</p>}
         <div ref={fin} />
       </div>
       {error && <p role="alert" className="px-4 text-sm text-[var(--color-danger)]">{error}</p>}
@@ -124,7 +142,7 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
           <button type="submit" className="btn-primary" disabled={!borrador.trim() || ocupado}>
             Enviar
           </button>
-          <button type="button" className="btn-secondary" onClick={() => { setMensajes([]); setError(null) }} disabled={ocupado}>
+          <button type="button" className="btn-secondary" onClick={() => { setMensajes([]); setConversa([]); setError(null) }} disabled={ocupado}>
             Nueva
           </button>
         </div>

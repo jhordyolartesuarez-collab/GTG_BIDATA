@@ -34,7 +34,12 @@ PERMISOS: dict[str, str] = {
     "MASCOTA": (
         "Mascota de la interfaz (piloto, 2026-10-23; ver docs/MASCOTA.md): ve la mascota que revisa cada "
         "pantalla, explica los errores que la propia pantalla ya muestra y entiende pedidos escritos (bot de reglas, "
-        "sin IA) con el poder del rol de quien escribe. Nunca guarda por su cuenta."
+        "sin IA, y con Gemini si `MASCOTA_GEMINI_API_KEY` está puesta) con el poder del rol de quien escribe. "
+        "Nunca guarda por su cuenta."
+    ),
+    "MASCOTA_ARCHIVOS": (
+        "La mascota con Gemini además lee y busca en el código y la documentación del sistema (solo "
+        "backend/app, frontend/src y docs; nunca datos, .env ni logs). Solo lectura. Piloto: JOLARTE."
     ),
 }
 

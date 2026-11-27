@@ -2,7 +2,7 @@
 // descripción, ver lo disponible y armar el pedido como un carrito: la cantidad se
 // elige en la misma tarjeta. Todos los roles.
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as api from '../../api/almacen'
 import type { Repuesto } from '../../api/almacen'
@@ -10,22 +10,10 @@ import { StatusBadge } from '../../components/common/StatusBadge'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { normalizar } from '../fotos-fuentes/busquedaCatalogo'
-import { CLAVE_CARRITO, type ItemCarrito, ubicacion, usePersistente } from './comun'
+import { CLAVE_CARRITO, coincide, type ItemCarrito, textoBuscable, ubicacion, usePersistente } from './comun'
 import { BarraStock, Cantidad, FotoRepuesto } from './Piezas'
 
 const POR_PAGINA = 60
-
-// Sin tildes ni mayúsculas, y "zj5132s" encuentra "ZJ5132-S" (se compara también sin guiones ni espacios).
-const compactar = (t: string) => t.replace(/[^a-z0-9]/g, '')
-
-function textoBuscable(r: Repuesto): string {
-  return normalizar([r.codigo, r.sku, r.modelo, r.descripcion, r.familia, r.subfamilia, r.marca].filter(Boolean).join(' '))
-}
-
-function coincide(texto: string, palabras: string[]): boolean {
-  const compacto = compactar(texto)
-  return palabras.every((p) => texto.includes(p) || (compactar(p) !== '' && compacto.includes(compactar(p))))
-}
 
 export function ConsultaPage() {
   useDocumentTitle('Almacén de repuestos')
@@ -34,6 +22,16 @@ export function ConsultaPage() {
   const [limite, setLimite] = useState(POR_PAGINA)
   const [carrito, setCarrito] = usePersistente<ItemCarrito[]>(CLAVE_CARRITO, [])
   const query = useQuery({ queryKey: ['almacen', 'repuestos'], queryFn: ({ signal }) => api.listarRepuestos(signal) })
+  // `?q=` (lo usa la mascota: «repuestos de bomba»): busca eso y muestra también los agotados.
+  // Al renderizar y no en un efecto (patrón de React para "ajustar estado cuando cambia una prop").
+  const q = useSearchParams()[0].get('q')
+  const [qAplicada, setQAplicada] = useState<string | null>(null)
+  if (q !== null && q !== qAplicada) {
+    setQAplicada(q)
+    setBuscar(q)
+    setSoloConStock(false)
+    setLimite(POR_PAGINA)
+  }
 
   const indice = useMemo(() => (query.data?.repuestos ?? []).map((r) => ({ r, texto: textoBuscable(r) })), [query.data])
   const filtrados = useMemo(() => {

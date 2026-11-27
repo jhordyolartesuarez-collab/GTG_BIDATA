@@ -84,7 +84,10 @@ propio, sin clave de API y sin contraseña extra.
 - **Qué hace**: lleva a cualquier pantalla del menú (etiqueta de `NAV_ITEMS` + `SINONIMOS`), abre la ficha, el editor
   o el historial de un modelo, un packing (con su modelo) o un caso, dice qué le falta a un producto con el catálogo de
   pendientes del servidor (botón «Llévame a corregirlo» al campo, como la fase 2), y señala un botón o campo de la
-  pantalla («dónde está el botón Guardar»). Las acciones las ejecuta `motor.guiar`.
+  pantalla («dónde está el botón Guardar»). Un número de 4 a 6 cifras es un SKU («ficha 23419»): primero busca su
+  Modelo. Las acciones las ejecuta `motor.guiar`.
+- **El chat es translúcido** y la mascota nunca se queda detrás de él: `zonaLibre` cuenta el panel como ocupado,
+  así que se va a un hueco libre al lado (en un celular angosto, si no hay hueco, se ve a través del chat).
 - **Poder = el del rol, nunca más.** Solo lleva a lo que `itemsVisibles(rol)` muestra en el menú (el mismo filtro del
   menú; ficha/editor/historial/packing/caso usan la pantalla del menú con el mismo `ProtectedRoute`), y consulta con la
   API de las pantallas y la sesión de quien escribe: el servidor revalida cada permiso.
@@ -92,6 +95,34 @@ propio, sin clave de API y sin contraseña extra.
   pantalla de siempre (CLAUDE.md §1).
 - **Agregarle vocabulario**: una frase más en `SINONIMOS` (pantallas) o en `VERBOS_*` (intenciones), con su caso en
   `comandos.test.ts`. Una pantalla nueva del menú ya queda disponible por su etiqueta.
+
+### Fase 5 (2026-11-27): tecla «|», repuestos, fichas de un packing y cerebro Gemini
+
+- **Tecla «|»**: llama a la mascota (si estaba escondida) y abre o cierra el chat. Mientras se escribe en un campo
+  es solo un carácter. No se excluye Ctrl/Alt porque en teclados latinos «|» sale con AltGr.
+- **Repuestos**: «repuestos de bomba», «stock del ZJ5132-S», «almacén filtro»: lo que sigue a la última de esas
+  palabras es la búsqueda. Mismo filtro que la Consulta (`coincide`/`textoBuscable`, ahora en `features/almacen/comun.ts`).
+  Responde con los primeros 5 (stock y ubicación) y lleva a `/almacen?q=…`, que muestra también los agotados.
+- **Fichas de un packing**: «sube las fichas del packing 122» lleva a `/administracion/fichas-togroup?packing=P2026-122`
+  con el packing ya escrito (después de cargar la vista compartida, para no pisarla). **«Iniciar lote» lo pulsa la
+  persona**: la mascota nunca inicia lotes, ni scrapea, ni genera por su cuenta.
+- **Cerebro Gemini** (`cerebro.ts`, `mascota_gemini_service.py`, `POST /api/mascota/pensar`): lo que las reglas no
+  entienden (`entendido: false`) va a Gemini, si el servidor tiene `MASCOTA_GEMINI_API_KEY` (clave PROPIA, otro
+  proyecto de Google, para no gastar la cuota de las fichas; vacía = apagado y queda el «No te entendí» de las reglas).
+  El servidor solo **piensa**: arma la instrucción (pantallas del menú del rol, pantalla actual, la Ayuda que ve ese
+  rol, reglas) y devuelve el `content` de Gemini tal cual (sus firmas de pensamiento vuelven intactas). Las
+  herramientas que pide Gemini las corre el **navegador** con `ejecutar` de las reglas y la sesión de quien escribe:
+  mismas intenciones, mismos permisos, el servidor revalida todo, nunca más que el rol y nunca guarda. Máximo 5 pasos
+  por pregunta; la conversación se guarda en sessionStorage (últimos 24 mensajes).
+- **Leer el código** (`leer_archivo`, `buscar_en_codigo`; `POST /api/mascota/archivos/*`): solo con el permiso
+  `MASCOTA_ARCHIVOS` (JOLARTE). Solo `backend/app`, `frontend/src` y `docs` (.py .ts .tsx .css .md), nunca datos, `.env`
+  ni logs; solo lectura. Ojo: con la clave gratuita Google puede usar lo que se le manda para mejorar sus productos.
+- Agregar una herramienta: su declaración en `HERRAMIENTAS_APP` (servidor) y su intención en `INTENCIONES`
+  (`cerebro.ts`), con el mismo nombre.
+
+Despliegue de la fase 5: `ACTUALIZAR_DESDE_GITHUB.cmd` (frontend + reinicio del backend). Para encender el cerebro:
+poner `MASCOTA_GEMINI_API_KEY=` (la clave nueva) en el `.env` del servidor y reiniciar el backend. Para que JOLARTE lea
+el código: `OTORGAR_PERMISO_MASCOTA.cmd` (ahora también otorga `MASCOTA_ARCHIVOS`).
 
 **Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
 contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases

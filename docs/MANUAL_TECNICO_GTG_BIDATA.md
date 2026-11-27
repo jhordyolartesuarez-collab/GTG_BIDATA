@@ -501,7 +501,8 @@ Las fuentes son `frontend/src/app/router.tsx` (rutas) y `components/layout/navIt
 | `AUTORIDAD_CASOS` | EVENTURA | Decisión final de los casos |
 | `INFORMES_OT` | JSERNA | Informes y OT |
 | `ALMACEN_REPUESTOS` | JSERNA | Encargado del almacén |
-| `MASCOTA` | JOLARTE | Ver la mascota y su bot de texto «Escríbeme» (sin IA, con el poder del rol) |
+| `MASCOTA` | JOLARTE | Ver la mascota y su chat «Escríbeme» (reglas y, con `MASCOTA_GEMINI_API_KEY`, Gemini; con el poder del rol, nunca guarda) |
+| `MASCOTA_ARCHIVOS` | JOLARTE | La mascota con Gemini lee y busca en el código y los docs (solo lectura; nunca datos, `.env` ni logs) |
 
 JOLARTE es administrador, pero **no** tiene la autoridad final de los casos.
 

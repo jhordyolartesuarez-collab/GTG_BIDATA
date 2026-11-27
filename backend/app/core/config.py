@@ -379,6 +379,11 @@ class Settings(BaseSettings):
     # Por defecto el de horas pico; Estado técnico lo cambia en caliente (tabla ia_gemini_modelo).
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"  # Pro no tiene cuota gratuita (429)
     GEMINI_TIMEOUT_SECONDS: float = 480.0
+    # Cerebro de la mascota (fase 5, docs/MASCOTA.md): OTRA clave, para no gastar la cuota de las fichas.
+    # Sin clave, la mascota sigue solo con sus reglas. Corto: cada paso pasa por el proxy de Netlify (~26 s).
+    MASCOTA_GEMINI_API_KEY: Optional[SecretStr] = None
+    MASCOTA_GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    MASCOTA_GEMINI_TIMEOUT_SECONDS: float = 20.0
     COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS: float = 5.0
     # Fase 2C: candado interproceso real (app.core.copilot_process_lock) sobre
     # la sesión/perfil de Copilot -- corto a propósito, para que un intento
