@@ -21,7 +21,7 @@ from app.core.exceptions import (
     AuthorizationError, DeviceNotAuthorizedError, FueraDeHorarioError, NotAuthenticatedError,
     PasswordChangeRequiredError,
 )
-from app.services import auth_service, device_service, history_db, permisos_service
+from app.services import almacen_repuestos_service, auth_service, device_service, history_db, permisos_service
 
 _BYPASS_USER: dict[str, Any] = {"username": "sistema", "role": "ADMINISTRADOR"}
 
@@ -171,7 +171,7 @@ def require_ver_packing(request: Request, user=Depends(require_authenticated_use
 #: SOLICITANTE (2026-10-22): técnicos y personal de otras áreas. Solo alcanza el
 #: almacén de repuestos (consultar y pedir) y su campana -- ningún otro router.
 #: GARANTIAS: lo mismo que SOLICITANTE, más ver los packings (require_ver_packing).
-ROLES_TODOS = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE", "GARANTIAS")
+ROLES_TODOS = almacen_repuestos_service.ROLES_CON_ALMACEN
 
 
 def require_usuario(user=Depends(require_authenticated_user)):

@@ -57,6 +57,9 @@ ESTADOS = ("ENVIADA", "APROBADA", "RECHAZADA", "ENTREGADA", "CANCELADA")
 _ABIERTAS = ("ENVIADA", "APROBADA")
 
 _MAX_TEXTO = 1000
+#: Roles que alcanzan el almacén (y `deps.ROLES_TODOS`): solo a ellos se los puede mencionar.
+ROLES_CON_ALMACEN = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE", "GARANTIAS")
+_MENCION = re.compile(r"@([A-Za-z0-9_.\-]{2,40})")  # mismo patrón que los casos
 _MAX_LINEAS = 30
 
 
@@ -539,6 +542,26 @@ def _avisar(conn: sqlite3.Connection, avisos: Avisos, destinatarios: list[str], 
         avisos.push.append((destinatario, f"📦 Solicitud #{solicitud_id}", mensaje, _enlace(solicitud_id)))
 
 
+def _corto(texto: str) -> str:
+    return texto if len(texto) <= 120 else texto[:119] + "…"
+
+
+def _mencionar(conn: sqlite3.Connection, avisos: Avisos, solicitud_id: int, autor: str, texto: Optional[str]) -> list[str]:
+    """@USUARIO (sin distinguir mayúsculas) -> esa persona ve la solicitud, puede responder y recibe el
+    aviso. Un @algo que no es un usuario activo con almacén queda como texto."""
+    pedidos = {t.lower() for t in _MENCION.findall(texto or "")}
+    if not pedidos:
+        return []
+    nombres = [f["username"] for f in conn.execute(
+        f"SELECT username FROM users WHERE active = 1 AND role IN ({','.join('?' * len(ROLES_CON_ALMACEN))}) "
+        "ORDER BY username", ROLES_CON_ALMACEN,
+    ) if f["username"].lower() in pedidos and f["username"] != autor]
+    conn.executemany("INSERT OR IGNORE INTO repuesto_menciones (solicitud_id, username) VALUES (?, ?)",
+                     [(solicitud_id, n) for n in nombres])
+    _avisar(conn, avisos, nombres, solicitud_id, f"{autor} te mencionó: {_corto(texto)}", excluir=autor)
+    return nombres
+
+
 def _evento(conn: sqlite3.Connection, solicitud_id: int, usuario: str, texto: str) -> None:
     conn.execute("INSERT INTO repuesto_mensajes (solicitud_id, tipo, usuario, texto, creado_at) "
                  "VALUES (?, 'EVENTO', ?, ?, ?)", (solicitud_id, usuario, texto, _ahora()))
@@ -584,16 +607,20 @@ def crear_solicitud(settings: Settings, user: dict, datos: dict) -> tuple[dict, 
         if mensaje:
             conn.execute("INSERT INTO repuesto_mensajes (solicitud_id, usuario, texto, creado_at) VALUES (?, ?, ?, ?)",
                          (sid, user["username"], mensaje, ahora))
-        _avisar(conn, avisos, encargados(conn), sid,
+        mencionados = _mencionar(conn, avisos, sid, user["username"], mensaje)
+        _avisar(conn, avisos, [e for e in encargados(conn) if e not in mencionados], sid,
                 f"{user['username']} pide {len(pedidas)} repuesto(s) · {ref_numero or 'nota'}", excluir=user["username"])
         return _detalle(conn, user, sid), avisos
 
 
 def _solicitud(conn: sqlite3.Connection, user: dict, solicitud_id: int) -> sqlite3.Row:
-    """Ve una solicitud quien la pidió, el encargado y el administrador; para el resto no existe."""
+    """Ve una solicitud quien la pidió, quien fue mencionado en su chat, el encargado y el
+    administrador; para el resto no existe."""
     fila = conn.execute("SELECT * FROM repuesto_solicitudes WHERE id = ?", (solicitud_id,)).fetchone()
+    mencionado = conn.execute("SELECT 1 FROM repuesto_menciones WHERE solicitud_id = ? AND username = ?",
+                              (solicitud_id, user["username"])).fetchone()
     if fila is None or not (fila["solicitante"] == user["username"] or user["role"] == "ADMINISTRADOR"
-                            or es_almacen(conn, user)):
+                            or es_almacen(conn, user) or mencionado):
         raise AlmacenNoEncontradoError(f"No existe la solicitud {solicitud_id}.")
     return fila
 
@@ -635,13 +662,13 @@ def detalle(settings: Settings, user: dict, solicitud_id: int) -> dict:
 
 def listar_solicitudes(settings: Settings, user: dict, *, estado: Optional[str] = None,
                        todas: bool = False) -> list[dict]:
-    """El encargado y el administrador ven todas (con `todas`); el resto, solo las suyas."""
+    """El encargado y el administrador ven todas (con `todas`); el resto, las suyas y en las que lo mencionaron."""
     with history_db.session(settings.META_DB_PATH) as conn:
         ve_todas = todas and (user["role"] == "ADMINISTRADOR" or es_almacen(conn, user))
         condiciones, params = [], []
         if not ve_todas:
-            condiciones.append("s.solicitante = ?")
-            params.append(user["username"])
+            condiciones.append("(s.solicitante = ? OR s.id IN (SELECT solicitud_id FROM repuesto_menciones WHERE username = ?))")
+            params += [user["username"], user["username"]]
         if estado == "ABIERTAS":
             condiciones.append("s.estado IN ('ENVIADA', 'APROBADA')")
         elif estado:
@@ -768,9 +795,10 @@ def enviar_mensaje(settings: Settings, user: dict, solicitud_id: int, texto: Any
         cur = conn.execute("INSERT INTO repuesto_mensajes (solicitud_id, usuario, texto, creado_at) VALUES (?, ?, ?, ?)",
                            (solicitud_id, user["username"], texto, _ahora()))
         mensaje = dict(conn.execute("SELECT * FROM repuesto_mensajes WHERE id = ?", (cur.lastrowid,)).fetchone())
-        corto = texto if len(texto) <= 120 else texto[:119] + "…"
+        mencionados = _mencionar(conn, avisos, solicitud_id, user["username"], texto)
         destinatarios = encargados(conn) if user["username"] == fila["solicitante"] else [fila["solicitante"]]
-        _avisar(conn, avisos, destinatarios, solicitud_id, f"{user['username']}: {corto}", excluir=user["username"])
+        _avisar(conn, avisos, [d for d in destinatarios if d not in mencionados], solicitud_id,
+                f"{user['username']}: {_corto(texto)}", excluir=user["username"])
     return mensaje, avisos
 
 

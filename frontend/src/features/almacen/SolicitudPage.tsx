@@ -191,7 +191,7 @@ function Chat({ solicitudId }: { solicitudId: number }) {
         <div ref={fin} />
       </div>
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (texto.trim()) enviar.mutate() }}>
-        <input className="input-field min-w-0 flex-1 text-base" placeholder="Escribe un mensaje…" maxLength={1000}
+        <input className="input-field min-w-0 flex-1 text-base" placeholder="Escribe un mensaje… (menciona con @USUARIO)" maxLength={1000}
           value={texto} onChange={(e) => setTexto(e.target.value)} />
         <button type="submit" className="btn-primary" disabled={!texto.trim() || enviar.isPending}>Enviar</button>
       </form>
