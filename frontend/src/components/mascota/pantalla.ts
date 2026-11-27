@@ -1,6 +1,8 @@
-/** Ojos de la mascota (docs/MASCOTA.md): encuentra un elemento por su texto
- * visible para señalarlo. Solo lee la página; nunca mira dentro de la propia
- * mascota ni de su chat. */
+/** Ojos y manos de la mascota (docs/MASCOTA.md): encuentra un elemento por su texto visible para señalarlo,
+ * lee la pantalla, escribe en campos y pulsa lo que no es final. Nunca mira ni toca la propia mascota ni su chat. */
+import { marcarGestoDeMascota } from '../../api/client'
+import { recolectarHallazgos } from './hallazgos'
+
 
 export const normalizar = (s: string | null | undefined) =>
   (s ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim().toLowerCase()
@@ -36,4 +38,90 @@ export function buscarElemento(texto: string): HTMLElement | null {
     candidatos.filter((el) => normalizar(texto_(el)).includes(b)).sort((x, y) => texto_(x).length - texto_(y).length)[0] ??
     null
   )
+}
+
+// --- Manos (fase 6): leer la pantalla, escribir en un campo y pulsar lo que no es final ------------------------
+
+/** Botones que la mascota nunca pulsa: los toca la persona (CLAUDE.md §1). Aunque se colara uno, el candado de
+ * `api/client.ts` no deja salir ninguna escritura justo después de un gesto de la mascota. */
+const FINALES = /\b(guarda|guardar|envia|enviar|aprueba|aprobar|rechaza|rechazar|elimina|eliminar|borra|borrar|anula|anular|confirma|confirmar|inicia|iniciar|aplica|aplicar|entrega|entregar|cerrar caso|descarta|descartar|restaura|restaurar|libera|liberar|revoca|revocar|sube|subir|importa|importar|publica|publicar|limpia|limpiar|reintenta|reintentar|procesa|procesar|genera|generar|reemplaza|reemplazar|concilia|conciliar|vacia|vaciar|cancela|cancelar|sin observaciones|observacion)\b/
+
+const unicos = (xs: string[], max: number) => [...new Set(xs.filter(Boolean))].slice(0, max)
+
+/** Lo más específico que coincide: primero exacto, si no el texto más corto que lo contenga. */
+function elegir<T extends HTMLElement>(candidatos: T[], texto: (el: T) => string, buscado: string): T | null {
+  const b = normalizar(buscado)
+  if (!b) return null
+  return candidatos.find((el) => normalizar(texto(el)) === b)
+    ?? candidatos.filter((el) => normalizar(texto(el)).includes(b)).sort((x, y) => texto(x).length - texto(y).length)[0]
+    ?? null
+}
+
+type Campo = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+
+export function leerPantalla() {
+  const contenido = (document.querySelector('#contenido') ?? document.body) as HTMLElement
+  const campos = [...document.querySelectorAll<Campo>(CAMPOS)].filter(visible).slice(0, 40).map((el) => {
+    const campo = etiquetaDeCampo(el) || '(sin etiqueta)'
+    if (el instanceof HTMLSelectElement) {
+      return { campo, tipo: 'lista', valor: el.selectedOptions[0]?.text ?? '', opciones: [...el.options].slice(0, 20).map((o) => o.text) }
+    }
+    if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) return { campo, tipo: el.type, valor: el.checked ? 'sí' : 'no' }
+    return { campo, tipo: el instanceof HTMLInputElement ? el.type : 'texto largo', valor: el.value.slice(0, 200), ...(el.disabled || el.readOnly ? { solo_lectura: true } : {}) }
+  })
+  const botones = [...document.querySelectorAll<HTMLElement>(PULSABLES)].filter(visible)
+    .map((el) => `${textoDe(el)}${(el as HTMLButtonElement).disabled ? ' (desactivado)' : ''}`)
+  return {
+    ruta: `${location.pathname}${location.search}`,
+    titulo: contenido.querySelector('h1')?.textContent?.trim() || document.title,
+    avisos: recolectarHallazgos().slice(0, 15).map((h) => `${h.titulo}${h.texto ? `: ${h.texto}` : ''}`),
+    campos,
+    botones: unicos(botones, 80),
+    texto: (contenido.innerText ?? contenido.textContent ?? '').replace(/\n{3,}/g, '\n\n').slice(0, 4000),
+  }
+}
+
+/** Valor como si se tipeara: React solo se entera con el setter nativo y los eventos. */
+function asignar(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, valor: string) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set?.call(el, valor)
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  el.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+/** Escribe en un campo por su etiqueta. Nunca guarda: queda escrito para que la persona revise. */
+export function escribirEnCampo(etiqueta: string, valor: string): string {
+  const campos = [...document.querySelectorAll<Campo>(CAMPOS)].filter(visible)
+  const el = elegir(campos, etiquetaDeCampo, etiqueta)
+  if (!el) return `No encontré el campo «${etiqueta}» en la pantalla.`
+  const nombre = etiquetaDeCampo(el)
+  if (el.disabled || (!(el instanceof HTMLSelectElement) && el.readOnly)) return `«${nombre}» no se puede editar aquí.`
+  marcarGestoDeMascota()
+  if (el instanceof HTMLSelectElement) {
+    const op = elegir([...el.options], (o) => o.text, valor) ?? [...el.options].find((o) => o.value === valor)
+    if (!op) return `«${nombre}» no tiene la opción «${valor}». Tiene: ${[...el.options].map((o) => o.text).join(', ')}.`
+    asignar(el, op.value)
+    return `Elegí «${op.text}» en «${nombre}».`
+  }
+  if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+    const quiere = !/^(no|false|0|desmarcar|quitar)$/i.test(normalizar(valor))
+    if (el.checked !== quiere) el.click()
+    return `${quiere ? 'Marqué' : 'Desmarqué'} «${nombre}».`
+  }
+  if (el instanceof HTMLInputElement && el.type === 'file') return 'Los archivos los eliges tú.'
+  asignar(el, valor)
+  return `Escribí «${valor}» en «${nombre}».`
+}
+
+/** Pulsa un botón, pestaña o enlace interno por su texto, salvo los finales. */
+export function pulsar(texto: string): string {
+  const el = elegir([...document.querySelectorAll<HTMLElement>(PULSABLES)].filter(visible), textoDe, texto)
+  if (!el) return `No encontré «${texto}» para pulsar.`
+  const nombre = textoDe(el)
+  if (FINALES.test(normalizar(nombre))) return `«${nombre}» es un botón final: lo toca la persona. Señálaselo.`
+  const href = el.getAttribute('href')
+  if (el.matches('a[download]') || (href && !href.startsWith('/')) || href?.startsWith('/api/')) return `«${nombre}» abre un archivo o sitio externo: lo abre la persona.`
+  if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') return `«${nombre}» está desactivado.`
+  marcarGestoDeMascota()
+  el.click()
+  return `Pulsé «${nombre}».`
 }

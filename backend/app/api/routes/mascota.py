@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
@@ -28,7 +28,7 @@ class PantallaMenu(BaseModel):
 
 class Pensar(BaseModel):
     # La conversación en el formato de Gemini; el navegador la guarda y la reenvía tal cual.
-    contents: list[dict[str, Any]] = Field(..., min_length=1, max_length=40)
+    contents: list[dict[str, Any]] = Field(..., min_length=1, max_length=80)
     pantallas: list[PantallaMenu] = Field(default_factory=list, max_length=60)
     ruta_actual: str = Field("", max_length=500)
     ayuda: str = Field("", max_length=40_000)
@@ -49,12 +49,13 @@ def _con_archivos(settings: Settings, username: str) -> bool:
         return permisos_service.tiene(conn, username, "MASCOTA_ARCHIVOS")
 
 
-@router.post("/pensar", dependencies=[Depends(rate_limit("mascota-pensar", limit=30, window_seconds=60))])
-async def pensar(body: Pensar, user=Depends(_mascota), settings: Settings = Depends(get_settings)):
+@router.post("/pensar", dependencies=[Depends(rate_limit("mascota-pensar", limit=60, window_seconds=60))])
+async def pensar(body: Pensar, request: Request, user=Depends(_mascota), settings: Settings = Depends(get_settings)):
     con_archivos = _con_archivos(settings, user["username"])
     content = await run_in_threadpool(
-        cerebro.pensar, settings, user["username"], user.get("role", ""), body.contents,
-        [p.model_dump() for p in body.pantallas], body.ruta_actual, body.ayuda, con_archivos)
+        cerebro.pensar, settings, user["username"], user["role"], body.contents,
+        [p.model_dump() for p in body.pantallas], body.ruta_actual, body.ayuda, con_archivos,
+        cerebro.catalogo_lecturas(request.app.openapi()))
     return success_response({"content": content})
 
 

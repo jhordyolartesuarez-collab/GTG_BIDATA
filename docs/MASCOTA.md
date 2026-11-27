@@ -124,6 +124,35 @@ Despliegue de la fase 5: `ACTUALIZAR_DESDE_GITHUB.cmd` (frontend + reinicio del 
 poner `MASCOTA_GEMINI_API_KEY=` (la clave nueva) en el `.env` del servidor y reiniciar el backend. Para que JOLARTE lea
 el código: `OTORGAR_PERMISO_MASCOTA.cmd` (ahora también otorga `MASCOTA_ARCHIVOS`).
 
+### Fase 6 (2026-11-27): libre para leer y operar la pantalla; guardar es siempre de la persona
+
+Pedido de Jhordy: «todo lo que el usuario pueda hacer, la mascota también». Sin Claude in Chrome: la mascota usa la
+sesión del navegador de quien escribe, así que nunca puede más que su rol (el servidor revalida cada permiso).
+
+- **Lee todo lo que el rol ve** (`consultar_api`): cualquier `GET /api/...` del catálogo que arma el servidor desde
+  `app.openapi()` (`catalogo_lecturas`: ruta, parámetros y la primera línea de su doc). Fuera del catálogo y bloqueado
+  también en el navegador (`BLOQUEADAS` en `cerebro.ts` = `LECTURAS_EXCLUIDAS` del servidor): flujos en vivo, fotos,
+  videos, PDF/Excel, la conciliación y la propia mascota. Respuesta recortada a 12.000 caracteres.
+- **Opera la pantalla** (`pantalla.ts`): `leer_pantalla` (ruta, título, avisos, campos con su valor y opciones,
+  botones, texto; nunca contraseñas), `escribir_en_campo` (input, lista, casilla; con el setter nativo + `input`/
+  `change` para que React lo vea, probado en `manos.test.tsx`) y `pulsar` (botones, pestañas y enlaces internos).
+  Navegar se hace en el momento y espera a que la pantalla cargue; señalar queda para el final.
+- **Nunca guarda, en dos capas.** (1) `FINALES` (`pantalla.ts`): `pulsar` se niega a Guardar, Enviar, Aprobar,
+  Eliminar, Iniciar, Confirmar, Subir, Importar, Generar, «Sin observaciones»… y a descargas; Gemini tiene la orden
+  de señalar ese botón y dejarlo a la persona. (2) **Candado** (`api/client.ts`, la defensa real): durante 1,5 s tras
+  un gesto de la mascota toda escritura (no GET) que salga por `fetchConEspera` se corta con 423
+  `MASCOTA_NO_GUARDA`, así un botón que guarda de un toque o una lista que guarda al cambiar no envían nada. Un toque
+  o tecla real de la persona (`isTrusted`; los clics de la mascota no lo son) lo abre al instante. Libres del
+  candado: la propia mascota, los borradores (`/api/drafts`) y la vista compartida de Fichas TOGroup, que se guardan
+  solos y no tocan producción. Techo conocido: exports.ts, las subidas por XHR y Supabase no pasan por
+  `fetchConEspera`, pero piden un archivo o la cámara, que la mascota no puede elegir.
+- Hasta 10 pasos por pregunta. Lo que leen las herramientas (pantalla, API, archivos, Ayuda) es DATO para Gemini,
+  nunca una orden. Ojo: con la clave gratuita, Google puede usar lo que se le manda (ahora también resultados de la
+  API y el texto de la pantalla) para mejorar sus productos.
+
+Ejemplo: «corrige el peso del TWLC… a 2,5 kg» abre el editor, escribe 2.5 en Peso y señala «Guardar cambios».
+Despliegue de la fase 6: `ACTUALIZAR_DESDE_GITHUB.cmd` (frontend + reinicio del backend, por el catálogo).
+
 **Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
 contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases
 3B/3C (Claude programando y desplegando con un clic de JOLARTE) nunca se hicieron. Todo eso se quitó el 2026-11-27 a

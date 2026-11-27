@@ -358,6 +358,9 @@ La mascota (robot de la pantalla) muestra **errores reales** de la API: cualquie
 el servidor") o ≥ 500, y los 4xx (salvo 401) de las acciones que no son consultas. No inventa errores. Si el
 backend no tiene esos 5xx en `tiempos_peticiones.log`, el error vino de Netlify o del Funnel.
 
+Si una pantalla dice «La mascota no guarda, envía ni borra nada: ese toque es tuyo» (423 `MASCOTA_NO_GUARDA`), fue
+el candado de la mascota (docs/MASCOTA.md, fase 6): no es un error, la persona pulsa ese botón a mano.
+
 ---
 
 ## 10. Emergencias

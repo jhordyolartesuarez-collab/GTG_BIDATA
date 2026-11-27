@@ -72,11 +72,34 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return url.toString()
 }
 
+/** Candado de la mascota (docs/MASCOTA.md, fase 6): justo después de que la mascota pulse o escriba algo en la
+ * pantalla, ninguna escritura sale por aquí; lo que dispare ese gesto (un botón que guarda de un toque, una lista que
+ * guarda al cambiar) no se envía. Un toque o tecla real de la persona (`isTrusted`; los de la mascota no lo son)
+ * lo abre al instante: guardar es siempre suyo. Fuera del candado: la propia mascota y los borradores y la vista
+ * compartida, que se guardan solos (preparar el cambio sí es trabajo de la mascota).
+ * ponytail: cubre todo lo que pasa por `fetchConEspera`; las descargas de exports.ts, las subidas por XHR y
+ * Supabase no pasan por aquí, pero piden un archivo o la cámara, que la mascota no puede elegir. */
+let mascotaActuoHasta = 0
+export const marcarGestoDeMascota = (ms = 1500) => { mascotaActuoHasta = Date.now() + ms }
+const LIBRES_DEL_CANDADO = /^\/api\/(mascota\/|drafts(\/|$)|admin\/togroup-pipeline\/vista$)/
+if (typeof window !== 'undefined') {
+  const abrir = (e: Event) => {
+    if (e.isTrusted && !(e.target instanceof Element && e.target.closest('.mascota-capa'))) mascotaActuoHasta = 0
+  }
+  window.addEventListener('pointerdown', abrir, true)
+  window.addEventListener('keydown', abrir, true)
+}
+function candadoDeMascota(url: string, method: string | undefined) {
+  if ((method ?? 'GET') === 'GET' || Date.now() >= mascotaActuoHasta || LIBRES_DEL_CANDADO.test(new URL(url).pathname)) return
+  throw new ApiClientError(423, 'MASCOTA_NO_GUARDA', 'La mascota no guarda, envía ni borra nada: ese toque es tuyo.')
+}
+
 /** Petición que el servidor puede pasar a segundo plano: el proxy de Netlify corta a
  * los 26 s (HTTP 504). Con la cabecera, lo que tarda más de 20 s (cualquier ruta,
  * `app.core.respuesta_en_segundo_plano`; los informes, al instante) responde 202 y aquí
  * se pregunta cada 2 s hasta tener la respuesta de siempre (PDF o JSON, o su error). */
 export async function fetchConEspera(url: string, init: RequestInit, alAvanzar?: (datos: unknown) => void): Promise<Response> {
+  candadoDeMascota(url, init.method)
   const headers = new Headers(init.headers)
   headers.set('X-En-Segundo-Plano', '1')
   let response = await fetch(url, { ...init, headers })
@@ -128,7 +151,7 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
       signal: options.signal,
     }, options.alAvanzar)
   } catch (err) {
-    if ((err as Error).name === 'AbortError') throw err
+    if ((err as Error).name === 'AbortError' || err instanceof ApiClientError) throw err // AbortError o el candado
     const sinConexion = new ApiClientError(
       0,
       'SIN_CONEXION',
