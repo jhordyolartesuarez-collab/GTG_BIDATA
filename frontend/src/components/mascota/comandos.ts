@@ -8,6 +8,8 @@
  * Para que entienda una forma nueva de pedir algo, se agrega su frase en SINONIMOS o VERBOS. */
 import * as productsApi from '../../api/products'
 import * as dashboardApi from '../../api/dashboard'
+import * as almacenApi from '../../api/almacen'
+import { coincide, textoBuscable, ubicacion } from '../../features/almacen/comun'
 import { itemsVisibles, NAV_ITEMS } from '../layout/navItems'
 import { buildProductEditUrl, buildTechnicalSheetUrl } from '../../utils/productRoutes'
 import { normalizar } from './pantalla'
@@ -24,7 +26,9 @@ export type Intencion =
   | { tipo: 'producto'; que: QueDeProducto; modelo: string }
   | { tipo: 'sku'; que: QueDeProducto; sku: string }
   | { tipo: 'packing'; prefijo: string; numero: number; modelo?: string }
+  | { tipo: 'fichas_packing'; prefijo: string; numero: number }
   | { tipo: 'caso'; numero: number }
+  | { tipo: 'repuestos'; q: string }
   | { tipo: 'senalar'; texto: string }
   | { tipo: 'nada' }
 
@@ -32,6 +36,8 @@ export interface Respuesta {
   texto: string
   acciones?: AccionMascota[]
   botones?: { etiqueta: string; ruta: string }[]
+  /** false = no se entendió con reglas (el chat le pasa la frase a Gemini, si está encendido). */
+  entendido?: false
 }
 
 /** Otras formas de nombrar cada pantalla del menú, además de su etiqueta. */
@@ -60,6 +66,8 @@ const SINONIMOS: Record<string, string[]> = {
 }
 
 const VERBOS_IR = ['lleva', 'llevame', 'ir', 'ir a', 'vamos', 'abre', 'abrir', 'abreme', 'muestrame', 'ensename', 'quiero ver', 've a']
+/** Con un packing: «sube las fichas del packing 122» prepara el lote en Fichas TOGroup. */
+const VERBOS_FICHAS = ['fichas', 'sube', 'subir', 'genera', 'generar', 'lote', 'togroup']
 const VERBOS_AYUDA = ['ayuda', 'ayudame', 'que puedes hacer', 'que sabes hacer', 'que haces', 'comandos', 'opciones', 'hola', 'buenas']
 /** Por producto, en orden de prioridad: "corrige los errores de X" es editar, no "qué le falta". */
 const VERBOS_PRODUCTO: [QueDeProducto, string[]][] = [
@@ -116,6 +124,23 @@ function destinoNombrado(texto: string[]): string | null {
   return mejor?.ruta ?? null
 }
 
+/** «repuestos de bomba», «stock del ZJ5132-S», «almacén filtro de aire»: lo que sigue a la ÚLTIMA de estas
+ * palabras es la búsqueda (así «almacén de repuestos», sin nada detrás, sigue siendo ir a la pantalla). */
+const DISPARA_REPUESTOS = ['repuesto', 'repuestos', 'stock', 'almacen']
+const CONECTORES = new Set(['de', 'del', 'con', 'para', 'que', 'tenga', 'tengan', 'diga', 'digan', 'el', 'la', 'los', 'las',
+  'un', 'una', 'codigo', 'descripcion', 'sku', 'modelo', 'llamado', 'llamados'])
+
+function busquedaDeRepuestos(texto: string): string | null {
+  const t = texto.split(' ')
+  for (let k = t.length - 1; k >= 0; k--) {
+    if (!DISPARA_REPUESTOS.some((d) => parecida(t[k].replace(/[^a-z0-9]/g, ''), d))) continue
+    let resto = t.slice(k + 1)
+    while (resto.length && CONECTORES.has(resto[0])) resto = resto.slice(1)
+    return resto.length ? resto.join(' ') : null
+  }
+  return null
+}
+
 const RE_PACKING = /\bp ?(20\d\d) ?- ?(\d{1,4})\b/
 const RE_PACKING_NUMERO = /\bpacking (?:n[°º.o]? ?|numero |nro\.? ?|#)?(\d{1,4})\b/
 const RE_CASO = /\bcaso (?:n[°º.o]? ?|numero |nro\.? ?|#)?(\d{1,6})\b/
@@ -137,11 +162,15 @@ export function entender(frase: string, anio = new Date().getFullYear()): Intenc
   const packingNumero = packing ? null : RE_PACKING_NUMERO.exec(texto)
   if (packing || packingNumero) {
     texto = texto.replace((packing ?? packingNumero)![0], ' ')
+    const prefijo = packing ? `P${packing[1]}` : `P${anio}`
+    const numero = Number((packing ?? packingNumero)![packing ? 2 : 1])
+    if (algunaEn(palabras(texto), VERBOS_FICHAS)) return { tipo: 'fichas_packing', prefijo, numero }
     const modelo = RE_MODELO.exec(texto)?.[0].toUpperCase()
-    return packing
-      ? { tipo: 'packing', prefijo: `P${packing[1]}`, numero: Number(packing[2]), modelo }
-      : { tipo: 'packing', prefijo: `P${anio}`, numero: Number(packingNumero![1]), modelo }
+    return { tipo: 'packing', prefijo, numero, modelo }
   }
+
+  const repuestos = busquedaDeRepuestos(texto)
+  if (repuestos) return { tipo: 'repuestos', q: repuestos }
 
   const w = palabras(texto)
   const que = VERBOS_PRODUCTO.find(([, frases]) => algunaEn(w, frases))?.[0] ?? 'resumen'
@@ -163,11 +192,13 @@ function ejemplos(puede: (ruta: string) => boolean): string[] {
   return [
     puede('/fotos-fuentes') && '«llévame a control packing»',
     puede('/fotos-fuentes') && '«packing 122»',
+    puede('/administracion/fichas-togroup') && '«sube las fichas del packing 122»',
     puede('/buscar') && '«qué le falta a TWLC1256-SP-55»',
     puede('/buscar') && '«ficha de TWLC1256-SP-55»',
     puede('/buscar') && '«ficha 21040» (por SKU)',
     puede('/productos') && '«edita TWLC1256-SP-55»',
     puede('/fotos-fuentes/casos') && '«caso 45»',
+    puede('/almacen') && '«repuestos de bomba de agua»',
     puede('/almacen') && '«abre el kardex»',
     '«dónde está el botón Guardar»',
   ].filter((e): e is string => Boolean(e))
@@ -177,15 +208,16 @@ const nombreDe = (ruta: string) => NAV_ITEMS.find((i) => i.to === ruta)?.label ?
 const fuera = (ruta: string): Respuesta => ({ texto: `«${nombreDe(ruta)}» no está en tu menú, así que no puedo llevarte.` })
 const ir = (ruta: string, texto: string): Respuesta => ({ texto, acciones: [{ tipo: 'navegar', ruta }] })
 
-/** Ejecuta lo que se entendió, con los permisos del rol de quien escribe. */
-export async function responder(frase: string, rol: string | undefined): Promise<Respuesta> {
-  const visibles = new Set(itemsVisibles(rol).map((i) => i.to))
+export const responder = (frase: string, rol: string | undefined) => ejecutar(entender(frase), rol)
+
+/** Ejecuta una intención (de las reglas o de una herramienta de Gemini) con los permisos del rol. */
+export async function ejecutar(i: Intencion, rol: string | undefined): Promise<Respuesta> {
+  const visibles = new Set(itemsVisibles(rol).map((x) => x.to))
   const puede = (ruta: string) => visibles.has(ruta)
-  const i = entender(frase)
 
   switch (i.tipo) {
     case 'nada':
-      return { texto: `No te entendí. Prueba con: ${ejemplos(puede).slice(0, 4).join(', ')}.` }
+      return { texto: `No te entendí. Prueba con: ${ejemplos(puede).slice(0, 4).join(', ')}.`, entendido: false }
     case 'ayuda':
       return {
         texto: `Te llevo a cualquier pantalla de tu menú (${itemsVisibles(rol).map((x) => x.label).join(', ')}), `
@@ -202,6 +234,15 @@ export async function responder(frase: string, rol: string | undefined): Promise
       const q = new URLSearchParams({ modo: 'packing', prefijo: i.prefijo, numero: String(i.numero) })
       if (i.modelo) q.set('modelo', i.modelo)
       return ir(`/fotos-fuentes?${q}`, `Abro el packing ${i.prefijo}-${i.numero}${i.modelo ? `, modelo ${i.modelo}` : ''}.`)
+    }
+    case 'repuestos':
+      return puede('/almacen') ? repuestos(i.q) : fuera('/almacen')
+    case 'fichas_packing': {
+      const ruta = '/administracion/fichas-togroup'
+      if (!puede(ruta)) return fuera(ruta)
+      const p = `${i.prefijo}-${i.numero}`
+      return ir(`${ruta}?${new URLSearchParams({ packing: p })}`,
+        `Te dejo el packing ${p} listo en Fichas TOGroup. Pulsa «Iniciar lote»: scrapea los modelos nuevos y genera sus fichas.`)
     }
     case 'producto':
       return producto(i.que, i.modelo, puede)
@@ -240,4 +281,23 @@ async function producto(que: QueDeProducto, modelo: string, puede: (ruta: string
   const datos = [p.descripcion, p.marca && `marca ${p.marca}`, p.avance_actual && `avance ${p.avance_actual}`,
     p.vigente_actual, p.ft_web_actual && `FT.WEB ${p.ft_web_actual}`].filter(Boolean).join(' · ')
   return { texto: `${p.modelo}: ${datos}. ${faltan}`, botones }
+}
+
+/** Mismo filtro que la Consulta del almacén (código, SKU, modelo, familia, descripción). */
+async function repuestos(q: string): Promise<Respuesta> {
+  const { repuestos: todos } = await almacenApi.listarRepuestos()
+  const hallados = todos.filter((r) => r.activo && coincide(textoBuscable(r), q.split(' ')))
+  if (!hallados.length) return { texto: `No encontré repuestos con «${q}».` }
+  const conStock = hallados.filter((r) => r.disponible > 0).length
+  const lista = hallados.slice(0, 5).map((r) =>
+    `• ${r.codigo} — ${r.descripcion} (${r.disponible > 0 ? `${r.disponible} ${r.unidad}` : 'agotado'}, ubic. ${ubicacion(r)})`)
+  const uno = hallados.length === 1
+  return {
+    texto: `${hallados.length} repuesto${uno ? '' : 's'} con «${q}», ${conStock} con disponible:\n${lista.join('\n')}`
+      + (hallados.length > 5 ? `\n… y ${hallados.length - 5} más.` : ''),
+    botones: [
+      { etiqueta: uno ? 'Ver en el almacén' : `Ver los ${hallados.length} en el almacén`, ruta: `/almacen?${new URLSearchParams({ q })}` },
+      ...(uno ? [{ etiqueta: 'Kardex', ruta: `/almacen/kardex/${encodeURIComponent(hallados[0].codigo)}` }] : []),
+    ],
+  }
 }

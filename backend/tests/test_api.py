@@ -510,6 +510,10 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/almacen/solicitudes",
         "/api/almacen/solicitudes/{solicitud_id}/acciones/{accion}",
         "/api/almacen/solicitudes/{solicitud_id}/mensajes",
+        # Mascota con Gemini (fase 5): piensa y lee código; ninguno escribe.
+        "/api/mascota/archivos/buscar",
+        "/api/mascota/archivos/leer",
+        "/api/mascota/pensar",
         "/api/fotos-fuentes/control/{packing_id}/estado",
         "/api/fotos-fuentes/importaciones/excel",
         "/api/fotos-fuentes/packing/{prefijo}/{numero}/chat",

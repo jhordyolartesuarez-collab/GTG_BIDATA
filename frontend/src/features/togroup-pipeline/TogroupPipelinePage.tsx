@@ -1,5 +1,5 @@
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import * as api from '../../api/togroupPipeline'
@@ -74,6 +74,18 @@ export function TogroupPipelinePage() {
       if (v.batch !== batchId) setSearchParams(v.batch ? { batch: v.batch } : {}, { replace: true })
     },
   )
+
+  // `?packing=P2026-122` (lo usa la mascota: «sube las fichas del packing 122»): deja el packing escrito
+  // DESPUÉS de cargar la vista compartida (si no, la pisaría); «Iniciar lote» lo pulsa siempre la persona.
+  const packingPedido = useRef(searchParams.get('packing'))
+  useEffect(() => {
+    const m = vistaCargada ? /^(P\d{4})-(\d{1,4})$/.exec(packingPedido.current ?? '') : null
+    if (!m) return
+    packingPedido.current = null
+    setModo('packing')
+    setPackingPrefijo(m[1])
+    setPackingNumero(m[2])
+  }, [vistaCargada])
 
   const codigosPegados = () => codigosTexto.split(/\r?\n/).map((c) => c.trim()).filter(Boolean)
 

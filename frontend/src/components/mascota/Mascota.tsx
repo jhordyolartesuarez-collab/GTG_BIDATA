@@ -28,24 +28,46 @@ function leerPersonaje(username: string): PersonajeId {
 }
 
 /** Lo que amerita que la mascota explique: algo que el usuario intentó hacer
- * (todo lo que no es GET) o el servidor caído. Un GET de fondo con 4xx ya lo
+ * (todo lo que no es GET) o el servidor caído. Su propia IA apagada o sin cuota
+ * ya lo dice el chat. Un GET de fondo con 4xx ya lo
  * muestra cada pantalla a su manera; repetirlo sería ruido. */
 const ameritaAviso = (err: ApiClientError, metodo: string) =>
-  err.status !== 401 && (metodo !== 'GET' || err.status === 0 || err.status >= 500)
+  err.status !== 401 && !err.codigo.startsWith('MASCOTA_IA') && (metodo !== 'GET' || err.status === 0 || err.status >= 500)
+
+/** La tecla «|» llama a la mascota (si estaba escondida) y abre o cierra el chat; mientras se escribe en
+ * un campo, «|» es solo un carácter. Sin excluir Ctrl/Alt: en teclados latinos «|» puede salir con AltGr. */
+export const TECLA_MASCOTA = '|'
+const escribiendo = (el: EventTarget | null) =>
+  el instanceof Element && Boolean(el.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))
 
 export function Mascota() {
   const { user } = useAuth()
   const [oculta, setOculta] = useState(false)
-  if (!user?.permisos?.includes(PERMISO_MASCOTA) || oculta) return null
+  const [chat, setChat] = useState(false)
+  const permitida = Boolean(user?.permisos?.includes(PERMISO_MASCOTA))
+  useEffect(() => {
+    if (!permitida) return
+    const alTeclear = (e: KeyboardEvent) => {
+      if (e.key !== TECLA_MASCOTA || escribiendo(e.target)) return
+      e.preventDefault()
+      setOculta(false)
+      setChat((abierto) => !abierto)
+    }
+    window.addEventListener('keydown', alTeclear)
+    return () => window.removeEventListener('keydown', alTeclear)
+  }, [permitida])
+  if (!user || !permitida || oculta) return null
   return (
-    <MascotaActiva username={user.username} rol={user.role} setOculta={setOculta} />
+    <MascotaActiva username={user.username} rol={user.role} setOculta={setOculta} chat={chat} setChat={setChat} />
   )
 }
 
-function MascotaActiva({ username, rol, setOculta }: {
+function MascotaActiva({ username, rol, setOculta, chat, setChat }: {
   username: string
   rol: string | undefined
   setOculta: Dispatch<SetStateAction<boolean>>
+  chat: boolean
+  setChat: Dispatch<SetStateAction<boolean>>
 }) {
   const { pathname, search } = useLocation()
   // useNavigate puede cambiar de identidad entre renders: el motor (creado una vez) lo lee de un ref.
@@ -60,7 +82,6 @@ function MascotaActiva({ username, rol, setOculta }: {
   const globo = useRef<HTMLDivElement>(null)
   const insignia = useRef<HTMLDivElement>(null)
   const motor = useRef<Motor | null>(null)
-  const [chat, setChat] = useState(false)
   const alGuiar = useCallback((acciones: AccionMascota[]) => motor.current?.guiar(acciones), [])
 
   useEffect(() => {
@@ -99,7 +120,7 @@ function MascotaActiva({ username, rol, setOculta }: {
       m.destruir()
       motor.current = null
     }
-  }, [username, setOculta])
+  }, [username, setOculta, setChat])
 
   // Cada pantalla que se abre, se revisa sola (también otro producto en el mismo editor).
   useEffect(() => {

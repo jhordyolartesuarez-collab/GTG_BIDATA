@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { recolectarHallazgos } from './hallazgos'
 import { Mascota } from './Mascota'
@@ -58,5 +58,16 @@ describe('Mascota', () => {
     pintar()
     const mascota = screen.getByRole('img', { name: /Mascota/ })
     expect(mascota.closest('.mascota-capa')).not.toBeNull()
+  })
+
+  it('la tecla «|» abre y cierra el chat, pero no mientras se escribe en un campo', () => {
+    conUsuario(['MASCOTA'])
+    pintar()
+    fireEvent.keyDown(window, { key: '|' })
+    const entrada = screen.getByRole('textbox')
+    fireEvent.keyDown(entrada, { key: '|' })
+    expect(screen.getByRole('textbox')).toBeInTheDocument()
+    fireEvent.keyDown(document.body, { key: '|' })
+    expect(screen.queryByRole('textbox')).toBeNull()
   })
 })

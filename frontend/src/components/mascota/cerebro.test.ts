@@ -1,0 +1,38 @@
+import { describe, it, expect, vi } from 'vitest'
+import { pensarConIa } from './cerebro'
+import * as mascotaApi from '../../api/mascota'
+import * as almacenApi from '../../api/almacen'
+
+vi.mock('../../api/mascota', () => ({ pensar: vi.fn(), leerArchivo: vi.fn(), buscarEnCodigo: vi.fn() }))
+vi.mock('../../api/almacen', () => ({ listarRepuestos: vi.fn() }))
+
+describe('pensarConIa (Gemini piensa, el navegador ejecuta con el rol)', () => {
+  it('corre la herramienta que pide Gemini, le devuelve el resultado y junta los botones', async () => {
+    const pedido = { role: 'model' as const, parts: [{ functionCall: { name: 'buscar_repuestos', args: { texto: 'Bomba' } }, thoughtSignature: 'firma' }] }
+    vi.mocked(mascotaApi.pensar)
+      .mockResolvedValueOnce({ content: pedido })
+      .mockResolvedValueOnce({ content: { role: 'model', parts: [{ text: 'Hay 1 bomba con stock.' }] } })
+    vi.mocked(almacenApi.listarRepuestos).mockResolvedValue({
+      repuestos: [{ codigo: 'ZJ1', descripcion: 'Bomba de agua', disponible: 2, unidad: 'UND', activo: true, estante: 'A', fila: '1' }],
+    } as unknown as Awaited<ReturnType<typeof almacenApi.listarRepuestos>>)
+
+    const { respuesta, conversa } = await pensarConIa([], '¿tenemos algo para el agua?', 'SOLICITANTE')
+
+    expect(respuesta.texto).toBe('Hay 1 bomba con stock.')
+    expect(respuesta.botones?.[0]).toEqual({ etiqueta: 'Ver en el almacén', ruta: '/almacen?q=bomba' })
+    const segundo = vi.mocked(mascotaApi.pensar).mock.calls[1][0]
+    expect(segundo.contents[1]).toBe(pedido) // la firma de pensamiento vuelve intacta
+    expect(segundo.contents[2].parts[0].functionResponse?.response.resultado).toMatch(/ZJ1 — Bomba de agua/)
+    expect(segundo.pantallas.map((p) => p.ruta)).toContain('/almacen')
+    expect(conversa).toHaveLength(4)
+  })
+
+  it('una pantalla fuera del menú del rol no se abre aunque Gemini la pida', async () => {
+    vi.mocked(mascotaApi.pensar).mockReset()
+      .mockResolvedValueOnce({ content: { role: 'model', parts: [{ functionCall: { name: 'ir_a_pantalla', args: { ruta: '/historial' } } }] } })
+      .mockResolvedValueOnce({ content: { role: 'model', parts: [{ text: 'No puedo.' }] } })
+    const { respuesta } = await pensarConIa([], 'quiero ver quién guardó', 'CONTROL_CALIDAD')
+    expect(respuesta.acciones).toEqual([])
+    expect(vi.mocked(mascotaApi.pensar).mock.calls[1][0].contents[2].parts[0].functionResponse?.response.resultado).toMatch(/no está en tu menú/)
+  })
+})
