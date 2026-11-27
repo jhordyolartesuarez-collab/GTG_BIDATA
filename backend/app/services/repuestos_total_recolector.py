@@ -575,12 +575,17 @@ def _correr(settings: Settings, modelos: list[str]) -> None:
                 break
             _estado["actual"] = modelo
             try:
-                try:
-                    _procesar(d, ams_h, tg_h, modelo)
-                except SesionRequerida as exc:
-                    if not _iniciar_sesion(d, settings, exc.sitio):
-                        raise
-                    _procesar(d, ams_h, tg_h, modelo)  # una sola vez: si vuelve a pedirlo, se corta
+                # Un inicio de sesión por SITIO: con Chrome recién abierto piden los dos
+                # (AMS y luego togroup); si un sitio lo vuelve a pedir, se corta.
+                logueados: set[str] = set()
+                while True:
+                    try:
+                        _procesar(d, ams_h, tg_h, modelo)
+                        break
+                    except SesionRequerida as exc:
+                        if exc.sitio in logueados or not _iniciar_sesion(d, settings, exc.sitio):
+                            raise
+                        logueados.add(exc.sitio)
             except SesionRequerida as exc:
                 _estado["fallos"].append({"modelo": modelo, "motivo": str(exc)})
                 break

@@ -149,6 +149,53 @@ def test_con_credenciales_inicia_sesion_sola_y_reintenta(correr):
     assert "clave" not in repr(e)
 
 
+def test_chrome_nuevo_pide_sesion_en_ams_y_en_togroup_y_sale_igual(correr):
+    """Lote 45a883f8 (2026-11-27): tras reiniciar el backend el Chrome del recolector abre
+    sin sesión en los DOS sitios. Entraba a AMS, el reintento chocaba con el login de
+    togroup y se cortaba todo el lote sin especificaciones."""
+    from pydantic import SecretStr
+
+    sesion = {"AMS": False, "togroup": False}
+
+    def sitio(url):
+        return "AMS" if url.startswith("https://ams") else "togroup"
+
+    class Campo:
+        def __init__(self, nav):
+            self.nav = nav
+
+        def clear(self):
+            pass
+
+        def send_keys(self, v):
+            pass
+
+        def click(self):
+            sesion[sitio(self.nav.current_url)] = True
+
+    nav = {}
+    r = _respuestas(amsPreparar=lambda: {"ok": sesion["AMS"]},
+                    tgListaClic=lambda codigo: {"ok": sesion["togroup"] and codigo == "TWLC1256", "n": 0},
+                    tgListaEstado=lambda: {"cargando": False, "vacio": False,
+                                           "login": not sesion[sitio(nav["d"].current_url)]})
+
+    def get(self, url):
+        nav["d"] = self
+        self.current_url = "https://ams/#/user/login" if sitio(url) == "AMS" and not sesion["AMS"] else url
+
+    Navegador.find_element = lambda self, by, sel: Campo(self)
+    Navegador.get = get
+    try:
+        e = correr(r, settings=SimpleNamespace(
+            REPUESTOS_AMS_USUARIO="u", REPUESTOS_AMS_PASSWORD=SecretStr("x"),
+            REPUESTOS_TOGROUP_USUARIO="u", REPUESTOS_TOGROUP_PASSWORD=SecretStr("x")))
+    finally:
+        del Navegador.find_element
+        Navegador.get = _get_original
+    assert e["fallos"] == [] and len(e["filas"]) == 1
+    assert sesion == {"AMS": True, "togroup": True}
+
+
 def test_credenciales_malas_cortan_como_sin_credenciales(correr):
     from pydantic import SecretStr
 
