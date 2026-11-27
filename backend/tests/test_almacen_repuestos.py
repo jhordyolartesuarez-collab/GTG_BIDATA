@@ -23,6 +23,8 @@ EQUIPO = {
     "MLUIS": ("CONTROL_CALIDAD", []),
     "TECNICO1": ("SOLICITANTE", []),
     "JOLARTE": ("ADMINISTRADOR", []),
+    "RDIAZ": ("GARANTIAS", []),
+    "MKT": ("MARKETING", []),
 }
 
 
@@ -259,6 +261,25 @@ def test_chat_avisa_a_la_otra_parte(s):
     textos = [m["texto"] for m in alm.mensajes(s, u("JSERNA"), sol["id"]) if m["tipo"] == "MENSAJE"]
     assert textos == ["¿Es para el MD-200A de la tienda?", "Sí, el de Cangallo"]
     assert _avisos(s, "TECNICO1")[0]["enlace"] == f"/almacen/solicitudes/{sol['id']}"
+
+
+def test_mencion_avisa_y_deja_ver_y_responder_esa_solicitud(s):
+    sol = _pedir(s)
+    with pytest.raises(alm.AlmacenNoEncontradoError):
+        alm.detalle(s, u("RDIAZ"), sol["id"])
+    # @rdiaz sin mayúsculas; MKT no alcanza el almacén, @nadie no existe y uno no se avisa a sí mismo.
+    _, avisos = alm.enviar_mensaje(s, u("JSERNA"), sol["id"], "Se entregó a @rdiaz (@MKT @nadie @JSERNA)")
+    assert sorted(p[0] for p in avisos.push) == ["RDIAZ", "TECNICO1"]
+    assert _avisos(s, "RDIAZ")[0]["mensaje"].startswith("JSERNA te mencionó: Se entregó")
+    alm.detalle(s, u("RDIAZ"), sol["id"])
+    assert [x["id"] for x in alm.listar_solicitudes(s, u("RDIAZ"))] == [sol["id"]]
+    _, avisos = alm.enviar_mensaje(s, u("RDIAZ"), sol["id"], "Recibido")
+    assert [p[0] for p in avisos.push] == ["TECNICO1"]
+    # Mencionar a quien ya recibe el aviso no lo duplica.
+    _, avisos = alm.enviar_mensaje(s, u("JSERNA"), sol["id"], "@tecnico1 listo")
+    assert [(p[0], p[2]) for p in avisos.push] == [("TECNICO1", "JSERNA te mencionó: @tecnico1 listo")]
+    with pytest.raises(alm.AlmacenNoEncontradoError):
+        alm.detalle(s, u("MLUIS"), sol["id"])
 
 
 # --- API ---------------------------------------------------------------------------

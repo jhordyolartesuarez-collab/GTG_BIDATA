@@ -34,7 +34,7 @@ auxiliar; nunca toca el XLSM ni el ZK (el ZK solo se lee para mostrar modelo y e
   descripción (misma regla exacta que la familia; dos modelos = sin foto). Se marca como referencia
   (`foto_modelo`: borde punteado + «ref. MODELO»), nunca como foto del repuesto. Qué SKU tienen foto sale de
   un listado de las carpetas de imágenes cada 10 min (`_skus_con_foto`), no de un acceso al disco por repuesto.
-- `/almacen/solicitudes[/nueva|/:id]`: pedido con área, motivo y referencia; chat por solicitud (sondeo 5 s)
+- `/almacen/solicitudes[/nueva|/:id]`: pedido con área, motivo y referencia; chat por solicitud (sondeo 5 s); `@USUARIO` en el chat avisa a esa persona y le deja ver y responder esa solicitud (`_mencionar`, tabla `repuesto_menciones`; solo roles de `ROLES_CON_ALMACEN`)
   con los cambios de estado escritos como EVENTO; bandeja del encargado. La bandeja trae las líneas (con foto)
   y una barra de pasos, para ver lo pedido sin abrir la solicitud.
 - `/almacen/io`: el encargado elige qué pasó (Ingreso / Salida / Ajuste / Repuesto nuevo) y carga los

@@ -882,6 +882,12 @@ CREATE TRIGGER IF NOT EXISTS repuesto_mensajes_sin_editar BEFORE UPDATE ON repue
 BEGIN SELECT RAISE(ABORT, 'Un mensaje no se edita.'); END;
 CREATE TRIGGER IF NOT EXISTS repuesto_mensajes_sin_borrar BEFORE DELETE ON repuesto_mensajes
 BEGIN SELECT RAISE(ABORT, 'Un mensaje no se borra.'); END;
+-- Mencionados con @USUARIO en el chat de una solicitud (2026-11-27): la ven y responden.
+CREATE TABLE IF NOT EXISTS repuesto_menciones (
+    solicitud_id INTEGER NOT NULL REFERENCES repuesto_solicitudes(id),
+    username TEXT NOT NULL,
+    PRIMARY KEY (solicitud_id, username)
+);
 """
 
 
