@@ -188,15 +188,13 @@ con credenciales correctas el dispositivo queda APROBADO solo y sin vencimiento 
 JOLARTE). Cookie, `/dispositivos` (revocar) y recuperacion del principal siguen igual; `true` en `.env` vuelve al flujo
 anterior. Detalle: docs/DEVICE_AUTHORIZATION.md.
 
-**Mascota (2026-10-23): fases 1 (PR #55) y 2 (PR #57) mergeadas; fase 3A en `claude/mascota-fase3a`. SIN DESPLEGAR.** Piloto solo JOLARTE (permiso funcional
-`MASCOTA`). Revisa cada pantalla y senala lo que la interfaz ya marca (`role="alert"`, `aria-invalid`,
-`data-mascota-aviso`) y los errores de la API; nunca decide por su cuenta que es un error ni reimplementa reglas, solo
-lee. Fase 2: "Llévame a corregirlo" lleva al campo del editor que indica `campo_editor` del catálogo de
-pendientes (backend, fuente única); solo navega o enfoca con un toque del usuario. Fase 3A: chat con Claude (permiso
-`MASCOTA_CLAUDE`, `MASCOTA_CLAUDE=false` por defecto, contraseña al abrir) que LEE y PROPONE; las propuestas van al
-borrador del editor de siempre, sin camino de escritura propio. Fases 3B/3C (pendientes) = excepcion autorizada por Jhordy: modo Claude solo para JOLARTE que puede tocar produccion,
-pero siempre con un clic suyo por cada cambio real, via pipeline de guardado o PR + ACTUALIZAR_DESDE_GITHUB.cmd.
-Detalle y limites: docs/MASCOTA.md.
+**Mascota (2026-10-23, fase 4 2026-11-27): piloto solo JOLARTE (permiso funcional `MASCOTA`).** Revisa cada
+pantalla y senala lo que la interfaz ya marca (`role="alert"`, `aria-invalid`, `data-mascota-aviso`) y los errores de
+la API; nunca decide por su cuenta que es un error ni reimplementa reglas. "Llévame a corregirlo" lleva al campo del
+editor que indica `campo_editor` del catálogo de pendientes. Fase 4: el modo Claude (API, `MASCOTA_CLAUDE`) se QUITO
+y la excepcion 3B/3C que lo dejaba tocar produccion ya no existe; en su lugar, bot de texto «Escríbeme» con reglas, sin
+IA (`comandos.ts`), que lleva, consulta y senala con el poder del rol de quien escribe y nunca guarda. Al sumar una
+pantalla o filtro, agregar su frase en `SINONIMOS`. Detalle: docs/MASCOTA.md.
 
 **Almacén de repuestos (2026-10-22): rama `claude/almacen-repuestos`, SIN DESPLEGAR.** Consulta / Kardex / I/O /
 solicitudes con chat, todo en la base auxiliar (nunca XLSM ni ZK). Stock = suma del kardex; kardex, chat y código

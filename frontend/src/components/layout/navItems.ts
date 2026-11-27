@@ -52,3 +52,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_CUENTA },
   { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
 ]
+
+/** Lo que ese rol ve en el menú (sin `roles`: solo ADMINISTRADOR). Lo usan el menú y el bot de la mascota. */
+export const itemsVisibles = (role: string | undefined) =>
+  NAV_ITEMS.filter((item) => (item.roles ?? ['ADMINISTRADOR']).includes(role ?? ''))

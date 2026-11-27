@@ -1,0 +1,233 @@
+/** Bot de texto de la mascota ("Escríbeme", docs/MASCOTA.md): entiende pedidos escritos con
+ * reglas, sin IA. `entender` es pura (frase -> intención); `responder` la ejecuta con la misma
+ * API que usan las pantallas y la sesión de quien escribe: el servidor revalida cada permiso, así
+ * que el bot nunca puede más que el rol del usuario. Nunca guarda nada: lleva, consulta y señala.
+ *
+ * Cómo entiende: normaliza el texto, saca los datos con patrones (modelo, packing, caso), y elige
+ * la intención por frases clave tolerando una letra de error. Lo que no reconoce no lo inventa.
+ * Para que entienda una forma nueva de pedir algo, se agrega su frase en SINONIMOS o VERBOS. */
+import * as productsApi from '../../api/products'
+import * as dashboardApi from '../../api/dashboard'
+import { itemsVisibles, NAV_ITEMS } from '../layout/navItems'
+import { buildProductEditUrl, buildTechnicalSheetUrl } from '../../utils/productRoutes'
+import { normalizar } from './pantalla'
+
+export type AccionMascota =
+  | { tipo: 'navegar'; ruta: string }
+  | { tipo: 'senalar'; texto: string; explicacion: string }
+
+export type QueDeProducto = 'resumen' | 'falta' | 'ficha' | 'editar' | 'historial'
+
+export type Intencion =
+  | { tipo: 'ayuda' }
+  | { tipo: 'ir'; ruta: string }
+  | { tipo: 'producto'; que: QueDeProducto; modelo: string }
+  | { tipo: 'packing'; prefijo: string; numero: number; modelo?: string }
+  | { tipo: 'caso'; numero: number }
+  | { tipo: 'senalar'; texto: string }
+  | { tipo: 'nada' }
+
+export interface Respuesta {
+  texto: string
+  acciones?: AccionMascota[]
+  botones?: { etiqueta: string; ruta: string }[]
+}
+
+/** Otras formas de nombrar cada pantalla del menú, además de su etiqueta. */
+const SINONIMOS: Record<string, string[]> = {
+  '/': ['dashboard', 'inicio', 'tablero general', 'resumen general', 'panel'],
+  '/buscar': ['buscar', 'buscador', 'busqueda'],
+  '/productos': ['lista', 'listado', 'productos', 'catalogo'],
+  '/productos-grilla': ['grilla', 'edicion masiva'],
+  '/agregar': ['agregar', 'alta de productos', 'nuevo producto'],
+  '/historial': ['historial', 'guardados', 'operaciones'],
+  '/administracion/fichas-togroup': ['togroup', 'fichas togroup', 'copilot'],
+  '/fotos-fuentes': ['control packing', 'packing', 'packings', 'fotos de fuentes', 'fotos'],
+  '/fotos-fuentes/casos': ['casos', 'casos de packing', 'casos de control packing'],
+  '/almacen': ['almacen', 'repuestos', 'stock'],
+  '/almacen/solicitudes': ['solicitudes', 'pedidos de repuestos'],
+  '/almacen/io': ['kardex', 'movimientos', 'ingresos', 'salidas'],
+  '/hibrido': ['hibrido'],
+  '/administracion/actualizar-data': ['actualizar data'],
+  '/administracion/importar-zk': ['importar zk'],
+  '/administracion/conciliacion': ['conciliacion', 'conciliar'],
+  '/administracion/migracion-columnas-calculadas': ['migracion', 'columnas calculadas'],
+  '/dispositivos': ['dispositivos', 'celulares'],
+  '/estado': ['estado tecnico'],
+  '/cuenta/contrasena': ['contrasena', 'cuenta', 'tema', 'modo oscuro'],
+  '/ayuda': ['ayuda'],
+}
+
+const VERBOS_IR = ['lleva', 'llevame', 'ir', 'ir a', 'vamos', 'abre', 'abrir', 'abreme', 'muestrame', 'ensename', 'quiero ver', 've a']
+const VERBOS_AYUDA = ['ayuda', 'ayudame', 'que puedes hacer', 'que sabes hacer', 'que haces', 'comandos', 'opciones', 'hola', 'buenas']
+/** Por producto, en orden de prioridad: "corrige los errores de X" es editar, no "qué le falta". */
+const VERBOS_PRODUCTO: [QueDeProducto, string[]][] = [
+  ['historial', ['historial', 'guardados', 'quien guardo', 'quien cambio']],
+  ['editar', ['edita', 'editar', 'editalo', 'corrige', 'corregir', 'modifica', 'modificar', 'cambia', 'cambiar']],
+  ['falta', ['falta', 'faltan', 'pendiente', 'pendientes', 'error', 'errores', 'problema', 'problemas', 'incompleto']],
+  ['ficha', ['ficha', 'ficha tecnica']],
+]
+
+/** Pantalla del menú que da acceso a cada destino con dato (mismo ProtectedRoute en router.tsx). */
+const BASE: Record<QueDeProducto | 'packing' | 'caso', string> = {
+  resumen: '/buscar', falta: '/buscar', ficha: '/buscar', editar: '/productos', historial: '/historial',
+  packing: '/fotos-fuentes', caso: '/fotos-fuentes/casos',
+}
+
+const palabras = (s: string) => normalizar(s).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean)
+
+/** Errores para pasar de `a` a `b`: letra de más, de menos, cambiada, o dos vecinas al revés. */
+function distancia(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i ? (j ? 0 : i) : j)))
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1)
+    }
+  }
+  return d[a.length][b.length]
+}
+
+/** Igual, o con un error en palabras de 5 letras o más (tipeo, plural). */
+const parecida = (escrita: string, conocida: string) =>
+  escrita === conocida || (conocida.length >= 5 && distancia(escrita, conocida) <= 1)
+
+/** ¿Las palabras de `frase` aparecen seguidas en el texto? */
+function contiene(texto: string[], frase: string): boolean {
+  const f = palabras(frase)
+  for (let i = 0; i + f.length <= texto.length; i++) {
+    if (f.every((p, j) => parecida(texto[i + j], p))) return true
+  }
+  return false
+}
+
+const algunaEn = (texto: string[], frases: string[]) => frases.some((f) => contiene(texto, f))
+
+/** La pantalla nombrada con la frase más larga ("solicitudes de repuestos" gana a "repuestos"). */
+function destinoNombrado(texto: string[]): string | null {
+  let mejor: { ruta: string; largo: number } | null = null
+  for (const item of NAV_ITEMS) {
+    for (const frase of [item.label, ...(SINONIMOS[item.to] ?? [])]) {
+      const largo = palabras(frase).length
+      if ((!mejor || largo > mejor.largo) && contiene(texto, frase)) mejor = { ruta: item.to, largo }
+    }
+  }
+  return mejor?.ruta ?? null
+}
+
+const RE_PACKING = /\bp ?(20\d\d) ?- ?(\d{1,4})\b/
+const RE_PACKING_NUMERO = /\bpacking (?:n[°º.o]? ?|numero |nro\.? ?|#)?(\d{1,4})\b/
+const RE_CASO = /\bcaso (?:n[°º.o]? ?|numero |nro\.? ?|#)?(\d{1,6})\b/
+/** Un código con letras y números (TWLC1256-SP-55, 8100B-S/24, TG10911576). */
+const RE_MODELO = /(?<![a-z0-9])(?=[a-z0-9./-]*\d)(?=[a-z0-9./-]*[a-z])[a-z0-9][a-z0-9./-]{2,}[a-z0-9](?![a-z0-9])/
+const RE_SENALAR = /^(?:donde (?:esta|estan|queda)|senala(?:me)?) (?:el |la |los |las )?(?:boton |campo |pestana )?(?:de )?(.+?)\??$/
+
+/** Frase -> intención. Pura: sin red ni pantalla, para poder probarla frase por frase. */
+export function entender(frase: string, anio = new Date().getFullYear()): Intencion {
+  let texto = normalizar(frase).replace(/[¿?¡!,;]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!texto) return { tipo: 'nada' }
+
+  const caso = RE_CASO.exec(texto)
+  if (caso) return { tipo: 'caso', numero: Number(caso[1]) }
+
+  const packing = RE_PACKING.exec(texto)
+  const packingNumero = packing ? null : RE_PACKING_NUMERO.exec(texto)
+  if (packing || packingNumero) {
+    texto = texto.replace((packing ?? packingNumero)![0], ' ')
+    const modelo = RE_MODELO.exec(texto)?.[0].toUpperCase()
+    return packing
+      ? { tipo: 'packing', prefijo: `P${packing[1]}`, numero: Number(packing[2]), modelo }
+      : { tipo: 'packing', prefijo: `P${anio}`, numero: Number(packingNumero![1]), modelo }
+  }
+
+  const w = palabras(texto)
+  const modelo = RE_MODELO.exec(texto)?.[0].toUpperCase()
+  if (modelo) {
+    const que = VERBOS_PRODUCTO.find(([, frases]) => algunaEn(w, frases))?.[0] ?? 'resumen'
+    return { tipo: 'producto', que, modelo }
+  }
+
+  const destino = destinoNombrado(w)
+  if (destino && algunaEn(w, VERBOS_IR)) return { tipo: 'ir', ruta: destino }
+  const senalar = destino ? null : RE_SENALAR.exec(texto)
+  if (senalar) return { tipo: 'senalar', texto: senalar[1] }
+  if (algunaEn(w, VERBOS_AYUDA)) return { tipo: 'ayuda' }
+  if (destino) return { tipo: 'ir', ruta: destino }
+  return { tipo: 'nada' }
+}
+
+function ejemplos(puede: (ruta: string) => boolean): string[] {
+  return [
+    puede('/fotos-fuentes') && '«llévame a control packing»',
+    puede('/fotos-fuentes') && '«packing 122»',
+    puede('/buscar') && '«qué le falta a TWLC1256-SP-55»',
+    puede('/buscar') && '«ficha de TWLC1256-SP-55»',
+    puede('/productos') && '«edita TWLC1256-SP-55»',
+    puede('/fotos-fuentes/casos') && '«caso 45»',
+    puede('/almacen') && '«abre el kardex»',
+    '«dónde está el botón Guardar»',
+  ].filter((e): e is string => Boolean(e))
+}
+
+const nombreDe = (ruta: string) => NAV_ITEMS.find((i) => i.to === ruta)?.label ?? ruta
+const fuera = (ruta: string): Respuesta => ({ texto: `«${nombreDe(ruta)}» no está en tu menú, así que no puedo llevarte.` })
+const ir = (ruta: string, texto: string): Respuesta => ({ texto, acciones: [{ tipo: 'navegar', ruta }] })
+
+/** Ejecuta lo que se entendió, con los permisos del rol de quien escribe. */
+export async function responder(frase: string, rol: string | undefined): Promise<Respuesta> {
+  const visibles = new Set(itemsVisibles(rol).map((i) => i.to))
+  const puede = (ruta: string) => visibles.has(ruta)
+  const i = entender(frase)
+
+  switch (i.tipo) {
+    case 'nada':
+      return { texto: `No te entendí. Prueba con: ${ejemplos(puede).slice(0, 4).join(', ')}.` }
+    case 'ayuda':
+      return {
+        texto: `Te llevo a cualquier pantalla de tu menú (${itemsVisibles(rol).map((x) => x.label).join(', ')}), `
+          + `te busco productos y te señalo botones. Por ejemplo: ${ejemplos(puede).join(', ')}.`,
+      }
+    case 'senalar':
+      return { texto: 'Te lo señalo.', acciones: [{ tipo: 'senalar', texto: i.texto, explicacion: 'Aquí está.' }] }
+    case 'ir':
+      return puede(i.ruta) ? ir(i.ruta, `Vamos a ${nombreDe(i.ruta)}.`) : fuera(i.ruta)
+    case 'caso':
+      return puede(BASE.caso) ? ir(`/fotos-fuentes/casos/${i.numero}`, `Abro el caso ${i.numero}.`) : fuera(BASE.caso)
+    case 'packing': {
+      if (!puede(BASE.packing)) return fuera(BASE.packing)
+      const q = new URLSearchParams({ modo: 'packing', prefijo: i.prefijo, numero: String(i.numero) })
+      if (i.modelo) q.set('modelo', i.modelo)
+      return ir(`/fotos-fuentes?${q}`, `Abro el packing ${i.prefijo}-${i.numero}${i.modelo ? `, modelo ${i.modelo}` : ''}.`)
+    }
+    case 'producto':
+      return producto(i.que, i.modelo, puede)
+  }
+}
+
+async function producto(que: QueDeProducto, modelo: string, puede: (ruta: string) => boolean): Promise<Respuesta> {
+  if (!puede(BASE[que])) return fuera(BASE[que])
+  if (que === 'ficha') return ir(buildTechnicalSheetUrl(modelo), `Abro la ficha de ${modelo}.`)
+  if (que === 'editar') return ir(buildProductEditUrl(modelo), `Abro ${modelo} en el editor.`)
+  if (que === 'historial') return ir(`/historial?${new URLSearchParams({ modelo })}`, `Historial de ${modelo}.`)
+
+  const [pagina, catalogo] = await Promise.all([
+    productsApi.listarProductos({ page: 1, page_size: 5, q: modelo, q_campo: 'modelo' }),
+    dashboardApi.catalogoFiltros(),
+  ])
+  const p = pagina.items.find((x) => x.modelo.toUpperCase() === modelo)
+  if (!p) return { texto: `No encontré ningún producto con Modelo ${modelo}.` }
+
+  const pendientes = catalogo.filter((c) => p.banderas.includes(c.id))
+  const faltan = pendientes.length ? `Le falta: ${pendientes.map((c) => c.etiqueta).join(', ')}.` : 'No tiene pendientes.'
+  const corregible = pendientes.find((c) => c.campo_editor)
+  const botones = [
+    puede('/productos') && corregible && { etiqueta: 'Llévame a corregirlo', ruta: buildProductEditUrl(p.modelo, corregible.id) },
+    puede('/buscar') && { etiqueta: 'Ver ficha', ruta: buildTechnicalSheetUrl(p.modelo) },
+    puede('/productos') && !corregible && { etiqueta: 'Editar', ruta: buildProductEditUrl(p.modelo) },
+  ].filter((b): b is { etiqueta: string; ruta: string } => Boolean(b))
+
+  if (que === 'falta') return { texto: `${p.modelo}: ${faltan}`, botones }
+  const datos = [p.descripcion, p.marca && `marca ${p.marca}`, p.avance_actual && `avance ${p.avance_actual}`,
+    p.vigente_actual, p.ft_web_actual && `FT.WEB ${p.ft_web_actual}`].filter(Boolean).join(' · ')
+  return { texto: `${p.modelo}: ${datos}. ${faltan}`, botones }
+}
