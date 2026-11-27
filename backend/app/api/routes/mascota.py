@@ -53,7 +53,7 @@ def _con_archivos(settings: Settings, username: str) -> bool:
 async def pensar(body: Pensar, user=Depends(_mascota), settings: Settings = Depends(get_settings)):
     con_archivos = _con_archivos(settings, user["username"])
     content = await run_in_threadpool(
-        cerebro.pensar, settings, user["username"], user.get("role", ""), body.contents,
+        cerebro.pensar, settings, user["username"], user["role"], body.contents,
         [p.model_dump() for p in body.pantallas], body.ruta_actual, body.ayuda, con_archivos)
     return success_response({"content": content})
 
