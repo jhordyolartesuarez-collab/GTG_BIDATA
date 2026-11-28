@@ -98,6 +98,23 @@ describe('VisorImagen', () => {
     expect(imagenVisible().getAttribute('src')).toBe('/f/1.jpg')
   })
 
+  it('las zonas de los lados pasan de foto sin que el área se quede con el puntero', async () => {
+    // El área captura el puntero al bajar (para arrastrar): si la zona lo dejara subir, el clic
+    // terminaría en el área y la zona nunca respondería (el bug de las flechas del visor).
+    const capturar = vi.fn()
+    Element.prototype.setPointerCapture = capturar
+    const user = userEvent.setup()
+    render(<VisorImagen items={[foto(1), foto(2), foto(3)]} onCerrar={() => {}} />)
+    expect(screen.queryByRole('button', { name: 'Foto anterior' })).not.toBeInTheDocument() // está en la primera
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Foto siguiente' }), { pointerId: 1 })
+    expect(capturar).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Foto siguiente' }))
+    expect(screen.getByText('2 de 3')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Foto anterior' }))
+    expect(screen.getByText('1 de 3')).toBeInTheDocument()
+  })
+
   it('con una sola foto no muestra contador ni flechas', () => {
     render(<VisorImagen items={[foto(1)]} onCerrar={() => {}} />)
     expect(screen.queryByText(/ de /)).not.toBeInTheDocument()

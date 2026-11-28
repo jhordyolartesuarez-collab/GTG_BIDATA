@@ -186,12 +186,18 @@ function MenuFlotante({ abierto, onCambiar, etiqueta, icono, children }: {
 
 const MARCA = <span className="w-4" aria-hidden="true" />
 
+/** Filtro de hojas del visor: el valor es también el parámetro de la URL (`?pendientes=1`, `?observaciones=1`). */
+export type FiltroHojas = 'todas' | 'pendientes' | 'observaciones'
+const TEXTO_HOJAS: Record<FiltroHojas, string> = {
+  todas: 'Todas las hojas', pendientes: 'Solo pendientes', observaciones: 'Solo observaciones',
+}
+
 /** Menú ⋮: filtro Solo nuevos/Todos, pantalla completa (solo si el navegador
  * la soporta), resumen de calidad, Excel de medidas, imprimir (solo en
  * celular: en pantallas anchas el botón vive en la barra) y atajos. Los
  * informes van en el menú de descarga. */
 export function MenuMas({
-  abierto, onCambiar, todos, onTodos, soloPendientes, onSoloPendientes, onAtajos, pantallaCompleta, onImprimir,
+  abierto, onCambiar, todos, onTodos, hojas, onHojas, onAtajos, pantallaCompleta, onImprimir,
   onExcelMedidas, onResumenCalidad, repuestos,
 }: {
   /** Excel de pesos y medidas del packing (uno por packing). */
@@ -202,8 +208,8 @@ export function MenuMas({
   todos: boolean; onTodos: (todos: boolean) => void
   /** Repuestos del packing: ocultos salvo que se incluyan (sin repuestos no aparece). */
   repuestos?: { activo: Repuestos; cantidad: number; onCambiar: (activo: Repuestos) => void }
-  /** QC-A: mostrar solo las hojas sin veredicto. */
-  soloPendientes: boolean; onSoloPendientes: (soloPendientes: boolean) => void
+  /** QC-A: qué hojas se ven (todas, sin veredicto o con observación). */
+  hojas: FiltroHojas; onHojas: (hojas: FiltroHojas) => void
   onAtajos: () => void
   pantallaCompleta?: { activa: boolean; onAlternar: () => void }
   onImprimir?: () => void
@@ -234,12 +240,14 @@ export function MenuMas({
         </button>
       )}
       <div className="my-1 border-t border-[var(--color-border)]" role="separator" />
-      <button type="button" role="menuitemradio" aria-checked={!soloPendientes} className={CLASE_ITEM_MENU} onClick={elegir(() => onSoloPendientes(false))}>
-        <span className="w-4" aria-hidden="true">{!soloPendientes ? '✓' : ''}</span>Todas las hojas
-      </button>
-      <button type="button" role="menuitemradio" aria-checked={soloPendientes} className={CLASE_ITEM_MENU} onClick={elegir(() => onSoloPendientes(true))}>
-        <span className="w-4" aria-hidden="true">{soloPendientes ? '✓' : ''}</span>Solo pendientes
-      </button>
+      {(Object.keys(TEXTO_HOJAS) as FiltroHojas[]).map((valor) => (
+        <button
+          key={valor} type="button" role="menuitemradio" aria-checked={hojas === valor} className={CLASE_ITEM_MENU}
+          onClick={elegir(() => onHojas(valor))}
+        >
+          <span className="w-4" aria-hidden="true">{hojas === valor ? '✓' : ''}</span>{TEXTO_HOJAS[valor]}
+        </button>
+      ))}
       <div className="my-1 border-t border-[var(--color-border)]" role="separator" />
       {pantallaCompleta && (
         <button type="button" role="menuitem" className={CLASE_ITEM_MENU} onClick={elegir(pantallaCompleta.onAlternar)}>

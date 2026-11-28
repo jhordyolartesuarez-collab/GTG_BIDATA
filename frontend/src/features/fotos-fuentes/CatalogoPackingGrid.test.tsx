@@ -167,3 +167,35 @@ describe('CatalogoPackingGrid -- repuestos (2026-10-19)', () => {
     expect(onRepuestos).toHaveBeenCalledWith(true)
   })
 })
+
+describe('CatalogoPackingGrid -- observaciones a la vista (2026-11-28)', () => {
+  const conObservacion = (modelo: string, chips: TarjetaCatalogo['observaciones']['chips'], evidencia?: TarjetaCatalogo['evidencia']) =>
+    tarjeta({ modelo, observaciones: { chips, texto: '', veredicto: 'OBSERVACION' }, evidencia })
+
+  it('la tarjeta muestra la evidencia con su área y «Solo observaciones» deja solo esas', async () => {
+    vi.mocked(api.miniaturaUrl).mockImplementation((_p, _m, tipo, i) => `mini-${tipo}-${i}`)
+    vi.mocked(api.fotoOriginalUrl).mockImplementation((_p, _m, tipo, i) => `orig-${tipo}-${i}`)
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [
+        conObservacion('MOD-ID', ['Diferencia de Diseño (ID)'], { versiones: ['1', '2'], videos: 1 }),
+        conObservacion('MOD-CAJA', ['Caja Rota (CCA)'], { versiones: [], videos: 0 }),
+        tarjeta({ modelo: 'MOD-OK', observaciones: { chips: [], texto: '', veredicto: 'CONFORME' } }),
+      ],
+    })
+    const user = userEvent.setup()
+    renderGrid()
+
+    expect(await screen.findByText('⚠ EVIDENCIA 2 📷 · 1 🎥 · ID')).toBeInTheDocument()
+    expect(screen.getByText('⚠ EVIDENCIA 0 📷 · CCA')).toBeInTheDocument()
+    expect(screen.getByText('Sin fotos de evidencia')).toBeInTheDocument() // la observación sin pruebas salta a la vista
+
+    await user.click(screen.getByRole('button', { name: 'Evidencia 2 de 2' }))
+    expect(screen.getByRole('dialog', { name: 'Vista previa de la foto' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Cerrar vista previa' }))
+
+    await user.click(screen.getByRole('button', { name: '⚠ Solo observaciones (2)' }))
+    expect(screen.getByText('MOD-ID')).toBeInTheDocument()
+    expect(screen.getByText('MOD-CAJA')).toBeInTheDocument()
+    expect(screen.queryByText('MOD-OK')).not.toBeInTheDocument()
+  })
+})

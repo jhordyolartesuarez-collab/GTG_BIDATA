@@ -4,6 +4,9 @@
 // (FotosFuentesPlantillaPage, resalta y salta entre coincidencias).
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 
+/** Observación de calidad de cualquier motivo (CCA, BIDATA, ID…): filtro «Solo observaciones». */
+export const tieneObservacion = (t: TarjetaCatalogo) => t.observaciones.veredicto === 'OBSERVACION'
+
 // `normalize('NFD')` + quitar los diacríticos (stdlib, sin dependencia nueva)
 // es la forma estándar de comparar sin tildes en JS.
 export function normalizar(texto: string): string {

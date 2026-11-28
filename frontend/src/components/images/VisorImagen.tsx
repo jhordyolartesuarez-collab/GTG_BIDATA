@@ -3,6 +3,7 @@ import { useFocusTrap } from '../../hooks/useFocusTrap'
 import {
   escalaReal, limitarDesplazamiento, zoomAlrededorDe, zoomOriginal, type Medidas, type Vista,
 } from './zoomPan'
+import { ZonasPaso } from './ZonasPaso'
 
 /** Una foto del visor. `src` es la que se ve de entrada; `srcInicial` la miniatura
  * que el usuario ya tenía en pantalla (y el navegador ya tiene en caché) para no
@@ -254,11 +255,9 @@ export function VisorImagen({ items, inicio = 0, onCerrar }: { items: ItemVisor[
         {cargandoOriginal && (
           <p className="absolute bottom-3 rounded bg-black/70 px-3 py-1 text-sm" role="status">Cargando el original…</p>
         )}
-        {hayVarias && indice > 0 && (
-          <button type="button" aria-label="Foto anterior" className={`${boton} absolute left-2 top-1/2 -translate-y-1/2 hidden sm:inline-flex`} onClick={() => ir(indice - 1)}>‹</button>
-        )}
-        {hayVarias && indice < items.length - 1 && (
-          <button type="button" aria-label="Foto siguiente" className={`${boton} absolute right-2 top-1/2 -translate-y-1/2 hidden sm:inline-flex`} onClick={() => ir(indice + 1)}>›</button>
+        {/* Ampliada, los lados son para arrastrar la foto: las zonas vuelven al ajustarla. */}
+        {hayVarias && vista.zoom === 1 && (
+          <ZonasPaso onMover={(paso) => ir(indice + paso)} anterior={indice > 0} siguiente={indice < items.length - 1} />
         )}
       </div>
 
@@ -267,7 +266,7 @@ export function VisorImagen({ items, inicio = 0, onCerrar }: { items: ItemVisor[
         {hayVarias && <span className="font-medium text-white">{indice + 1} de {items.length}</span>}
         {porcentaje && <span>{enOriginal ? '100 % · tamaño original' : porcentaje}</span>}
         {nat.w > 0 && <span>{nat.w} × {nat.h} px</span>}
-        {pista && <span className="text-white/60">Pellizca o usa la rueda para acercar · doble toque = tamaño original{hayVarias ? ' · desliza para cambiar de foto' : ''}</span>}
+        {pista && <span className="text-white/60">Pellizca o usa la rueda para acercar · doble toque = tamaño original{hayVarias ? ' · toca un lado o desliza para cambiar de foto' : ''}</span>}
       </p>
     </div>
   )

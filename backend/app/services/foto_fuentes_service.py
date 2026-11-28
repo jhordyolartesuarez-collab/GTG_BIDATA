@@ -2295,6 +2295,9 @@ def _tarjeta_catalogo(
         # Fotos de fuentes de ESTE packing: el visor no deja revisar con menos de MIN_FOTOS_VEREDICTO.
         "fotos_packing": sum(conteos_packing[tipo]["fotos"] for tipo in TIPOS),
         "observaciones": conteos_packing["observaciones"],
+        # 2026-11-28: la evidencia de la observación a la vista en la tarjeta (ya está leída, sin ir a la red).
+        "evidencia": {"versiones": list(conteos_packing["OBS"]["versiones"]),
+                      "videos": conteos_packing["VIDEO_OBS"]["videos"]},
         "medidas": conteos_packing["medidas"],
         # 2026-11-03: lo que dice importaciones (GNRL) y la medida ya tomada en otro packing.
         "importacion": importacion.get(_clave_modelo(modelo)),

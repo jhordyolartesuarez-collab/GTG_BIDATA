@@ -786,6 +786,20 @@ def test_modelo_con_barra_se_ve_y_cruza_con_zk(cfg, tmp_path):
     assert ff.catalogo_packing(s, "P2026", 1)[1]["fotos_packing"] == 1
 
 
+def test_catalogo_packing_trae_la_evidencia_de_la_observacion(cfg, tmp_path):
+    """2026-11-28: la tarjeta trae las fotos OBS de ESTE packing, para verlas sin entrar al modelo."""
+    s = _con_zk(cfg, tmp_path, [("MOD-A", "SKU-A")])
+    s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
+    assert ff.catalogo_packing(s, "P2026", 1)[0]["evidencia"] == {"versiones": [], "videos": 0}
+
+    ff.agregar(s, "PACKING", "MOD-A", "OBS", _jpg(), prefijo="P2026", numero=1, motivo="Diferencia de Diseño (ID)")
+    ff.agregar(s, "PACKING", "MOD-A", "ALLI", _jpg(), prefijo="P2026", numero=1)
+
+    evidencia = ff.catalogo_packing(s, "P2026", 1)[0]["evidencia"]
+    assert len(evidencia["versiones"]) == 1 and evidencia["versiones"][0]  # solo la de OBS, con su versión
+    assert evidencia["videos"] == 0
+
+
 def test_catalogo_packing_todos_incluye_no_new_con_es_new_correcto(cfg, tmp_path):
     """Fase 6, Tanda C: por defecto (`solo_new=True`, "Solo nuevos") el
     comportamiento es EXACTO al de siempre. `solo_new=False` ("Todos")

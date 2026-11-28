@@ -23,9 +23,9 @@ import { CatalogoErrorBlock, useResumenCatalogo } from './CatalogoPackingGrid'
 import { HojaRevision } from './HojaRevision'
 import { ChatPacking } from './ChatPacking'
 import { useSubidaEvidencia } from './useSubidaEvidencia'
-import { indicesQueCoinciden } from './busquedaCatalogo'
+import { indicesQueCoinciden, tieneObservacion } from './busquedaCatalogo'
 import {
-  AtajosDialog, BuscadorVisor, Icono, MenuDescargar, MenuMas, PanelMiniaturas, PildoraVisor,
+  AtajosDialog, BuscadorVisor, Icono, MenuDescargar, MenuMas, PanelMiniaturas, PildoraVisor, type FiltroHojas,
 } from './VisorPackingControles'
 import { useZoom } from '../../components/technical-sheet/useZoom'
 import { usePinchZoom } from '../../components/technical-sheet/usePinchZoom'
@@ -120,17 +120,19 @@ export function FotosFuentesPlantillaPage() {
     modelo ? `Control Packing UL -- ${modelo}` : prefijo && numero ? `Control Packing UL -- ${prefijo}-${numero}` : 'Control Packing UL',
   )
 
-  // QC-A: filtro "Solo pendientes" (sin veredicto). Afecta a las HOJAS (lista,
-  // miniaturas, píldora, búsqueda); la navegación de un modelo abierto sigue
+  // QC-A: filtro "Solo pendientes" (sin veredicto) o "Solo observaciones" (de cualquier motivo, 2026-11-28).
+  // Afecta a las HOJAS (lista, miniaturas, píldora, búsqueda); la navegación de un modelo abierto sigue
   // recorriendo el packing completo.
-  const soloPendientes = searchParams.get('pendientes') === '1'
+  const hojas: FiltroHojas = searchParams.get('pendientes') === '1' ? 'pendientes'
+    : searchParams.get('observaciones') === '1' ? 'observaciones' : 'todas'
 
   const resumen = useResumenCatalogo(prefijo, numero, todos, repuestos)
   const { catalogo } = resumen
   const todasLasTarjetas = resumen.tarjetas
   const tarjetas = useMemo(
-    () => (soloPendientes ? todasLasTarjetas.filter((t) => !t.observaciones.veredicto) : todasLasTarjetas),
-    [soloPendientes, todasLasTarjetas],
+    () => (hojas === 'pendientes' ? todasLasTarjetas.filter((t) => !t.observaciones.veredicto)
+      : hojas === 'observaciones' ? todasLasTarjetas.filter(tieneObservacion) : todasLasTarjetas),
+    [hojas, todasLasTarjetas],
   )
   const total = tarjetas.length
   const totalModelos = resumen.modelos.length
@@ -206,9 +208,11 @@ export function FotosFuentesPlantillaPage() {
     setSearchParams(params, { replace: true })
   }
 
-  const elegirSoloPendientes = (valor: boolean) => {
+  const elegirHojas = (valor: FiltroHojas) => {
     const params = new URLSearchParams(searchParams)
-    if (valor) params.set('pendientes', '1'); else params.delete('pendientes')
+    params.delete('pendientes')
+    params.delete('observaciones')
+    if (valor !== 'todas') params.set(valor, '1')
     setSearchParams(params, { replace: true })
     scrollGuardado.current = 0
     if (areaRef.current) areaRef.current.scrollTop = 0
@@ -573,7 +577,7 @@ export function FotosFuentesPlantillaPage() {
           abierto={menu === 'mas'} onCambiar={(v) => setMenu(v ? 'mas' : null)}
           todos={todos} onTodos={elegirTodos} onAtajos={() => setAtajosAbiertos(true)}
           repuestos={{ activo: repuestos, cantidad: resumen.cantidadRepuestos, onCambiar: elegirRepuestos }}
-          soloPendientes={soloPendientes} onSoloPendientes={elegirSoloPendientes}
+          hojas={hojas} onHojas={elegirHojas}
           pantallaCompleta={document.fullscreenEnabled ? { activa: pantallaCompleta, onAlternar: alternarPantallaCompleta } : undefined}
           onImprimir={!modelo && total > 0 ? () => window.print() : undefined}
           onResumenCalidad={totalModelos > 0 ? () => void sacarResumenCalidad() : undefined}
@@ -687,8 +691,8 @@ export function FotosFuentesPlantillaPage() {
                 {catalogo.data && total === 0 && (
                   <Aviso>
                     <p className="text-sm text-[var(--color-text-muted)]">
-                      {soloPendientes
-                        ? 'No quedan hojas pendientes: todas están revisadas.'
+                      {hojas === 'pendientes' ? 'No quedan hojas pendientes: todas están revisadas.'
+                        : hojas === 'observaciones' ? 'Ninguna hoja tiene observación.'
                         : todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
                     </p>
                   </Aviso>
