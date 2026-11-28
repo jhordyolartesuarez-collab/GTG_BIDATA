@@ -54,6 +54,7 @@ const SINONIMOS: Record<string, string[]> = {
   '/almacen': ['almacen', 'repuestos', 'stock'],
   '/almacen/solicitudes': ['solicitudes', 'pedidos de repuestos'],
   '/almacen/io': ['kardex', 'movimientos', 'ingresos', 'salidas'],
+  '/almacen/hoja': ['hoja del almacen', 'excel del almacen', 'inventario', 'ordenar el almacen'],
   '/hibrido': ['hibrido'],
   '/administracion/actualizar-data': ['actualizar data'],
   '/administracion/importar-zk': ['importar zk'],

@@ -10,9 +10,6 @@ import {
 } from 'react'
 import { AgGridReact } from 'ag-grid-react'
 import {
-  AllCommunityModule,
-  ModuleRegistry,
-  themeQuartz,
   type CellClassParams,
   type CellKeyDownEvent,
   type CellMouseDownEvent,
@@ -42,25 +39,7 @@ import { ColumnSelectorPanel } from './ColumnSelectorPanel'
 import { reportUnsavedChanges } from '../../app/unsavedChanges'
 import type { CellErrorInfo, GridMode, GridRow } from './types'
 import './ProductExcelGrid.css'
-
-ModuleRegistry.registerModules([AllCommunityModule])
-
-const bdMejoradaGridTheme = themeQuartz.withParams({
-  backgroundColor: 'var(--color-surface)',
-  foregroundColor: 'var(--color-text)',
-  borderColor: 'var(--color-border)',
-  chromeBackgroundColor: 'var(--color-bg)',
-  headerBackgroundColor: 'var(--color-bg)',
-  headerTextColor: 'var(--color-text)',
-  headerFontWeight: 600,
-  oddRowBackgroundColor: 'var(--color-bg)',
-  rowHoverColor: 'var(--color-neutral-bg)',
-  selectedRowBackgroundColor: 'var(--color-info-bg)',
-  accentColor: 'var(--color-info)',
-  fontFamily: 'inherit',
-  fontSize: 13,
-  spacing: 6,
-})
+import { temaGrid as bdMejoradaGridTheme } from './temaGrid'
 
 export interface ProductExcelGridHandle {
   focusCell: (rowId: string, logical: string) => void
