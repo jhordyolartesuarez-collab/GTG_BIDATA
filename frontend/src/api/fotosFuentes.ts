@@ -184,6 +184,9 @@ export interface TarjetaCatalogo {
   llegada_vs?: (string | null)[]
   estado: EstadoTarjeta
   observaciones: Observaciones
+  /** Evidencia de la observación en ESTE packing (fotos OBS en orden + videos), para verla en la
+   * tarjeta (2026-11-28). Opcional: un backend sin reiniciar todavía no la manda. */
+  evidencia?: { versiones: (string | null)[]; videos: number }
   medidas?: Medidas
   /** Lo que dice importaciones de este modelo en este packing (hoja GNRL). Opcional: backend viejo. */
   importacion?: ImportacionModelo | null

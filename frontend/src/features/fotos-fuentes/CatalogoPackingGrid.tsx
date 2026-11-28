@@ -9,9 +9,10 @@ import * as api from '../../api/fotosFuentes'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 import { ErrorBanner, ImagenCargando, LoadingBlock } from '../../components/feedback/StateViews'
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
+import { ZonasPaso } from '../../components/images/ZonasPaso'
 import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
 import { ApiClientError } from '../../api/client'
-import { coincideBusqueda } from './busquedaCatalogo'
+import { coincideBusqueda, tieneObservacion } from './busquedaCatalogo'
 import { usePackingEnVivo } from './usePackingEnVivo'
 
 // Fase 5: color de borde por `estado`, reusa los 3 modificadores de
@@ -75,27 +76,62 @@ function Pasarela({ titulo, total, urlChica, onAbrir, altoImagen, cargaInmediata
           </div>
         )}
       </button>
-      {total > 1 && (
-        <>
-          <button
-            type="button" aria-label={`${titulo}: foto anterior`} onClick={() => mover(-1)}
-            className="absolute left-1 top-[58%] -translate-y-1/2 rounded-full bg-black/55 px-2 py-1 text-sm leading-none text-white"
-          >
-            ‹
-          </button>
-          <button
-            type="button" aria-label={`${titulo}: foto siguiente`} onClick={() => mover(1)}
-            className="absolute right-1 top-[58%] -translate-y-1/2 rounded-full bg-black/55 px-2 py-1 text-sm leading-none text-white"
-          >
-            ›
-          </button>
-        </>
-      )}
+      {/* Sobre la foto (debajo del título): los cuartos de los lados pasan, el centro la agranda. */}
+      {total > 1 && <ZonasPaso onMover={mover} etiqueta={`${titulo}: foto`} className="top-5 bottom-0" />}
     </div>
   )
 }
 
 const ETIQUETA_VEREDICTO = { CONFORME: '✓ Sin observaciones', OBSERVACION: '⚠ Con observación' } as const
+
+/** «Diferencia de Diseño (ID)» → «ID»: el área que tiene que resolverlo. */
+const areaDeChip = (chip: string) => /\(([^)]+)\)$/.exec(chip)?.[1] ?? chip
+
+/** Evidencia de la observación a la vista en la tarjeta: cuántas fotos y videos, de qué área, y las
+ * fotos mismas (tocar una abre el visor con todas), sin entrar al modelo. */
+function EvidenciaObservacion({ t, prefijo, numero, onVerGrande }: {
+  t: TarjetaCatalogo; prefijo: string; numero: string
+  onVerGrande: (items: ItemVisor[], inicio: number) => void
+}) {
+  const evidencia = t.evidencia
+  const params = { modo: 'packing', prefijo, numero: Number(numero) } as const
+  const items: ItemVisor[] = (evidencia?.versiones ?? []).map((v, i) => ({
+    src: api.fotoOriginalUrl(params, t.modelo, 'OBS', i, v), srcInicial: api.miniaturaUrl(params, t.modelo, 'OBS', i, v),
+    nombre: `${t.modelo}_evidencia_${i + 1}.jpg`,
+  }))
+  const areas = [...new Set(t.observaciones.chips.map(areaDeChip))]
+  const sinFotos = evidencia !== undefined && items.length === 0
+  return (
+    <div className={`flex flex-col gap-1 rounded border p-1.5 text-xs ${sinFotos
+      ? 'border-[var(--color-danger)] bg-[var(--color-danger-bg)] text-[var(--color-danger)]'
+      : 'border-[var(--color-warning)] bg-[var(--color-warning-bg)] text-[var(--color-warning)]'}`}
+    >
+      <p className="font-semibold">
+        {/* Un backend sin reiniciar no manda la evidencia: entonces solo se marca la observación. */}
+        {evidencia ? `⚠ EVIDENCIA ${items.length} 📷${evidencia.videos ? ` · ${evidencia.videos} 🎥` : ''}` : '⚠ OBSERVACIÓN'}
+        {areas.length > 0 && ` · ${areas.join(' · ')}`}
+      </p>
+      {items.length > 0 && (
+        <div className="flex gap-1">
+          {items.slice(0, 4).map((item, i) => (
+            <button
+              key={item.src} type="button" aria-label={`Evidencia ${i + 1} de ${items.length}`} onClick={() => onVerGrande(items, i)}
+              className="relative h-14 w-14 shrink-0 overflow-hidden rounded bg-[var(--color-neutral-bg)]"
+            >
+              <ImagenCargando src={item.srcInicial!} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+              {i === 3 && items.length > 4 && (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/55 text-sm font-semibold text-white">
+                  +{items.length - 4}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      {sinFotos && <p>Sin fotos de evidencia{evidencia.videos ? ' (solo video)' : ''}</p>}
+    </div>
+  )
+}
 
 /** Fase 5: mesa de revisión de calidad -- Referencia (SAFARI/AUTOPARTES por
  * SKU, Fase 7) al lado de Llegó (BIGDATA de ESTE packing, nueva), mismo
@@ -166,7 +202,7 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
         </p>
       )}
       {mostrarVeredicto && veredicto && (
-        <p className="text-xs text-[var(--color-text-muted)]">
+        <p className={`text-xs ${veredicto === 'OBSERVACION' ? 'font-semibold text-[var(--color-warning)]' : 'text-[var(--color-text-muted)]'}`}>
           {ETIQUETA_VEREDICTO[veredicto]}{t.observaciones.revisado_por && ` · ${t.observaciones.revisado_por}`}
         </p>
       )}
@@ -198,6 +234,9 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
           </div>
         )}
       </Abrible>
+      {(veredicto === 'OBSERVACION' || t.observaciones.chips.length > 0) && (
+        <EvidenciaObservacion t={t} prefijo={prefijo} numero={numero} onVerGrande={onVerGrande} />
+      )}
     </div>
   )
 }
@@ -299,6 +338,7 @@ export function CatalogoPackingGrid({
 }) {
   const [vistaPrevia, setVistaPrevia] = useState<{ items: ItemVisor[]; inicio: number } | null>(null)
   const [busqueda, setBusqueda] = useState('')
+  const [soloObservaciones, setSoloObservaciones] = useState(false)
   const catalogo = useQuery({
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
     queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
@@ -316,7 +356,8 @@ export function CatalogoPackingGrid({
   const listos = tarjetas.filter((t) => t.estado === 'verde').length
   const parciales = tarjetas.filter((t) => t.estado === 'ambar').length
   const sinFuentes = tarjetas.filter((t) => t.estado === 'rojo').length
-  const tarjetasFiltradas = tarjetas.filter((t) => coincideBusqueda(t, busqueda))
+  const conObservacion = tarjetas.filter(tieneObservacion).length
+  const tarjetasFiltradas = tarjetas.filter((t) => (!soloObservaciones || tieneObservacion(t)) && coincideBusqueda(t, busqueda))
 
   return (
     <div className="flex flex-col gap-3">
@@ -336,6 +377,14 @@ export function CatalogoPackingGrid({
               {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
             </p>
           )}
+          {(conObservacion > 0 || soloObservaciones) && (
+            <button
+              type="button" aria-pressed={soloObservaciones} onClick={() => setSoloObservaciones(!soloObservaciones)}
+              className={`btn-secondary ${soloObservaciones ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning)]' : ''}`}
+            >
+              ⚠ Solo observaciones ({conObservacion})
+            </button>
+          )}
           {onRepuestos && <BotonRepuestos cantidad={cantidadRepuestos} repuestos={repuestos} onChange={onRepuestos} />}
         </div>
       )}
@@ -348,7 +397,9 @@ export function CatalogoPackingGrid({
             {todos ? 'Sin modelos en este packing.' : 'Sin modelos NEW en este packing.'}
           </p>
         ) : tarjetasFiltradas.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-muted)]">Sin resultados para "{busqueda}".</p>
+          <p className="text-sm text-[var(--color-text-muted)]">
+            {busqueda ? `Sin resultados para "${busqueda}".` : 'Sin observaciones en este packing.'}
+          </p>
         ) : (
           <div className={gridClassName} style={gridStyle}>
             {tarjetasFiltradas.map((t) => (
