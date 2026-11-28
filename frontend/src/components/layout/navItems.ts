@@ -37,6 +37,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/almacen', label: 'Almacén de repuestos', icon: '🔧', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/almacen/solicitudes', label: 'Solicitudes de repuestos', icon: '💬', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/almacen/io', label: 'Kardex e I/O', icon: '📒', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
+  { to: '/almacen/hoja', label: 'Hoja del almacén', icon: '🧾', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/hibrido', label: 'Modo híbrido', icon: '🔀', grupo: 'Avanzado' },
   { to: '/administracion/actualizar-data', label: 'Actualizar DATA', icon: '🔄', grupo: 'Avanzado' },
   { to: '/administracion/importar-zk', label: 'Importar ZK', icon: '📥', grupo: 'Avanzado' },

@@ -43,6 +43,15 @@ auxiliar; nunca toca el XLSM ni el ZK (el ZK solo se lee para mostrar modelo y e
   Tras crear un repuesto, «Registrar su ingreso» lo deja listo en Ingreso. Abajo, kardex general con filtros.
 - `/almacen/kardex/:codigo`: foto, saldo/disponible/reservado, trazo del saldo en el tiempo y línea de tiempo
   (entradas / salidas) con anulación.
+- `/almacen/hoja` Hoja del almacén (2026-11-28, `HojaPage.tsx`): arriba buscador + ficha del repuesto elegido
+  (foto, código, descripción, estante, fila, cantidad); abajo una grilla AG Grid tipo Excel (código,
+  descripción, estante, fila, cantidad). La búsqueda filtra la grilla; descripción/estante/fila se guardan al
+  salir de la celda o del campo (`editarRepuesto`, con su auditoría de siempre). Cantidad = lo contado: queda
+  «±N · por confirmar» (guardado en el navegador, sobrevive a recargas) hasta «Confirmar», que registra la
+  diferencia contra el saldo de ESE momento como Ajuste (motivo obligatorio) o Ingreso (no resta). «+ Producto
+  con/sin SKU» agrega filas arriba; al confirmar se dan de alta por `POST /repuestos` (sin SKU = siguiente
+  100xxx, descripción vacía = la del ZK) y entran con su cantidad. Escribe solo quien tiene `ALMACEN_REPUESTOS`;
+  sin backend nuevo. No pega bloques de varias celdas ni tiene columna de unidad (alta en UND).
 
 Estados: ENVIADA → APROBADA (reserva) | RECHAZADA | CANCELADA; APROBADA → ENTREGADA (genera las SALIDAS) |
 RECHAZADA | CANCELADA; ENTREGADA admite DEVOLUCION (ingreso ligado a la solicitud). Avisos: in-app + push a
