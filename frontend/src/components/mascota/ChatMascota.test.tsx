@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ApiClientError } from '../../api/client'
 import { ChatMascota } from './ChatMascota'
 import { pensarConIa } from './cerebro'
@@ -67,5 +67,36 @@ describe('Escríbeme: primero Gemini, las reglas de respaldo', () => {
     expect(screen.getByText('Dejé como estaba: «Peso».')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Deshacer lo que escribí' })).toBeNull()
     peso.remove()
+  })
+})
+
+describe('dictar por voz (fase 7E)', () => {
+  type Oyente = { onresult?: (e: unknown) => void; onerror?: (e: unknown) => void; onend?: () => void; start: () => void }
+  let oyente: Oyente
+  const frase = (texto: string, isFinal: boolean) => ({ results: [Object.assign([{ transcript: texto }], { isFinal })] })
+  beforeEach(() => {
+    vi.mocked(pensarConIa).mockReset(); sessionStorage.clear()
+    vi.stubGlobal('webkitSpeechRecognition', class { constructor() { oyente = this as unknown as Oyente } start() {} stop() {} abort() {} })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('suma lo dictado a lo escrito y lo envía al terminar la frase', async () => {
+    vi.mocked(pensarConIa).mockResolvedValue({ respuesta: { texto: 'Le falta el peso.' }, conversa: [], escritos: [] })
+    render(<ChatMascota rol="ADMINISTRADOR" onCerrar={() => {}} onAcciones={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Mensaje para la mascota'), { target: { value: 'oye' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Dictar por voz' }))
+    act(() => oyente.onresult?.(frase('qué le falta', false)))
+    expect((screen.getByLabelText('Mensaje para la mascota') as HTMLTextAreaElement).value).toBe('oye qué le falta')
+    act(() => oyente.onresult?.(frase('qué le falta a ZJ1', true)))
+    expect(await screen.findByText('Le falta el peso.')).toBeTruthy()
+    expect(vi.mocked(pensarConIa).mock.calls[0][1]).toBe('oye qué le falta a ZJ1')
+  })
+
+  it('dice por qué no pudo escuchar', () => {
+    render(<ChatMascota rol="ADMINISTRADOR" onCerrar={() => {}} onAcciones={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Dictar por voz' }))
+    act(() => { oyente.onerror?.({ error: 'not-allowed' }); oyente.onend?.() })
+    expect(screen.getByRole('alert').textContent).toBe('El navegador no tiene permiso para usar el micrófono.')
+    expect(screen.getByRole('button', { name: 'Dictar por voz' })).toBeTruthy()
   })
 })

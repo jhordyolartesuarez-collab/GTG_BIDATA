@@ -229,6 +229,17 @@ borradores, 7E voz. Esta es la 7A, solo frontend:
 - La búsqueda masiva (`/api/products/search-bulk`, una lectura por POST) queda fuera del candado de la mascota.
 - Requiere reiniciar el backend (herramienta nueva).
 
+### Fase 7E (2026-11-30): dictar por voz
+
+- Botón «🎤 Hablar» en «Escríbeme» (`Microfono.tsx`): usa el reconocimiento de voz del propio navegador (Chrome, Edge,
+  Android y Safari; en Firefox no existe y el botón no aparece). Una frase por toque: lo dictado se ve mientras se
+  habla, se suma a lo que ya estaba escrito (nunca lo reemplaza) y al terminar la frase se envía sola. Tocar otra vez
+  para de escuchar.
+- Sin servicio nuevo ni clave: Chrome resuelve el audio en los servidores de Google, igual que el dictado del teclado
+  del celular. El permiso del micrófono lo da la persona en su navegador; `Permissions-Policy` ya tenía
+  `microphone=(self)` (sonido de los videos).
+- Errores dichos en el chat: sin permiso, sin micrófono, sin internet o «no te escuché». Solo frontend.
+
 **Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
 contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases
 3B/3C (Claude programando y desplegando con un clic de JOLARTE) nunca se hicieron. Todo eso se quitó el 2026-11-27 a
