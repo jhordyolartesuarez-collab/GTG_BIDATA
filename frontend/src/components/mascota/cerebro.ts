@@ -12,6 +12,7 @@ import { textoAyuda } from '../../features/help/ayudaContenido'
 import { itemsVisibles } from '../layout/navItems'
 import { ejecutar, type AccionMascota, type Intencion, type QueDeProducto, type Respuesta } from './comandos'
 import { escribirEnCampo, leerPantalla, pulsar, type Escrito } from './pantalla'
+import { prepararBorradores, type CambioLote } from './borradores'
 
 const MAX_PASOS = 10
 const MAX_CONVERSA = 30 // + hasta 2 por paso: queda bajo los 80 que acepta el servidor
@@ -103,6 +104,7 @@ async function herramienta(nombre: string, args: Record<string, unknown>, rol: s
       return { texto: dicho }
     }
     case 'ofrecer_pantalla': return ofrecerPantalla(texto(args.ruta), texto(args.etiqueta), rol)
+    case 'preparar_borradores': return prepararBorradores(Array.isArray(args.cambios) ? args.cambios as CambioLote[] : [], rol)
   }
   const intencion = INTENCIONES[nombre]
   return intencion ? ejecutar(intencion(args), rol) : { texto: `No conozco la herramienta «${nombre}».` }

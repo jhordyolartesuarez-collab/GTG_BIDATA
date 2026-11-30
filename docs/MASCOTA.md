@@ -212,6 +212,23 @@ borradores, 7E voz. Esta es la 7A, solo frontend:
   después contesta Flash Lite (500 por día).
 - Requiere reiniciar el backend (tabla, rutas e instrucción nuevas).
 
+### Fase 7D (2026-11-30): cambios en lote como borradores (solo administrador)
+
+- Herramienta `preparar_borradores` (`borradores.ts`): «pon marca TOTAL a estos 12» o «peso 2.5 a A y 3 a B» deja un
+  BORRADOR por modelo (base auxiliar, `/api/drafts`, origen «Mascota»), arma la lista de trabajo y deja el botón
+  «Revisar en la grilla» (`/productos-grilla?origen=workspace`). Mismo camino que «Enviar a grilla» de Fichas
+  TOGroup. **Nunca guarda**: la persona revisa en la grilla y guarda con la vista previa, o descarta en Buscar
+  productos.
+- Solo el administrador: el servidor solo le declara la herramienta a ese rol (los borradores son suyos) y el
+  navegador lo revalida.
+- `campo` es un campo del editor por nombre o etiqueta («Descripción», «L. Negocio») o la etiqueta de una
+  especificación o característica («Peso» -> el valor de la característica PESO). Nunca el Modelo. Un campo que el
+  producto no tiene, o un modelo que no aparece, se dice; nunca se inventa.
+- Se escribe sobre el borrador que ya hubiera (lo dejado a medias no se pierde). El modelo abierto en el editor no se
+  toca (el editor pisaría el borrador al salir): ese se cambia en pantalla con `escribir_en_campo`. Hasta 50 modelos.
+- La búsqueda masiva (`/api/products/search-bulk`, una lectura por POST) queda fuera del candado de la mascota.
+- Requiere reiniciar el backend (herramienta nueva).
+
 **Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
 contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases
 3B/3C (Claude programando y desplegando con un clic de JOLARTE) nunca se hicieron. Todo eso se quitó el 2026-11-27 a
