@@ -11,7 +11,7 @@ import { describeApiError } from '../feedback/StateViews'
 import { textoAyuda } from '../../features/help/ayudaContenido'
 import { itemsVisibles } from '../layout/navItems'
 import { ejecutar, type AccionMascota, type Intencion, type QueDeProducto, type Respuesta } from './comandos'
-import { escribirEnCampo, leerPantalla, pulsar } from './pantalla'
+import { escribirEnCampo, leerPantalla, pulsar, type Escrito } from './pantalla'
 
 const MAX_PASOS = 10
 const MAX_CONVERSA = 30 // + hasta 2 por paso: queda bajo los 80 que acepta el servidor
@@ -63,7 +63,21 @@ async function esperarPantalla(ruta?: string) {
   }
 }
 
-async function herramienta(nombre: string, args: Record<string, unknown>, rol: string | undefined): Promise<Respuesta> {
+/** Lo que se ve en vivo en el chat por cada herramienta (fase 7A). Las de las reglas, escribir y pulsar ya dicen
+ * qué hicieron (o por qué no): su primera línea es el paso, así nunca dice «hice» algo que no pasó. */
+export function describirPaso(nombre: string, args: Record<string, unknown>, resultado: string): string {
+  const fijo: Record<string, string> = {
+    consultar_api: `Consulté ${texto(args.ruta)}`,
+    leer_pantalla: 'Leí la pantalla',
+    leer_archivo: `Leí ${texto(args.ruta)}`,
+    buscar_en_codigo: `Busqué «${texto(args.texto)}» en el código`,
+  }
+  if (resultado.startsWith('Error:')) return `${fijo[nombre] ?? nombre.replaceAll('_', ' ')}: no se pudo (${resultado.slice(6).trim()})`
+  const linea = fijo[nombre] ?? resultado.split('\n')[0].trim()
+  return linea.length > 140 ? `${linea.slice(0, 139)}…` : linea
+}
+
+async function herramienta(nombre: string, args: Record<string, unknown>, rol: string | undefined, escritos: Escrito[]): Promise<Respuesta> {
   switch (nombre) {
     case 'leer_archivo': return { texto: (await mascotaApi.leerArchivo(texto(args.ruta))).texto }
     case 'buscar_en_codigo': {
@@ -72,7 +86,7 @@ async function herramienta(nombre: string, args: Record<string, unknown>, rol: s
     }
     case 'consultar_api': return consultarApi(texto(args.ruta))
     case 'leer_pantalla': return { texto: recortado(JSON.stringify(leerPantalla())) }
-    case 'escribir_en_campo': return { texto: escribirEnCampo(texto(args.campo), String(args.valor ?? '')) }
+    case 'escribir_en_campo': return { texto: escribirEnCampo(texto(args.campo), String(args.valor ?? ''), (e) => escritos.push(e)) }
     case 'pulsar': {
       const dicho = pulsar(texto(args.texto))
       if (dicho.startsWith('Pulsé')) await esperarPantalla()
@@ -92,15 +106,17 @@ function recortar(c: ContenidoGemini[]): ContenidoGemini[] {
 
 /** Un turno: pregunta, corre las herramientas que pida Gemini y vuelve con su respuesta final. Navegar se hace en
  * el momento (`actuar`, la mascota camina y lleva) para poder leer y escribir en la pantalla nueva; señalar queda
- * para el final (espera el «Entendido» de la persona). */
+ * para el final (espera el «Entendido» de la persona). Cada paso se avisa en vivo (`alPaso`) y lo que escribió en
+ * campos vuelve en `escritos`, para poder deshacerlo. */
 export async function pensarConIa(conversa: ContenidoGemini[], frase: string, rol: string | undefined,
-  actuar: (acciones: AccionMascota[]) => void = () => {})
-  : Promise<{ respuesta: Respuesta; conversa: ContenidoGemini[] }> {
+  actuar: (acciones: AccionMascota[]) => void = () => {}, alPaso: (paso: string) => void = () => {})
+  : Promise<{ respuesta: Respuesta; conversa: ContenidoGemini[]; escritos: Escrito[] }> {
   let c = recortar([...conversa, { role: 'user', parts: [{ text: frase }] }])
   const pantallas = itemsVisibles(rol).map((i) => ({ ruta: i.to, nombre: i.label }))
   const ayuda = textoAyuda(rol)
   const alFinal: AccionMascota[] = []
   const botones: NonNullable<Respuesta['botones']> = []
+  const escritos: Escrito[] = []
   for (let paso = 0; paso < MAX_PASOS; paso++) {
     const ruta_actual = `${window.location.pathname}${window.location.search}`
     const { content } = await mascotaApi.pensar({ contents: c, pantallas, ruta_actual, ayuda })
@@ -108,11 +124,12 @@ export async function pensarConIa(conversa: ContenidoGemini[], frase: string, ro
     const llamadas = content.parts.filter((p) => p.functionCall)
     if (!llamadas.length) {
       const dicho = content.parts.filter((p) => p.text && !p.thought).map((p) => p.text).join('').trim()
-      return { respuesta: { texto: dicho || 'Listo.', acciones: alFinal, botones }, conversa: c }
+      return { respuesta: { texto: dicho || 'Listo.', acciones: alFinal, botones }, conversa: c, escritos }
     }
     const respuestas: ParteGemini[] = []
     for (const { functionCall: f } of llamadas) {
-      const r = await herramienta(f!.name, f!.args ?? {}, rol).catch((e: unknown) => ({ texto: `Error: ${describeApiError(e)}` }) as Respuesta)
+      const r = await herramienta(f!.name, f!.args ?? {}, rol, escritos).catch((e: unknown) => ({ texto: `Error: ${describeApiError(e)}` }) as Respuesta)
+      alPaso(describirPaso(f!.name, f!.args ?? {}, r.texto))
       for (const a of r.acciones ?? []) {
         if (a.tipo === 'senalar') { alFinal.push(a); continue }
         actuar([a])
@@ -123,5 +140,5 @@ export async function pensarConIa(conversa: ContenidoGemini[], frase: string, ro
     }
     c = [...c, { role: 'user', parts: respuestas }]
   }
-  return { respuesta: { texto: 'Me enredé con tantos pasos; pídemelo de otra forma.', acciones: alFinal, botones }, conversa: c }
+  return { respuesta: { texto: 'Me enredé con tantos pasos; pídemelo de otra forma.', acciones: alFinal, botones }, conversa: c, escritos }
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { useState } from 'react'
 import { act, render, screen } from '@testing-library/react'
-import { escribirEnCampo } from './pantalla'
+import { deshacerEscritos, escribirEnCampo, type Escrito } from './pantalla'
 
 /** Lo que la mascota escribe tiene que llegar al estado de React, no solo al DOM (si no, al guardar se perdería). */
 function Formulario() {
@@ -26,5 +26,20 @@ describe('manos de la mascota con React de verdad', () => {
     act(() => { escribirEnCampo('línea', 'tv') })
     act(() => { escribirEnCampo('en la web', 'sí') })
     expect(screen.getByRole('status').textContent).toBe('2.5|t|true')
+  })
+
+  it('deshace lo que escribió, salvo lo que la persona cambió después', () => {
+    render(<Formulario />)
+    const escritos: Escrito[] = []
+    act(() => { escribirEnCampo('peso', '2.5', (e) => escritos.push(e)) })
+    act(() => { escribirEnCampo('línea', 'tv', (e) => escritos.push(e)) })
+    act(() => { escribirEnCampo('en la web', 'sí', (e) => escritos.push(e)) })
+    act(() => { escribirEnCampo('peso', '2.5', (e) => escritos.push(e)) }) // ya estaba: no se anota
+    expect(escritos.map((e) => [e.nombre, e.antes, e.despues])).toEqual([['Peso', '1', '2.5'], ['Línea', 'a', 't'], ['En la web', 'no', 'sí']])
+    act(() => { escribirEnCampo('línea', 'audio') }) // la persona (o alguien) la cambió después
+    let dicho = ''
+    act(() => { dicho = deshacerEscritos(escritos) })
+    expect(screen.getByRole('status').textContent).toBe('1|a|false')
+    expect(dicho).toBe('Dejé como estaba: «En la web», «Peso». No toqué «Línea» (lo cambiaste después).')
   })
 })

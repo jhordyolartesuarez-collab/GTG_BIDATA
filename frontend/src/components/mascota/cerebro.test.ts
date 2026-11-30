@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { pensarConIa } from './cerebro'
+import { describirPaso, pensarConIa } from './cerebro'
 import * as mascotaApi from '../../api/mascota'
 import * as almacenApi from '../../api/almacen'
 import { apiRequest } from '../../api/client'
@@ -7,6 +7,15 @@ import { apiRequest } from '../../api/client'
 vi.mock('../../api/mascota', () => ({ pensar: vi.fn(), leerArchivo: vi.fn(), buscarEnCodigo: vi.fn() }))
 vi.mock('../../api/almacen', () => ({ listarRepuestos: vi.fn() }))
 vi.mock('../../api/client', async (original) => ({ ...(await original<typeof import('../../api/client')>()), apiRequest: vi.fn() }))
+
+describe('describirPaso (lo que se ve en vivo)', () => {
+  it('dice lo que pasó de verdad, también cuando no se pudo', () => {
+    expect(describirPaso('consultar_api', { ruta: '/api/products?page_size=1' }, '{"total_items":3}')).toBe('Consulté /api/products?page_size=1')
+    expect(describirPaso('escribir_en_campo', { campo: 'peso' }, 'No encontré el campo «peso» en la pantalla.')).toBe('No encontré el campo «peso» en la pantalla.')
+    expect(describirPaso('buscar_repuestos', { texto: 'bomba' }, '2 repuestos con «bomba», 1 con disponible:\nZJ1 — Bomba')).toBe('2 repuestos con «bomba», 1 con disponible:')
+    expect(describirPaso('consultar_api', { ruta: '/api/x' }, 'Error: Sin permiso.')).toBe('Consulté /api/x: no se pudo (Sin permiso.)')
+  })
+})
 
 describe('pensarConIa (Gemini piensa, el navegador ejecuta con el rol)', () => {
   it('corre la herramienta que pide Gemini, le devuelve el resultado y junta los botones', async () => {

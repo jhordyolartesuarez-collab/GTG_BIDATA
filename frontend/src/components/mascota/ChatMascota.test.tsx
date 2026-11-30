@@ -17,7 +17,7 @@ describe('Escríbeme: primero Gemini, las reglas de respaldo', () => {
   beforeEach(() => { vi.mocked(pensarConIa).mockReset(); vi.mocked(responder).mockReset(); sessionStorage.clear() })
 
   it('con Gemini encendido responde Gemini aunque las reglas «entenderían» la frase', async () => {
-    vi.mocked(pensarConIa).mockResolvedValue({ respuesta: { texto: 'Son 37 sin empaque.' }, conversa: [] })
+    vi.mocked(pensarConIa).mockResolvedValue({ respuesta: { texto: 'Son 37 sin empaque.' }, conversa: [], escritos: [] })
     render(<ChatMascota rol="ADMINISTRADOR" onCerrar={() => {}} onAcciones={() => {}} />)
     escribir('muéstrame los productos sin empaque')
     expect(await screen.findByText('Son 37 sin empaque.')).toBeTruthy()
@@ -33,5 +33,23 @@ describe('Escríbeme: primero Gemini, las reglas de respaldo', () => {
     escribir('otra vez')
     await waitFor(() => expect(responder).toHaveBeenCalledTimes(2))
     expect(pensarConIa).toHaveBeenCalledTimes(1)
+  })
+
+  it('muestra lo que hizo paso a paso y deshace lo que escribió', async () => {
+    const peso = document.body.appendChild(Object.assign(document.createElement('input'), { value: '2.5' }))
+    vi.mocked(pensarConIa).mockImplementation(async (_c, _f, _r, _a, alPaso) => {
+      alPaso?.('Leí la pantalla')
+      alPaso?.('Escribí «2.5» en «Peso».')
+      return { respuesta: { texto: 'Listo, revisa y guarda.' }, conversa: [], escritos: [{ el: peso, nombre: 'Peso', antes: '1', despues: '2.5' }] }
+    })
+    render(<ChatMascota rol="ADMINISTRADOR" onCerrar={() => {}} onAcciones={() => {}} />)
+    escribir('pon 2,5 de peso')
+    expect(await screen.findByText('Lo que hice (2 pasos)')).toBeTruthy()
+    expect(screen.getByText('Escribí «2.5» en «Peso».')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Deshacer lo que escribí' }))
+    expect(peso.value).toBe('1')
+    expect(screen.getByText('Dejé como estaba: «Peso».')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Deshacer lo que escribí' })).toBeNull()
+    peso.remove()
   })
 })

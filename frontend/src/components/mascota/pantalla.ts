@@ -88,28 +88,61 @@ function asignar(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
   el.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
-/** Escribe en un campo por su etiqueta. Nunca guarda: queda escrito para que la persona revise. */
-export function escribirEnCampo(etiqueta: string, valor: string): string {
+/** Lo que la mascota cambió en un campo, para poder deshacerlo (fase 7A). */
+export interface Escrito { el: Campo; nombre: string; antes: string; despues: string }
+
+const esMarca = (el: Campo): el is HTMLInputElement => el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')
+const valorDe = (el: Campo) => (esMarca(el) ? (el.checked ? 'sí' : 'no') : el.value)
+
+/** Escribe en un campo por su etiqueta. Nunca guarda: queda escrito para que la persona revise.
+ * `alEscribir` recibe cada cambio real (con su valor anterior) para poder deshacerlo. */
+export function escribirEnCampo(etiqueta: string, valor: string, alEscribir?: (e: Escrito) => void): string {
   const campos = [...document.querySelectorAll<Campo>(CAMPOS)].filter(visible)
   const el = elegir(campos, etiquetaDeCampo, etiqueta)
   if (!el) return `No encontré el campo «${etiqueta}» en la pantalla.`
   const nombre = etiquetaDeCampo(el)
   if (el.disabled || (!(el instanceof HTMLSelectElement) && el.readOnly)) return `«${nombre}» no se puede editar aquí.`
   marcarGestoDeMascota()
+  const antes = valorDe(el)
+  // ponytail: un radio no se anota; desmarcarlo no devuelve el que estaba marcado (habría que recordar el grupo).
+  const anotar = () => { if (el.type !== 'radio' && valorDe(el) !== antes) alEscribir?.({ el, nombre, antes, despues: valorDe(el) }) }
   if (el instanceof HTMLSelectElement) {
     const op = elegir([...el.options], (o) => o.text, valor) ?? [...el.options].find((o) => o.value === valor)
     if (!op) return `«${nombre}» no tiene la opción «${valor}». Tiene: ${[...el.options].map((o) => o.text).join(', ')}.`
     asignar(el, op.value)
+    anotar()
     return `Elegí «${op.text}» en «${nombre}».`
   }
-  if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+  if (esMarca(el)) {
     const quiere = !/^(no|false|0|desmarcar|quitar)$/i.test(normalizar(valor))
     if (el.checked !== quiere) el.click()
+    anotar()
     return `${quiere ? 'Marqué' : 'Desmarqué'} «${nombre}».`
   }
   if (el instanceof HTMLInputElement && el.type === 'file') return 'Los archivos los eliges tú.'
   asignar(el, valor)
+  anotar()
   return `Escribí «${valor}» en «${nombre}».`
+}
+
+/** Devuelve cada campo a como estaba, del último cambio al primero. No toca un campo que ya no está en pantalla
+ * ni uno que la persona cambió después (manda lo suyo). Tampoco guarda: rige el mismo candado que al escribir. */
+export function deshacerEscritos(escritos: Escrito[]): string {
+  const hechos: string[] = []
+  const saltados: string[] = []
+  for (const e of [...escritos].reverse()) {
+    if (!e.el.isConnected) { saltados.push(`«${e.nombre}» (ya no está en pantalla)`); continue }
+    if (valorDe(e.el) !== e.despues) { saltados.push(`«${e.nombre}» (lo cambiaste después)`); continue }
+    marcarGestoDeMascota()
+    if (esMarca(e.el)) e.el.click()
+    else asignar(e.el, e.antes)
+    hechos.push(`«${e.nombre}»`)
+  }
+  const dicho = [
+    hechos.length ? `Dejé como estaba: ${unicos(hechos, 40).join(', ')}.` : '',
+    saltados.length ? `No toqué ${unicos(saltados, 40).join(', ')}.` : '',
+  ].filter(Boolean).join(' ')
+  return dicho || 'No había nada que deshacer.'
 }
 
 /** Pulsa un botón, pestaña o enlace interno por su texto, salvo los finales. */
