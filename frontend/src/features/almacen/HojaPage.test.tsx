@@ -41,7 +41,7 @@ describe('hoja del almacén', () => {
     vi.mocked(api.listarRepuestos).mockResolvedValue({ repuestos: [rep('22749', { descripcion: 'CARBONES' })] })
     vi.mocked(api.obtenerCatalogos).mockResolvedValue({
       motivos_salida: [], motivos_ingreso: ['COMPRA'], unidades: ['UND'], estados: [], referencias_por_area: {},
-      es_almacen: true, encargados: [],
+      es_almacen: true, encargados: [], mencionables: [],
     })
     vi.mocked(api.editarRepuesto).mockResolvedValue({ cambios: {} })
     vi.mocked(api.altaRepuesto).mockResolvedValue({ codigo: '100678' })

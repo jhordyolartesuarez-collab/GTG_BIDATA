@@ -1295,6 +1295,29 @@ dialog[open]::backdrop {
   object-fit: contain;
   background: #fff;
 }
+.alm-foto > button img { display: block; }
+/* Vista previa de una foto del almacén: <dialog> nativo, la foto entera sin recortar. */
+.alm-vista {
+  max-width: min(92vw, 56rem);
+  border: 0;
+  border-radius: var(--radius-md);
+  padding: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.alm-vista[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+.alm-vista::backdrop { background: rgb(0 0 0 / 0.6); }
+.alm-vista img {
+  max-width: 100%;
+  max-height: 78vh;
+  object-fit: contain;
+  background: #fff;
+}
 /* Foto de referencia (producto del modelo, no el repuesto): borde punteado. */
 .alm-foto--ref {
   border: 1.5px dashed var(--color-text-muted);

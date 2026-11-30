@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import * as api from '../../api/casos'
 import type { CasoDetalle, EventoCaso } from '../../api/casos'
-import { describirCambios, describirEvento, ESTADO_TEXTO, fechaHora, trozosConMenciones } from './formato'
+import { describirCambios, describirEvento, ESTADO_TEXTO, fechaHora, mencionEnCurso, trozosConMenciones } from './formato'
 import { mensajeErrorCaso } from './errores'
 
 function Evento({ e, casoId }: { e: EventoCaso; casoId: number }) {
@@ -33,12 +33,6 @@ function Evento({ e, casoId }: { e: EventoCaso; casoId: number }) {
       {e.tipo === 'EVIDENCIA' && <span className="sr-only">Foto en el caso {casoId}</span>}
     </li>
   )
-}
-
-/** "@ml" al final de lo escrito -> sugerencias de participantes. */
-function mencionEnCurso(texto: string, cursor: number): { inicio: number; prefijo: string } | null {
-  const m = /(^|\s)@([A-Za-z0-9_.-]{0,40})$/.exec(texto.slice(0, cursor))
-  return m ? { inicio: cursor - m[2].length - 1, prefijo: m[2].toLowerCase() } : null
 }
 
 export function ActividadCaso({ caso, yo, onComentado }: { caso: CasoDetalle; yo: string; onComentado: () => void }) {

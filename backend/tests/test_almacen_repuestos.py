@@ -271,8 +271,11 @@ def test_mencion_avisa_y_deja_ver_y_responder_esa_solicitud(s):
     _, avisos = alm.enviar_mensaje(s, u("JSERNA"), sol["id"], "Se entregó a @rdiaz (@MKT @nadie @JSERNA)")
     assert sorted(p[0] for p in avisos.push) == ["RDIAZ", "TECNICO1"]
     assert _avisos(s, "RDIAZ")[0]["mensaje"].startswith("JSERNA te mencionó: Se entregó")
-    alm.detalle(s, u("RDIAZ"), sol["id"])
+    assert {"foto_sku", "foto_modelo"} <= alm.detalle(s, u("RDIAZ"), sol["id"])["lineas"][0].keys()
     assert [x["id"] for x in alm.listar_solicitudes(s, u("RDIAZ"))] == [sol["id"]]
+    # La interfaz sugiere al escribir @ los mismos que el servidor acepta.
+    sugeridos = alm.catalogos(s, u("RDIAZ"))["mencionables"]
+    assert "RDIAZ" in sugeridos and "JSERNA" in sugeridos and "MKT" not in sugeridos
     _, avisos = alm.enviar_mensaje(s, u("RDIAZ"), sol["id"], "Recibido")
     assert [p[0] for p in avisos.push] == ["TECNICO1"]
     # Mencionar a quien ya recibe el aviso no lo duplica.

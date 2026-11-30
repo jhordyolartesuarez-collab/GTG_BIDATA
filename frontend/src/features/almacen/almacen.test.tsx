@@ -39,7 +39,7 @@ describe('almacén de repuestos', () => {
     })
     vi.mocked(api.obtenerCatalogos).mockResolvedValue({
       motivos_salida: ['GARANTIA'], motivos_ingreso: ['COMPRA'], unidades: ['UND'], estados: [],
-      referencias_por_area: { 'SERVICIO TECNICO': ['OT', 'NOTA'] }, es_almacen: false, encargados: ['JSERNA'],
+      referencias_por_area: { 'SERVICIO TECNICO': ['OT', 'NOTA'] }, es_almacen: false, encargados: ['JSERNA'], mencionables: [],
     })
   })
 
@@ -70,7 +70,7 @@ describe('almacén de repuestos', () => {
   it('I/O: pega filas del Excel, registra cada una y deja a la vista solo la que falló', async () => {
     vi.mocked(api.obtenerCatalogos).mockResolvedValue({
       motivos_salida: ['GARANTIA'], motivos_ingreso: ['COMPRA'], unidades: ['UND'], estados: [],
-      referencias_por_area: {}, es_almacen: true, encargados: ['JSERNA'],
+      referencias_por_area: {}, es_almacen: true, encargados: ['JSERNA'], mencionables: [],
     })
     vi.mocked(api.listarMovimientos).mockResolvedValue({ movimientos: [] })
     vi.mocked(api.registrarIngreso).mockImplementation(async (d) => {

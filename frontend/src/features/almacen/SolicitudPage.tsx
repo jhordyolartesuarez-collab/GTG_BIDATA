@@ -1,7 +1,7 @@
 // Una solicitud de repuestos: sus líneas, lo que esta persona puede hacer ahora
 // (lo decide el servidor en `acciones`) y el chat con el almacén. El chat y el
 // estado se refrescan solos mientras la pantalla está abierta.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/almacen'
@@ -11,6 +11,8 @@ import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { ErrorBanner, LoadingBlock, describeApiError } from '../../components/feedback/StateViews'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useAuth } from '../auth/AuthContext'
+import { mencionEnCurso } from '../casos/formato'
+import { FotoRepuesto } from './Piezas'
 import { ReferenciaGarantias } from './ReferenciaGarantias'
 import { ESTADO_TEXTO, fechaHora, tonoEstado, ubicacion, usePersistente } from './comun'
 
@@ -42,17 +44,20 @@ export function SolicitudPage() {
         <ReferenciaGarantias tipo={s.ref_tipo} numero={s.ref_numero} />
         <ul className="flex flex-col gap-2">
           {s.lineas.map((l) => (
-            <li key={l.codigo} className="card-surface flex flex-col gap-1 p-3 text-sm">
-              <div className="flex flex-wrap gap-2">
-                <Link to={`/almacen/kardex/${encodeURIComponent(l.codigo)}`} className="font-semibold underline">{l.codigo}</Link>
-                <span className="min-w-0 flex-1">{l.descripcion}</span>
+            <li key={l.codigo} className="card-surface flex gap-3 p-3 text-sm">
+              <FotoRepuesto foto_sku={l.foto_sku} foto_modelo={l.foto_modelo} tam={56} alt={`Repuesto ${l.codigo}`} />
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <div className="flex flex-wrap gap-2">
+                  <Link to={`/almacen/kardex/${encodeURIComponent(l.codigo)}`} className="font-semibold underline">{l.codigo}</Link>
+                  <span className="min-w-0 flex-1">{l.descripcion}</span>
+                </div>
+                <p className="text-xs text-[var(--color-text-muted)]">
+                  Pidió {l.cantidad_pedida} {l.unidad}
+                  {l.cantidad_aprobada !== null && ` · aprobado ${l.cantidad_aprobada}`}
+                  {l.entregada_neta > 0 && ` · entregado ${l.entregada_neta}`}
+                  {' · '}disponible {l.disponible} · ubicación {ubicacion(l)}
+                </p>
               </div>
-              <p className="text-xs text-[var(--color-text-muted)]">
-                Pidió {l.cantidad_pedida} {l.unidad}
-                {l.cantidad_aprobada !== null && ` · aprobado ${l.cantidad_aprobada}`}
-                {l.entregada_neta > 0 && ` · entregado ${l.entregada_neta}`}
-                {' · '}disponible {l.disponible} · ubicación {ubicacion(l)}
-              </p>
             </li>
           ))}
         </ul>
@@ -155,7 +160,25 @@ function Chat({ solicitudId }: { solicitudId: number }) {
   const { user } = useAuth()
   const qc = useQueryClient()
   const [texto, setTexto] = usePersistente(`almacen.chat.${solicitudId}`, '')
+  const [cursor, setCursor] = useState(0)
   const fin = useRef<HTMLDivElement>(null)
+  // Al escribir @ se sugieren los mismos usuarios que el servidor acepta (`mencionables`).
+  const catalogos = useQuery({ queryKey: ['almacen', 'catalogos'], queryFn: ({ signal }) => api.obtenerCatalogos(signal), staleTime: 300_000 })
+  const enCurso = mencionEnCurso(texto, cursor)
+  const sugerencias = enCurso
+    ? (catalogos.data?.mencionables ?? []).filter((n) => n !== user?.username && n.toLowerCase().startsWith(enCurso.prefijo)).slice(0, 8)
+    : []
+  function elegir(nombre: string) {
+    if (!enCurso) return
+    setTexto(`${texto.slice(0, enCurso.inicio)}@${nombre} ${texto.slice(cursor)}`)
+    setCursor(enCurso.inicio + nombre.length + 2)
+  }
+  function teclas(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter' && sugerencias.length > 0 && !e.nativeEvent.isComposing) {
+      e.preventDefault()
+      elegir(sugerencias[0])
+    }
+  }
   // ponytail: sondeo cada 5 s con la pantalla abierta (como el chat del packing); SSE si hiciera falta inmediatez.
   const mensajes = useQuery({
     queryKey: ['almacen', 'mensajes', solicitudId],
@@ -190,9 +213,21 @@ function Chat({ solicitudId }: { solicitudId: number }) {
         ))}
         <div ref={fin} />
       </div>
-      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (texto.trim()) enviar.mutate() }}>
+      <form className="relative flex gap-2" onSubmit={(e) => { e.preventDefault(); if (texto.trim()) enviar.mutate() }}>
         <input className="input-field min-w-0 flex-1 text-base" placeholder="Escribe un mensaje… (menciona con @USUARIO)" maxLength={1000}
-          value={texto} onChange={(e) => setTexto(e.target.value)} />
+          aria-label="Mensaje" value={texto} onKeyDown={teclas}
+          onChange={(e) => { setTexto(e.target.value); setCursor(e.target.selectionStart ?? e.target.value.length) }}
+          onClick={(e) => setCursor(e.currentTarget.selectionStart ?? 0)} />
+        {sugerencias.length > 0 && (
+          <ul role="listbox" aria-label="Mencionar a" className="absolute bottom-full left-0 z-10 mb-1 w-56 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-lg">
+            {sugerencias.map((n) => (
+              <li key={n}>
+                <button type="button" role="option" aria-selected="false" className="w-full rounded px-2 py-1 text-left text-sm hover:bg-[var(--color-neutral-bg)]"
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => elegir(n)}>@{n}</button>
+              </li>
+            ))}
+          </ul>
+        )}
         <button type="submit" className="btn-primary" disabled={!texto.trim() || enviar.isPending}>Enviar</button>
       </form>
       {enviar.isError && <p role="alert" className="text-sm text-[var(--color-danger)]">{describeApiError(enviar.error)}</p>}
