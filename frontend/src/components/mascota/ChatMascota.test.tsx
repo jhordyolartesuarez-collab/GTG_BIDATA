@@ -24,6 +24,22 @@ describe('Escríbeme: primero Gemini, las reglas de respaldo', () => {
     expect(responder).not.toHaveBeenCalled()
   })
 
+  it('pinta como tabla lo que Gemini manda en Markdown, con su botón para abrir la pantalla', async () => {
+    const onAcciones = vi.fn()
+    vi.mocked(pensarConIa).mockResolvedValue({
+      respuesta: { texto: 'Son **dos**:\n| Modelo | Peso |\n|---|---|\n| ZJ1 | 2 |\n| ZJ2 | 3 |', botones: [{ etiqueta: 'Ver en Productos', ruta: '/productos?pendiente=sin_peso' }] },
+      conversa: [], escritos: [],
+    })
+    render(<ChatMascota rol="ADMINISTRADOR" onCerrar={() => {}} onAcciones={onAcciones} />)
+    escribir('productos sin peso')
+    expect(await screen.findByRole('table')).toBeTruthy()
+    expect(screen.getAllByRole('columnheader').map((c) => c.textContent)).toEqual(['Modelo', 'Peso'])
+    expect(screen.getByRole('button', { name: 'Copiar para Excel (2 filas)' })).toBeTruthy()
+    expect(screen.getByText('dos').tagName).toBe('STRONG')
+    fireEvent.click(screen.getByRole('button', { name: 'Ver en Productos' }))
+    expect(onAcciones).toHaveBeenCalledWith([{ tipo: 'navegar', ruta: '/productos?pendiente=sin_peso' }])
+  })
+
   it('con Gemini apagado responden las reglas y no se le vuelve a preguntar', async () => {
     vi.mocked(pensarConIa).mockRejectedValue(new ApiClientError(503, 'MASCOTA_IA_APAGADA', 'apagada'))
     vi.mocked(responder).mockResolvedValue({ texto: 'Vamos a Lista de productos.' })

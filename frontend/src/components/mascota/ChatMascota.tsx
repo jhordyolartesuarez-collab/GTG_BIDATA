@@ -5,6 +5,7 @@ import { describeApiError } from '../feedback/StateViews'
 import { pensarConIa } from './cerebro'
 import { responder, type AccionMascota, type Respuesta } from './comandos'
 import { deshacerEscritos, type Escrito } from './pantalla'
+import { RespuestaMascota } from './RespuestaMascota'
 
 /** Chat del bot de texto ("Escríbeme", docs/MASCOTA.md). Panel NO modal, para que la mascota
  * siga a la vista mientras guía. Primero Gemini (`cerebro.ts`), si el servidor lo tiene encendido; las reglas
@@ -136,7 +137,7 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
         )}
         {mensajes.map((m, i) => (
           <div key={i} className={`mascota-chat-msj ${m.de}`}>
-            <p className="whitespace-pre-wrap">{m.texto}</p>
+            {m.de === 'bot' ? <RespuestaMascota texto={m.texto} /> : <p className="whitespace-pre-wrap">{m.texto}</p>}
             {m.pasos && (
               <details className="mt-1 text-xs text-[var(--color-text-muted)]">
                 <summary className="cursor-pointer">Lo que hice ({m.pasos.length} {m.pasos.length === 1 ? 'paso' : 'pasos'})</summary>

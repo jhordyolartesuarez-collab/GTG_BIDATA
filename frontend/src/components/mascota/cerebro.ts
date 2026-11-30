@@ -77,6 +77,16 @@ export function describirPaso(nombre: string, args: Record<string, unknown>, res
   return linea.length > 140 ? `${linea.slice(0, 139)}…` : linea
 }
 
+/** Fase 7B: un botón bajo la respuesta para abrir la pantalla que muestra lo mismo, sin llevar a nadie sin que lo
+ * pida. Solo pantallas del menú del rol (con sus filtros), igual que `ir_a_pantalla`. */
+function ofrecerPantalla(ruta: string, etiqueta: string, rol: string | undefined): Respuesta {
+  const base = ruta.split('?')[0]
+  const item = itemsVisibles(rol).find((i) => i.to === base)
+  if (!item) return { texto: `«${base}» no está en el menú de la persona: no dejé el botón.` }
+  const nombre = etiqueta || `Abrir ${item.label}`
+  return { texto: `Dejé el botón «${nombre}».`, botones: [{ etiqueta: nombre, ruta }] }
+}
+
 async function herramienta(nombre: string, args: Record<string, unknown>, rol: string | undefined, escritos: Escrito[]): Promise<Respuesta> {
   switch (nombre) {
     case 'leer_archivo': return { texto: (await mascotaApi.leerArchivo(texto(args.ruta))).texto }
@@ -92,6 +102,7 @@ async function herramienta(nombre: string, args: Record<string, unknown>, rol: s
       if (dicho.startsWith('Pulsé')) await esperarPantalla()
       return { texto: dicho }
     }
+    case 'ofrecer_pantalla': return ofrecerPantalla(texto(args.ruta), texto(args.etiqueta), rol)
   }
   const intencion = INTENCIONES[nombre]
   return intencion ? ejecutar(intencion(args), rol) : { texto: `No conozco la herramienta «${nombre}».` }

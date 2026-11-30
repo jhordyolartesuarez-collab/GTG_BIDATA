@@ -212,6 +212,34 @@
   align-self: flex-start;
   background: var(--color-neutral-bg);
 }
+/* Fase 7B: tablas de las respuestas (Markdown de Gemini), con su botón para copiar a Excel. */
+.mascota-tabla {
+  margin: 6px 0;
+}
+.mascota-tabla table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.78rem;
+  background: var(--color-surface);
+  border-radius: 8px;
+}
+.mascota-tabla th,
+.mascota-tabla td {
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+.mascota-tabla th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mascota-tabla-copiar {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  text-decoration: underline;
+  color: var(--color-text-muted);
+}
 .mascota-chat-entrada {
   display: flex;
   gap: 8px;
