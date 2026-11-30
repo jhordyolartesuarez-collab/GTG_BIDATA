@@ -87,8 +87,9 @@ const ETIQUETA_VEREDICTO = { CONFORME: '✓ Sin observaciones', OBSERVACION: '�
 /** «Diferencia de Diseño (ID)» → «ID»: el área que tiene que resolverlo. */
 const areaDeChip = (chip: string) => /\(([^)]+)\)$/.exec(chip)?.[1] ?? chip
 
-/** Evidencia de la observación a la vista en la tarjeta: cuántas fotos y videos, de qué área, y las
- * fotos mismas (tocar una abre el visor con todas), sin entrar al modelo. */
+/** Evidencia de la observación a la vista en la tarjeta: cuántas fotos y videos, de qué área, lo que escribió
+ * quien revisó (el detalle de cada motivo y la nota, como en la hoja) y las fotos mismas (tocar una abre el visor
+ * con todas), sin entrar al modelo. */
 function EvidenciaObservacion({ t, prefijo, numero, onVerGrande }: {
   t: TarjetaCatalogo; prefijo: string; numero: string
   onVerGrande: (items: ItemVisor[], inicio: number) => void
@@ -99,7 +100,9 @@ function EvidenciaObservacion({ t, prefijo, numero, onVerGrande }: {
     src: api.fotoOriginalUrl(params, t.modelo, 'OBS', i, v), srcInicial: api.miniaturaUrl(params, t.modelo, 'OBS', i, v),
     nombre: `${t.modelo}_evidencia_${i + 1}.jpg`,
   }))
-  const areas = [...new Set(t.observaciones.chips.map(areaDeChip))]
+  const o = t.observaciones
+  const areas = [...new Set(o.chips.map(areaDeChip))]
+  const conDetalle = o.chips.filter((c) => o.detalles?.[c])
   const sinFotos = evidencia !== undefined && items.length === 0
   return (
     <div className={`flex flex-col gap-1 rounded border p-1.5 text-xs ${sinFotos
@@ -111,6 +114,12 @@ function EvidenciaObservacion({ t, prefijo, numero, onVerGrande }: {
         {evidencia ? `⚠ EVIDENCIA ${items.length} 📷${evidencia.videos ? ` · ${evidencia.videos} 🎥` : ''}` : '⚠ OBSERVACIÓN'}
         {areas.length > 0 && ` · ${areas.join(' · ')}`}
       </p>
+      {(conDetalle.length > 0 || o.texto) && (
+        <div className="break-words text-[var(--color-text)]">
+          {conDetalle.map((c) => <p key={c}><span className="font-medium">{c}:</span> {o.detalles?.[c]}</p>)}
+          {o.texto && <p className="whitespace-pre-wrap">{o.texto}</p>}
+        </div>
+      )}
       {items.length > 0 && (
         <div className="flex gap-1">
           {items.slice(0, 4).map((item, i) => (

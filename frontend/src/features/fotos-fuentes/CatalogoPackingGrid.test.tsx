@@ -198,4 +198,18 @@ describe('CatalogoPackingGrid -- observaciones a la vista (2026-11-28)', () => {
     expect(screen.getByText('MOD-CAJA')).toBeInTheDocument()
     expect(screen.queryByText('MOD-OK')).not.toBeInTheDocument()
   })
+
+  it('el texto de la observación se lee en el recuadro de evidencia', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [tarjeta({ modelo: 'FD-266 D', evidencia: { versiones: [], videos: 0 }, observaciones: {
+        chips: ['Diferencia de Diseño (ID)', 'Caja Rota (CCA)'], texto: 'Revisar con el proveedor', veredicto: 'OBSERVACION',
+        detalles: { 'Diferencia de Diseño (ID)': 'Bolitas negras, la referencia es gris' },
+      } })],
+    })
+    renderGrid()
+    expect(await screen.findByText('Bolitas negras, la referencia es gris')).toBeInTheDocument()
+    expect(screen.getByText('Bolitas negras, la referencia es gris').closest('p')?.textContent)
+      .toBe('Diferencia de Diseño (ID): Bolitas negras, la referencia es gris')
+    expect(screen.getByText('Revisar con el proveedor')).toBeInTheDocument()
+  })
 })
