@@ -4,6 +4,7 @@ import type { ContenidoGemini } from '../../api/mascota'
 import { describeApiError } from '../feedback/StateViews'
 import { pensarConIa } from './cerebro'
 import { responder, type AccionMascota, type Respuesta } from './comandos'
+import { Microfono } from './Microfono'
 import { deshacerEscritos, type Escrito } from './pantalla'
 import { RespuestaMascota } from './RespuestaMascota'
 
@@ -75,9 +76,17 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
     setMensajes((m) => [...m, { de: 'bot', texto: deshacerEscritos(escritos) }])
   }
 
+  // Fase 7E: lo dictado se suma a lo que ya estaba escrito (nunca lo reemplaza) y al terminar la frase se envía.
+  const antesDeDictar = useRef<string | null>(null)
+  const conLoDictado = (dicho: string) => [antesDeDictar.current ?? borrador, dicho].map((t) => t.trim()).filter(Boolean).join(' ')
+
   async function enviar(e: FormEvent) {
     e.preventDefault()
-    const texto = borrador.trim()
+    await enviarTexto(borrador)
+  }
+
+  async function enviarTexto(entrada: string) {
+    const texto = entrada.trim()
     if (!texto || ocupado) return
     setError(null)
     setMensajes((m) => [...m, { de: 'tu', texto }])
@@ -192,6 +201,12 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
           <button type="submit" className="btn-primary" disabled={!borrador.trim() || ocupado}>
             Enviar
           </button>
+          <Microfono
+            disabled={ocupado}
+            onParcial={(t) => { antesDeDictar.current ??= borrador; setBorrador(conLoDictado(t)) }}
+            onFinal={(t) => { const texto = conLoDictado(t); antesDeDictar.current = null; setBorrador(texto); void enviarTexto(texto) }}
+            onError={(m) => { antesDeDictar.current = null; setError(m) }}
+          />
           <button type="button" className="btn-secondary" onClick={() => { setMensajes([]); setConversa([]); setError(null) }} disabled={ocupado}>
             Nueva
           </button>
