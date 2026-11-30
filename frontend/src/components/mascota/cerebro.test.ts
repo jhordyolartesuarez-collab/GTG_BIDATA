@@ -8,6 +8,23 @@ vi.mock('../../api/mascota', () => ({ pensar: vi.fn(), leerArchivo: vi.fn(), bus
 vi.mock('../../api/almacen', () => ({ listarRepuestos: vi.fn() }))
 vi.mock('../../api/client', async (original) => ({ ...(await original<typeof import('../../api/client')>()), apiRequest: vi.fn() }))
 
+describe('ofrecer_pantalla (fase 7B)', () => {
+  it('deja el botón solo para pantallas del menú del rol, sin navegar', async () => {
+    const pide = (args: Record<string, unknown>) => ({ role: 'model' as const, parts: [{ functionCall: { name: 'ofrecer_pantalla', args } }] })
+    vi.mocked(mascotaApi.pensar).mockReset()
+      .mockResolvedValueOnce({ content: pide({ ruta: '/almacen?q=bomba', etiqueta: 'Ver las 3 bombas' }) })
+      .mockResolvedValueOnce({ content: pide({ ruta: '/administracion/usuarios' }) })
+      .mockResolvedValueOnce({ content: { role: 'model', parts: [{ text: 'Hay 3.' }] } })
+    const actuar = vi.fn()
+    const { respuesta } = await pensarConIa([], 'bombas', 'SOLICITANTE', actuar)
+    expect(respuesta.botones).toEqual([{ etiqueta: 'Ver las 3 bombas', ruta: '/almacen?q=bomba' }])
+    expect(actuar).not.toHaveBeenCalled()
+    const tercero = vi.mocked(mascotaApi.pensar).mock.calls[2][0]
+    expect(tercero.contents.at(-1)?.parts[0].functionResponse?.response.resultado).toMatch(/no está en el menú/)
+    vi.mocked(mascotaApi.pensar).mockReset() // las pruebas de abajo cuentan sus propias llamadas
+  })
+})
+
 describe('describirPaso (lo que se ve en vivo)', () => {
   it('dice lo que pasó de verdad, también cuando no se pudo', () => {
     expect(describirPaso('consultar_api', { ruta: '/api/products?page_size=1' }, '{"total_items":3}')).toBe('Consulté /api/products?page_size=1')

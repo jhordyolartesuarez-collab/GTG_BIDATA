@@ -181,6 +181,18 @@ borradores, 7E voz. Esta es la 7A, solo frontend:
   persona cambió después; no guarda (rige el mismo candado). Los radios no se anotan. El botón vive en memoria: tras
   recargar ya no aparece, porque los campos son otros.
 
+### Fase 7B (2026-11-30): respuestas con tablas y botón a la pantalla
+
+- **Tablas**: Gemini responde con una tabla Markdown cuando hay 3 o más registros (orden en `_INSTRUCCION`, con el
+  total real `total_items` aunque muestre menos). `tablas.ts` (`trozosDeRespuesta`, pura) la separa del texto y
+  `RespuestaMascota.tsx` la pinta como tabla, con «Copiar para Excel» (columnas con tabulador) y **negritas**. Lo que
+  no es tabla queda como texto, igual que antes.
+- **`ofrecer_pantalla`**: herramienta nueva que deja un botón bajo la respuesta («Ver los 37 en Productos») en vez de
+  llevar a nadie sin que lo pida; `ir_a_pantalla` queda para cuando se lo piden. Solo pantallas del menú del rol (con
+  filtros), validado en el navegador como `ir_a_pantalla`.
+- Requiere reiniciar el backend (declaración de la herramienta e instrucción nueva); sin reinicio, el chat sigue
+  funcionando sin tablas ni botón.
+
 **Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
 contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases
 3B/3C (Claude programando y desplegando con un clic de JOLARTE) nunca se hicieron. Todo eso se quitó el 2026-11-27 a

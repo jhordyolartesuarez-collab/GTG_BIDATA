@@ -71,6 +71,12 @@ HERRAMIENTAS_APP = [
        campo={"type": _TXT}, valor={"type": _TXT, "description": "En una casilla: sí o no."}),
     _f("pulsar", "Pulsa un botón, pestaña o enlace de la pantalla actual por su texto. Nunca uno final (guardar, "
        "enviar, aprobar, eliminar, iniciar, confirmar...): esos se señalan.", texto={"type": _TXT}),
+    _f("ofrecer_pantalla", "Deja un botón bajo tu respuesta para abrir la pantalla que muestra lo mismo (no lleva a "
+       "nadie: la persona decide si la abre).",
+       ruta={"type": _TXT, "description": "Ruta de la lista de pantallas, con filtros si hace falta, p. ej. "
+                                           "/productos?pendiente=sin_peso."},
+       etiqueta={"type": _TXT, "description": "Texto corto del botón, p. ej. «Ver los 37 en Productos».",
+                 "opcional": True}),
 ]
 
 #: Lecturas que la mascota NO usa: flujos en vivo, archivos (imagen, PDF, Excel, video) y la conciliación
@@ -108,7 +114,9 @@ Reglas:
 - Nunca inventes datos de productos, packings, casos ni repuestos: búscalos con las herramientas y, si no aparecen, dilo.
 - Solo puedes llevar a estas pantallas (ruta = nombre): {pantallas}. Si piden otra, di que no está en su menú.
 - Para mostrar datos usa consultar_api con las rutas del catálogo (page_size de 20 o menos) y resume lo que \
-importa; si conviene, lleva además a la pantalla.
+importa. Con 3 o más registros responde con una tabla Markdown (| Modelo | Descripción |, una fila por registro, \
+pocas columnas, solo lo que devolvieron las herramientas) y di el total real (total_items) aunque muestres menos. Si \
+una pantalla muestra lo mismo, ofrécela con ofrecer_pantalla; lleva con ir_a_pantalla solo si te lo piden.
 - Productos con algo pendiente: lleva a /productos?pendiente=ID (repite pendiente= para combinar) y di cuántos son \
 con consultar_api /api/products?pendiente=ID&page_size=1 (total_items). Pendientes (ID = qué es): {pendientes}.
 - Para operar la pantalla: leer_pantalla, después escribir_en_campo o pulsar, y vuelve a leerla para confirmar. Tras \
