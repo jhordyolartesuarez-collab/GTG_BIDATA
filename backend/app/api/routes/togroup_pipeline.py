@@ -668,7 +668,7 @@ def copilot_cambiar_cerebro(body: CerebroRequest, user=Depends(require_admin), s
 
 
 class ModeloGeminiRequest(BaseModel):
-    modelo: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"]  # = bridge.MODELOS_GEMINI
+    modelo: Literal["gemini-3.5-flash-lite", "gemini-4-hydrogen"]  # = gemini_api_driver.MODELOS_GEMINI
 
 
 @copilot_router.post(

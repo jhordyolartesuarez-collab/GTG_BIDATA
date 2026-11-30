@@ -568,6 +568,15 @@ CREATE TABLE IF NOT EXISTS ia_gemini_modelo (
     actualizado_por TEXT NOT NULL
 );
 
+-- Modelo principal de Gemini de la mascota, elegido en Estado técnico (fase 7C, 2026-11-30).
+-- Sin fila = MASCOTA_GEMINI_MODEL del .env (que ademas es su respaldo).
+CREATE TABLE IF NOT EXISTS ia_mascota_modelo (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    modelo TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    actualizado_por TEXT NOT NULL
+);
+
 -- Vista de Fichas TOGroup compartida entre dispositivos (2026-10-27): lote que
 -- se mira, formulario y seleccion, por usuario. `version` sube en cada guardado.
 CREATE TABLE IF NOT EXISTS togroup_vista (
@@ -2073,6 +2082,19 @@ def get_ia_gemini_modelo(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
 def set_ia_gemini_modelo(conn: sqlite3.Connection, *, modelo: str, usuario: str, ahora: str) -> None:
     conn.execute(
         "INSERT INTO ia_gemini_modelo (id, modelo, actualizado_at, actualizado_por) VALUES (1, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET modelo = excluded.modelo, "
+        "actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
+        (modelo, ahora, usuario),
+    )
+
+
+def get_ia_mascota_modelo(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
+    return conn.execute("SELECT * FROM ia_mascota_modelo WHERE id = 1").fetchone()
+
+
+def set_ia_mascota_modelo(conn: sqlite3.Connection, *, modelo: str, usuario: str, ahora: str) -> None:
+    conn.execute(
+        "INSERT INTO ia_mascota_modelo (id, modelo, actualizado_at, actualizado_por) VALUES (1, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET modelo = excluded.modelo, "
         "actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
         (modelo, ahora, usuario),

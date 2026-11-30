@@ -4,6 +4,7 @@ import * as statusApi from '../../api/status'
 import {
   copilotCambiarCerebro, copilotCambiarModeloGemini, copilotCerebro, type CerebroId,
 } from '../../api/togroupPipeline'
+import { cambiarModeloMascota, obtenerModeloMascota } from '../../api/mascota'
 import { useAuth } from '../auth/AuthContext'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
@@ -73,6 +74,35 @@ function CerebroCard() {
         </label>
       )}
       {cambiarModelo.isError && <ErrorBanner error={cambiarModelo.error} />}
+    </div>
+  )
+}
+
+/** Modelo de Gemini con que piensa la mascota (fase 7C). Su clave y su cuota son aparte de las fichas. Si el
+ *  elegido no responde (sin cuota o saturado), contesta el respaldo del .env. Sin clave, no se muestra. */
+function ModeloMascotaCard() {
+  const queryClient = useQueryClient()
+  const query = useQuery({ queryKey: ['mascota', 'modelo'], queryFn: obtenerModeloMascota })
+  const cambiar = useMutation({
+    mutationFn: cambiarModeloMascota,
+    onSuccess: (data) => queryClient.setQueryData(['mascota', 'modelo'], data),
+  })
+  if (!query.data?.configurada) return null
+  return (
+    <div className="card-surface">
+      <h2 className="font-semibold">Cerebro de la mascota</h2>
+      <label className="mt-3 block text-sm">
+        Modelo de Gemini
+        <select className="input-field mt-1" value={query.data.modelo} disabled={cambiar.isPending}
+          onChange={(e) => cambiar.mutate(e.target.value)}>
+          {query.data.modelos.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+        </select>
+        <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
+          Cada pregunta gasta una consulta por paso. Si este modelo se queda sin cuota o está saturado, responde
+          {' '}{query.data.nombre_respaldo}. Vale desde la próxima pregunta.
+        </span>
+      </label>
+      {cambiar.isError && <ErrorBanner error={cambiar.error} />}
     </div>
   )
 }
@@ -155,6 +185,7 @@ export function StatusPage() {
       <ThemeCard />
 
       {user?.role === 'ADMINISTRADOR' && <CerebroCard />}
+      {user?.role === 'ADMINISTRADOR' && <ModeloMascotaCard />}
 
       <div className="card-surface">
         <h2 className="font-semibold">Backend</h2>

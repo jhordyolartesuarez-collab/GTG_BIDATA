@@ -47,7 +47,8 @@ def test_devuelve_el_content_tal_cual_y_archivos_solo_con_permiso(tmp_path, monk
     monkeypatch.setattr(cerebro.httpx, "post", falso_post)
     s = _settings(tmp_path, "clave")
     conversa = [{"role": "user", "parts": [{"text": "repuestos de bomba"}]}]
-    assert cerebro.pensar(s, "U", "SOLICITANTE", conversa, [{"ruta": "/almacen", "nombre": "Almacén"}], "/", "", False) == content
+    assert cerebro.pensar(s, "U", "SOLICITANTE", conversa, [{"ruta": "/almacen", "nombre": "Almacén"}], "/", "", False) == {
+        "content": content, "modelo": "m"}
     nombres = {f["name"] for f in enviados[0]["tools"][0]["functionDeclarations"]}
     assert "buscar_repuestos" in nombres and "leer_archivo" not in nombres
     ofrecer = next(f for f in enviados[0]["tools"][0]["functionDeclarations"] if f["name"] == "ofrecer_pantalla")
@@ -76,10 +77,52 @@ def test_la_ruta_lee_el_rol_de_una_fila_de_sqlite(client, monkeypatch):
     usuario = fila.execute("SELECT 'JOLARTE' AS username, 'ADMINISTRADOR' AS role").fetchone()
     monkeypatch.setitem(app.dependency_overrides, mascota._mascota, lambda: usuario)
     monkeypatch.setattr(mascota, "_con_archivos", lambda _s, _u: False)
-    monkeypatch.setattr(cerebro, "pensar", lambda _s, u, rol, *_: {"role": "model", "parts": [{"text": f"{u} {rol}"}]})
+    monkeypatch.setattr(cerebro, "modelos_del_paso", lambda _s, _m: ["principal", "m"])  # sin tocar la base
+    monkeypatch.setattr(cerebro, "pensar", lambda _s, u, rol, *_: {
+        "content": {"role": "model", "parts": [{"text": f"{u} {rol}"}]}, "modelo": "m"})
     r = client.post("/api/mascota/pensar", json={"contents": [{"role": "user", "parts": [{"text": "hola"}]}]})
     assert r.status_code == 200, r.text
     assert r.json()["data"]["content"]["parts"][0]["text"] == "JOLARTE ADMINISTRADOR"
+    assert r.json()["data"]["respaldo"] is True  # contestó el respaldo, no el principal
+
+
+def test_respaldo_si_el_principal_no_tiene_cuota_o_esta_saturado(tmp_path, monkeypatch):
+    cerebro._sin_cuota.clear()
+    pedidos, estados = [], {"principal": 429}
+
+    def falso_post(url, headers, json, timeout):
+        modelo = url.split("/models/")[1].split(":")[0]
+        pedidos.append(modelo)
+        return SimpleNamespace(status_code=estados.get(modelo, 200),
+                               json=lambda: {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    monkeypatch.setattr(cerebro.httpx, "post", falso_post)
+    s = _settings(tmp_path, "clave")
+
+    def pensar():
+        return cerebro.pensar(s, "U", "R", [{"role": "user", "parts": [{"text": "x"}]}], [], "/", "", False,
+                              modelos=["principal", "m"])
+
+    assert pensar()["modelo"] == "m"
+    assert pensar()["modelo"] == "m"
+    assert pedidos == ["principal", "m", "m"]  # sin cuota: ese día ya no se le pregunta
+    estados["m"] = 503
+    with pytest.raises(cerebro.MascotaIaError, match="saturado"):
+        pensar()
+    cerebro._sin_cuota.clear()
+
+
+def test_modelo_principal_elegible_y_el_respaldo_siempre(tmp_path):
+    s = SimpleNamespace(META_DB_PATH=tmp_path / "meta.sqlite3", MASCOTA_GEMINI_MODEL="gemini-3.5-flash-lite",
+                        MASCOTA_GEMINI_API_KEY=None)
+    assert cerebro.modelos_del_paso(s, None) == ["gemini-3.5-flash-lite"]  # sin elegir: igual que antes
+    cerebro.cambiar_modelo(s, "gemini-4-hydrogen", "JOLARTE")
+    assert cerebro.modelos_del_paso(s, None) == ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+    assert cerebro.modelos_del_paso(s, "gemini-3.5-flash-lite") == ["gemini-3.5-flash-lite"]  # el turno sigue con el suyo
+    assert cerebro.modelos_del_paso(s, "gemini-pro-de-pago") == ["gemini-4-hydrogen", "gemini-3.5-flash-lite"]
+    with pytest.raises(cerebro.MascotaModeloError):
+        cerebro.cambiar_modelo(s, "gemini-pro-de-pago", "JOLARTE")
+    assert cerebro.opciones_modelo(s)["modelo"] == "gemini-4-hydrogen"
 
 
 def test_catalogo_de_lecturas_sin_flujos_archivos_ni_conciliacion():

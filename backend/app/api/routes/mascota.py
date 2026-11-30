@@ -1,14 +1,15 @@
 """Cerebro Gemini de la mascota (fase 5, docs/MASCOTA.md). Todo exige el permiso MASCOTA; leer el código,
-además MASCOTA_ARCHIVOS. Nada aquí escribe: piensa, y las herramientas de la app las corre el navegador."""
+además MASCOTA_ARCHIVOS; elegir su modelo (fase 7C), administrador. Lo demás no escribe: piensa, y las
+herramientas de la app las corre el navegador."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
-from app.api.deps import require_permiso
+from app.api.deps import require_admin, require_permiso
 from app.services import history_db
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import rate_limit
@@ -32,6 +33,12 @@ class Pensar(BaseModel):
     pantallas: list[PantallaMenu] = Field(default_factory=list, max_length=60)
     ruta_actual: str = Field("", max_length=500)
     ayuda: str = Field("", max_length=40_000)
+    # El modelo que contestó el primer paso del turno: el resto del turno sigue con él (fase 7C).
+    modelo: Optional[str] = Field(None, max_length=80)
+
+
+class Modelo(BaseModel):
+    modelo: str = Field(..., min_length=1, max_length=80)
 
 
 class Leer(BaseModel):
@@ -52,11 +59,24 @@ def _con_archivos(settings: Settings, username: str) -> bool:
 @router.post("/pensar", dependencies=[Depends(rate_limit("mascota-pensar", limit=60, window_seconds=60))])
 async def pensar(body: Pensar, request: Request, user=Depends(_mascota), settings: Settings = Depends(get_settings)):
     con_archivos = _con_archivos(settings, user["username"])
-    content = await run_in_threadpool(
+    modelos = cerebro.modelos_del_paso(settings, body.modelo)
+    r = await run_in_threadpool(
         cerebro.pensar, settings, user["username"], user["role"], body.contents,
         [p.model_dump() for p in body.pantallas], body.ruta_actual, body.ayuda, con_archivos,
-        cerebro.catalogo_lecturas(request.app.openapi()))
-    return success_response({"content": content})
+        cerebro.catalogo_lecturas(request.app.openapi()), modelos)
+    return success_response({"content": r["content"], "modelo": r["modelo"], "nombre": cerebro.nombre_modelo(r["modelo"]),
+                             "respaldo": r["modelo"] != modelos[0]})
+
+
+@router.get("/modelo")
+def modelo(_user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    """Modelo principal de la mascota y su respaldo (Estado técnico, fase 7C)."""
+    return success_response(cerebro.opciones_modelo(settings))
+
+
+@router.post("/modelo", dependencies=[Depends(rate_limit("mascota-modelo", limit=20, window_seconds=60))])
+def cambiar_modelo(body: Modelo, user=Depends(require_admin), settings: Settings = Depends(get_settings)):
+    return success_response(cerebro.cambiar_modelo(settings, body.modelo, user["username"]))
 
 
 @router.post("/archivos/leer", dependencies=[Depends(rate_limit("mascota-archivos", limit=60, window_seconds=60))])

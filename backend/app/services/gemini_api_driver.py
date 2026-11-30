@@ -41,6 +41,14 @@ logger = get_logger()
 
 ESQUEMA = "gemini://"
 _API = "https://generativelanguage.googleapis.com/v1beta/models/{modelo}:generateContent"
+
+#: Modelos de Gemini elegibles en Estado técnico, para las fichas y para la mascota (límites gratuitos de la
+#: cuenta, 2026-11-24; la mascota usa otra clave, así que su cuota es aparte). Flash Lite aguanta las horas pico;
+#: Hydrogen escribe y razona mejor, pero Google lo satura (503) en horas pico y solo da 20 por día.
+MODELOS_GEMINI = {
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite · 500 por día (horas pico)",
+    "gemini-4-hydrogen": "Gemini 4 Hydrogen · 20 por día, mejor calidad (fuera de horas pico)",
+}
 # ponytail: adjuntos inline (la API acepta ~20 MB por petición; en base64 son ~14 MB
 # reales). Si un modelo los supera, subir a la Files API (vence a las 48 h).
 _LIMITE_ADJUNTOS_BYTES = 14 * 1024 * 1024
