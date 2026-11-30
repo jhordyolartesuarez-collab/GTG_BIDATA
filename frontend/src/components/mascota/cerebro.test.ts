@@ -8,6 +8,21 @@ vi.mock('../../api/mascota', () => ({ pensar: vi.fn(), leerArchivo: vi.fn(), bus
 vi.mock('../../api/almacen', () => ({ listarRepuestos: vi.fn() }))
 vi.mock('../../api/client', async (original) => ({ ...(await original<typeof import('../../api/client')>()), apiRequest: vi.fn() }))
 
+describe('modelo del turno (fase 7C)', () => {
+  it('sigue el turno con el modelo que contestó el primer paso y avisa si fue el respaldo', async () => {
+    vi.mocked(mascotaApi.pensar).mockReset()
+      .mockResolvedValueOnce({ content: { role: 'model', parts: [{ functionCall: { name: 'leer_pantalla' } }] }, modelo: 'lite', nombre: 'Gemini Lite', respaldo: true })
+      .mockResolvedValueOnce({ content: { role: 'model', parts: [{ text: 'Listo.' }] }, modelo: 'lite', nombre: 'Gemini Lite', respaldo: false })
+    const pasos: string[] = []
+    await pensarConIa([], 'qué hay aquí', 'ADMINISTRADOR', () => {}, (p) => pasos.push(p))
+    const llamadas = vi.mocked(mascotaApi.pensar).mock.calls.map(([b]) => b.modelo)
+    expect(llamadas).toEqual([undefined, 'lite'])
+    expect(pasos[0]).toBe('Pensé con Gemini Lite (el modelo principal no respondió: sin cuota o saturado)')
+    expect(pasos[1]).toBe('Leí la pantalla')
+    vi.mocked(mascotaApi.pensar).mockReset()
+  })
+})
+
 describe('ofrecer_pantalla (fase 7B)', () => {
   it('deja el botón solo para pantallas del menú del rol, sin navegar', async () => {
     const pide = (args: Record<string, unknown>) => ({ role: 'model' as const, parts: [{ functionCall: { name: 'ofrecer_pantalla', args } }] })

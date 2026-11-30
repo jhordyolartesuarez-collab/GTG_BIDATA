@@ -20,10 +20,34 @@ export interface PedidoPensar {
   pantallas: { ruta: string; nombre: string }[]
   ruta_actual: string
   ayuda: string
+  /** El modelo que contestó el primer paso del turno: el resto del turno sigue con él (fase 7C). */
+  modelo?: string
+}
+
+export interface RespuestaPensar {
+  content: ContenidoGemini
+  // Opcionales: un backend sin la fase 7C (sin reiniciar) no los manda.
+  modelo?: string
+  nombre?: string
+  /** true = el principal no respondió (sin cuota o saturado) y contestó el respaldo. */
+  respaldo?: boolean
 }
 
 export const pensar = (body: PedidoPensar) =>
-  apiRequest<{ content: ContenidoGemini }>('/api/mascota/pensar', { method: 'POST', body })
+  apiRequest<RespuestaPensar>('/api/mascota/pensar', { method: 'POST', body })
+
+/** Modelo de la mascota en Estado técnico (fase 7C, solo administrador). */
+export interface ModeloMascota {
+  modelo: string
+  respaldo: string
+  nombre_respaldo: string
+  configurada: boolean
+  modelos: { id: string; nombre: string }[]
+}
+
+export const obtenerModeloMascota = () => apiRequest<ModeloMascota>('/api/mascota/modelo')
+export const cambiarModeloMascota = (modelo: string) =>
+  apiRequest<ModeloMascota>('/api/mascota/modelo', { method: 'POST', body: { modelo } })
 
 export const leerArchivo = (ruta: string) =>
   apiRequest<{ texto: string }>('/api/mascota/archivos/leer', { method: 'POST', body: { ruta } })

@@ -128,9 +128,15 @@ export async function pensarConIa(conversa: ContenidoGemini[], frase: string, ro
   const alFinal: AccionMascota[] = []
   const botones: NonNullable<Respuesta['botones']> = []
   const escritos: Escrito[] = []
+  let modelo: string | undefined // el que contestó el primer paso: el turno sigue con él
   for (let paso = 0; paso < MAX_PASOS; paso++) {
     const ruta_actual = `${window.location.pathname}${window.location.search}`
-    const { content } = await mascotaApi.pensar({ contents: c, pantallas, ruta_actual, ayuda })
+    const r = await mascotaApi.pensar({ contents: c, pantallas, ruta_actual, ayuda, modelo })
+    const { content } = r
+    if (paso === 0) {
+      modelo = r.modelo
+      if (r.respaldo) alPaso(`Pensé con ${r.nombre ?? r.modelo} (el modelo principal no respondió: sin cuota o saturado)`)
+    }
     c = [...c, content]
     const llamadas = content.parts.filter((p) => p.functionCall)
     if (!llamadas.length) {

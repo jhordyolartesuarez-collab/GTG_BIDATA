@@ -193,6 +193,25 @@ borradores, 7E voz. Esta es la 7A, solo frontend:
 - Requiere reiniciar el backend (declaración de la herramienta e instrucción nueva); sin reinicio, el chat sigue
   funcionando sin tablas ni botón.
 
+### Fase 7C (2026-11-30): cerebro más capaz, con respaldo, y reglas por tipo de pregunta
+
+- **Modelo principal elegible** en Estado técnico («Cerebro de la mascota», solo administrador; tabla
+  `ia_mascota_modelo`, `GET/POST /api/mascota/modelo`). Mismo catálogo que las fichas, ahora en
+  `gemini_api_driver.MODELOS_GEMINI`. Sin elegir, el principal es `MASCOTA_GEMINI_MODEL` del .env: **nada cambia
+  hasta que alguien elija** (regla 14).
+- **Respaldo**: `MASCOTA_GEMINI_MODEL` lo es siempre. En el primer paso de cada pregunta, si el principal responde
+  429 (sin cuota) o 503 (saturado), contesta el respaldo; un 429 deja al principal fuera el resto del día
+  (`_sin_cuota`, en memoria). El chat lo dice en «Lo que hice». Los pasos siguientes de esa pregunta siguen con el
+  modelo que contestó el primero (`modelo` en `/pensar`): mezclar modelos dentro de un turno rompería sus firmas de
+  pensamiento. Techo conocido: una pregunta nueva con otro modelo que el de la anterior reenvía firmas del otro; si
+  Gemini lo rechazara, responden las reglas con el aviso de siempre.
+- **Instrucción**: reconoce el tipo de pregunta (un dato, cómo se hace, por qué no funciona, hazlo tú, varias cosas)
+  y actúa según eso; pregunta UNA cosa concreta si falta un dato que no puede averiguar; prueba otra vía antes de
+  rendirse. `maxOutputTokens` 2048 -> 4096 (las tablas de la 7B).
+- Cuota: cada paso gasta una consulta. Hydrogen da 20 por día en la clave de la mascota (unas 4 a 6 preguntas);
+  después contesta Flash Lite (500 por día).
+- Requiere reiniciar el backend (tabla, rutas e instrucción nuevas).
+
 **Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
 contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases
 3B/3C (Claude programando y desplegando con un clic de JOLARTE) nunca se hicieron. Todo eso se quitó el 2026-11-27 a

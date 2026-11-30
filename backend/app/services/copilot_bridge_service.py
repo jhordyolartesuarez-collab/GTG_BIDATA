@@ -95,6 +95,7 @@ from app.core.exceptions import (
     TogroupFuentesNoDisponiblesError,
 )
 from app.services import history_db, notification_service
+from app.services.gemini_api_driver import MODELOS_GEMINI  # catálogo compartido con la mascota
 from app.services import togroup_attachment_service as attachments
 from app.services import togroup_pipeline_service as pipeline
 from app.services import togroup_prompt_parser
@@ -346,15 +347,6 @@ _NO_CONFIGURADO = (
     "El cerebro de IA no está configurado: COPILOT_CHROME_PROFILE_DIR (copilot), "
     "AISTUDIO_CHROME_PROFILE_DIR (aistudio) o GEMINI_API_KEY (gemini); ver .env.example."
 )
-
-
-#: Modelos de Gemini elegibles en Estado técnico (límites gratuitos de la cuenta,
-#: 2026-11-24). Flash Lite aguanta las horas pico; Hydrogen escribe mejor pero
-#: Google lo satura (503) en horas pico y solo da 20 por día.
-MODELOS_GEMINI = {
-    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite · 500 por día (horas pico)",
-    "gemini-4-hydrogen": "Gemini 4 Hydrogen · 20 por día, mejor calidad (fuera de horas pico)",
-}
 
 
 def cerebro_activo(settings: Settings) -> str:
