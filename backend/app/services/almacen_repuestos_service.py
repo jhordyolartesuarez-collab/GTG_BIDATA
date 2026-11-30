@@ -161,6 +161,14 @@ def _exigir_almacen(conn: sqlite3.Connection, user: dict) -> None:
         raise AuthorizationError("Solo el encargado del almacén de repuestos puede hacer esto.")
 
 
+def mencionables(conn: sqlite3.Connection) -> list[str]:
+    """Usuarios activos con almacén: los únicos que un @ del chat alcanza (y los que sugiere la interfaz)."""
+    return [f["username"] for f in conn.execute(
+        f"SELECT username FROM users WHERE active = 1 AND role IN ({','.join('?' * len(ROLES_CON_ALMACEN))}) "
+        "ORDER BY username", ROLES_CON_ALMACEN,
+    )]
+
+
 def encargados(conn: sqlite3.Connection) -> list[str]:
     return [f["username"] for f in conn.execute(
         "SELECT username FROM permisos_funcionales WHERE permiso = ? ORDER BY username", (PERMISO,),
@@ -552,10 +560,7 @@ def _mencionar(conn: sqlite3.Connection, avisos: Avisos, solicitud_id: int, auto
     pedidos = {t.lower() for t in _MENCION.findall(texto or "")}
     if not pedidos:
         return []
-    nombres = [f["username"] for f in conn.execute(
-        f"SELECT username FROM users WHERE active = 1 AND role IN ({','.join('?' * len(ROLES_CON_ALMACEN))}) "
-        "ORDER BY username", ROLES_CON_ALMACEN,
-    ) if f["username"].lower() in pedidos and f["username"] != autor]
+    nombres = [n for n in mencionables(conn) if n.lower() in pedidos and n != autor]
     conn.executemany("INSERT OR IGNORE INTO repuesto_menciones (solicitud_id, username) VALUES (?, ?)",
                      [(solicitud_id, n) for n in nombres])
     _avisar(conn, avisos, nombres, solicitud_id, f"{autor} te mencionó: {_corto(texto)}", excluir=autor)
@@ -639,7 +644,7 @@ def _acciones(conn: sqlite3.Connection, user: dict, fila: sqlite3.Row) -> list[s
 def _detalle(conn: sqlite3.Connection, user: dict, solicitud_id: int) -> dict:
     fila = _solicitud(conn, user, solicitud_id)
     lineas = conn.execute(
-        "SELECT l.*, r.descripcion, r.unidad, r.estante, r.fila, "
+        "SELECT l.*, r.sku, r.descripcion, r.unidad, r.estante, r.fila, "
         "  COALESCE((SELECT -SUM(m.cantidad) FROM repuesto_movimientos m WHERE m.solicitud_id = l.solicitud_id "
         "            AND m.codigo = l.codigo AND m.tipo IN ('SALIDA', 'DEVOLUCION', 'ANULACION')), 0) AS entregada_neta "
         "FROM repuesto_solicitud_lineas l JOIN repuestos r ON r.codigo = l.codigo WHERE l.solicitud_id = ? "
@@ -657,7 +662,11 @@ def _detalle(conn: sqlite3.Connection, user: dict, solicitud_id: int) -> dict:
 
 def detalle(settings: Settings, user: dict, solicitud_id: int) -> dict:
     with history_db.session(settings.META_DB_PATH) as conn:
-        return _detalle(conn, user, solicitud_id)
+        solicitud = _detalle(conn, user, solicitud_id)
+    zk, fotos = _zk(settings), _skus_con_foto(settings)
+    for linea in solicitud["lineas"]:
+        linea.update(_foto(zk, fotos, linea["sku"], linea["descripcion"]))
+    return solicitud
 
 
 def listar_solicitudes(settings: Settings, user: dict, *, estado: Optional[str] = None,
@@ -806,8 +815,9 @@ def catalogos(settings: Settings, user: dict) -> dict:
     with history_db.session(settings.META_DB_PATH) as conn:
         almacen = es_almacen(conn, user)
         responsables = encargados(conn)
+        usuarios = mencionables(conn)
     return {
         "motivos_salida": MOTIVOS_SALIDA, "motivos_ingreso": MOTIVOS_INGRESO, "unidades": UNIDADES,
         "referencias_por_area": REFERENCIAS_POR_AREA, "estados": ESTADOS,
-        "es_almacen": almacen, "encargados": responsables,
+        "es_almacen": almacen, "encargados": responsables, "mencionables": usuarios,
     }

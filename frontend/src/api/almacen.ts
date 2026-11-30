@@ -58,6 +58,8 @@ export interface Catalogos {
   estados: string[]
   es_almacen: boolean
   encargados: string[]
+  // Usuarios activos con almacén: los que un @ del chat alcanza.
+  mencionables: string[]
 }
 
 export type EstadoSolicitud = 'ENVIADA' | 'APROBADA' | 'RECHAZADA' | 'ENTREGADA' | 'CANCELADA'
@@ -103,6 +105,8 @@ export interface LineaSolicitud {
   entregada_neta: number
   saldo: number
   disponible: number
+  foto_sku: string | null
+  foto_modelo: string | null
 }
 
 export interface Solicitud extends Omit<SolicitudResumen, 'n_lineas' | 'unidades' | 'lineas'> {

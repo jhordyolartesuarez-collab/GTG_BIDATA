@@ -1,17 +1,23 @@
 // Piezas visuales del almacén compartidas por Consulta, Solicitudes, Kardex e I/O.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { urlImagenProducto } from '../../api/images'
 
 /** Foto del repuesto (por su SKU) o, con borde punteado y el modelo debajo, la del
- * producto que nombra su descripción: así nunca se confunde con el repuesto. */
-export function FotoRepuesto({ foto_sku, foto_modelo, tam = 64 }: { foto_sku: string | null; foto_modelo: string | null; tam?: number }) {
+ * producto que nombra su descripción: así nunca se confunde con el repuesto.
+ * Tocarla la abre en grande (vista previa); se cierra con Esc, el botón o tocando fuera. */
+export function FotoRepuesto({ foto_sku, foto_modelo, tam = 64, alt }: { foto_sku: string | null; foto_modelo: string | null; tam?: number; alt?: string }) {
   const [fallo, setFallo] = useState(false)
-  const titulo = foto_modelo ? `Foto del producto ${foto_modelo}, no del repuesto` : undefined
+  const vista = useRef<HTMLDialogElement>(null)
+  const titulo = foto_modelo ? `Foto del producto ${foto_modelo}, no del repuesto` : alt
+  const url = foto_sku && !fallo ? urlImagenProducto(foto_sku) : null
   return (
     <figure className="flex flex-none flex-col items-center gap-0.5" style={{ width: tam }} title={titulo}>
       <div className={`alm-foto ${foto_modelo ? 'alm-foto--ref' : ''}`} style={{ width: tam, height: tam }}>
-        {foto_sku && !fallo ? (
-          <img src={urlImagenProducto(foto_sku)} alt={titulo ?? ''} loading="lazy" decoding="async" onError={() => setFallo(true)} />
+        {url ? (
+          <button type="button" className="h-full w-full cursor-zoom-in" aria-label={`Ver en grande${titulo ? `: ${titulo}` : ''}`}
+            onClick={() => vista.current?.showModal?.()}>
+            <img src={url} alt={titulo ?? ''} loading="lazy" decoding="async" onError={() => setFallo(true)} />
+          </button>
         ) : (
           <svg viewBox="0 0 24 24" width={tam / 2.4} height={tam / 2.4} fill="none" stroke="currentColor" strokeWidth="1.6"
             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -23,6 +29,14 @@ export function FotoRepuesto({ foto_sku, foto_modelo, tam = 64 }: { foto_sku: st
         <figcaption className="max-w-full truncate text-[10px] leading-tight text-[var(--color-text-muted)]">
           {tam >= 56 ? `ref. ${foto_modelo}` : 'ref.'}
         </figcaption>
+      )}
+      {url && (
+        <dialog ref={vista} className="alm-vista" aria-label={titulo ?? 'Foto'}
+          onClick={(e) => { if (e.target === e.currentTarget) e.currentTarget.close() }}>
+          <img src={url} alt={titulo ?? ''} />
+          {titulo && <p className="text-sm">{titulo}</p>}
+          <form method="dialog"><button type="submit" className="btn-secondary">Cerrar</button></form>
+        </dialog>
       )}
     </figure>
   )
