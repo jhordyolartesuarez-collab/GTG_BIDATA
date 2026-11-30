@@ -165,6 +165,22 @@ la orden de llevar a `/productos?pendiente=ID` y contar con `/api/products?pendi
 `ir_a_pantalla` acepta filtros en la ruta (se valida solo la pantalla). Las reglas también entienden «prepara» y
 «scrap» para Fichas TOGroup. Cada mensaje gasta ahora al menos una consulta de la cuota de Gemini.
 
+### Fase 7A (2026-11-30): se ve lo que hace y se deshace lo que escribió
+
+Propuesta de fase 7 (pedido de Jhordy: «que interactúe con el sistema, lo más inteligente y versátil»): 7A ver lo
+que hace, 7B respuestas con tablas, 7C cerebro más capaz con el lite de respaldo, 7D cambios en lote como
+borradores, 7E voz. Esta es la 7A, solo frontend:
+
+- **Pasos en vivo**: cada herramienta que corre Gemini se avisa al chat (`alPaso` de `pensarConIa`) y se ve debajo de
+  «Pensando…»; al terminar queda plegada en la respuesta como «Lo que hice (N pasos)». El texto sale de
+  `describirPaso`: para las herramientas de las reglas, escribir y pulsar es la primera línea de su propio resultado
+  (así nunca dice que hizo algo que no pasó); consultar_api, leer_pantalla y los archivos tienen su frase fija; un error
+  se muestra como «no se pudo (motivo)».
+- **Deshacer lo que escribí**: `escribirEnCampo` anota cada cambio real (`Escrito`: campo, valor antes y después) y
+  `deshacerEscritos` los devuelve del último al primero. No toca un campo que ya no está en pantalla ni uno que la
+  persona cambió después; no guarda (rige el mismo candado). Los radios no se anotan. El botón vive en memoria: tras
+  recargar ya no aparece, porque los campos son otros.
+
 **Historia.** Fases 3A/3A+ (2026-10-23, PR #58/#60): chat con Claude por API, solo JOLARTE (permiso `MASCOTA_CLAUDE`,
 contraseña al abrir), que leía todo como administrador, navegaba, señalaba y proponía ediciones al borrador. Las fases
 3B/3C (Claude programando y desplegando con un clic de JOLARTE) nunca se hicieron. Todo eso se quitó el 2026-11-27 a

@@ -4,16 +4,25 @@ import type { ContenidoGemini } from '../../api/mascota'
 import { describeApiError } from '../feedback/StateViews'
 import { pensarConIa } from './cerebro'
 import { responder, type AccionMascota, type Respuesta } from './comandos'
+import { deshacerEscritos, type Escrito } from './pantalla'
 
 /** Chat del bot de texto ("Escríbeme", docs/MASCOTA.md). Panel NO modal, para que la mascota
  * siga a la vista mientras guía. Primero Gemini (`cerebro.ts`), si el servidor lo tiene encendido; las reglas
  * (`comandos.ts`) responden solo si está apagado, sin cuota o caído. La conversación y el borrador viven en sessionStorage
- * para que una recarga no los pierda. */
+ * para que una recarga no los pierda. Fase 7A: cada paso de Gemini se ve en vivo y queda en «Lo que hice»; lo que
+ * escribió en campos se puede deshacer mientras sigas en esa pantalla (tras recargar ya no: los campos son otros). */
 
 interface Mensaje {
   de: 'tu' | 'bot'
   texto: string
   botones?: Respuesta['botones']
+  pasos?: string[]
+  /** Clave de `deshacibles`: lo que escribió en campos en esta respuesta. */
+  deshacer?: number
+}
+
+function Pasos({ pasos }: { pasos: string[] }) {
+  return <ol className="mt-1 list-decimal pl-5 text-xs">{pasos.map((p, i) => <li key={i}>{p}</li>)}</ol>
 }
 
 const CLAVE = 'gtg_mascota_chat'
@@ -41,6 +50,8 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
   const [borrador, setBorrador] = useState(guardado.borrador)
   const [conversa, setConversa] = useState<ContenidoGemini[]>(guardado.conversa)
   const [ocupado, setOcupado] = useState(false)
+  const [pasos, setPasos] = useState<string[]>([])
+  const [deshacibles, setDeshacibles] = useState<Map<number, Escrito[]>>(() => new Map())
   const [error, setError] = useState<string | null>(null)
   const fin = useRef<HTMLDivElement>(null)
   const iaApagada = useRef(false)
@@ -54,7 +65,14 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
   }, [mensajes, borrador, conversa])
   useEffect(() => {
     fin.current?.scrollIntoView({ block: 'end' })
-  }, [mensajes, ocupado])
+  }, [mensajes, ocupado, pasos])
+
+  function deshacer(id: number) {
+    const escritos = deshacibles.get(id)
+    if (!escritos) return
+    setDeshacibles((d) => { const n = new Map(d); n.delete(id); return n })
+    setMensajes((m) => [...m, { de: 'bot', texto: deshacerEscritos(escritos) }])
+  }
 
   async function enviar(e: FormEvent) {
     e.preventDefault()
@@ -64,14 +82,22 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
     setMensajes((m) => [...m, { de: 'tu', texto }])
     setBorrador('')
     setOcupado(true)
+    const hechos: string[] = []
+    setPasos([])
     try {
       let r: Respuesta | null = null
       let aviso = ''
+      let deshacerId: number | undefined
       if (!iaApagada.current) {
         try {
-          const ia = await pensarConIa(conversa, texto, rol, onAcciones)
+          const ia = await pensarConIa(conversa, texto, rol, onAcciones, (p) => { hechos.push(p); setPasos([...hechos]) })
           setConversa(ia.conversa)
           r = ia.respuesta
+          if (ia.escritos.length) {
+            const id = Date.now()
+            deshacerId = id
+            setDeshacibles((d) => new Map(d).set(id, ia.escritos))
+          }
         } catch (err) {
           // Sin IA configurada: reglas, y no se vuelve a preguntar. Sin cuota o caída: se dice y responden las reglas.
           if (err instanceof ApiClientError && err.codigo === 'MASCOTA_IA_APAGADA') iaApagada.current = true
@@ -82,7 +108,7 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
         r = await responder(texto, rol)
         r = { ...r, texto: aviso + r.texto }
       }
-      setMensajes((m) => [...m, { de: 'bot', texto: r.texto, botones: r.botones }])
+      setMensajes((m) => [...m, { de: 'bot', texto: r.texto, botones: r.botones, pasos: hechos.length ? hechos : undefined, deshacer: deshacerId }])
       if (r.acciones?.length) onAcciones(r.acciones)
     } catch (err) {
       setError(describeApiError(err))
@@ -111,18 +137,34 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
         {mensajes.map((m, i) => (
           <div key={i} className={`mascota-chat-msj ${m.de}`}>
             <p className="whitespace-pre-wrap">{m.texto}</p>
-            {m.botones && m.botones.length > 0 && (
+            {m.pasos && (
+              <details className="mt-1 text-xs text-[var(--color-text-muted)]">
+                <summary className="cursor-pointer">Lo que hice ({m.pasos.length} {m.pasos.length === 1 ? 'paso' : 'pasos'})</summary>
+                <Pasos pasos={m.pasos} />
+              </details>
+            )}
+            {((m.botones?.length ?? 0) > 0 || (m.deshacer !== undefined && deshacibles.has(m.deshacer))) && (
               <div className="mt-2 flex flex-wrap gap-2">
-                {m.botones.map((b) => (
+                {m.botones?.map((b) => (
                   <button key={b.ruta} type="button" className="btn-secondary" onClick={() => onAcciones([{ tipo: 'navegar', ruta: b.ruta }])}>
                     {b.etiqueta}
                   </button>
                 ))}
+                {m.deshacer !== undefined && deshacibles.has(m.deshacer) && (
+                  <button type="button" className="btn-secondary" disabled={ocupado} onClick={() => deshacer(m.deshacer!)}>
+                    Deshacer lo que escribí
+                  </button>
+                )}
               </div>
             )}
           </div>
         ))}
-        {ocupado && <p className="mascota-chat-msj bot text-[var(--color-text-muted)]">Pensando…</p>}
+        {ocupado && (
+          <div className="mascota-chat-msj bot text-[var(--color-text-muted)]">
+            <p>Pensando…</p>
+            {pasos.length > 0 && <Pasos pasos={pasos} />}
+          </div>
+        )}
         <div ref={fin} />
       </div>
       {error && <p role="alert" className="px-4 text-sm text-[var(--color-danger)]">{error}</p>}
