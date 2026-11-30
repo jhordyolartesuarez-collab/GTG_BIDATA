@@ -76,12 +76,13 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
  * pantalla, ninguna escritura sale por aquí; lo que dispare ese gesto (un botón que guarda de un toque, una lista que
  * guarda al cambiar) no se envía. Un toque o tecla real de la persona (`isTrusted`; los de la mascota no lo son)
  * lo abre al instante: guardar es siempre suyo. Fuera del candado: la propia mascota y los borradores y la vista
- * compartida, que se guardan solos (preparar el cambio sí es trabajo de la mascota).
+ * compartida, que se guardan solos (preparar el cambio sí es trabajo de la mascota), y la búsqueda masiva, que es
+ * una lectura por POST (los borradores en lote de la fase 7D la usan).
  * ponytail: cubre todo lo que pasa por `fetchConEspera`; las descargas de exports.ts, las subidas por XHR y
  * Supabase no pasan por aquí, pero piden un archivo o la cámara, que la mascota no puede elegir. */
 let mascotaActuoHasta = 0
 export const marcarGestoDeMascota = (ms = 1500) => { mascotaActuoHasta = Date.now() + ms }
-const LIBRES_DEL_CANDADO = /^\/api\/(mascota\/|drafts(\/|$)|admin\/togroup-pipeline\/vista$)/
+const LIBRES_DEL_CANDADO = /^\/api\/(mascota\/|drafts(\/|$)|admin\/togroup-pipeline\/vista$|products\/search-bulk$)/
 if (typeof window !== 'undefined') {
   const abrir = (e: Event) => {
     if (e.isTrusted && !(e.target instanceof Element && e.target.closest('.mascota-capa'))) mascotaActuoHasta = 0

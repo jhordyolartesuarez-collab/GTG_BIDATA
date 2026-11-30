@@ -202,7 +202,8 @@ Fase 6: lee cualquier GET del catalogo (`catalogo_lecturas`, sin flujos/archivos
 escribe en campos y pulsa lo que no es final; NUNCA guarda: `FINALES` en `pantalla.ts` + candado de `api/client.ts`
 (423 `MASCOTA_NO_GUARDA` tras un gesto suyo, lo abre un toque real). Fase 6.1: el chat pregunta primero a Gemini;
 las reglas son el respaldo (sin clave, sin cuota o caido). Fase 7 (7A pasos en vivo + deshacer, 7B tablas +
-`ofrecer_pantalla`, 7C modelo elegible en Estado técnico con respaldo `MASCOTA_GEMINI_MODEL`). Detalle: docs/MASCOTA.md.
+`ofrecer_pantalla`, 7C modelo elegible en Estado técnico con respaldo `MASCOTA_GEMINI_MODEL`, 7D lotes como borradores solo para el
+administrador, nunca guarda). Detalle: docs/MASCOTA.md.
 
 **Almacén de repuestos (2026-10-22): rama `claude/almacen-repuestos`, SIN DESPLEGAR.** Consulta / Kardex / I/O /
 solicitudes con chat, todo en la base auxiliar (nunca XLSM ni ZK). Stock = suma del kardex; kardex, chat y código
