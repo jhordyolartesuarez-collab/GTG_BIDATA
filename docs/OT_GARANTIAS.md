@@ -41,14 +41,20 @@ manda, porque los cotiza el técnico.
   `--enviar` pide usuario y contraseña con getpass y la palabra CONFIRMAR, y crea UNA OT real.
 - `backend/tests/test_garantias_ot_service.py`: prueba contra un Garantías simulado, nunca el real.
 
-## OT de prueba (pendiente, la corre Jhordy)
+## OT de prueba: OT3114 (2026-12-01, la creó Jhordy con su usuario y la anuló)
 
-Se crea una sola, con su usuario, y después se anula en Garantías. Confirma cuatro cosas:
-1. Que no quede media OT si algo falla. Hoy los pasos son en serie y sin reintento.
-2. Que las comillas (`4 1/2"`) y las tildes lleguen bien.
-3. Que no haya límite de tamaño para el collage (unos 640 KB con 6 fotos) ni para los videos del celular. Su
-   formulario solo acepta png, jpg, jpeg, mp4 y wmv: un .webm podría rechazarse.
-4. Que se vean los videos: Garantías no confirma la subida de videos.
+Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el listado:
+- Fecha, Abierto, vendedor Yban Cordova, RUC 20505172419 / SAFARI IMPORT S.A.C, contacto «celular de reporte»,
+  código 11150 con su descripción y cantidad 1: todo igual que en las OT de Calidad hechas a mano (3107, 3104…).
+- El Problema llegó intacto, con comillas y tilde: `Packing SF-86: PRUEBA GTG, anular: disco de 4 1/2" con tilde ñ`.
+- El collage quedó en Imagen Antes 1 (`0000003114A1collage.jpg`, 710 KB) con su comentario y la tilde bien.
+- Los dos videos quedaron completos, del mismo tamaño byte a byte: uno de 5,2 MB y otro de 320 KB. Hasta
+  5,2 MB no hay límite. Garantías guarda `CantVidOT` como «3 » (el siguiente hueco libre).
+- **Diferencia con las OT hechas a mano:** las de Calidad del equipo (3107, 3104, 3097, 3090, 3089) se guardan
+  con Origen **0** (sin elegir) y Documento vacío. La de prueba se guardó con Origen 3 (Calidad), pero la página
+  de la OT no tiene la opción Calidad, así que no la muestra y el Documento aparece como «0000000000».
+  Pendiente de decisión.
+- No se pudo ver el usuario creador en estas páginas; lo confirma Jhordy en Garantías.
 
 ## Siguiente (después de la prueba)
 
