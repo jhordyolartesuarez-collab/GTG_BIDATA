@@ -167,3 +167,60 @@ def consultar(settings: Settings, tipo: str, numero: str) -> Optional[dict]:
         datos = {"tipo": tipo, "numero": f"{tipo}{clave[1]}", **datos}
     _cache[clave] = (time.monotonic(), datos)
     return datos
+
+
+# --- Guía de repuestos (2026-12-01): el cliente, con el usuario de QUIEN exporta ----------------
+# Excepción deliberada a «nunca devuelve datos del cliente»: la guía que el almacén llenaba a mano
+# lleva RUC/DNI y razón social. Se leen con el usuario de Garantías de esa persona (lo mismo que ya
+# ve en Garantías), solo para quien tiene el permiso del almacén, y no se guardan en GTG.
+_PAGINA_CLIENTE = {**_PAGINAS, "PR": "proformaV.php"}
+_TECNICO = {"OT": "OTtecnico", "TK": "tecnico", "PR": ""}
+
+
+def _campos(cliente: httpx.Client, base: str, tipo: str, digitos: str) -> Optional[dict[str, str]]:
+    r = cliente.get(f"{base}/{_PAGINA_CLIENTE[tipo]}", params={"tk": digitos.zfill(10)})
+    if r.status_code != 200:
+        raise GarantiasNoDisponible("Garantías cerró la sesión a mitad de la lectura; vuelve a intentar.")
+    lector = _Lector()
+    lector.feed(r.text)
+    v = {nombre: _limpio(valor) for nombre, valor in lector.valores.items()}
+    return v if (v.get("sku") or v.get("descripcion")) else None
+
+
+def _cliente_guia() -> httpx.Client:
+    return httpx.Client(timeout=10.0, follow_redirects=False)
+
+
+def _sin_tecnico(nombre: str) -> bool:
+    return nombre.lower() in ("", "sin tecnico", "sin técnico")
+
+
+def clientes(base_url: str, usuario: str, clave: str, refs: list[str]) -> dict[str, Optional[dict]]:
+    """{"TK7653": {documento, razon_social, tecnico} | None si no existe}. Entra una vez con ese
+    usuario y lee solo páginas de detalle (GET). Un TK sin técnico toma el de su OT. Lanza
+    garantias_ot_service.UsuarioRechazado o GarantiasNoDisponible."""
+    from app.services.garantias_ot_service import _entrar  # mismo inicio de sesión que «OT en Garantías»
+
+    base = (base_url or "").strip().rstrip("/")
+    if not base:
+        raise GarantiasNoDisponible("La conexión con Garantías no está configurada.")
+    salida: dict[str, Optional[dict]] = {}
+    try:
+        with _cliente_guia() as cliente:  # uno propio por pedido: la sesión es de esa persona
+            _entrar(cliente, base, usuario, clave)
+            for ref in refs:
+                tipo, digitos = ref[:2], ref[2:]
+                v = _campos(cliente, base, tipo, digitos)
+                if v is None:
+                    salida[ref] = None
+                    continue
+                tecnico = v.get(_TECNICO[tipo], "")
+                ot = re.sub(r"\D", "", v.get("OrdenServicio", "")) if tipo == "TK" else ""
+                if _sin_tecnico(tecnico) and ot:
+                    tecnico = (_campos(cliente, base, "OT", ot) or {}).get("OTtecnico", "")
+                salida[ref] = {"documento": v.get("CodCliente", ""), "razon_social": v.get("RazonSocial", ""),
+                               "tecnico": "" if _sin_tecnico(tecnico) else tecnico}
+    except httpx.HTTPError as exc:
+        logger.warning("Garantías no responde (%s)", type(exc).__name__)
+        raise GarantiasNoDisponible("El sistema de Garantías no responde ahora.") from exc
+    return salida

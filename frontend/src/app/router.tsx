@@ -57,6 +57,7 @@ const SolicitudPage = lazy(() => import('../features/almacen/SolicitudPage').the
 const KardexPage = lazy(() => import('../features/almacen/KardexPage').then((m) => ({ default: m.KardexPage })))
 const IOPage = lazy(() => import('../features/almacen/IOPage').then((m) => ({ default: m.IOPage })))
 const HojaPage = lazy(() => import('../features/almacen/HojaPage').then((m) => ({ default: m.HojaPage })))
+const GuiaPage = lazy(() => import('../features/almacen/GuiaPage').then((m) => ({ default: m.GuiaPage })))
 const CasoDetallePage = lazy(() => import('../features/casos/CasoDetallePage').then((m) => ({ default: m.CasoDetallePage })))
 const CasoVentanaPage = lazy(() => import('../features/casos/CasoDetallePage').then((m) => ({ default: m.CasoVentanaPage })))
 
@@ -349,6 +350,7 @@ const router = createBrowserRouter([
     ['/almacen/kardex/:codigo', <KardexPage />],
     ['/almacen/io', <IOPage />],
     ['/almacen/hoja', <HojaPage />],
+    ['/almacen/guia', <GuiaPage />],
   ] as const).map(([path, pagina]) => ({
     path,
     element: (

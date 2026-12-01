@@ -164,6 +164,8 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**Guía de repuestos (2026-12-01): rama `claude/guia-repuestos`, SIN DESPLEGAR.** `/almacen/guia` exporta las salidas del kardex en la plantilla que el almacén llenaba a mano; RUC/razón social/técnico de Garantías con el usuario de quien exporta (excepción deliberada a «nunca datos del cliente»). Solo `ALMACEN_REPUESTOS`. Detalle: docs/ALMACEN_REPUESTOS.md.
+
 **OT en Garantías desde Control Packing (2026-12-01): rama `claude/ot-garantias`, SIN DESPLEGAR.** Una observación se vuelve una OT real en Garantías con el usuario de Garantías de quien la crea (guardado cifrado, `GARANTIAS_CLAVE_CIFRADO`; vacía = apagado). Nunca reintenta: una OT INCIERTA se revisa en Garantías, no en GTG. Probado con OT3114 (anulada). Detalle: docs/OT_GARANTIAS.md.
 
 **Cerebro de IA de Fichas TOGroup (2026-11-24): Copilot / Google AI Studio por API (Gemini) / AI Studio por navegador.**

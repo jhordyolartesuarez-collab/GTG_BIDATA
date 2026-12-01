@@ -75,6 +75,30 @@ bloquea («Revisa el número»).
 - Sus códigos de repuesto no son los del almacén (no se cruzan) y la OT casi nunca registra repuestos: la salida
   del almacén con esa OT sigue siendo el dato real.
 
+## Guía de repuestos (2026-12-01)
+
+`/almacen/guia` (menú Repuestos): reemplaza la «GUIA DE REPUESTOS» que el almacén llenaba a mano. Solo quien
+tiene `ALMACEN_REPUESTOS` (JSERNA); nada se guarda ni se escribe en el kardex.
+
+- Filas: cada SALIDA vigente (sin anular) del periodo, en orden de fecha (`almacen.guia`). La referencia es la
+  del movimiento o, si se registró como NOTA, el TK/OT/PR escrito en la nota («TK7711», `_REF_EN_NOTA`).
+  Motivo GARANTIA sale como «Reparacion por Garantia» (`MOTIVO_GUIA`); los demás tal cual. SALIDA fija
+  «Almacen Repuesto»; A SOLICITUD = solicitante del movimiento; NOTA va en la columna M sin título.
+- Repuestos sin SKU (códigos 100xxx) quedan fuera por defecto; «Incluir repuestos sin SKU» los suma (pedido de
+  Jhordy, se recuerda en el navegador).
+- RUC/DNI, razón social y técnico: de Garantías con el usuario de QUIEN exporta (el mismo guardado cifrado de
+  «OT en Garantías», `ot_packing_service.credencial`), de a 8 referencias por pedido
+  (`POST /api/almacen/guia/garantias`, `garantias_service.clientes`). TK → `modificar.php` (sin técnico toma el
+  de su OT), OT → `OrdenTrabajoV.php`, PR → `proformaV.php`. Solo GET de detalle. Es la excepción deliberada a
+  «nunca devuelve datos del cliente»: lo lee con su propio acceso a Garantías y no queda guardado en GTG.
+- Técnico: casi todas las OT dicen «Sin Tecnico»; el campo «Técnico si Garantías no lo tiene» (se recuerda en el
+  navegador) llena los vacíos.
+- Excel (`POST /api/almacen/guia/excel`, `almacen.excel_guia`): plantilla tal cual (encabezado dorado, columna
+  TK amarilla en negrita, bordes, anchos, fecha `mm-dd-yy`; TK como número, OT/PR con prefijo). Una fila
+  desmarcada en la pantalla no sale en el Excel. Un texto que empiece con «=» se escribe como texto, nunca
+  como fórmula. Las DEVOLUCIONES no restan (la guía es de salidas).
+- Garantías apagado (`GARANTIAS_CLAVE_CIFRADO` o `GARANTIAS_URL` vacíos): la guía sale igual, sin cliente.
+
 ## Decisiones por defecto (sección 9 del plan; se cambian en una constante)
 
 1. Stock base = físico del archivo 2026 a la fecha de corte (`--fecha-corte`, por defecto 2026-01-01);
@@ -110,4 +134,4 @@ bloqueantes. La hoja `RECONTAR` lista 21 repuestos para verificar en el estante 
 
 ## Pendiente (fase 4 del plan)
 
-Exportar el kardex a Excel por TK/OT/periodo y alertas de stock mínimo.
+Alertas de stock mínimo. (Exportar por periodo: Guía de repuestos, arriba.)

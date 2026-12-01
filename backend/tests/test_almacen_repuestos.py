@@ -395,3 +395,60 @@ def test_la_copia_del_ensayo_se_puede_borrar_al_terminar(s, tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM repuestos").fetchone()[0] == 2
     conn.close()
     copia.unlink()  # falla en Windows si alguna conexión siguiera abierta
+
+
+# --- Guía de repuestos (2026-12-01) ---------------------------------------------------------
+
+def test_guia_salidas_vigentes_con_la_referencia_escrita_en_la_nota(s):
+    from app.core.exceptions import AuthorizationError as Prohibido
+
+    alm.registrar_salida(s, u("JSERNA"), _salida(cantidad=1, fecha="2026-11-02"))
+    alm.registrar_salida(s, u("JSERNA"), _salida(cantidad=1, fecha="2026-11-03", ref_tipo="NOTA", ref_numero=None,
+                                                 nota="TK 7711 de romina", motivo="SERVICIO TECNICO"))
+    anulada = alm.registrar_salida(s, u("JSERNA"), _salida(cantidad=1, fecha="2026-11-04"))
+    alm.anular(s, u("JSERNA"), anulada["id"], "me equivoqué de código")
+    alm.registrar_salida(s, u("JSERNA"), _salida(cantidad=1, fecha="2026-10-31"))  # fuera del periodo
+    alm.registrar_salida(s, u("JSERNA"), _salida(codigo="100001", cantidad=1, fecha="2026-11-05"))  # sin SKU
+    filas = alm.guia(s, u("JSERNA"), "2026-11-01", "2026-11-30")
+    assert [(f["fecha"], f["sku"], f["referencia"], f["cantidad"], f["motivo"], f["salida"], f["solicitante"])
+            for f in filas] == [
+        ("2026-11-02", "22749", "TK6123", 1, "Reparacion por Garantia", "Almacen Repuesto", "TECNICO1"),
+        ("2026-11-03", "22749", "TK7711", 1, "Servicio tecnico", "Almacen Repuesto", "TECNICO1"),
+        ("2026-11-05", None, "TK6123", 1, "Reparacion por Garantia", "Almacen Repuesto", "TECNICO1"),
+    ]
+    with pytest.raises(Prohibido):
+        alm.guia(s, u("MLUIS"), None, None)
+    with pytest.raises(alm.AlmacenError):
+        alm.guia(s, u("JSERNA"), "2026-11-30", "2026-11-01")
+
+
+def test_excel_de_la_guia_con_la_plantilla_y_sin_formulas(s):
+    import io
+    from datetime import datetime
+
+    import openpyxl
+    filas = [{"fecha": "2026-11-02", "codigo": "22749", "descripcion": "MUELA", "cantidad": 1, "referencia": "TK7653",
+              "documento": "10123456781", "razon_social": "=HYPERLINK(\"x\")", "salida": "Almacen Repuesto",
+              "motivo": "Reparacion por Garantia", "solicitante": "JSERNA", "tecnico": "Tecnico Uno", "nota": None},
+             {"fecha": "2026-11-03", "codigo": "100001", "cantidad": 2, "referencia": "PR317", "documento": "04144992"}]
+    ws = openpyxl.load_workbook(io.BytesIO(alm.excel_guia(filas))).active
+    assert [c.value for c in ws[1]][:12] == ["N°", "FECHA", "CODIGO", "DESCRIPCION", "CANTIDAD", "TK / OT / PROFORMA",
+                                             "RUC / DNI", "RAZON SOCIAL", "SALIDA", "MOTIVO", "A SOLICITUD", "TECNICO"]
+    assert [c.value for c in ws[2]][:12] == [1, datetime(2026, 11, 2), 22749, "MUELA", 1, 7653, 10123456781,
+                                             "=HYPERLINK(\"x\")", "Almacen Repuesto", "Reparacion por Garantia",
+                                             "JSERNA", "Tecnico Uno"]
+    assert ws["H2"].data_type == "s" and ws["F1"].fill.fgColor.rgb == "00FFFF00"
+    assert [ws["F3"].value, ws["G3"].value, ws["I3"].value] == ["PR317", "04144992", "Almacen Repuesto"]
+
+
+def test_api_guia_solo_para_el_encargado(api):
+    fila = {"fecha": "2026-11-02", "codigo": "22749", "cantidad": 1}
+    assert api("MLUIS").get("/api/almacen/guia").status_code == 403
+    assert api("MLUIS").post("/api/almacen/guia/excel", json={"filas": [fila]}).status_code == 403
+    assert api("MLUIS").post("/api/almacen/guia/garantias", json={"refs": ["TK7653"]}).status_code == 403
+    assert api("JSERNA").get("/api/almacen/guia", params={"desde": "2026-11-01"}).json()["data"] == {"filas": []}
+    r = api("JSERNA").post("/api/almacen/guia/excel", json={"filas": [fila]})
+    assert r.status_code == 200 and r.content[:2] == b"PK"
+    assert api("JSERNA").post("/api/almacen/guia/excel", json={"filas": [{**fila, "fecha": "2026-13-40"}]}).status_code == 422
+    # Sin la clave de cifrado del servidor, «OT en Garantías» y la guía quedan sin Garantías (no se cae nada).
+    assert api("JSERNA").post("/api/almacen/guia/garantias", json={"refs": ["TK7653"]}).status_code == 503

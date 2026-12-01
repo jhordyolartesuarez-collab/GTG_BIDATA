@@ -180,6 +180,29 @@ export const obtenerClavePush = () => apiRequest<{ public_key: string }>('/api/a
 export const registrarPush = (subscription: PushSubscriptionJSON) =>
   post<{ ok: boolean }>('/api/almacen/push/suscripcion', subscription)
 
+// Guía de repuestos (2026-12-01): las salidas del kardex en la plantilla que el almacén llenaba a mano.
+export interface FilaGuia {
+  id: number
+  fecha: string
+  codigo: string
+  sku: string | null // null = repuesto sin SKU (código 100xxx)
+  descripcion: string
+  cantidad: number
+  referencia: string | null // TK7653 / OT2985 / PR317, o el TK escrito en la nota
+  motivo: string
+  salida: string
+  solicitante: string | null
+  nota: string | null
+}
+export interface ClienteGarantias { documento: string; razon_social: string; tecnico: string }
+export const listarGuia = (desde: string, hasta: string, signal?: AbortSignal) =>
+  apiRequest<{ filas: FilaGuia[] }>('/api/almacen/guia', { query: { desde, hasta }, signal })
+/** Hasta 10 referencias por pedido, leídas con el usuario de Garantías de quien exporta (null = no existe). */
+export const clientesGarantias = (refs: string[]) =>
+  post<{ datos: Record<string, ClienteGarantias | null> }>('/api/almacen/guia/garantias', { refs })
+export const descargarGuia = (filas: Record<string, unknown>[]) =>
+  descargarBinario('/api/almacen/guia/excel', undefined, 'guia_de_repuestos.xlsx', { filas })
+
 // Sistema de Garantías, solo lectura (2026-11-25). `disponible=false`: apagado o caído, no se muestra nada.
 export interface FichaGarantias {
   tipo: 'TK' | 'OT'
