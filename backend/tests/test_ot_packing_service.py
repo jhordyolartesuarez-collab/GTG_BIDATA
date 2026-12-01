@@ -35,7 +35,7 @@ def s(tmp_path, monkeypatch) -> Settings:
     monkeypatch.setattr(svc.ff, "fotos_evidencia", lambda r: [r / "f1.jpg"])
     monkeypatch.setattr(svc.ff, "_videos", lambda r, grupo: [r / "v1.mp4"])
     monkeypatch.setattr(svc.dc, "contenedores", lambda st, p: [{"emp": "SF"}, {"emp": "SF "}])
-    monkeypatch.setattr("app.services.casos_service._identidad_zk", lambda st, m: ("31876", "TALADRO"))
+    monkeypatch.setattr(svc, "_identidad_zk", lambda st, m: ("31876", "TALADRO"))
     monkeypatch.setattr(gar, "probar_usuario", lambda base, u, c: None)
     return settings
 

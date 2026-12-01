@@ -3,14 +3,13 @@
 // (Referencia / Llegó / veredicto) y debajo su detalle: quién revisó, observaciones, cajas,
 // medidas, evidencias y caso. Solo lee.
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { LlegadaHistorial } from '../../api/fotosFuentes'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
-import { fechaHora } from '../casos/formato'
+import { fechaHora } from '../../utils/textos'
 
 export function HistorialLlegadas({ q, onBuscar, onAbrir }: {
   /** Lo buscado (vive en la URL: "Volver" deja los resultados como estaban). */
@@ -120,7 +119,7 @@ function DetalleLlegada({ r }: { r: LlegadaHistorial }) {
       ? [['Evidencia', [r.evidencia.fotos ? `${r.evidencia.fotos} foto(s)` : '', r.evidencia.videos ? `${r.evidencia.videos} video(s)` : ''].filter(Boolean).join(' · ')] as [string, string]]
       : []),
   ]
-  if (filas.length === 0 && !r.tarjeta.caso) return null
+  if (filas.length === 0) return null
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 rounded bg-[var(--color-neutral-bg)] p-2 text-xs">
       {filas.map(([k, v], i) => (
@@ -129,12 +128,6 @@ function DetalleLlegada({ r }: { r: LlegadaHistorial }) {
           <dd className="break-words text-[var(--color-text-muted)]">{v}</dd>
         </div>
       ))}
-      {r.tarjeta.caso && (
-        <div className="contents">
-          <dt className="font-medium">Caso</dt>
-          <dd><Link className="underline" to={`/fotos-fuentes/casos/${r.tarjeta.caso.id}`}>#{r.tarjeta.caso.id} · {r.tarjeta.caso.estado_texto}</Link></dd>
-        </div>
-      )}
     </dl>
   )
 }

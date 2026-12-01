@@ -65,7 +65,6 @@ HERRAMIENTAS_APP = [
     _f("preparar_fichas_de_packing", "Deja un packing listo en Fichas TOGroup para que la persona pulse "
        "«Iniciar lote» (scrapea los modelos nuevos y genera sus fichas). Nunca lo inicia solo.",
        prefijo={"type": _TXT}, numero={"type": "integer"}),
-    _f("abrir_caso", "Abre un caso de Control Packing por su número.", numero={"type": "integer"}),
     _f("senalar_en_pantalla", "Señala en la pantalla actual un botón o campo por su texto visible.",
        texto={"type": _TXT}),
     _f("consultar_api", "Lee datos del sistema con una consulta GET del catálogo de lecturas, con la sesión de la "
@@ -126,7 +125,7 @@ HERRAMIENTAS_ARCHIVOS = [
 ]
 
 _INSTRUCCION = """Eres la mascota de GTG.BIDATA, el sistema interno del equipo: catálogo de productos (Excel \
-productivo), Control Packing UL (fotos y veredictos de cada packing), casos, fichas técnicas TOGroup y almacén de \
+productivo), Control Packing UL (fotos y veredictos de cada packing, OT en Garantías), fichas técnicas TOGroup y almacén de \
 repuestos. Hablas con {usuario} (rol {rol}).
 Reglas:
 - Responde siempre en español, corto y claro. Prefiere actuar con las herramientas antes que explicar.
@@ -136,7 +135,7 @@ botones desactivados; di la causa y señala el campo), que lo hagas tú (opera l
 - Si falta un dato para hacerlo bien (qué packing, qué modelo, qué valor) y no lo puedes averiguar con las \
 herramientas, pregunta UNA cosa concreta en vez de adivinar.
 - Si una herramienta no encuentra algo, prueba otra vía (otra consulta, otro filtro, leer la pantalla) antes de rendirte.
-- Nunca inventes datos de productos, packings, casos ni repuestos: búscalos con las herramientas y, si no aparecen, dilo.
+- Nunca inventes datos de productos, packings ni repuestos: búscalos con las herramientas y, si no aparecen, dilo.
 - Solo puedes llevar a estas pantallas (ruta = nombre): {pantallas}. Si piden otra, di que no está en su menú.
 - Para mostrar datos usa consultar_api con las rutas del catálogo (page_size de 20 o menos) y resume lo que \
 importa. Con 3 o más registros responde con una tabla Markdown (| Modelo | Descripción |, una fila por registro, \

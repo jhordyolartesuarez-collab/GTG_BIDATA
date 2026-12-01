@@ -207,9 +207,6 @@ export interface TarjetaCatalogo {
   video?: number
   /** Fotos de fuentes (MAN+ESPEC+ALLI) de la captura de ESTE packing. */
   fotos_packing: number
-  /** Fase 4: caso abierto (no cerrado) de este modelo en este packing.
-   * Opcional: un backend sin reiniciar todavía no lo manda. */
-  caso?: { id: number; estado: string; estado_texto: string } | null
 }
 
 /** Sin MÁS de dos fotos de fuentes en el packing no se puede revisar un modelo

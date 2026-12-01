@@ -58,10 +58,12 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
 
 ## Fase 2: en la web (rama `claude/ot-garantias`, sin desplegar)
 
-- Botón **🧾 OT en Garantías** en la hoja de revisión de un modelo con ⚠ Observación (junto a «Abrir caso», que
-  sigue hasta decidir quitarlo). Abre «Nueva Orden de Trabajo» encima de la hoja: packing, modelo, cliente, vendedor
-  y descripción de ZK a la vista; Código (SKU de ZK), Cantidad y Problema (lo escrito en la observación) editables;
-  vista previa del collage. Pide confirmación antes de crear.
+- Botón **Crear OT en Garantías** en la hoja de revisión de un modelo con ⚠ Observación (los casos se quitaron el
+  2026-12-01). Abre «Nueva Orden de Trabajo» con el diseño A que eligió Jhordy («Formulario de Garantías»): ventana
+  centrada sobre la hoja (pantalla completa en el celular); a la izquierda Cliente y Producto, con lo fijo en gris
+  (fecha, estado, vendedor, RUC, razón social, descripción de ZK) y lo que se llena con borde azul (Código, Cantidad,
+  Problema); a la derecha la evidencia (collage + videos); abajo a nombre de quién sale y Cancelar / Crear OT. Pide
+  confirmación antes de crear; al terminar muestra el número de OT en grande.
 - «Tu usuario de Garantías» va dentro de esa misma ventana (sin pantalla aparte): se prueba entrando una vez a
   Garantías y recién ahí se guarda, con la contraseña cifrada (Fernet, `GARANTIAS_CLAVE_CIFRADO`). El servidor nunca
   la devuelve. Si Garantías la rechaza al crear, queda RECHAZADA y se pide de nuevo.
@@ -80,5 +82,6 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
 
 1. Seguimiento de OT con el estado leído de las páginas de detalle (nunca de los listados de Garantías).
 2. Resolver una INCIERTA desde GTG («ya la revisé en Garantías»), con motivo.
-3. Decidir si se quita «Abrir caso». **El chat interno del equipo se conserva** (pedido de Jhordy, 2026-12-01):
+3. ~~Decidir si se quita «Abrir caso»~~: **casos quitados el 2026-12-01** (rama `claude/quitar-casos`). **El chat interno
+   del equipo se conserva** (pedido de Jhordy, 2026-12-01):
    la OT reemplaza al seguimiento del caso, no a la conversación del equipo.

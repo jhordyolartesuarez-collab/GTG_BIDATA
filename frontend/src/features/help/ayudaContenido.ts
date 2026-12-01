@@ -47,20 +47,8 @@ export const ITEMS_CALIDAD: HelpItem[] = [
     answer: 'Sí. Al elegir un informe en el botón de descarga (⬇) se abre la vista previa: cada hoja tal cual saldrá en el PDF. Puedes cambiar el título y el subtítulo de la portada y, por modelo, el encabezado, la etiqueta "PRODUCTO NUEVO" (déjala vacía para quitarla) y las notas (una por línea). Toca el texto en la hoja para ir a su campo. "↺ original" deshace un campo y "Restaurar textos originales" todos. El pie de página y la marca INFORME PARCIAL no se cambian. Lo editado solo va en el PDF que bajas: las observaciones guardadas quedan igual.',
   },
   {
-    question: '¿Cómo abro un caso de una observación?',
-    answer: 'En la hoja del modelo con "Observación", toca "📋 Abrir caso": se abre el caso en su propia ventana con los datos de la observación y sus fotos. Si el modelo ya tiene un caso abierto, el botón muestra su número y estado y lo abre. Todos los casos están en "Casos" del menú; "Me toca" muestra los que esperan una decisión tuya.',
-  },
-  {
-    question: '¿Quién decide en un caso?',
-    answer: 'EVENTURA tiene la decisión final: toma el caso en revisión, aprueba o rechaza los movimientos entre ATE CENTRAL y CANGALLO, decide la solución en la misma sede, da el visto bueno final y cierra. JSERNA registra la solución aplicada y el número de Orden de Trabajo (o marca que el caso no lleva OT) y envía el informe. Todo el equipo puede comentar, mencionar con @USUARIO, agregar fotos, completar código, cantidad y motivo, y solicitar un movimiento. Cada paso queda en la actividad del caso con quién y cuándo.',
-  },
-  {
-    question: '¿Cómo menciono a alguien en un caso?',
-    answer: 'En el comentario escribe @ y las primeras letras (por ejemplo @JSE): elige a la persona de la lista. Le llega un aviso en la campana 🔔 (y al celular si activó los avisos) con el enlace directo al caso y tu comentario.',
-  },
-  {
-    question: '¿Veo los cambios de otros sin recargar?',
-    answer: 'Sí: comentarios, fotos, decisiones y datos aparecen solos mientras tienes el caso abierto, y verás "X está escribiendo…". Si se corta internet aparece un aviso amarillo y la pantalla se reconecta sola al volver la red, sin repetir nada. Si al guardar te dice que otra persona cambió el caso, revisa lo nuevo (si cambió lo mismo que tú, se muestra su valor y el tuyo) y vuelve a confirmar: nada se pisa sin que lo veas.',
+    question: '¿Cómo creo una Orden de Trabajo en Garantías desde una observación?',
+    answer: 'En la hoja del modelo con "Observación", toca "Crear OT en Garantías". La primera vez te pide tu usuario y contraseña de Garantías (se prueban y se guardan cifrados): la OT queda a tu nombre. Revisa el código, escribe la cantidad y el problema y confirma. El cliente (SF o IE), el vendedor y el estado los pone el sistema; las fotos de la observación van en un collage y los videos también se suben. Al terminar ves el número de la OT. Si sale «incierta», revisa en Garantías antes de pedir otra.',
   },
   {
     question: '¿Cómo busco un producto?',
