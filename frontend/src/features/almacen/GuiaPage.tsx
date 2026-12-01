@@ -131,8 +131,10 @@ export function GuiaPage() {
           Garantías no está activado en este servidor: RUC/DNI, razón social y técnico quedan vacíos.
         </p>
       ) : mi.data && !conectado ? (
-        <FormUsuario mi={mi.data} onListo={usuarioListo}
-          ayuda="Con tu usuario de Garantías se traen RUC/DNI, razón social y técnico de cada TK, OT o proforma. Se prueba entrando una vez y la contraseña se guarda cifrada (es el mismo de «OT en Garantías»)." />
+        <div className="card-surface">
+          <FormUsuario mi={mi.data} onListo={usuarioListo} onVolver={cambiarUsuario ? () => setCambiarUsuario(false) : undefined}
+            ayuda="Con tu usuario de Garantías se traen RUC/DNI, razón social y técnico de cada TK, OT o proforma. Se prueba entrando una vez y la contraseña se guarda cifrada (es el mismo de «OT en Garantías»)." />
+        </div>
       ) : mi.data ? (
         <p className="text-xs text-[var(--color-text-muted)]">
           {leyendo ? `Leyendo Garantías (${clientes.length - leyendo} de ${clientes.length})… ` : 'Datos del cliente leídos de Garantías '}

@@ -278,8 +278,8 @@ function EstadoPedido({ id, onReintentar, onCerrar }: { id: number; onReintentar
   }
 }
 
-export function FormUsuario({ mi, onListo, ayuda = 'La OT queda a tu nombre en Garantías. Se prueba entrando una vez y la contraseña se guarda cifrada.' }: {
-  mi: api.MiUsuarioGarantias; onListo: () => void; ayuda?: string
+export function FormUsuario({ mi, onListo, onVolver, ayuda = 'La OT queda a tu nombre en Garantías. Se prueba entrando una vez y la contraseña se guarda cifrada.' }: {
+  mi: api.MiUsuarioGarantias; onListo: () => void; onVolver?: () => void; ayuda?: string
 }) {
   const [usuario, setUsuario] = useState(mi.usuario_garantias ?? '')
   const [clave, setClave] = useState('')
@@ -287,26 +287,23 @@ export function FormUsuario({ mi, onListo, ayuda = 'La OT queda a tu nombre en G
   const quitar = useMutation({ mutationFn: api.quitarMiUsuario, onSuccess: onListo })
 
   return (
-    <form className="card-surface max-w-md space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); guardar.mutate() }}>
-      <h3 className="font-semibold">Tu usuario de Garantías</h3>
-      <p className="text-sm">
-        {mi.estado === 'RECHAZADA'
-          ? 'Garantías ya no acepta la contraseña guardada: escríbela de nuevo.'
-          : ayuda}
-      </p>
-      <label className="block text-sm">Usuario
-        <input className="input-field mt-1" required autoComplete="off" value={usuario} onChange={(e) => setUsuario(e.target.value)} />
-      </label>
-      <label className="block text-sm">Contraseña
-        <input className="input-field mt-1" required type="password" autoComplete="off" value={clave} onChange={(e) => setClave(e.target.value)} />
-      </label>
-      {(guardar.isError || quitar.isError) && (
-        <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(guardar.error ?? quitar.error)}</p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className="btn-primary" disabled={guardar.isPending}>{guardar.isPending ? 'Probando…' : 'Probar y guardar'}</button>
-        {mi.configurado && (
-          <button type="button" className="btn-secondary" disabled={quitar.isPending} onClick={() => quitar.mutate()}>Quitar mi usuario</button>
+    <Cuerpo>
+      <form className="mx-auto flex max-w-md flex-col gap-4" onSubmit={(e) => { e.preventDefault(); guardar.mutate() }}>
+        <Seccion titulo="Tu usuario de Garantías">
+          <p className="text-sm">
+            {mi.estado === 'RECHAZADA'
+              ? 'Garantías ya no acepta la contraseña guardada: escríbela de nuevo.'
+              : ayuda}
+          </p>
+        </Seccion>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Usuario
+          <input className={EDITABLE} required autoComplete="off" value={usuario} onChange={(e) => setUsuario(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Contraseña
+          <input className={EDITABLE} required type="password" autoComplete="off" value={clave} onChange={(e) => setClave(e.target.value)} />
+        </label>
+        {(guardar.isError || quitar.isError) && (
+          <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(guardar.error ?? quitar.error)}</p>
         )}
         <div className="flex flex-wrap gap-2.5">
           <button type="submit" className="btn-primary" disabled={guardar.isPending}>{guardar.isPending ? 'Probando…' : 'Probar y guardar'}</button>
