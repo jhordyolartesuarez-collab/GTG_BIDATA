@@ -496,6 +496,8 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/admin/togroup-pipeline/vista",
         "/api/almacen/ajustes",
         "/api/almacen/excel",
+        "/api/almacen/guia/excel",
+        "/api/almacen/guia/garantias",
         "/api/almacen/ingresos",
         "/api/almacen/movimientos/{movimiento_id}/anular",
         "/api/almacen/push/suscripcion",

@@ -377,6 +377,101 @@ def movimientos(settings: Settings, *, desde: Optional[str] = None, hasta: Optio
     return [dict(f) for f in filas]
 
 
+# --- Guía de repuestos (2026-12-01): la hoja que el almacén llenaba a mano ----------------
+# Una fila por SALIDA vigente (sin anular) del periodo. RUC/DNI, razón social y técnico los trae
+# la pantalla aparte (Garantías, con el usuario de quien exporta); aquí solo el kardex.
+_REF_EN_NOTA = re.compile(r"\b(TK|OT|PR)\s*0*(\d{3,6})\b", re.IGNORECASE)
+MOTIVO_GUIA = {"GARANTIA": "Reparacion por Garantia"}
+SALIDA_GUIA = "Almacen Repuesto"
+
+
+def guia(settings: Settings, user: dict, desde: Optional[str], hasta: Optional[str]) -> list[dict]:
+    """Salidas del periodo en orden de fecha. Una salida registrada como NOTA con «TK7711» escrito
+    en la nota toma ese número como referencia (así se cargaron algunas)."""
+    desde, hasta = _fecha(desde), _fecha(hasta)
+    if desde > hasta:
+        raise AlmacenError("La fecha «desde» es posterior a «hasta».")
+    with history_db.session(settings.META_DB_PATH) as conn:
+        _exigir_almacen(conn, user)
+        filas = conn.execute(
+            "SELECT m.id, m.fecha, m.codigo, r.sku, r.descripcion, -m.cantidad AS cantidad, m.motivo, m.ref_numero, "
+            "m.nota, m.solicitante FROM repuesto_movimientos m JOIN repuestos r ON r.codigo = m.codigo "
+            "WHERE m.tipo = 'SALIDA' AND m.fecha BETWEEN ? AND ? "
+            "AND NOT EXISTS (SELECT 1 FROM repuesto_movimientos a WHERE a.anula_id = m.id) ORDER BY m.fecha, m.id",
+            (desde, hasta),
+        ).fetchall()
+    salida = []
+    for f in filas:
+        ref = f["ref_numero"]
+        if not ref and (m := _REF_EN_NOTA.search(f["nota"] or "")):
+            ref = f"{m[1].upper()}{int(m[2])}"
+        motivo = f["motivo"] or ""
+        salida.append({**dict(f), "referencia": ref, "salida": SALIDA_GUIA,
+                       "motivo": MOTIVO_GUIA.get(motivo, motivo.capitalize())})
+    return salida
+
+
+GUIA_COLUMNAS = (  # (encabezado, ancho) de la plantilla «GUIA DE REPUESTOS»; NOTA es la columna M sin título
+    ("N°", 4.5), ("FECHA", 11.43), ("CODIGO", 9), ("DESCRIPCION", 28.14), ("CANTIDAD", 10.29),
+    ("TK / OT / PROFORMA", 11.43), ("RUC / DNI", 12.5), ("RAZON SOCIAL", 26.57), ("SALIDA", 17.71), ("MOTIVO", 13.29),
+    ("A SOLICITUD", 12.29), ("TECNICO", 11.43), ("NOTA", 30),
+)
+
+
+def _numero_si_se_puede(valor: Any) -> Any:
+    """Como la plantilla: códigos, TK y documentos como número (sin perder un 0 inicial)."""
+    texto = str(valor or "").strip()
+    return int(texto) if texto.isdigit() and not texto.startswith("0") and len(texto) < 16 else texto
+
+
+def excel_guia(filas: list[dict]) -> bytes:
+    """La Guía tal cual la plantilla (colores, bordes, anchos), con las filas que la pantalla dejó
+    marcadas. Solo da formato: no lee ni escribe en la base."""
+    import io
+
+    import openpyxl
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Hoja1"
+    centro = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    medio, fino = Side(style="medium"), Side(style="thin")
+    oro, amarillo = PatternFill("solid", fgColor="FFE699"), PatternFill("solid", fgColor="FFFF00")
+    for col, (titulo, ancho) in enumerate(GUIA_COLUMNAS, start=1):
+        c = ws.cell(1, col, titulo if titulo != "NOTA" else None)
+        ws.column_dimensions[c.column_letter].width = ancho
+        if titulo != "NOTA":
+            c.font, c.alignment = Font(bold=True, size=9 if col == 1 else 11), centro
+            c.fill = amarillo if col == 6 else oro
+            c.border = Border(medio, medio, medio, medio)
+    ws.row_dimensions[1].height = 30
+    for n, f in enumerate(filas, start=1):
+        ref = str(f.get("referencia") or "")
+        valores = [n, date.fromisoformat(str(f["fecha"])[:10]), _numero_si_se_puede(f.get("codigo")),
+                   f.get("descripcion") or "", f.get("cantidad"),
+                   _numero_si_se_puede(ref[2:]) if ref.startswith("TK") else ref,  # TK como número, OT/PR con prefijo
+                   _numero_si_se_puede(f.get("documento")), f.get("razon_social") or "", f.get("salida") or SALIDA_GUIA,
+                   f.get("motivo") or "", f.get("solicitante") or "", f.get("tecnico") or "", f.get("nota") or ""]
+        for col, valor in enumerate(valores, start=1):
+            c = ws.cell(n + 1, col, valor)
+            if isinstance(valor, str) and valor.startswith("="):
+                c.data_type = "s"  # texto de Garantías o de la pantalla: nunca una fórmula
+            if col == 13:
+                continue
+            c.alignment, c.border = centro, Border(fino, fino, fino, fino)
+            if col == 2:
+                c.number_format = "mm-dd-yy"
+            if col == 6:
+                c.fill, c.font = amarillo, Font(bold=True)
+        ws.row_dimensions[n + 1].height = 30
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    wb.close()
+    return buf.getvalue()
+
+
 # --- I/O: lo registra el encargado -------------------------------------------------
 
 def _insertar(conn: sqlite3.Connection, user: dict, codigo: str, tipo: str, cantidad: int, **campos: Any) -> int:

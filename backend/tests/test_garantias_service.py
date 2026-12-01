@@ -88,3 +88,48 @@ def test_apagado_caido_o_sin_usuario_no_rompe_nada(servidor, monkeypatch):
     monkeypatch.setattr(g, "_cliente", httpx.Client(transport=httpx.MockTransport(caido)))
     with pytest.raises(g.GarantiasNoDisponible, match="no responde"):
         g.consultar(_ajustes(), "TK", "7866")
+
+
+# --- Guía de repuestos: cliente leído con el usuario de quien exporta (2026-12-01) ----------------
+TK_CLIENTE = """<input name="CodCliente" value="10123456781"><input name="RazonSocial" value="CLIENTE DE PRUEBA UNO">
+<input name="sku" value="25471"><input name="OrdenServicio" value="OT0000002893">
+<select name="tecnico"><option value="">Seleccionar Opción</option><option value="1">Tecnico Uno</option></select>"""
+OT_CON_TECNICO = """<input name="CodCliente" value="10123456781"><input name="sku" value="25471">
+<select name="OTtecnico"><option value="">Seleccionar Opción</option><option selected value="1">Tecnico Uno</option></select>"""
+OT_SIN_TECNICO = """<input name="CodCliente" value="40000001"><input name="RazonSocial" value="CLIENTE DE PRUEBA TRES">
+<input name="sku" value="19243"><select name="OTtecnico"><option selected value="9">Sin Tecnico</option></select>"""
+PR_CLIENTE = """<input name="Profor" value="PR0000000317"><input name="CodCliente" value="10987654321">
+<input name="RazonSocial" value="CLIENTE DE PRUEBA DOS"><input name="sku" value="23956">"""
+
+
+def test_guia_entra_una_vez_con_su_usuario_y_trae_cliente_y_tecnico(monkeypatch):
+    from app.services.garantias_ot_service import UsuarioRechazado
+
+    pedidos: list[httpx.Request] = []
+    paginas = {("modificar.php", "0000007653"): TK_CLIENTE, ("OrdenTrabajoV.php", "0000002893"): OT_CON_TECNICO,
+               ("OrdenTrabajoV.php", "0000002985"): OT_SIN_TECNICO, ("proformaV.php", "0000000317"): PR_CLIENTE}
+
+    def responder(req: httpx.Request) -> httpx.Response:
+        pedidos.append(req)
+        if req.url.path.endswith("/php/login.php"):
+            ok = b"usuario=jserna" in req.content and b"password=suya" in req.content
+            return httpx.Response(302, headers={"location": "../inicio.php", "set-cookie": "PHPSESSID=j; path=/"} if ok
+                                  else {"location": "../index.php?ps=error"})
+        if "PHPSESSID=j" not in req.headers.get("cookie", ""):
+            return httpx.Response(302, headers={"location": "../garantias/index.php"})
+        return httpx.Response(200, text=paginas.get((req.url.path.rsplit("/", 1)[-1], req.url.params["tk"]), VACIA))
+
+    monkeypatch.setattr(g, "_cliente_guia", lambda: httpx.Client(transport=httpx.MockTransport(responder),
+                                                                  follow_redirects=False))
+    base = "http://garantias.test/garantias/"
+    assert g.clientes(base, "jserna", "suya", ["TK7653", "PR317", "OT2985", "TK9999"]) == {
+        "TK7653": {"documento": "10123456781", "razon_social": "CLIENTE DE PRUEBA UNO", "tecnico": "Tecnico Uno"},
+        "PR317": {"documento": "10987654321", "razon_social": "CLIENTE DE PRUEBA DOS", "tecnico": ""},
+        "OT2985": {"documento": "40000001", "razon_social": "CLIENTE DE PRUEBA TRES", "tecnico": ""},
+        "TK9999": None,
+    }
+    assert [p.method for p in pedidos].count("POST") == 1 and all(p.method == "GET" for p in pedidos[1:])
+    with pytest.raises(UsuarioRechazado):
+        g.clientes(base, "jserna", "mala", ["TK7653"])
+    with pytest.raises(g.GarantiasNoDisponible):
+        g.clientes("", "jserna", "suya", ["TK7653"])

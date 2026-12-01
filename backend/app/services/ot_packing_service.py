@@ -100,6 +100,25 @@ def guardar_mi_usuario(settings: Settings, user, usuario_garantias: str, clave: 
     return mi_usuario(settings, user)
 
 
+def credencial(settings: Settings, username: str) -> tuple[str, str]:
+    """(usuario, contraseña) de Garantías de esa persona, para leer con SU usuario (Guía de repuestos)."""
+    fernet = _fernet(settings)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        cred = conn.execute("SELECT usuario_garantias, clave_cifrada, estado FROM garantias_usuarios WHERE username = ?",
+                            (username,)).fetchone()
+    if cred is None or cred["estado"] != "CONECTADO":
+        raise OTSinUsuarioError("Guarda tu usuario de Garantías para traer RUC, razón social y técnico.")
+    try:
+        return cred["usuario_garantias"], fernet.decrypt(cred["clave_cifrada"].encode()).decode()
+    except InvalidToken as exc:
+        raise OTSinUsuarioError("Tu usuario de Garantías ya no se puede leer: vuelve a guardarlo.") from exc
+
+
+def marcar_rechazada(settings: Settings, username: str) -> None:
+    with history_db.session(settings.META_DB_PATH) as conn:
+        conn.execute("UPDATE garantias_usuarios SET estado = 'RECHAZADA' WHERE username = ?", (username,))
+
+
 def quitar_mi_usuario(settings: Settings, user) -> dict:
     with history_db.session(settings.META_DB_PATH) as conn:
         conn.execute("DELETE FROM garantias_usuarios WHERE username = ?", (user["username"],))

@@ -147,3 +147,13 @@ def test_enviando_de_hace_mas_de_10_minutos_se_muestra_incierta(s):
     with history_db.session(s.META_DB_PATH) as conn:
         conn.execute("UPDATE ot_packing SET creado_at = ? WHERE id = ?", (antes, pedido["id"]))
     assert svc.pedido(s, pedido["id"])["estado"] == "INCIERTA"
+
+
+def test_credencial_para_leer_con_su_usuario_y_rechazada_se_pide_de_nuevo(s):
+    with pytest.raises(svc.OTSinUsuarioError):
+        svc.credencial(s, "MLUIS")
+    svc.guardar_mi_usuario(s, MLUIS, "mluis", "secreta-1")
+    assert svc.credencial(s, "MLUIS") == ("mluis", "secreta-1")
+    svc.marcar_rechazada(s, "MLUIS")
+    with pytest.raises(svc.OTSinUsuarioError):
+        svc.credencial(s, "MLUIS")

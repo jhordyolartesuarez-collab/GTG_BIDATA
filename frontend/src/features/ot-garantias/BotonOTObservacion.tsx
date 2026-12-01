@@ -278,7 +278,9 @@ function EstadoPedido({ id, onReintentar, onCerrar }: { id: number; onReintentar
   }
 }
 
-function FormUsuario({ mi, onListo, onVolver }: { mi: api.MiUsuarioGarantias; onListo: () => void; onVolver?: () => void }) {
+export function FormUsuario({ mi, onListo, onVolver, ayuda = 'La OT queda a tu nombre en Garantías. Se prueba entrando una vez y la contraseña se guarda cifrada.' }: {
+  mi: api.MiUsuarioGarantias; onListo: () => void; onVolver?: () => void; ayuda?: string
+}) {
   const [usuario, setUsuario] = useState(mi.usuario_garantias ?? '')
   const [clave, setClave] = useState('')
   const guardar = useMutation({ mutationFn: () => api.guardarMiUsuario(usuario.trim(), clave), onSuccess: onListo })
@@ -291,7 +293,7 @@ function FormUsuario({ mi, onListo, onVolver }: { mi: api.MiUsuarioGarantias; on
           <p className="text-sm">
             {mi.estado === 'RECHAZADA'
               ? 'Garantías ya no acepta la contraseña guardada: escríbela de nuevo.'
-              : 'La OT queda a tu nombre en Garantías. Se prueba entrando una vez y la contraseña se guarda cifrada.'}
+              : ayuda}
           </p>
         </Seccion>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Usuario
