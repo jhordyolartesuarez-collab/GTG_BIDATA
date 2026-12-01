@@ -65,7 +65,7 @@ el archivo completo.
 
 ## Copilot, TOGroup y notificaciones
 - [[CAPTURA_FUENTES_EQUIPO]] -- fotos del equipo (MAN/ESPEC/ALLI) por packing o independiente, spec 2026-09-22
-- [[CASOS_FOTOS_FUENTES]] -- casos desde una observacion: estados, quien decide (EVENTURA/JSERNA), OT opcional, auditoria, menciones, tiempo real (SSE), ventana propia
+- [[CASOS_FOTOS_FUENTES]] -- QUITADOS 2026-12-01 (reemplazados por [[OT_GARANTIAS]]; historia): casos desde una observacion: estados, quien decide (EVENTURA/JSERNA), OT opcional, auditoria, menciones, tiempo real (SSE), ventana propia
 - [[OT_GARANTIAS]] -- OT real en Garantias desde una observacion de packing: como guarda Garantias, decisiones (Calidad, SF/IE, collage), OT de prueba
 - [[PLAN_PACKING88_DESCRIPCIONES_OBSERVACIONES_20260929]] -- imagen de nuevos por scrapeo, descripciones a WhatsApp, chips de observacion + sugerencias de camara
 - [[COPILOT_BRIDGE_2B2]] -- bridge de Copilot

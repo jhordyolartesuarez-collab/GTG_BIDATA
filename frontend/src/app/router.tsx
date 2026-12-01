@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { createBrowserRouter, RouterProvider } from 'react-router-dom'
+import { createBrowserRouter, Navigate, RouterProvider } from 'react-router-dom'
 import { LoginPage } from '../features/auth/LoginPage'
 import { ProtectedRoute, ProtectedRouteSinShell } from '../features/auth/ProtectedRoute'
 import { DashboardPage } from '../features/dashboard/DashboardPage'
@@ -44,11 +44,6 @@ const PackingRevisionCompletaPage = lazy(() =>
   import('../features/products/PackingRevisionCompletaPage').then((m) => ({ default: m.PackingRevisionCompletaPage })),
 )
 
-// Casos de Fotos de fuentes (Fase 4): diferidos, solo los abre quien trata casos.
-const CasosListaPage = lazy(() => import('../features/casos/CasosListaPage').then((m) => ({ default: m.CasosListaPage })))
-const CasosListaVentanaPage = lazy(() =>
-  import('../features/casos/CasosListaPage').then((m) => ({ default: m.CasosListaVentanaPage })),
-)
 // Almacén de repuestos (2026-10-22): diferido, una página por vista.
 const ConsultaPage = lazy(() => import('../features/almacen/ConsultaPage').then((m) => ({ default: m.ConsultaPage })))
 const SolicitudesPage = lazy(() => import('../features/almacen/SolicitudesPage').then((m) => ({ default: m.SolicitudesPage })))
@@ -296,50 +291,9 @@ const router = createBrowserRouter([
       </ProtectedRouteSinShell>
     ),
   },
-  {
-    // Casos de Fotos de fuentes (Fase 4, docs/CASOS_FOTOS_FUENTES.md). Cada
-    // decisión la valida el backend (rol + permiso funcional + estado); estas
-    // rutas solo evitan una pantalla vacía. `/ventana`: misma pantalla en
-    // ventana propia, sin menú, igual de protegida por sesión.
-    path: '/fotos-fuentes/casos',
-    element: (
-      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
-        <LazyPage>
-          <CasosListaPage />
-        </LazyPage>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/fotos-fuentes/casos/ventana',
-    element: (
-      <ProtectedRouteSinShell>
-        <LazyPage>
-          <CasosListaVentanaPage />
-        </LazyPage>
-      </ProtectedRouteSinShell>
-    ),
-  },
-  {
-    path: '/fotos-fuentes/casos/:id',
-    element: (
-      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
-        <LazyPage>
-          <CasoDetallePage />
-        </LazyPage>
-      </ProtectedRoute>
-    ),
-  },
-  {
-    path: '/fotos-fuentes/casos/:id/ventana',
-    element: (
-      <ProtectedRouteSinShell>
-        <LazyPage>
-          <CasoVentanaPage />
-        </LazyPage>
-      </ProtectedRouteSinShell>
-    ),
-  },
+  // Los casos se quitaron el 2026-12-01 (la observación pasa a ser una OT en Garantías): los enlaces
+  // viejos (campana, marcadores) llevan a Control Packing en vez de a una pantalla vacía.
+  { path: '/fotos-fuentes/casos/*', element: <Navigate to="/fotos-fuentes" replace /> },
   // Almacén de repuestos (2026-10-22, docs/ALMACEN_REPUESTOS.md): todos los roles; lo
   // que cada uno puede registrar o atender lo valida el backend en cada acción.
   ...([

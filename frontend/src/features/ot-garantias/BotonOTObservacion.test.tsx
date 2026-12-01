@@ -39,12 +39,13 @@ it('crea la OT con lo que llena la persona, tras confirmar, y muestra su número
   vi.mocked(api.crearOT).mockResolvedValue({ pedido: pedido('ENVIANDO'), nuevo: true })
   vi.mocked(api.pedido).mockResolvedValue(pedido('CREADA', { ot: '0000003121', detalle: { videos_enviados: 1 } }))
   render(conClientes(<BotonOTObservacion t={tarjeta} prefijo="P2026" numero={86} />))
-  await user.click(await screen.findByRole('button', { name: '🧾 OT en Garantías' }))
+  await user.click(await screen.findByRole('button', { name: 'Crear OT en Garantías' }))
   await user.type(await screen.findByLabelText('Cantidad'), '2')
-  await user.click(screen.getByRole('button', { name: 'Crear OT en Garantías' }))
+  await user.click(screen.getByRole('button', { name: 'Crear OT' }))
   expect(api.crearOT).not.toHaveBeenCalled()
-  await user.click(await screen.findByRole('button', { name: 'Crear OT' }))
-  expect(await screen.findByText('OT3121 creada en Garantías')).toBeInTheDocument()
+  await user.click(await screen.findByRole('button', { name: 'Sí, crear OT' }))
+  expect(await screen.findByText('OT3121')).toBeInTheDocument()
+  expect(screen.getByText(/Creada en Garantías a nombre de/)).toBeInTheDocument()
   expect(api.crearOT).toHaveBeenCalledWith({
     prefijo: 'P2026', numero: 86, modelo: 'TWLC1256', codigo: '31876', cantidad: 2, problema: 'Caja rota',
   })

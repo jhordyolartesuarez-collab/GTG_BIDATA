@@ -316,7 +316,7 @@ def test_api_solicitante_consulta_pide_y_ve_su_campana(api):
     assert api("JSERNA").post(f"/api/almacen/solicitudes/{sid}/acciones/aprobar", json={}).status_code == 200
     assert api("TECNICO1").get("/api/notifications").status_code == 200
     # El rol SOLICITANTE no alcanza nada más del sistema.
-    for ruta in ("/api/casos", "/api/products", "/api/dashboard/summary", "/api/drafts", "/api/exports",
+    for ruta in ("/api/ot-packing/mi-usuario", "/api/products", "/api/dashboard/summary", "/api/drafts", "/api/exports",
                  "/api/fotos-fuentes/push/clave", "/api/notifications/vapid-public-key", "/api/history/operations"):
         assert api("TECNICO1").get(ruta).status_code == 403, ruta
 

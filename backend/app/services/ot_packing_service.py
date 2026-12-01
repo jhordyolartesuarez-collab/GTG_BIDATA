@@ -173,9 +173,24 @@ def _ultimo_pedido(conn, packing_id: str, modelo: str) -> Optional[dict]:
     return _pedido_dict(fila) if fila else None
 
 
-def preparar(settings: Settings, user, prefijo: str, numero: int, modelo: str) -> dict:
-    from app.services.casos_service import _identidad_zk  # import local: casos importa medio sistema
+def _identidad_zk(settings: Settings, modelo: str) -> tuple[Optional[str], Optional[str]]:
+    """SKU y descripción del modelo desde ZK (la misma fuente que el catálogo del packing). Si ZK no
+    responde quedan vacíos y la persona escribe el código: nunca se inventan."""
+    try:
+        from app.services import zk_consulta_service
+        from app.utils.normalization import normalize_modelo
 
+        filas = zk_consulta_service.get_consulta_cache(settings).filas_por_codigo_total_zk.get(
+            normalize_modelo(modelo.replace("∕", "/")).normalized, [])  # ver foto_fuentes_service._BARRA
+    except Exception:  # noqa: BLE001 -- sin ZK la OT se prepara igual, sin esos datos
+        return None, None
+    if not filas:
+        return None, None
+    sku, nombre = filas[0].valores.get("SKU"), filas[0].valores.get("NOMBRE")
+    return (str(sku).strip() if sku is not None else None, str(nombre).strip() if nombre is not None else None)
+
+
+def preparar(settings: Settings, user, prefijo: str, numero: int, modelo: str) -> dict:
     packing_id, modelo, root, obs = _observacion(settings, prefijo, numero, modelo)
     empresa = _empresa(settings, packing_id)
     sku, descripcion = _identidad_zk(settings, modelo)

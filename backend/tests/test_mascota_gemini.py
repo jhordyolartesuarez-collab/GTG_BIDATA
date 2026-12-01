@@ -131,7 +131,7 @@ def test_catalogo_de_lecturas_sin_flujos_archivos_ni_conciliacion():
 
     catalogo = cerebro.catalogo_lecturas(app.openapi())
     rutas = [linea.split("?")[0].split(":")[0] for linea in catalogo.splitlines()]
-    assert "/api/products" in rutas and "/api/almacen/solicitudes" in rutas and "/api/casos" in rutas
+    assert "/api/products" in rutas and "/api/almacen/solicitudes" in rutas and "/api/ot-packing/preparar" in rutas
     assert any(linea.startswith("/api/products?page,page_size,") for linea in catalogo.splitlines())
     prohibidas = [r for r in rutas if r.endswith(("/stream", "/image", "/miniatura", "/original", "/informe"))
                   or r.startswith(("/api/admin/reconciliation", "/api/mascota"))]

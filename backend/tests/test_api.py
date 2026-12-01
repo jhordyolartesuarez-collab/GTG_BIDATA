@@ -467,17 +467,12 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         # 2026-10-01: peso y medidas del modelo (medidas.json en BIGDATA + Excel por
         # packing). Solo escribe en BIGDATA, nunca en el XLSM/ZK/SQLite.
         "/api/fotos-fuentes/{modo}/{modelo}/medidas",
-        # Fase 4 (2026-10-06, docs/CASOS_FOTOS_FUENTES.md): casos de Fotos de
-        # fuentes. Escriben SOLO en la base auxiliar (casos, caso_eventos,
-        # caso_evidencias, notifications) y las fotos de evidencia bajo
-        # BIGDATA_DIR/CASOS -- nunca BD_PRODUCTOS/XLSM/ZK. Cada acción la valida
-        # casos_service (rol + permiso funcional + estado + versión).
-        "/api/casos",
-        "/api/casos/{caso_id}/datos",
-        "/api/casos/{caso_id}/acciones/{accion}",
-        "/api/casos/{caso_id}/comentarios",
-        "/api/casos/{caso_id}/evidencias",
-        "/api/casos/{caso_id}/presencia",
+        # 2026-12-01 (docs/OT_GARANTIAS.md): OT en Garantías desde una observación (reemplaza a los casos).
+        # Escriben solo en la base auxiliar (garantias_usuarios, ot_packing) y crean la OT en Garantías;
+        # nunca BD_PRODUCTOS/XLSM/ZK.
+        "/api/ot-packing",
+        "/api/ot-packing/mi-usuario",
+        "/api/ot-packing/mi-usuario/quitar",
         # 2026-10-07: vista previa editable de los informes del packing. NO
         # escriben nada: devuelven la maqueta o el PDF con los textos editados
         # (POST solo porque los textos van en el cuerpo).
@@ -514,6 +509,11 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/mascota/archivos/buscar",
         "/api/mascota/archivos/leer",
         "/api/mascota/pensar",
+        # Eligen el modelo de la mascota y el cerebro de las fichas en Estado técnico (2026-11-24/27):
+        # escriben una fila de configuración en la base auxiliar, nada más.
+        "/api/mascota/modelo",
+        "/api/admin/copilot/cerebro",
+        "/api/admin/copilot/cerebro/gemini-modelo",
         "/api/fotos-fuentes/control/{packing_id}/estado",
         "/api/fotos-fuentes/importaciones/excel",
         "/api/fotos-fuentes/packing/{prefijo}/{numero}/chat",

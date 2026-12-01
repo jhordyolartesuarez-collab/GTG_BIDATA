@@ -61,7 +61,7 @@ def test_marketing_nunca_escribe(api, quien):
 
 
 def test_marketing_no_alcanza_nada_mas(api):
-    for ruta in ("/api/casos", "/api/products", "/api/notifications", "/api/almacen/repuestos", "/api/drafts"):
+    for ruta in ("/api/ot-packing/mi-usuario", "/api/products", "/api/notifications", "/api/almacen/repuestos", "/api/drafts"):
         assert api("MKT").get(ruta).status_code == 403, ruta
 
 
@@ -69,7 +69,7 @@ def test_garantias_pide_repuestos_y_nada_mas(api):
     for ruta in ("/api/notifications", "/api/almacen/repuestos", "/api/almacen/solicitudes"):
         assert api("GAR").get(ruta).status_code != 403, ruta
     assert api("GAR").post("/api/almacen/solicitudes", json={}).status_code != 403
-    for ruta in ("/api/casos", "/api/products", "/api/drafts"):
+    for ruta in ("/api/ot-packing/mi-usuario", "/api/products", "/api/drafts"):
         assert api("GAR").get(ruta).status_code == 403, ruta
 
 

@@ -224,7 +224,7 @@ INFORME PARCIAL no se editan. `ACTUALIZAR_DESDE_GITHUB.cmd`: despliegue de un do
 rama `respaldo-<commit>` + copia de la base auxiliar, vuelta automatica a la version anterior si el build falla.
 Detalle: docs/CAPTURA_FUENTES_EQUIPO.md (Fase 9) y docs/GUIA_ACTUALIZAR_PC.md.
 
-**Casos de Fotos de fuentes, Fase 4 (2026-10-06): COMMITEADO (`53cb77f` backend, `6d47a23`, `cca6a51` frontend), SIN
+**[QUITADOS el 2026-12-01, ver OT en Garantías arriba; queda como historia] Casos de Fotos de fuentes, Fase 4 (2026-10-06): COMMITEADO (`53cb77f` backend, `6d47a23`, `cca6a51` frontend), SIN
 DESPLEGAR.** Un caso nace SOLO de una observacion (veredicto OBSERVACION, boton "Abrir caso" de la hoja); uno abierto
 por modelo y packing. Estados y decisiones: fuente unica `ACCIONES`/`CAMPOS` en `casos_service.py`; la interfaz solo
 pinta lo que el servidor devuelve en `acciones`/`campos_editables` y el servidor revalida permiso funcional

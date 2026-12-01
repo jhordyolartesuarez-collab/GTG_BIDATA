@@ -40,7 +40,6 @@ const INTENCIONES: Record<string, (a: Record<string, unknown>) => Intencion> = {
   buscar_repuestos: (a) => ({ tipo: 'repuestos', q: texto(a.texto).toLowerCase() }),
   abrir_packing: (a) => ({ tipo: 'packing', prefijo: prefijo(a.prefijo), numero: Number(a.numero), modelo: texto(a.modelo).toUpperCase() || undefined }),
   preparar_fichas_de_packing: (a) => ({ tipo: 'fichas_packing', prefijo: prefijo(a.prefijo), numero: Number(a.numero) }),
-  abrir_caso: (a) => ({ tipo: 'caso', numero: Number(a.numero) }),
   senalar_en_pantalla: (a) => ({ tipo: 'senalar', texto: texto(a.texto) }),
 }
 

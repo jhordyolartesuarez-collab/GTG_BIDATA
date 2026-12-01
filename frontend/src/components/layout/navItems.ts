@@ -33,7 +33,6 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/historial', label: 'Historial', icon: '🕒', grupo: 'Productos' },
   { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦', grupo: 'Productos' },
   { to: '/fotos-fuentes', label: 'Control Packing UL', icon: '📷', roles: ROLES_PACKING, grupo: 'Control de calidad' },
-  { to: '/fotos-fuentes/casos', label: 'Casos', icon: '📋', roles: ROLES_TODOS, grupo: 'Control de calidad' },
   { to: '/almacen', label: 'Almacén de repuestos', icon: '🔧', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/almacen/solicitudes', label: 'Solicitudes de repuestos', icon: '💬', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/almacen/io', label: 'Kardex e I/O', icon: '📒', roles: ROLES_ALMACEN, grupo: 'Repuestos' },

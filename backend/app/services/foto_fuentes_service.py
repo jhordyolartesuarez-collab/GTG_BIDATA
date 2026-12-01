@@ -2216,13 +2216,10 @@ def catalogo_packing(settings: Settings, prefijo: str, numero: int, *, solo_new:
 
 
 def _contexto_packing(settings: Settings, prefijo: str, numero: int) -> dict:
-    """Lo que las tarjetas de un packing comparten: ZK, casos abiertos (UNA consulta por packing,
-    Fase 4), medidas ya tomadas e importaciones."""
-    from app.services import casos_service, zk_consulta_service
+    """Lo que las tarjetas de un packing comparten: ZK, medidas ya tomadas e importaciones."""
+    from app.services import zk_consulta_service
 
     packing_id = _packing_carpeta_id(prefijo, numero)
-    with history_db.session(settings.META_DB_PATH) as conn:
-        casos = casos_service.casos_abiertos_del_packing(conn, packing_id)
     try:  # Excel de importaciones: si no se puede leer, el catálogo sale igual
         from app.services import descarga_contenedores_service
 
@@ -2230,7 +2227,7 @@ def _contexto_packing(settings: Settings, prefijo: str, numero: int) -> dict:
     except (DomainError, OSError, KeyError, ValueError):
         importacion = {}
     return {
-        "cache": zk_consulta_service.get_consulta_cache(settings), "casos": casos, "packing_id": packing_id,
+        "cache": zk_consulta_service.get_consulta_cache(settings), "packing_id": packing_id,
         "previas": medidas_por_modelo(settings), "importacion": importacion,
     }
 
@@ -2243,7 +2240,7 @@ def _tarjeta_catalogo(
     (historial, 2026-11-07): MAN/ESPEC/ALLI/VID de ESTE packing, no de la última captura."""
     from app.utils.normalization import normalize_modelo
 
-    cache, casos, packing_id = ctx["cache"], ctx["casos"], ctx["packing_id"]
+    cache, packing_id = ctx["cache"], ctx["packing_id"]
     previas, importacion = ctx["previas"], ctx["importacion"]
     filas = cache.filas_por_codigo_total_zk.get(normalize_modelo(_modelo_zk(modelo)).normalized, [])
     fila = filas[0] if filas else None
@@ -2307,7 +2304,6 @@ def _tarjeta_catalogo(
         "es_new": es_new,
         # El visor los oculta salvo "Incluir repuestos" (ver `es_repuesto`).
         "es_repuesto": _es_repuesto_zk(cache, modelo),
-        "caso": casos.get(modelo),
         "man": conteos["MAN"]["fotos"] if conteos else 0,
         "espec": conteos["ESPEC"]["fotos"] if conteos else 0,
         "alli": conteos["ALLI"]["fotos"] if conteos else 0,

@@ -27,7 +27,6 @@ export type Intencion =
   | { tipo: 'sku'; que: QueDeProducto; sku: string }
   | { tipo: 'packing'; prefijo: string; numero: number; modelo?: string }
   | { tipo: 'fichas_packing'; prefijo: string; numero: number }
-  | { tipo: 'caso'; numero: number }
   | { tipo: 'repuestos'; q: string }
   | { tipo: 'senalar'; texto: string }
   | { tipo: 'nada' }
@@ -50,7 +49,6 @@ const SINONIMOS: Record<string, string[]> = {
   '/historial': ['historial', 'guardados', 'operaciones'],
   '/administracion/fichas-togroup': ['togroup', 'fichas togroup', 'copilot'],
   '/fotos-fuentes': ['control packing', 'packing', 'packings', 'fotos de fuentes', 'fotos'],
-  '/fotos-fuentes/casos': ['casos', 'casos de packing', 'casos de control packing'],
   '/almacen': ['almacen', 'repuestos', 'stock'],
   '/almacen/solicitudes': ['solicitudes', 'pedidos de repuestos'],
   '/almacen/io': ['kardex', 'movimientos', 'ingresos', 'salidas'],
@@ -81,9 +79,9 @@ const VERBOS_PRODUCTO: [QueDeProducto, string[]][] = [
 ]
 
 /** Pantalla del menú que da acceso a cada destino con dato (mismo ProtectedRoute en router.tsx). */
-const BASE: Record<QueDeProducto | 'packing' | 'caso', string> = {
+const BASE: Record<QueDeProducto | 'packing', string> = {
   resumen: '/buscar', falta: '/buscar', ficha: '/buscar', editar: '/productos', historial: '/historial',
-  packing: '/fotos-fuentes', caso: '/fotos-fuentes/casos',
+  packing: '/fotos-fuentes',
 }
 
 const palabras = (s: string) => normalizar(s).replace(/[^a-z0-9 ]/g, ' ').split(' ').filter(Boolean)
@@ -146,7 +144,6 @@ function busquedaDeRepuestos(texto: string): string | null {
 
 const RE_PACKING = /\bp ?(20\d\d) ?- ?(\d{1,4})\b/
 const RE_PACKING_NUMERO = /\bpacking (?:n[°º.o]? ?|numero |nro\.? ?|#)?(\d{1,4})\b/
-const RE_CASO = /\bcaso (?:n[°º.o]? ?|numero |nro\.? ?|#)?(\d{1,6})\b/
 /** El SKU es solo números (21040, 241208). */
 const RE_SKU = /\b\d{4,6}\b/
 /** Un código con letras y números (TWLC1256-SP-55, 8100B-S/24, TG10911576). */
@@ -157,9 +154,6 @@ const RE_SENALAR = /^(?:donde (?:esta|estan|queda)|senala(?:me)?) (?:el |la |los
 export function entender(frase: string, anio = new Date().getFullYear()): Intencion {
   let texto = normalizar(frase).replace(/[¿?¡!,;]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!texto) return { tipo: 'nada' }
-
-  const caso = RE_CASO.exec(texto)
-  if (caso) return { tipo: 'caso', numero: Number(caso[1]) }
 
   const packing = RE_PACKING.exec(texto)
   const packingNumero = packing ? null : RE_PACKING_NUMERO.exec(texto)
@@ -200,7 +194,6 @@ function ejemplos(puede: (ruta: string) => boolean): string[] {
     puede('/buscar') && '«ficha de TWLC1256-SP-55»',
     puede('/buscar') && '«ficha 21040» (por SKU)',
     puede('/productos') && '«edita TWLC1256-SP-55»',
-    puede('/fotos-fuentes/casos') && '«caso 45»',
     puede('/almacen') && '«repuestos de bomba de agua»',
     puede('/almacen') && '«abre el kardex»',
     '«dónde está el botón Guardar»',
@@ -232,8 +225,6 @@ export async function ejecutar(i: Intencion, rol: string | undefined): Promise<R
       const base = i.ruta.split('?')[0] // Gemini puede pedir la lista ya filtrada: /productos?pendiente=empaque
       return puede(base) ? ir(i.ruta, `Vamos a ${nombreDe(base)}.`) : fuera(base)
     }
-    case 'caso':
-      return puede(BASE.caso) ? ir(`/fotos-fuentes/casos/${i.numero}`, `Abro el caso ${i.numero}.`) : fuera(BASE.caso)
     case 'packing': {
       if (!puede(BASE.packing)) return fuera(BASE.packing)
       const q = new URLSearchParams({ modo: 'packing', prefijo: i.prefijo, numero: String(i.numero) })

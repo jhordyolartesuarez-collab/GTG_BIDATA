@@ -157,10 +157,11 @@ describe('AppShell -- menú filtrado por rol (Tanda A: CONTROL_CALIDAD)', () => 
     } as TechnicalStatus)
     renderShell()
 
-    // Buscar es lo único de "Productos" que ve: suelto. Control de calidad y Repuestos, plegados.
+    // Buscar es lo único de "Productos" que ve: suelto. Control Packing también (sin Casos desde 2026-12-01, es lo
+    // único de "Control de calidad"). Repuestos, plegado.
     expect(await screen.findByRole('link', { name: 'Buscar productos' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Buscar productos' }).closest('details')).toBeNull()
-    expect(screen.getByRole('link', { name: 'Control Packing UL', hidden: true }).closest('details')).not.toBeNull()
+    expect(screen.getByRole('link', { name: 'Control Packing UL' }).closest('details')).toBeNull()
     expect(screen.getByText('Repuestos')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Ayuda' })).toBeInTheDocument()
 

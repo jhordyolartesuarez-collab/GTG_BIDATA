@@ -17,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin, require_calidad_o_admin, require_usuario, require_ver_packing
 from app.api.routes import (
-    actualizar_data, almacen_repuestos, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, ot_packing, zk_import,
+    actualizar_data, almacen_repuestos, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, ot_packing, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -279,7 +279,7 @@ app.include_router(history.router, dependencies=[Depends(require_admin)])
 app.include_router(status.router, dependencies=[Depends(require_admin)])
 # Notificaciones in-app + push real (fase 2026-09-04). Desde la Fase 4
 # (2026-10-06) también el equipo de calidad, pero cada uno ve SOLO las suyas
-# (menciones y avisos de los casos); las de administración siguen siendo solo
+# (menciones y avisos; los casos se quitaron el 2026-12-01); las de administración siguen siendo solo
 # de administradores y las rutas de push de administración exigen
 # `require_admin` dentro del propio router. Desde 2026-10-22 también el rol
 # SOLICITANTE (avisos de sus solicitudes de repuestos).
@@ -291,11 +291,8 @@ app.include_router(drafts.router, dependencies=[Depends(require_admin)])
 # restringida a ADMINISTRADOR dentro de la propia ruta. MARKETING (2026-11-24) entra
 # solo a mirar: `require_ver_packing` le rechaza toda escritura.
 app.include_router(fotos_fuentes.router, dependencies=[Depends(require_ver_packing)])
-# Casos de Fotos de fuentes (Fase 4, 2026-10-06; docs/CASOS_FOTOS_FUENTES.md):
-# mismos usuarios que fotos-fuentes; las autoridades (AUTORIDAD_CASOS,
-# INFORMES_OT) las valida `casos_service` en cada acción.
-app.include_router(casos.router, dependencies=[Depends(require_calidad_o_admin)])
-# OT de Garantías desde una observación (2026-12-01; docs/OT_GARANTIAS.md): mismos usuarios que casos.
+# OT de Garantías desde una observación (2026-12-01; docs/OT_GARANTIAS.md). Reemplaza a los casos de
+# Fotos de fuentes, que se quitaron ese mismo día (sus tablas siguen en la base, con su historial).
 app.include_router(ot_packing.router, dependencies=[Depends(require_calidad_o_admin)])
 # Almacén de repuestos (2026-10-22): todos consultan y piden; registrar exige el permiso
 # ALMACEN_REPUESTOS, que revalida el servicio en cada acción.
