@@ -12,7 +12,7 @@ muestra su número igual (no la vuelvas a crear: complétala o anúlala en Garan
 
 Uso:
     python backend/scripts/ot_prueba_garantias.py --packing SF-86 --codigo 31876 --cantidad 1 \
-        --problema "PRUEBA GTG, anular" --foto a.jpg --foto b.jpg --video v.mp4 [--enviar]
+        --problema "PRUEBA GTG, anular" --foto a.jpg --foto b.jpg --video v.mp4 [--enviar --url http://.../garantias]
 """
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.core.config import get_settings  # noqa: E402
 from app.services import garantias_ot_service as ot  # noqa: E402
 
 
@@ -38,6 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--foto", action="append", default=[], type=Path)
     p.add_argument("--video", action="append", default=[], type=Path)
     p.add_argument("--enviar", action="store_true", help="crea la OT de verdad (si no, solo ensayo)")
+    p.add_argument("--url", help="dirección de Garantías, obligatoria con --enviar (la de GARANTIAS_URL)")
     a = p.parse_args(argv)
 
     datos = ot.DatosOT(packing=a.packing, codigo=a.codigo, cantidad=a.cantidad, problema=a.problema, fecha=date.today())
@@ -63,7 +63,10 @@ def main(argv: list[str] | None = None) -> int:
         print("\nENSAYO: no se tocó Garantías. Agrega --enviar para crear la OT de verdad.")
         return 0
 
-    base = get_settings().GARANTIAS_URL
+    base = a.url
+    if not base:
+        print("Falta la dirección de Garantías: agrega --url http://.../garantias")
+        return 1
     usuario = input("\nTu usuario de Garantías: ").strip()
     clave = getpass.getpass("Tu contraseña de Garantías (no se muestra): ")
     if input("Esto crea UNA OT real en Garantías. Escribe CONFIRMAR para seguir: ").strip() != "CONFIRMAR":
