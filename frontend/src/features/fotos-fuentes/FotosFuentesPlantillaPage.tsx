@@ -22,7 +22,7 @@ import { CapturaPanel } from './FotosFuentesPage'
 import { CatalogoErrorBlock, useResumenCatalogo } from './CatalogoPackingGrid'
 import { HojaRevision } from './HojaRevision'
 import { ChatPacking } from './ChatPacking'
-import { useSubidaEvidencia } from './useSubidaEvidencia'
+import { esRechazoDeLaFoto, useSubidaEvidencia } from './useSubidaEvidencia'
 import { indicesQueCoinciden, tieneObservacion } from './busquedaCatalogo'
 import {
   AtajosDialog, BuscadorVisor, Icono, MenuDescargar, MenuMas, PanelMiniaturas, PildoraVisor, type FiltroHojas,
@@ -597,7 +597,9 @@ export function FotosFuentesPlantillaPage() {
         >
           <span>
             {subidaDetenida
-              ? `${subida.cola.length} foto(s) sin subir: una se detuvo. Siguen guardadas en el celular.`
+              ? esRechazoDeLaFoto(subidaDetenida.error)
+                ? `${subida.cola.length} foto(s) sin subir: el servidor rechazó una (las demás siguen). Mirala en su modelo.`
+                : `${subida.cola.length} foto(s) sin subir: una se detuvo. Siguen guardadas en el celular.`
               : `Subiendo ${subida.cola.length} foto(s)… guardadas en el celular hasta que lleguen.`}
           </span>
           {subidaDetenida && (

@@ -60,8 +60,11 @@ export function ActividadCaso({ caso, yo, onComentado }: { caso: CasoDetalle; yo
     return caso.participantes.filter((p) => p.username !== yo && p.username.toLowerCase().startsWith(m.prefijo)).slice(0, 6)
   }, [texto, cursor, caso.participantes, yo])
 
+  // Solo la lista baja a lo último: `scrollIntoView` movía además la página (o el caso abierto encima
+  // de la hoja) y lo dejaba a media altura al abrirlo (2026-12-01).
   useEffect(() => {
-    lista.current?.lastElementChild?.scrollIntoView?.({ block: 'nearest' })
+    const ol = lista.current
+    if (ol) ol.scrollTop = ol.scrollHeight
   }, [caso.eventos.length])
 
   function escribir(valor: string, pos: number) {

@@ -41,6 +41,9 @@ import { ObservacionChips } from './ObservacionChips'
 import { GRUPOS_CAMARA } from './reglasFotos'
 import { reducirFoto } from './reducirFoto'
 import { grabacionSoportada } from '../../components/camera/useGrabadorVideo'
+import { esRechazoDeLaFoto, siguienteEnCola } from './useSubidaEvidencia'
+import { dentroDePantalla } from '../../hooks/dentroDePantalla'
+import { useArrastrarParaOrdenar } from '../../hooks/useArrastrarParaOrdenar'
 
 // Producto primero: es lo que más se fotografía. Las reglas de cada tipo (lo que se ve bajo las pestañas
 // y en la cámara) están en reglasFotos.ts; `ayuda` es solo el respaldo.
@@ -406,8 +409,8 @@ function ObservacionesForm({ params, modelo, observaciones, onGuardado }: {
 }
 
 /** Las fotos de UN tipo (la pestaña activa) como miniaturas en cuadrícula: tocar una la abre a
- * tamaño original con flechas entre todas; el "⋯" de cada una trae lo que se hace de vez en cuando
- * (mover, pasar a otro tipo, categoría, quitar) para no llenar la pantalla de controles. */
+ * tamaño original con flechas entre todas; mantenerla presionada y arrastrarla la cambia de lugar;
+ * el "⋯" trae lo que se hace de vez en cuando (pasar a otro tipo, categoría, quitar). */
 /** Exportar fotos a PDF (2026-11-26): las de esta pestaña o las de todas, 1, 4 o 9 por hoja. */
 function ExportarPdf({ params, modelo, tipo }: { params: CapturaParams; modelo: string; tipo: TipoFuente }) {
   const [abierto, setAbierto] = useState(false)
@@ -465,11 +468,23 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
     mutationFn: (indice: number) => api.eliminarFoto(params, modelo, tipo, indice),
     onSuccess: onCambio,
   })
-  const mover = useMutation({
-    mutationFn: ({ indice, hacia }: { indice: number; hacia: 'arriba' | 'abajo' }) =>
-      api.moverFoto(params, modelo, tipo, indice, hacia),
-    onSuccess: onCambio,
+  // Arrastrar una foto (2026-12-01) reemplaza "Mover antes/después". El servidor solo intercambia
+  // vecinas: N lugares son N pasos, de a uno y en orden. Lo que se ve es el orden provisional hasta
+  // el último paso; si uno falla, queda a la vista lo que el servidor sí hizo.
+  const reordenar = useMutation({
+    mutationFn: async ({ desde, hasta }: { desde: number; hasta: number }) => {
+      let ultimo: EstadoCaptura | undefined
+      try {
+        for (let i = desde; i !== hasta; i += hasta < i ? -1 : 1) {
+          ultimo = await api.moverFoto(params, modelo, tipo, i, hasta < i ? 'arriba' : 'abajo')
+        }
+      } finally {
+        if (ultimo) onCambio(ultimo)
+        arrastre.reiniciar()
+      }
+    },
   })
+  const arrastre = useArrastrarParaOrdenar(cantidad, (desde, hasta) => reordenar.mutate({ desde, hasta }), !reordenar.isPending)
   // Fase 4: reclasificar una foto ya subida a otro grupo.
   const moverAGrupo = useMutation({
     mutationFn: ({ indice, destino }: { indice: number; destino: TipoFuente }) =>
@@ -512,9 +527,15 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
             </button>
           </div>
           <ExportarPdf params={params} modelo={modelo} tipo={tipo} />
+          {cantidad > 1 && (
+            <p className="text-xs text-[var(--color-text-muted)]">Mantén presionada una foto y arrástrala para cambiarla de lugar.</p>
+          )}
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-            {Array.from({ length: cantidad }, (_, i) => (
-              <li key={i} className="relative">
+            {arrastre.orden.map((i, pos) => (
+              <li
+                key={i} {...arrastre.props(i)}
+                className={`relative ${arrastre.arrastrando === i ? 'z-10 scale-105 rounded-md ring-2 ring-[var(--color-accent-gold)]' : ''} ${reordenar.isPending ? 'opacity-70' : ''}`}
+              >
                 <button
                   type="button" onClick={() => onVerGrande(itemsDelGrupo, i)} aria-label={`Ver foto ${i + 1} en grande`}
                   className="block aspect-square w-full overflow-hidden rounded-md border border-[var(--color-border)]"
@@ -523,10 +544,10 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
                 </button>
                 {/* En Producto la primera es la del producto completo: se marca para que se vea. */}
                 <span className="pointer-events-none absolute bottom-1 left-1 whitespace-nowrap rounded bg-black/65 px-1 text-xs text-white">
-                  {tipo === 'ALLI' && i === 0 ? '★ completo' : i + 1}
+                  {tipo === 'ALLI' && pos === 0 ? '★ completo' : pos + 1}
                 </span>
                 <button
-                  type="button" aria-label={`Opciones de la foto ${i + 1}`} aria-haspopup="menu" aria-expanded={menu === i}
+                  type="button" aria-label={`Opciones de la foto ${i + 1}`} aria-haspopup="menu" aria-expanded={menu === i} data-no-arrastrar
                   className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white"
                   onClick={() => setMenu(menu === i ? null : i)}
                 >
@@ -535,13 +556,12 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
                 {menu === i && (
                   <>
                     {/* Tocar fuera cierra el menú. */}
-                    <button type="button" aria-label="Cerrar opciones" tabIndex={-1} className="fixed inset-0 z-10 cursor-default" onClick={() => setMenu(null)} />
+                    <button type="button" aria-label="Cerrar opciones" tabIndex={-1} data-no-arrastrar className="fixed inset-0 z-10 cursor-default" onClick={() => setMenu(null)} />
                     <div
+                      ref={dentroDePantalla} data-no-arrastrar
                       role="menu" aria-label={`Opciones de la foto ${i + 1}`} style={{ transformOrigin: 'top right' }}
                       className="dropdown-enter absolute right-0 top-9 z-20 flex w-56 flex-col rounded-md border border-[var(--color-border)] p-1 text-sm"
                     >
-                      <button type="button" role="menuitem" className="min-h-10 rounded px-3 text-left hover:bg-[var(--color-neutral-bg)] disabled:opacity-40" disabled={i === 0} onClick={() => cerrarYHacer(() => mover.mutate({ indice: i, hacia: 'arriba' }))}>↑ Mover antes</button>
-                      <button type="button" role="menuitem" className="min-h-10 rounded px-3 text-left hover:bg-[var(--color-neutral-bg)] disabled:opacity-40" disabled={i === cantidad - 1} onClick={() => cerrarYHacer(() => mover.mutate({ indice: i, hacia: 'abajo' }))}>↓ Mover después</button>
                       {GRUPOS.filter((g) => g.tipo !== tipo).map((g) => (
                         <button
                           key={g.tipo} type="button" role="menuitem" disabled={Boolean(estado[g.tipo]?.importado)}
@@ -582,7 +602,7 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
         </>
       )}
       {eliminar.error && <ErrorBanner error={eliminar.error} />}
-      {mover.error && <ErrorBanner error={mover.error} />}
+      {reordenar.error && <ErrorBanner error={reordenar.error} />}
       {moverAGrupo.error && <ErrorBanner error={moverAGrupo.error} />}
       {categoria.error && <ErrorBanner error={categoria.error} />}
     </div>
@@ -796,11 +816,13 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   }
 
   // Procesa la cola de a UNO, en el orden en que se agregaron -- si el de
-  // adelante queda en 'error', se PAUSA ahí (nunca salta al siguiente: el
-  // orden importa para el PDF) hasta que el usuario reintente o descarte.
+  // adelante queda en 'error', se PAUSA ahí (el orden importa para el PDF)
+  // hasta que el usuario reintente o descarte. Salvo que el servidor haya
+  // rechazado ESA foto (2026-12-01, `siguienteEnCola`): queda apartada con su
+  // motivo y las demás siguen.
   useEffect(() => {
     if (procesandoRef.current) return
-    const item = cola[0]
+    const item = siguienteEnCola(cola)
     if (!item || item.estado !== 'pendiente') return
     procesandoRef.current = true
     setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)))
@@ -867,6 +889,8 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
   if (!estado) return null
 
   const subiendoN = cola.filter((it) => it.estado !== 'error').length
+  // Un corte (no un rechazo de la foto) frena la cola: decirlo, en vez de un "Subiendo N…" que no avanza.
+  const detenida = cola.some((it) => it.estado === 'error' && !esRechazoDeLaFoto(it.error))
 
   const conteoDe = (tipo: TipoFuente) => {
     const g = estado[tipo] ?? SIN_FOTOS
@@ -967,8 +991,12 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
 
         {cola.length > 0 && (
           <div className="flex flex-col gap-2">
-            <p className="text-sm text-[var(--color-text-muted)]" role="status">
-              {subiendoN > 0 ? `Subiendo ${subiendoN}…` : 'Hay fotos con error -- reintentá o descartá para seguir.'}
+            <p className={`text-sm ${detenida ? 'text-[var(--color-danger)]' : 'text-[var(--color-text-muted)]'}`} role="status">
+              {detenida
+                ? 'La subida está detenida: reintentá o descartá la que falló para seguir.'
+                : subiendoN > 0
+                  ? `Subiendo ${subiendoN}…`
+                  : 'Estas no se subieron: mirá el motivo, y descartalas o volvé a tomarlas.'}
             </p>
             {cola.map((it) => (
               <div key={it.id} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--color-border)] p-2">

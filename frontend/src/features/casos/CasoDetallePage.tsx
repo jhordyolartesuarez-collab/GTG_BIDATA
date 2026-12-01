@@ -4,7 +4,7 @@
 // exigiendo sesión. Lo que cambia otra persona llega por el stream (SSE) y se
 // recarga el detalle -- sin sondeo; si la conexión se cae, se avisa y el hook
 // reconecta solo, retomando desde el último evento recibido.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/casos'
@@ -127,6 +127,26 @@ export function CasoDetallePage() {
     <div className="page-shell">
       {id === null ? <p>Caso no válido.</p> : <Detalle key={id} id={id} enVentana={false} />}
     </div>
+  )
+}
+
+/** El caso encima de la hoja de revisión, en la MISMA ventana (2026-12-01; antes abría otra ventana
+ * emergente sobre el visor, que en el celular es otra pestaña). Cerrar vuelve a la hoja donde estaba. */
+export function CasoEnPantalla({ id, onCerrar }: { id: number; onCerrar: () => void }) {
+  // `useDocumentTitle` del caso no restaura el título: se devuelve el del visor al cerrar. Layout: corre
+  // antes que el efecto del caso que lo cambia.
+  useLayoutEffect(() => {
+    const titulo = document.title
+    return () => { document.title = titulo }
+  }, [])
+  return (
+    <dialog
+      ref={(el) => { if (el && !el.open) el.showModal() }} onClose={onCerrar} aria-label={`Caso #${id}`}
+      className="m-0 h-full max-h-none w-full max-w-none bg-[var(--color-bg)] px-4 py-3 text-[var(--color-text)]"
+    >
+      <button type="button" className="btn-secondary mb-3" onClick={onCerrar}>← Volver a la hoja</button>
+      <Detalle key={id} id={id} enVentana />
+    </dialog>
   )
 }
 

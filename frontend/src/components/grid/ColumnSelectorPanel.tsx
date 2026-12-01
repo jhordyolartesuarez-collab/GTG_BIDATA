@@ -1,6 +1,7 @@
-import { useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { GROUP_ORDER, type GridColumnMeta } from '../../utils/gridColumnMapping'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 
 interface ColumnSelectorPanelProps {
   columns: GridColumnMeta[]
@@ -28,6 +29,7 @@ export function ColumnSelectorPanel({
   const [q, setQ] = useState('')
   const panelRef = useRef<HTMLDivElement>(null)
   useFocusTrap(panelRef, onClose)
+  useLayoutEffect(() => dentroDePantalla(panelRef.current), [])
 
   const grouped = useMemo(() => {
     const byGroup = new Map<string, GridColumnMeta[]>()
