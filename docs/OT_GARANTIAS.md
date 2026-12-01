@@ -71,6 +71,8 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
 - Estados: ENVIANDO, CREADA (con su número), FALLIDA (no se creó nada; se puede corregir y volver a pedir) e
   INCIERTA (error inesperado, o ENVIANDO de más de 10 min por un reinicio a mitad). Una INCIERTA **nunca** se
   reintenta: hay que mirar en Garantías; GTG no pide otra para ese modelo.
+- El botón solo aparece si el servidor ya tiene la función y la clave (`GET /mi-usuario` con `activo`): el
+  frontend se publica al fusionar y el backend recién al reiniciar.
 - Para activarlo: generar la clave una vez (comando en `.env.example`), ponerla en `GARANTIAS_CLAVE_CIFRADO` del
   `.env`, desplegar y reiniciar el backend. Vacía = apagado. Si se cambia la clave, todos vuelven a guardar su usuario.
 
@@ -78,4 +80,5 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
 
 1. Seguimiento de OT con el estado leído de las páginas de detalle (nunca de los listados de Garantías).
 2. Resolver una INCIERTA desde GTG («ya la revisé en Garantías»), con motivo.
-3. Decidir si se quita «Abrir caso».
+3. Decidir si se quita «Abrir caso». **El chat interno del equipo se conserva** (pedido de Jhordy, 2026-12-01):
+   la OT reemplaza al seguimiento del caso, no a la conversación del equipo.

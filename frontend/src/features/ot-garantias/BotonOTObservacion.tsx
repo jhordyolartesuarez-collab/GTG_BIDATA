@@ -14,7 +14,9 @@ const numeroOT = (ot: string | null) => `OT${Number(ot)}`
 
 export function BotonOTObservacion({ t, prefijo, numero }: { t: TarjetaCatalogo; prefijo: string; numero: number }) {
   const [abierta, setAbierta] = useState(false)
-  if (t.observaciones.veredicto !== 'OBSERVACION') return null
+  // Solo aparece si el servidor ya tiene la función y la clave puesta: el frontend se publica antes que el reinicio.
+  const activo = useQuery({ queryKey: ['ot-packing-activo'], queryFn: api.miUsuario, staleTime: 5 * 60_000, retry: false }).data?.activo
+  if (t.observaciones.veredicto !== 'OBSERVACION' || !activo) return null
   return (
     <>
       <button type="button" className="btn-secondary visor-no-imprimir self-start text-sm" onClick={() => setAbierta(true)}>
