@@ -12,15 +12,17 @@
 // activo). El estado vive en la URL (`useSearchParams`), así que estas
 // pruebas necesitan un `MemoryRouter` (antes no).
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { FotosFuentesPage } from './FotosFuentesPage'
+import { MANTENER_PRESIONADO_MS } from '../../hooks/useArrastrarParaOrdenar'
 import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as api from '../../api/fotosFuentes'
 import * as togroupApi from '../../api/togroupPipeline'
 import type { CandadoEstado, EstadoCaptura, EstadoTrasAgregar } from '../../api/fotosFuentes'
+import { ApiClientError } from '../../api/client'
 
 vi.mock('../../api/fotosFuentes')
 // `SelectorPacking` monta `PackingPrefijoNumero` -> `RutaConfigCard`, que
@@ -172,13 +174,48 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     const archivo = new File([new Uint8Array([1, 2, 3])], 'foto.jpg', { type: 'image/jpeg' })
     await user.upload(inputGaleria as HTMLInputElement, archivo)
 
-    await screen.findByText('Hay fotos con error -- reintentá o descartá para seguir.')
+    await screen.findByText('La subida está detenida: reintentá o descartá la que falló para seguir.')
     expect(api.agregarFoto).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('button', { name: 'Reintentar' }))
 
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(screen.queryByText(/Hay fotos con error/)).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText(/La subida está detenida/)).not.toBeInTheDocument())
+  })
+
+  it('una foto que el servidor rechaza (no es imagen) queda a la vista con su motivo y NO frena a las demás (2026-12-01)', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.verCandado).mockResolvedValue({ modelo: 'MOD-2', tomado: false } satisfies CandadoEstado)
+    vi.mocked(api.tomarCandado).mockResolvedValue(
+      { modelo: 'MOD-2', tomado: true, mio: true, device_id: 'este', tomado_at: '2026-09-22T10:00:00' } satisfies CandadoEstado,
+    )
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    vi.mocked(api.agregarFoto)
+      .mockRejectedValueOnce(new ApiClientError(400, 'FOTO_FUENTE_INVALIDA', 'El archivo no es una imagen válida.'))
+      .mockResolvedValueOnce(
+        { ...estadoVacio(), ALLI: { fotos: 1, importado: false, versiones: [null] }, indice_agregado: 0 } satisfies EstadoTrasAgregar,
+      )
+
+    const { container } = renderPage()
+    await user.click(screen.getByRole('tab', { name: 'Independiente' }))
+    await user.type(screen.getByPlaceholderText('Modelo o SKU'), '99887')
+    await user.click(screen.getByRole('button', { name: 'Identificar' }))
+    await user.click(await screen.findByRole('button', { name: 'Continuar captura de MOD-2' }))
+    await screen.findByRole('tab', { name: 'Manual' })
+
+    const inputGaleria = container.querySelector('input[type="file"][accept="image/*"]:not([capture])')
+    if (!inputGaleria) throw new Error('No se encontró el input de galería')
+    const mala = new File([new Uint8Array([1])], 'mala.heic', { type: 'image/heic' })
+    const buena = new File([new Uint8Array([1, 2, 3])], 'buena.jpg', { type: 'image/jpeg' })
+    await user.upload(inputGaleria as HTMLInputElement, [mala, buena])
+
+    // Sin tocar Reintentar: la segunda sube igual.
+    await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.agregarFoto).mock.calls[1][3]).toBe(buena)
+    expect(await screen.findByText('El archivo no es una imagen válida.')).toBeInTheDocument()
+    await screen.findByText('Estas no se subieron: mirá el motivo, y descartalas o volvé a tomarlas.')
+    await user.click(screen.getByRole('button', { name: 'Descartar' }))
+    await waitFor(() => expect(screen.queryByText('El archivo no es una imagen válida.')).not.toBeInTheDocument())
   })
 
   async function abrirCaptura(user: ReturnType<typeof userEvent.setup>, estado: EstadoCaptura = estadoVacio()) {
@@ -228,6 +265,8 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
       .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
 
     await abrirCaptura(user)
+    // Aunque pueda grabar, también se puede adjuntar un video ya hecho (2026-12-01).
+    expect(await screen.findByRole('button', { name: '📁 Elegir video' })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: '🎥 Grabar video' }))
     expect(screen.getByTestId('camara')).toHaveAttribute('data-en-video', 'true')
 
@@ -478,11 +517,41 @@ describe('FotosFuentesPage -- captura del modelo compacta (pestañas por tipo)',
 
     await user.click(screen.getByRole('button', { name: 'Opciones de la foto 2' }))
     const menu = screen.getByRole('menu', { name: 'Opciones de la foto 2' })
-    expect(within(menu).getByRole('menuitem', { name: '↓ Mover después' })).toBeDisabled() // es la última
+    // El orden se cambia arrastrando (2026-12-01): el menú ya no trae Mover antes/después.
+    expect(within(menu).queryByRole('menuitem', { name: /Mover/ })).not.toBeInTheDocument()
     await user.click(within(menu).getByRole('menuitem', { name: 'Pasar a Manual' }))
 
     await waitFor(() => expect(api.moverAGrupo).toHaveBeenCalledWith({ modo: 'independiente' }, 'MOD-9', 'ALLI', 1, 'MAN'))
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('mantener presionada una foto y arrastrarla sobre otra la cambia de lugar en el servidor (2026-12-01)', async () => {
+    const user = userEvent.setup()
+    vi.mocked(api.moverFoto).mockResolvedValue(estadoConFotos())
+    await abrirCaptura(user)
+
+    const primera = screen.getByRole('button', { name: 'Ver foto 1 en grande' }).closest('li')!
+    const segunda = screen.getByRole('button', { name: 'Ver foto 2 en grande' }).closest('li')!
+    const original = document.elementFromPoint
+    document.elementFromPoint = vi.fn(() => segunda)
+    try {
+      fireEvent.pointerDown(primera)
+      await new Promise((r) => setTimeout(r, MANTENER_PRESIONADO_MS + 50))
+      fireEvent.pointerMove(primera)
+      fireEvent.pointerUp(primera)
+    } finally {
+      document.elementFromPoint = original
+    }
+    await waitFor(() => expect(api.moverFoto).toHaveBeenCalledWith({ modo: 'independiente' }, 'MOD-9', 'ALLI', 0, 'abajo'))
+    expect(api.moverFoto).toHaveBeenCalledTimes(1)
+  })
+
+  it('un toque corto (sin mantener) no arrastra: abre la foto como siempre', async () => {
+    const user = userEvent.setup()
+    await abrirCaptura(user)
+    await user.click(screen.getByRole('button', { name: 'Ver foto 2 en grande' }))
+    expect(api.moverFoto).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
   })
 
   it('"Quitar esta foto" pide confirmar y quita ESA foto (no solo la última)', async () => {

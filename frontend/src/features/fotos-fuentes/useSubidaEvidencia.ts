@@ -19,6 +19,9 @@
 // se retoma lo que quedó. Un corte, un timeout o un 5xx se reintentan solos (con espera creciente)
 // y la foto viaja con su `id` como `foto_id`, así que reintentar nunca duplica. Solo un error que
 // reintentar no arregla (p. ej. "máximo de fotos") frena la cola y pide Reintentar/Descartar.
+//
+// 2026-12-01: si ese error es un rechazo de LA FOTO (400: no es una imagen, tope...), la foto queda
+// apartada con su motivo y las demás siguen (`siguienteEnCola`); antes frenaba todo, incluso tras recargar.
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
@@ -61,8 +64,17 @@ const esperaReintentoMs = (intento: number) => Math.min(2000 * 2 ** intento, 30_
 const dormir = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 //: Lo que se arregla solo: sin conexión/timeout (status 0), servidor caído o reiniciando (5xx),
 //: 408 y 429. Todo lo demás (validación, permisos, sesión) pide una acción.
-const esReintentable = (e: unknown) =>
+export const esReintentable = (e: unknown) =>
   e instanceof ApiClientError && (e.status === 0 || e.status >= 500 || e.status === 408 || e.status === 429)
+//: El servidor rechazó ESA foto (no es una imagen, tope de fotos, PDF ya importado): reintentarla igual
+//: da lo mismo, así que queda a la vista con su motivo y las demás siguen subiendo en vez de esperarla.
+//: Visto el 2026-12-01: una foto inválida guardada en el celular volvía primera en cada recarga y frenaba
+//: todo hasta borrar los datos del sitio. Sesión, permisos o candado (401/403/409) sí frenan: las
+//: siguientes fallarían igual.
+export const esRechazoDeLaFoto = (e: unknown) => e instanceof ApiClientError && [400, 413, 415, 422].includes(e.status)
+/** La primera de la cola que no quedó apartada por un rechazo del servidor. */
+export const siguienteEnCola = <T extends { estado: string; error?: unknown }>(cola: T[]) =>
+  cola.find((it) => !(it.estado === 'error' && esRechazoDeLaFoto(it.error)))
 
 const aRegistro = (it: FotoEnCola): RegistroOffline => ({
   id: it.id, params: it.params, modelo: it.modelo, tipo: it.tipo, motivo: it.motivo,
@@ -148,7 +160,7 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
 
   useEffect(() => {
     if (procesando.current) return
-    const item = cola[0]
+    const item = siguienteEnCola(cola)
     if (!item || item.estado !== 'pendiente') return
     procesando.current = true
     setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, estado: 'subiendo' } : it)))

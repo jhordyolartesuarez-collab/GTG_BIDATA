@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiClientError } from '../../api/client'
@@ -11,6 +11,11 @@ vi.mock('../../api/casos', async (original) => ({
   ...(await original<typeof import('../../api/casos')>()),
   crearCaso: vi.fn(),
   abrirEnVentanaPropia: vi.fn(),
+}))
+vi.mock('./CasoDetallePage', () => ({
+  CasoEnPantalla: ({ id, onCerrar }: { id: number; onCerrar: () => void }) => (
+    <div role="dialog" aria-label={`Caso #${id}`}><button type="button" onClick={onCerrar}>← Volver a la hoja</button></div>
+  ),
 }))
 
 const tarjeta = (extra: Partial<TarjetaCatalogo> = {}): TarjetaCatalogo => ({
@@ -35,38 +40,37 @@ describe('BotonCasoObservacion', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('abre la ventana en el mismo toque, crea el caso y la dirige a él; el catálogo ya muestra el caso', async () => {
+  it('crea el caso y lo abre encima de la hoja, en la misma ventana; el catálogo ya muestra el caso (2026-12-01)', async () => {
     const user = userEvent.setup()
-    const ventana = { closed: false, location: { href: '' }, close: vi.fn() }
-    vi.mocked(api.abrirEnVentanaPropia).mockReturnValue(ventana as unknown as Window)
     vi.mocked(api.crearCaso).mockResolvedValue({
       caso: { id: 9, estado: 'REPORTADO', estado_texto: 'Reportado' } as api.CasoResumen, creado: true,
     })
     const client = renderBoton(tarjeta())
     await user.click(screen.getByRole('button', { name: '📋 Abrir caso' }))
-    expect(api.abrirEnVentanaPropia).toHaveBeenCalledWith() // vacía, dentro del gesto
-    await waitFor(() => expect(ventana.location.href).toBe('/fotos-fuentes/casos/9/ventana'))
+    expect(await screen.findByRole('dialog', { name: 'Caso #9' })).toBeInTheDocument()
+    expect(api.abrirEnVentanaPropia).not.toHaveBeenCalled()
     expect(api.crearCaso).toHaveBeenCalledWith('P2026', 86, 'TWLC1256')
     const cache = client.getQueryData<{ tarjetas: TarjetaCatalogo[] }>(['fotos-fuentes-catalogo-packing', 'P2026', 86])
     expect(cache?.tarjetas[0].caso).toEqual({ id: 9, estado: 'REPORTADO', estado_texto: 'Reportado' })
   })
 
-  it('si el servidor lo rechaza, cierra la ventana vacía y explica por qué', async () => {
+  it('si el servidor lo rechaza, no abre nada y explica por qué', async () => {
     const user = userEvent.setup()
-    const ventana = { closed: false, location: { href: '' }, close: vi.fn() }
-    vi.mocked(api.abrirEnVentanaPropia).mockReturnValue(ventana as unknown as Window)
     vi.mocked(api.crearCaso).mockRejectedValue(new ApiClientError(400, 'CASO_INVALIDO', 'Solo se abre un caso desde una observación.'))
     renderBoton(tarjeta())
     await user.click(screen.getByRole('button', { name: '📋 Abrir caso' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Solo se abre un caso desde una observación.')
-    expect(ventana.close).toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('con un caso abierto muestra su número y estado y lo abre en ventana propia', async () => {
+  it('con un caso abierto muestra su número y estado, lo abre encima y "Volver a la hoja" lo cierra', async () => {
     const user = userEvent.setup()
     renderBoton(tarjeta({ caso: { id: 5, estado: 'EN_REVISION', estado_texto: 'En revisión' } }))
     await user.click(screen.getByRole('button', { name: '📋 Caso #5 · En revisión' }))
-    expect(api.abrirEnVentanaPropia).toHaveBeenCalledWith('/fotos-fuentes/casos/5/ventana')
+    expect(await screen.findByRole('dialog', { name: 'Caso #5' })).toBeInTheDocument()
+    expect(api.abrirEnVentanaPropia).not.toHaveBeenCalled()
     expect(api.crearCaso).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '← Volver a la hoja' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

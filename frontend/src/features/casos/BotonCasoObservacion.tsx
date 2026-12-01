@@ -2,51 +2,56 @@
 // puede abrir un caso (o ir al que ya tiene abierto). El servidor exige que
 // la observación exista y no duplica: si otra persona lo abrió un segundo
 // antes, devuelve ese mismo caso.
+import { lazy, Suspense, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/casos'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 import { mensajeErrorCaso } from './errores'
 
 const CLAVE_CATALOGO = ['fotos-fuentes-catalogo-packing']
+// Diferido como en el router: el código de casos solo baja cuando alguien abre uno.
+const CasoEnPantalla = lazy(() => import('./CasoDetallePage').then((m) => ({ default: m.CasoEnPantalla })))
 type CatalogoCache = { tarjetas: TarjetaCatalogo[] } | undefined
 
 export function BotonCasoObservacion({ t, prefijo, numero }: { t: TarjetaCatalogo; prefijo: string; numero: number }) {
   const qc = useQueryClient()
+  // El caso se abre encima de la hoja, en esta misma ventana (2026-12-01).
+  const [abierto, setAbierto] = useState<number | null>(null)
   const crear = useMutation({
-    mutationFn: (ventana: Window | null) => api.crearCaso(prefijo, numero, t.modelo).then((r) => ({ ...r, ventana })),
-    onSuccess: ({ caso, ventana }) => {
+    mutationFn: () => api.crearCaso(prefijo, numero, t.modelo),
+    onSuccess: ({ caso }) => {
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => c && {
         ...c,
         tarjetas: c.tarjetas.map((x) => (x.modelo === t.modelo
           ? { ...x, caso: { id: caso.id, estado: caso.estado, estado_texto: caso.estado_texto } } : x)),
       })
       void qc.invalidateQueries({ queryKey: ['casos'] })
-      const ruta = api.rutaCaso(caso.id, true)
-      if (ventana && !ventana.closed) ventana.location.href = ruta
-      else api.abrirEnVentanaPropia(ruta)
+      setAbierto(caso.id)
     },
-    onError: (_e, ventana) => { ventana?.close() },
   })
 
   if (t.observaciones.veredicto !== 'OBSERVACION' && !t.caso) return null
 
-  if (t.caso) {
-    const { id, estado_texto } = t.caso
-    return (
-      <button type="button" className="btn-secondary visor-no-imprimir self-start text-sm"
-        onClick={() => api.abrirEnVentanaPropia(api.rutaCaso(id, true))}>
-        📋 Caso #{id} · {estado_texto}
-      </button>
-    )
-  }
-  return (
+  // Un solo lugar para el caso encima: al crearse, la tarjeta pasa a mostrar "Caso #N" y el caso sigue abierto.
+  const caso = t.caso
+  const boton = caso ? (
+    <button type="button" className="btn-secondary visor-no-imprimir self-start text-sm" onClick={() => setAbierto(caso.id)}>
+      📋 Caso #{caso.id} · {caso.estado_texto}
+    </button>
+  ) : (
     <div className="visor-no-imprimir flex flex-wrap items-center gap-2">
-      <button type="button" className="btn-secondary text-sm" disabled={crear.isPending}
-        // La ventana se abre en el mismo toque (si no, el navegador la bloquea) y se dirige al caso al crearse.
-        onClick={() => crear.mutate(api.abrirEnVentanaPropia())}>
+      <button type="button" className="btn-secondary text-sm" disabled={crear.isPending} onClick={() => crear.mutate()}>
         {crear.isPending ? 'Abriendo caso…' : '📋 Abrir caso'}
       </button>
       {crear.isError && <span role="alert" className="text-sm text-[var(--color-danger)]">{mensajeErrorCaso(crear.error)}</span>}
     </div>
+  )
+  return (
+    <>
+      {boton}
+      {abierto !== null && (
+        <Suspense fallback={null}><CasoEnPantalla id={abierto} onCerrar={() => setAbierto(null)} /></Suspense>
+      )}
+    </>
   )
 }

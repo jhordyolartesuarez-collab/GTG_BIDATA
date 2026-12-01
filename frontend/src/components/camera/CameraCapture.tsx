@@ -38,6 +38,7 @@
 //    nativa del teléfono.
 //  - La cámara del celular se aprovecha sin salir de la app: zoom (también con pellizco),
 //    linterna y cambio de lente (`useCamara`), donde el celular lo permita.
+import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useVentanaApaisadaBaja } from '../technical-sheet/useVentanaApaisadaBaja'
@@ -579,6 +580,7 @@ export function CameraCapture<T extends string>({
                   className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuAbierto(false)}
                 />
                 <div
+                  ref={dentroDePantalla}
                   role="menu" aria-label="Tipo de foto" style={{ transformOrigin: 'top left' }}
                   className="dropdown-enter absolute left-0 top-full z-20 mt-1 flex w-72 max-w-[calc(100vw-1rem)] flex-col rounded-md border border-[var(--color-border)] p-1"
                 >

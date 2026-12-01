@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 import * as api from '../../api/fotosFuentes'
 import type { AreaInforme, Repuestos, TarjetaCatalogo, Veredicto } from '../../api/fotosFuentes'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 import { ImagenCargando } from '../../components/feedback/StateViews'
 
 const ICONOS = {
@@ -174,6 +175,7 @@ function MenuFlotante({ abierto, onCambiar, etiqueta, icono, children }: {
       </button>
       {abierto && (
         <div
+          ref={dentroDePantalla}
           role="menu" aria-label={etiqueta}
           className="absolute right-0 top-full z-30 mt-1 flex w-60 flex-col rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-xl"
         >

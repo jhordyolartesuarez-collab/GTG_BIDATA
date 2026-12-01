@@ -16,8 +16,9 @@
 // control con el mismo nombre accesible en ambas (p. ej. "Editar en ficha")
 // resulta ambiguo para una consulta de test por rol+nombre, y jsdom no
 // resuelve `@media` de forma confiable para filtrar la oculta por CSS.
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 
 export type VistaSeleccionada = 'ACTUAL' | 'PROPUESTA'
 /** REVISION conserva encabezado, selector y panel de avisos; FICHA_LIMPIA
@@ -363,6 +364,7 @@ function MobileOverflowMenu({
 }) {
   const menuRef = useRef<HTMLDivElement>(null)
   useFocusTrap(menuRef, onClose)
+  useLayoutEffect(() => dentroDePantalla(menuRef.current), [])
 
   function elegir(accion: () => void) {
     accion()
