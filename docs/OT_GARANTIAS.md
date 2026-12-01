@@ -11,6 +11,8 @@ artefacto «OT desde Control Packing» (5 vistas).
 - Fijos: origen **Calidad** (3), estado **Abierto** (1), vendedor **Yban Cordova** (43) y técnico sin elegir.
 - Cliente por el prefijo del packing: **SF** = RUC 20505172419 (SAFARI IMPORT S.A.C) e **IE** = RUC 20509622451
   (IMPORT EXPORT SAFARI S.A.C.). Razón social, dirección y contacto los trae Garantías.
+  Contacto: el que el formulario deja elegido (el marcado `selected`, o si no hay, el primero de la lista).
+  Decidido por Jhordy el 2026-12-01: también para IE, aunque exista el contacto «calidad».
 - **Sin Documento**: con origen Calidad, Garantías desactiva ese campo (js/buscar-ticketOD.js). El packing va
   en el Problema («Packing SF-86: …») y en el Comentario Antes 1.
 - Todas las fotos de la evidencia van en **un collage en Imagen Antes 1**, y los videos en VIDEOS (hasta 10).
