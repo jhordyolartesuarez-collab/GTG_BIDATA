@@ -48,7 +48,7 @@ export const ITEMS_CALIDAD: HelpItem[] = [
   },
   {
     question: '¿Cómo creo una Orden de Trabajo en Garantías desde una observación?',
-    answer: 'En la hoja del modelo con "Observación", toca "🧾 OT en Garantías". La primera vez te pide tu usuario y contraseña de Garantías (se prueban y se guardan cifrados): la OT queda a tu nombre. Revisa el código, escribe la cantidad y el problema y confirma. El cliente (SF o IE), el vendedor y el estado los pone el sistema; las fotos de la observación van en un collage y los videos también se suben. Al terminar ves el número de la OT. Si sale «incierta», revisa en Garantías antes de pedir otra.',
+    answer: 'En la hoja del modelo con "Observación", toca "Crear OT en Garantías". La primera vez te pide tu usuario y contraseña de Garantías (se prueban y se guardan cifrados): la OT queda a tu nombre. Revisa el código, escribe la cantidad y el problema y confirma. El cliente (SF o IE), el vendedor y el estado los pone el sistema; las fotos de la observación van en un collage y los videos también se suben. Al terminar ves el número de la OT. Si sale «incierta», revisa en Garantías antes de pedir otra.',
   },
   {
     question: '¿Cómo busco un producto?',

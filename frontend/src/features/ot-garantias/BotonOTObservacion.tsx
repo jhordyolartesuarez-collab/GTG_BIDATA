@@ -1,12 +1,14 @@
 // Una observación de packing se vuelve una OT real en Garantías (2026-12-01; docs/OT_GARANTIAS.md).
 // La persona solo llena Código, Cantidad y Problema; cliente, vendedor y evidencia los pone el servidor.
 // La OT sale con SU usuario de Garantías. Nunca se reintenta sola: una OT incierta se revisa en Garantías.
-import { useState, type FormEvent } from 'react'
+// Diseño elegido por Jhordy (2026-12-01): «A · Formulario de Garantías» -- ventana centrada sobre la hoja
+// (pantalla completa en el celular), datos fijos en gris, lo que se llena con borde azul, evidencia a la derecha.
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/otPacking'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
-import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { ApiClientError } from '../../api/client'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { describeApiError } from '../../components/feedback/StateViews'
 
 type Ubicacion = { prefijo: string; numero: number; modelo: string }
@@ -15,71 +17,117 @@ const numeroOT = (ot: string | null) => `OT${Number(ot)}`
 // El servidor explica con sus palabras por qué no (400): eso se muestra tal cual.
 const mensajeError = (err: unknown) =>
   err instanceof ApiClientError && err.status === 400 && err.message ? err.message : describeApiError(err)
+const EDITABLE = 'input-field w-full border-2! border-[var(--color-info)]! text-[15px]'
 
 export function BotonOTObservacion({ t, prefijo, numero }: { t: TarjetaCatalogo; prefijo: string; numero: number }) {
   const [abierta, setAbierta] = useState(false)
   // Solo aparece si el servidor ya tiene la función y la clave puesta: el frontend se publica antes que el reinicio.
   const activo = useQuery({ queryKey: ['ot-packing-activo'], queryFn: api.miUsuario, staleTime: 5 * 60_000, retry: false }).data?.activo
   if (t.observaciones.veredicto !== 'OBSERVACION' || !activo) return null
+  const cerrar = () => setAbierta(false)
   return (
     <>
       <button type="button" className="btn-secondary visor-no-imprimir self-start text-sm" onClick={() => setAbierta(true)}>
-        🧾 OT en Garantías
+        Crear OT en Garantías
       </button>
       {abierta && (
         <dialog
-          ref={(el) => { if (el && !el.open) el.showModal() }} onClose={() => setAbierta(false)}
-          aria-label="Nueva Orden de Trabajo"
-          className="m-0 h-full max-h-none w-full max-w-none bg-[var(--color-bg)] px-4 py-3 text-[var(--color-text)]"
+          ref={(el) => { if (el && !el.open) el.showModal() }} onClose={cerrar} aria-labelledby="ot-titulo"
+          className="w-[calc(100%-2rem)] max-w-[980px] overflow-hidden rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-0 text-[var(--color-text)] shadow-2xl backdrop:bg-[rgba(42,40,35,0.45)] max-sm:m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
         >
-          <button type="button" className="btn-secondary mb-3" onClick={() => setAbierta(false)}>← Volver a la hoja</button>
-          <NuevaOT u={{ prefijo, numero, modelo: t.modelo }} />
+          <NuevaOT u={{ prefijo, numero, modelo: t.modelo }} revisor={t.observaciones.revisado_por} onCerrar={cerrar} />
         </dialog>
       )}
     </>
   )
 }
 
-function NuevaOT({ u }: { u: Ubicacion }) {
+function NuevaOT({ u, revisor, onCerrar }: { u: Ubicacion; revisor?: string | null; onCerrar: () => void }) {
   const clave = ['ot-packing', u.prefijo, u.numero, u.modelo]
   const prep = useQuery({ queryKey: clave, queryFn: () => api.preparar(u.prefijo, u.numero, u.modelo) })
   const [cambiarUsuario, setCambiarUsuario] = useState(false)
   const [pedidoId, setPedidoId] = useState<number | null>(null)
   const qc = useQueryClient()
   const recargar = () => { setPedidoId(null); setCambiarUsuario(false); void qc.invalidateQueries({ queryKey: clave }) }
+  const packing = `${u.prefijo.replace(/^P/i, '')}-${u.numero}`
 
-  if (prep.isPending) return <p>Preparando la OT…</p>
-  if (prep.isError) return <p role="alert" className="text-[var(--color-danger)]">{mensajeError(prep.error)}</p>
-  const p = prep.data
-  const vigente = pedidoId ?? (p.pedido && p.pedido.estado !== 'FALLIDA' ? p.pedido.id : null)
+  let contenido: ReactNode
+  if (prep.isPending) contenido = <Cuerpo><p>Preparando la OT…</p></Cuerpo>
+  else if (prep.isError) contenido = <Cuerpo><p role="alert" className="text-[var(--color-danger)]">{mensajeError(prep.error)}</p></Cuerpo>
+  else {
+    const p = prep.data
+    const vigente = pedidoId ?? (p.pedido && p.pedido.estado !== 'FALLIDA' ? p.pedido.id : null)
+    contenido = !p.mi_usuario.activo ? <Cuerpo><p role="alert">Crear OT en Garantías no está activado en este servidor.</p></Cuerpo>
+      : vigente !== null ? <EstadoPedido id={vigente} onReintentar={recargar} onCerrar={onCerrar} />
+        : cambiarUsuario || p.mi_usuario.estado !== 'CONECTADO'
+          ? <FormUsuario mi={p.mi_usuario} onListo={recargar} onVolver={cambiarUsuario ? () => setCambiarUsuario(false) : undefined} />
+          : <FormOT u={u} p={p} onCreado={setPedidoId} onCambiarUsuario={() => setCambiarUsuario(true)} onCerrar={onCerrar} />
+  }
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <h2 className="page-title">Nueva Orden de Trabajo</h2>
-      {!p.mi_usuario.activo ? (
-        <p role="alert">Crear OT en Garantías no está activado en este servidor.</p>
-      ) : vigente !== null ? (
-        <EstadoPedido id={vigente} onReintentar={recargar} />
-      ) : cambiarUsuario || p.mi_usuario.estado !== 'CONECTADO' ? (
-        <FormUsuario mi={p.mi_usuario} onListo={recargar} />
-      ) : (
-        <FormOT u={u} p={p} onCreado={setPedidoId} onCambiarUsuario={() => setCambiarUsuario(true)} />
-      )}
+    <div className="flex max-h-[calc(100dvh-2rem)] flex-col max-sm:h-dvh max-sm:max-h-none">
+      <header className="flex items-start justify-between gap-4 border-b border-[var(--color-border)] px-6 pb-4 pt-5 max-sm:px-4">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id="ot-titulo" className="font-serif text-2xl font-semibold max-sm:text-xl text-[var(--color-info)]">Nueva Orden de Trabajo</h2>
+          <p className="text-sm text-[var(--color-text-muted)]">
+            Packing {packing} · Modelo {u.modelo}{revisor ? ` · desde la observación de ${revisor}` : ''}
+          </p>
+        </div>
+        <button type="button" aria-label="Cerrar" className="btn-secondary flex w-11 shrink-0 items-center justify-center px-0" onClick={onCerrar}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </header>
+      {contenido}
     </div>
   )
 }
 
-function Dato({ k, v }: { k: string; v: string | null }) {
+function Cuerpo({ children, centrado = false }: { children: ReactNode; centrado?: boolean }) {
   return (
-    <div>
-      <dt className="text-xs text-[var(--color-text-muted)]">{k}</dt>
-      <dd className="font-medium">{v || '—'}</dd>
+    <div className={`min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:px-4 ${centrado ? 'flex flex-col items-center gap-3 py-12 text-center' : ''}`}>
+      {children}
     </div>
   )
 }
 
-function FormOT({ u, p, onCreado, onCambiarUsuario }: {
-  u: Ubicacion; p: api.PreparacionOT; onCreado: (id: number) => void; onCambiarUsuario: () => void
+function Seccion({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2.5">
+      <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--color-info)]">{titulo}</h3>
+      {children}
+    </section>
+  )
+}
+
+function Fijo({ k, v, ancho = false }: { k: string; v: string | null; ancho?: boolean }) {
+  return (
+    <div className={`flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)] ${ancho ? 'col-span-2' : ''}`}>
+      {k}
+      <div title={v ?? undefined} className="min-h-10 truncate rounded-md border border-[var(--color-border)] bg-[var(--color-neutral-bg)] px-3 py-2.5 text-sm font-normal text-[var(--color-text)]">
+        {v || '—'}
+      </div>
+    </div>
+  )
+}
+
+function Pie({ children }: { children: ReactNode }) {
+  return (
+    <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--color-border)] bg-[var(--color-bg)] px-6 py-3.5 max-sm:px-4">
+      {children}
+    </footer>
+  )
+}
+
+function IconoVideo() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-info)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="6" width="13" height="12" rx="2" /><path d="M16 10l5-3v10l-5-3z" />
+    </svg>
+  )
+}
+
+function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
+  u: Ubicacion; p: api.PreparacionOT; onCreado: (id: number) => void; onCambiarUsuario: () => void; onCerrar: () => void
 }) {
   const [codigo, setCodigo] = useState(p.codigo ?? '')
   const [cantidad, setCantidad] = useState('')
@@ -93,131 +141,176 @@ function FormOT({ u, p, onCreado, onCambiarUsuario }: {
   const enviar = async (e: FormEvent) => {
     e.preventDefault()
     const ok = await confirm(
-      `Se creará UNA OT real en Garantías a tu nombre (${p.mi_usuario.usuario_garantias}) para ${p.razon_social}, `
-      + `código ${codigo.trim()}, cantidad ${cantidad}, con ${p.fotos} fotos en un collage y ${p.videos} videos. ¿Crear la OT?`,
-      { textoConfirmar: 'Crear OT', textoCancelar: 'Revisar' },
+      `¿Crear la OT en Garantías? Se crea UNA OT real a tu nombre (${p.mi_usuario.usuario_garantias}) para ${p.razon_social}: `
+      + `código ${codigo.trim()}, cantidad ${cantidad}, collage de ${p.fotos} fotos y ${p.videos} videos.`,
+      { textoConfirmar: 'Sí, crear OT', textoCancelar: 'Revisar' },
     )
     if (ok) crear.mutate()
   }
 
   return (
-    <form className="space-y-4" onSubmit={(e) => void enviar(e)}>
-      {p.pedido?.estado === 'FALLIDA' && (
-        <p role="alert" className="card-surface p-3 text-sm">
-          La vez anterior no se creó ninguna OT: {p.pedido.detalle.error}
-        </p>
-      )}
-      <dl className="card-surface grid grid-cols-2 gap-3 p-3 sm:grid-cols-3">
-        <Dato k="Packing" v={p.packing} />
-        <Dato k="Modelo" v={p.modelo} />
-        <Dato k="Cliente" v={p.razon_social && `${p.razon_social} · RUC ${p.ruc}`} />
-        <Dato k="Vendedor" v="Yban Cordova" />
-        <Dato k="Estado" v="Abierto" />
-        <Dato k="Descripción (ZK)" v={p.descripcion} />
-      </dl>
-      {!p.empresa && (
-        <p role="alert" className="text-sm text-[var(--color-danger)]">
-          Importaciones no dice si este packing es de SF o de IE: no se puede crear la OT hasta que lo diga.
-        </p>
-      )}
-      <div className="grid gap-3 sm:grid-cols-[1fr_8rem]">
-        <label className="block text-sm">Código (SKU de Garantías)
-          <input className="input-field mt-1" required pattern="[0-9A-Za-z\-]{1,30}" value={codigo} onChange={(e) => setCodigo(e.target.value)} />
-        </label>
-        <label className="block text-sm">Cantidad
-          <input className="input-field mt-1" required type="number" min={1} max={99999} inputMode="numeric"
-            value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
-        </label>
+    <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void enviar(e)}>
+      <div className="grid min-h-0 flex-1 gap-7 overflow-y-auto px-6 py-5 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] max-sm:px-4">
+        <div className="flex min-w-0 flex-col gap-5">
+          {p.pedido?.estado === 'FALLIDA' && (
+            <p role="alert" className="rounded-md bg-[var(--color-warning-bg)] px-3 py-2.5 text-sm">
+              La vez anterior no se creó ninguna OT: {p.pedido.detalle.error}
+            </p>
+          )}
+          {!p.empresa && (
+            <p role="alert" className="rounded-md bg-[var(--color-danger-bg)] px-3 py-2.5 text-sm text-[var(--color-danger)]">
+              Importaciones no dice si este packing es de SF o de IE: no se puede crear la OT hasta que lo diga.
+            </p>
+          )}
+          <Seccion titulo="Cliente">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <Fijo k="Fecha" v={new Date().toLocaleDateString('es-PE')} />
+              <Fijo k="Estado" v="Abierto" />
+              <Fijo k="Vendedor" v="Yban Cordova" />
+              <Fijo k="RUC" v={p.ruc} />
+              <Fijo k="Razón social" v={p.razon_social} ancho />
+            </div>
+          </Seccion>
+          <Seccion titulo="Producto">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <label className="flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Código
+                <input className={EDITABLE} required pattern="[0-9A-Za-z\-]{1,30}" value={codigo} onChange={(e) => setCodigo(e.target.value)} />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Cantidad
+                <input className={EDITABLE} required type="number" min={1} max={99999} inputMode="numeric" placeholder="0"
+                  value={cantidad} onChange={(e) => setCantidad(e.target.value)} />
+              </label>
+              <Fijo k="Descripción" v={p.descripcion} ancho />
+            </div>
+          </Seccion>
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Problema
+            <span className="text-xs font-normal">Garantías lo guarda como «Packing {p.packing}: …»</span>
+            <textarea className={`${EDITABLE} min-h-28 resize-y leading-relaxed`} required maxLength={1450}
+              value={problema} onChange={(e) => setProblema(e.target.value)} />
+          </label>
+        </div>
+        <Seccion titulo="Evidencia">
+          <figure className="flex flex-col gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5">
+            {p.fotos > 0 ? (
+              <img src={api.urlCollage(u.prefijo, u.numero, u.modelo)} alt={`Collage de las ${p.fotos} fotos de evidencia`}
+                className="w-full rounded" />
+            ) : <p className="py-6 text-center text-sm text-[var(--color-text-muted)]">La observación no tiene fotos.</p>}
+            <figcaption className="text-[13px] text-[var(--color-text-muted)]">Imagen Antes 1 · collage de {p.fotos} fotos</figcaption>
+          </figure>
+          {p.videos > 0 ? (
+            <ul className="flex flex-col gap-1.5">
+              {Array.from({ length: p.videos }, (_, i) => (
+                <li key={i} className="flex items-center gap-2.5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm">
+                  <IconoVideo />Video {i + 1}
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-[var(--color-text-muted)]">Sin videos.</p>}
+          {p.videos > 10 && <p role="alert" className="text-sm text-[var(--color-danger)]">Garantías acepta hasta 10 videos por OT.</p>}
+        </Seccion>
       </div>
-      <label className="block text-sm">Problema <span className="text-[var(--color-text-muted)]">(Garantías lo recibe como «Packing {p.packing}: …»)</span>
-        <textarea className="input-field mt-1 min-h-32" required maxLength={1450} value={problema} onChange={(e) => setProblema(e.target.value)} />
-      </label>
-      <div className="card-surface space-y-2 p-3 text-sm">
-        <p>Imagen Antes 1: collage de {p.fotos} fotos · Videos: {p.videos}</p>
-        {p.fotos > 0 && (
-          <img src={api.urlCollage(u.prefijo, u.numero, u.modelo)} alt={`Collage de las ${p.fotos} fotos de evidencia`}
-            className="max-h-96 w-auto rounded border border-[var(--color-border)]" />
-        )}
-      </div>
-      {crear.isError && <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(crear.error)}</p>}
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="submit" className="btn-primary" disabled={crear.isPending || !p.empresa}>
-          {crear.isPending ? 'Enviando…' : 'Crear OT en Garantías'}
-        </button>
-        <span className="text-sm">
-          Con tu usuario de Garantías <b>{p.mi_usuario.usuario_garantias}</b> ·{' '}
+      {crear.isError && <p role="alert" className="px-6 pb-2 text-sm text-[var(--color-danger)] max-sm:px-4">{mensajeError(crear.error)}</p>}
+      <Pie>
+        <p className="text-sm text-[var(--color-text-muted)]">
+          Se crea a tu nombre en Garantías: <b className="text-[var(--color-text)]">{p.mi_usuario.usuario_garantias}</b> ·{' '}
           <button type="button" className="underline" onClick={onCambiarUsuario}>cambiar</button>
-        </span>
-      </div>
+        </p>
+        <div className="flex gap-2.5 max-sm:w-full">
+          <button type="button" className="btn-secondary max-sm:flex-1" onClick={onCerrar}>Cancelar</button>
+          <button type="submit" className="btn-primary max-sm:flex-[2]" disabled={crear.isPending || !p.empresa}>
+            {crear.isPending ? 'Enviando…' : 'Crear OT'}
+          </button>
+        </div>
+      </Pie>
     </form>
   )
 }
 
-function EstadoPedido({ id, onReintentar }: { id: number; onReintentar: () => void }) {
+function EstadoPedido({ id, onReintentar, onCerrar }: { id: number; onReintentar: () => void; onCerrar: () => void }) {
   const q = useQuery({
     queryKey: ['ot-packing-pedido', id], queryFn: () => api.pedido(id),
     refetchInterval: (query) => (query.state.data?.estado === 'ENVIANDO' ? 3000 : false),
   })
-  if (q.isPending) return <p>Consultando la OT…</p>
-  if (q.isError) return <p role="alert" className="text-[var(--color-danger)]">{mensajeError(q.error)}</p>
+  if (q.isPending) return <Cuerpo centrado><p>Consultando la OT…</p></Cuerpo>
+  if (q.isError) return <Cuerpo centrado><p role="alert" className="text-[var(--color-danger)]">{mensajeError(q.error)}</p></Cuerpo>
   const p = q.data
   const avisos = p.detalle.avisos ?? []
+  const volver = <button type="button" className="btn-secondary" onClick={onCerrar}>Volver a la hoja</button>
   switch (p.estado) {
     case 'ENVIANDO':
-      return <p role="status">Creando la OT en Garantías con el usuario {p.usuario_garantias}… Con videos puede tardar unos minutos; puedes cerrar esta ventana.</p>
+      return (
+        <Cuerpo centrado>
+          <p role="status" className="max-w-md">Creando la OT en Garantías con el usuario <b>{p.usuario_garantias}</b>… Con videos puede tardar unos minutos; puedes cerrar esta ventana.</p>
+          {volver}
+        </Cuerpo>
+      )
     case 'CREADA':
       return (
-        <div role="status" className="card-surface space-y-2 p-4">
-          <p className="text-lg font-semibold">{numeroOT(p.ot)} creada en Garantías</p>
-          <p className="text-sm">Por {p.creado_por} con el usuario {p.usuario_garantias}. Videos enviados: {p.detalle.videos_enviados ?? 0}.</p>
-          {avisos.map((a) => <p key={a} role="alert" className="text-sm text-[var(--color-danger)]">{a}</p>)}
-        </div>
+        <Cuerpo centrado>
+          <span className="flex size-14 items-center justify-center rounded-full bg-[var(--color-success-bg)]">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--color-success)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+          </span>
+          <p role="status" className="font-serif text-4xl font-semibold text-[var(--color-info)]">{numeroOT(p.ot)}</p>
+          <p className="text-[15px]">
+            Creada en Garantías a nombre de <b>{p.usuario_garantias}</b>.{' '}
+            {p.detalle.collage_subido ? 'Collage' : 'Sin collage'} y {p.detalle.videos_enviados ?? 0} videos subidos.
+          </p>
+          {avisos.map((a) => <p key={a} role="alert" className="max-w-md text-sm text-[var(--color-danger)]">{a}</p>)}
+          {volver}
+        </Cuerpo>
       )
     case 'FALLIDA':
       return (
-        <div role="alert" className="card-surface space-y-2 p-4">
-          <p>No se creó ninguna OT: {p.detalle.error}</p>
-          <button type="button" className="btn-secondary" onClick={onReintentar}>Corregir y volver a intentar</button>
-        </div>
+        <Cuerpo centrado>
+          <p role="alert" className="max-w-md">No se creó ninguna OT: {p.detalle.error}</p>
+          <button type="button" className="btn-primary" onClick={onReintentar}>Corregir y volver a intentar</button>
+        </Cuerpo>
       )
     case 'INCIERTA':
       return (
-        <p role="alert" className="card-surface p-4">
-          {p.detalle.error ?? 'No se sabe si Garantías creó la OT.'} GTG no pedirá otra OT para este modelo.
-        </p>
+        <Cuerpo centrado>
+          <p role="alert" className="max-w-md rounded-md bg-[var(--color-warning-bg)] px-4 py-3">
+            {p.detalle.error ?? 'No se sabe si Garantías creó la OT.'} GTG no pedirá otra OT para este modelo.
+          </p>
+          {volver}
+        </Cuerpo>
       )
   }
 }
 
-function FormUsuario({ mi, onListo }: { mi: api.MiUsuarioGarantias; onListo: () => void }) {
+function FormUsuario({ mi, onListo, onVolver }: { mi: api.MiUsuarioGarantias; onListo: () => void; onVolver?: () => void }) {
   const [usuario, setUsuario] = useState(mi.usuario_garantias ?? '')
   const [clave, setClave] = useState('')
   const guardar = useMutation({ mutationFn: () => api.guardarMiUsuario(usuario.trim(), clave), onSuccess: onListo })
   const quitar = useMutation({ mutationFn: api.quitarMiUsuario, onSuccess: onListo })
 
   return (
-    <form className="card-surface max-w-md space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); guardar.mutate() }}>
-      <h3 className="font-semibold">Tu usuario de Garantías</h3>
-      <p className="text-sm">
-        {mi.estado === 'RECHAZADA'
-          ? 'Garantías ya no acepta la contraseña guardada: escríbela de nuevo.'
-          : 'La OT queda a tu nombre en Garantías. Se prueba entrando una vez y la contraseña se guarda cifrada.'}
-      </p>
-      <label className="block text-sm">Usuario
-        <input className="input-field mt-1" required autoComplete="off" value={usuario} onChange={(e) => setUsuario(e.target.value)} />
-      </label>
-      <label className="block text-sm">Contraseña
-        <input className="input-field mt-1" required type="password" autoComplete="off" value={clave} onChange={(e) => setClave(e.target.value)} />
-      </label>
-      {(guardar.isError || quitar.isError) && (
-        <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(guardar.error ?? quitar.error)}</p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" className="btn-primary" disabled={guardar.isPending}>{guardar.isPending ? 'Probando…' : 'Probar y guardar'}</button>
-        {mi.configurado && (
-          <button type="button" className="btn-secondary" disabled={quitar.isPending} onClick={() => quitar.mutate()}>Quitar mi usuario</button>
+    <Cuerpo>
+      <form className="mx-auto flex max-w-md flex-col gap-4" onSubmit={(e) => { e.preventDefault(); guardar.mutate() }}>
+        <Seccion titulo="Tu usuario de Garantías">
+          <p className="text-sm">
+            {mi.estado === 'RECHAZADA'
+              ? 'Garantías ya no acepta la contraseña guardada: escríbela de nuevo.'
+              : 'La OT queda a tu nombre en Garantías. Se prueba entrando una vez y la contraseña se guarda cifrada.'}
+          </p>
+        </Seccion>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Usuario
+          <input className={EDITABLE} required autoComplete="off" value={usuario} onChange={(e) => setUsuario(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Contraseña
+          <input className={EDITABLE} required type="password" autoComplete="off" value={clave} onChange={(e) => setClave(e.target.value)} />
+        </label>
+        {(guardar.isError || quitar.isError) && (
+          <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(guardar.error ?? quitar.error)}</p>
         )}
-      </div>
-    </form>
+        <div className="flex flex-wrap gap-2.5">
+          <button type="submit" className="btn-primary" disabled={guardar.isPending}>{guardar.isPending ? 'Probando…' : 'Probar y guardar'}</button>
+          {onVolver && <button type="button" className="btn-secondary" onClick={onVolver}>Volver</button>}
+          {mi.configurado && (
+            <button type="button" className="btn-secondary" disabled={quitar.isPending} onClick={() => quitar.mutate()}>Quitar mi usuario</button>
+          )}
+        </div>
+      </form>
+    </Cuerpo>
   )
 }
