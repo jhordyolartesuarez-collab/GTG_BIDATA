@@ -40,6 +40,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--url", help="dirección de Garantías, obligatoria con --enviar (la de GARANTIAS_URL)")
     a = p.parse_args(argv)
 
+    faltan = [str(f) for f in a.foto + a.video if not f.is_file()]
+    if faltan:
+        print("No existe el archivo: " + ", ".join(faltan) + "\nCambia las rutas de ejemplo por las de tus fotos y videos.")
+        return 1
     datos = ot.DatosOT(packing=a.packing, codigo=a.codigo, cantidad=a.cantidad, problema=a.problema, fecha=date.today())
     fotos = [f.read_bytes() for f in a.foto]
     videos = [(v.name, v.read_bytes()) for v in a.video]
