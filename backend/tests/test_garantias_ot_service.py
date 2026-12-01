@@ -14,7 +14,7 @@ BASE = "http://garantias.test/garantias"
 
 
 def _datos(**cambios) -> ot.DatosOT:
-    base = dict(packing="SF-86", codigo="31876", cantidad=3, problema='Disco de 4 1/2" con rebaba', fecha=date(2026, 12, 1))
+    base = dict(packing="2026-86", empresa="SF", codigo="31876", cantidad=3, problema='Disco de 4 1/2" con rebaba', fecha=date(2026, 12, 1))
     return ot.DatosOT(**{**base, **cambios})
 
 
@@ -57,12 +57,12 @@ def test_parametros_fijos_de_calidad_y_empresa_por_prefijo():
     p = ot.parametros_ot(_datos(), "0000000012", 2)
     assert p["origen"] == "0" and p["estado"] == "1" and p["vendedor"] == "43" and p["DocOrigen"] == ""
     assert p["IDCliente"] == "RUC20505172419" and p["sku"] == "31876" and p["Cantidad"] == "3"
-    assert p["Problema"] == 'Packing SF-86: Disco de 4 1/2" con rebaba'
+    assert p["Problema"] == 'Packing 2026-86: Disco de 4 1/2" con rebaba'
     assert p["CantVidOT"] == "2" and p["fecha"] == "2026-12-01"
-    assert ot.parametros_ot(_datos(packing="IE-14"), "1", 0)["IDCliente"] == "RUC20509622451"
+    assert ot.parametros_ot(_datos(empresa="IE"), "1", 0)["IDCliente"] == "RUC20509622451"
 
 
-@pytest.mark.parametrize("cambio", [dict(packing="UL-86"), dict(codigo="31 876"), dict(cantidad=0), dict(problema="  ")])
+@pytest.mark.parametrize("cambio", [dict(empresa="UL"), dict(codigo="31 876"), dict(cantidad=0), dict(problema="  ")])
 def test_datos_invalidos_no_llegan_a_garantias(cambio):
     cliente, llamadas = _garantias()
     with pytest.raises(ot.OTError):
@@ -91,17 +91,17 @@ def test_crea_la_ot_y_sube_collage_y_videos():
     assert _rutas(llamadas) == ["login.php", "mostrar-producto.php", "buscar-contacto.php",
                                 "nuevo-OrdenTrabajo.php", "recibirImg.php", "impri-imgOT.php"]
     creacion = llamadas[3].url.params
-    assert creacion["PerContac"] == "0000000012" and creacion["Problema"].startswith("Packing SF-86: ")
+    assert creacion["PerContac"] == "0000000012" and creacion["Problema"].startswith("Packing 2026-86: ")
     subida = llamadas[4].content
     assert b'name="IDOTFI"\r\n\r\n0000003121' in subida
     assert b'name="imageAn1"; filename="collage.jpg"' in subida
     assert b'name="VideoOT2"; filename="v2.mp4"' in subida and b'name="VideoOT3"; filename=""' in subida
-    assert "Packing SF-86: evidencia de la observación (2 fotos).".encode() in subida
+    assert "Packing 2026-86: evidencia de la observación (2 fotos).".encode() in subida
 
 
 def test_usuario_rechazado_no_crea_nada():
     cliente, llamadas = _garantias(login_ok=False)
-    with pytest.raises(ot.OTError, match="usuario"):
+    with pytest.raises(ot.UsuarioRechazado):
         ot.crear_ot(BASE, "u", "mala", _datos(), cliente=cliente)
     assert "nuevo-OrdenTrabajo.php" not in _rutas(llamadas)
 

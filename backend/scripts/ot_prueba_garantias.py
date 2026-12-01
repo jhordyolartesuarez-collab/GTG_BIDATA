@@ -11,7 +11,7 @@ y la palabra exacta CONFIRMAR. Crea UNA OT real y nunca reintenta: si algo falla
 muestra su número igual (no la vuelvas a crear: complétala o anúlala en Garantías).
 
 Uso:
-    python backend/scripts/ot_prueba_garantias.py --packing SF-86 --codigo 31876 --cantidad 1 \
+    python backend/scripts/ot_prueba_garantias.py --packing 2026-86 --empresa SF --codigo 31876 --cantidad 1 \
         --problema "PRUEBA GTG, anular" --foto a.jpg --foto b.jpg --video v.mp4 [--enviar --url http://.../garantias]
 """
 from __future__ import annotations
@@ -30,7 +30,8 @@ from app.services import garantias_ot_service as ot  # noqa: E402
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--packing", required=True, help="SF-86, IE-14...")
+    p.add_argument("--packing", required=True, help="como lo muestra GTG: 2026-86")
+    p.add_argument("--empresa", required=True, choices=["SF", "IE"], help="EMP del packing en importaciones")
     p.add_argument("--codigo", required=True, help="el SKU de Garantías")
     p.add_argument("--cantidad", required=True, type=int)
     p.add_argument("--problema", required=True)
@@ -44,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     if faltan:
         print("No existe el archivo: " + ", ".join(faltan) + "\nCambia las rutas de ejemplo por las de tus fotos y videos.")
         return 1
-    datos = ot.DatosOT(packing=a.packing, codigo=a.codigo, cantidad=a.cantidad, problema=a.problema, fecha=date.today())
+    datos = ot.DatosOT(packing=a.packing, empresa=a.empresa, codigo=a.codigo, cantidad=a.cantidad, problema=a.problema, fecha=date.today())
     fotos = [f.read_bytes() for f in a.foto]
     videos = [(v.name, v.read_bytes()) for v in a.video]
     try:

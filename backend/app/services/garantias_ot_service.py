@@ -40,7 +40,8 @@ ORIGEN_SIN_ELEGIR = "0"
 ESTADO_ABIERTO = "1"
 VENDEDOR_YBAN_CORDOVA = "43"
 SIN_TECNICO_ELEGIDO = "0"  # lo que manda el formulario si nadie elige técnico
-RUC_POR_PREFIJO = {"SF": "20505172419", "IE": "20509622451"}  # SAFARI IMPORT / IMPORT EXPORT SAFARI
+#: EMP del packing en importaciones -> RUC del cliente en Garantías.
+RUC_POR_EMPRESA = {"SF": "20505172419", "IE": "20509622451"}  # SAFARI IMPORT / IMPORT EXPORT SAFARI
 MAX_PROBLEMA = 1500  # maxlength de su textarea
 MAX_COMENTARIO = 500
 MAX_VIDEOS = 10  # el formulario trae VideoOT1..VideoOT10
@@ -50,9 +51,14 @@ class OTError(Exception):
     """No se creó ninguna OT; el mensaje se muestra tal cual."""
 
 
+class UsuarioRechazado(OTError):
+    """Garantías no aceptó el usuario o la contraseña."""
+
+
 @dataclass(frozen=True)
 class DatosOT:
-    packing: str  # "SF-86"
+    packing: str  # "2026-86", como lo muestra GTG
+    empresa: str  # "SF" / "IE", columna EMP de importaciones
     codigo: str  # el SKU de Garantías
     cantidad: int
     problema: str
@@ -68,10 +74,10 @@ class ResultadoOT:
     avisos: list[str] = field(default_factory=list)
 
 
-def ruc_del_packing(packing: str) -> str:
-    ruc = RUC_POR_PREFIJO.get((packing or "").strip().upper()[:2])
+def ruc_de_empresa(empresa: str) -> str:
+    ruc = RUC_POR_EMPRESA.get((empresa or "").strip().upper())
     if not ruc:
-        raise OTError(f"El packing «{packing}» no empieza con SF ni IE: no se sabe a qué empresa va la OT.")
+        raise OTError(f"La empresa del packing es «{empresa}», no SF ni IE: no se sabe a qué cliente va la OT.")
     return ruc
 
 
@@ -84,13 +90,13 @@ def texto_problema(datos: DatosOT) -> str:
     return texto
 
 
-def _validar(datos: DatosOT) -> None:
+def validar(datos: DatosOT) -> None:
     """Todo lo que se puede revisar sin tocar Garantías."""
     if not re.fullmatch(r"[0-9A-Za-z-]{1,30}", datos.codigo or ""):
         raise OTError("El código no es válido.")
     if not 0 < datos.cantidad < 100000:
         raise OTError("La cantidad debe ser un número mayor que cero.")
-    ruc_del_packing(datos.packing)
+    ruc_de_empresa(datos.empresa)
     texto_problema(datos)
 
 
@@ -100,7 +106,7 @@ def parametros_ot(datos: DatosOT, contacto: str, n_videos: int) -> dict[str, str
         "CantVidOT": str(max(1, n_videos)), "IdTecnico": SIN_TECNICO_ELEGIDO, "Solucion": "",
         "Problema": texto_problema(datos), "fecha": datos.fecha.isoformat(), "estado": ESTADO_ABIERTO,
         "fechafin": "", "origen": ORIGEN_SIN_ELEGIR, "DocOrigen": "", "vendedor": VENDEDOR_YBAN_CORDOVA,
-        "IDCliente": "RUC" + ruc_del_packing(datos.packing), "PerContac": contacto, "sku": datos.codigo,
+        "IDCliente": "RUC" + ruc_de_empresa(datos.empresa), "PerContac": contacto, "sku": datos.codigo,
         "Cantidad": str(datos.cantidad), "CantR": "0", "CantM": "0", "CantS": "0",
     }
 
@@ -142,7 +148,19 @@ def contacto_elegido(html_opciones: str) -> Optional[str]:
 def _entrar(cliente: httpx.Client, base: str, usuario: str, clave: str) -> None:
     r = cliente.post(f"{base}/php/login.php", data={"usuario": usuario, "password": clave, "submit": "Ingresar"})
     if "inicio.php" not in r.headers.get("location", ""):
-        raise OTError("Garantías no aceptó tu usuario o tu contraseña.")
+        raise UsuarioRechazado("Garantías no aceptó tu usuario o tu contraseña.")
+
+
+def probar_usuario(base_url: str, usuario: str, clave: str) -> None:
+    """Entra una vez a Garantías con esos datos. Lanza UsuarioRechazado u OTError (caído)."""
+    base = (base_url or "").strip().rstrip("/")
+    if not base:
+        raise OTError("La conexión con Garantías no está configurada.")
+    with httpx.Client(timeout=15.0, follow_redirects=False) as cliente:
+        try:
+            _entrar(cliente, base, usuario, clave)
+        except httpx.HTTPError as exc:
+            raise OTError("Garantías no responde ahora.") from exc
 
 
 def _multipart(ot: str, comentario: str, foto: Optional[bytes], videos: list[tuple[str, bytes]]) -> tuple[bytes, str]:
@@ -183,7 +201,7 @@ def crear_ot(
 ) -> ResultadoOT:
     """Crea la OT con el usuario dado. Lanza OTError si NO se creó; si se creó, siempre devuelve
     el número (los fallos posteriores van en `avisos`)."""
-    _validar(datos)
+    validar(datos)
     if len(videos) > MAX_VIDEOS:
         raise OTError(f"Garantías acepta hasta {MAX_VIDEOS} videos por OT.")
     foto = collage(list(fotos)) if fotos else None
@@ -200,7 +218,7 @@ def crear_ot(
             if not isinstance(producto, dict) or not producto.get("descripcion"):
                 raise OTError(f"El código {datos.codigo} no existe en Garantías.")
             contacto = contacto_elegido(cliente.get(
-                f"{base}/php/buscar-contacto.php", params={"CodCli": "RUC" + ruc_del_packing(datos.packing)}).text)
+                f"{base}/php/buscar-contacto.php", params={"CodCli": "RUC" + ruc_de_empresa(datos.empresa)}).text)
             if not contacto:
                 raise OTError("El cliente no tiene persona de contacto en Garantías.")
             respuesta = cliente.get(f"{base}/php/nuevo-OrdenTrabajo.php",

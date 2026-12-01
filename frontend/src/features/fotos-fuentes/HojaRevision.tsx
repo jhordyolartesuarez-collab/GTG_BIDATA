@@ -26,6 +26,7 @@ import type { SubidaEvidencia } from './useSubidaEvidencia'
 import { useAvisarRevisando } from './usePackingEnVivo'
 import { reducirFoto } from './reducirFoto'
 import { BotonCasoObservacion } from '../casos/BotonCasoObservacion'
+import { BotonOTObservacion } from '../ot-garantias/BotonOTObservacion'
 import { useAuth } from '../auth/AuthContext'
 import { esSoloLectura } from '../auth/rutas'
 
@@ -304,6 +305,8 @@ export function HojaRevision({
 
       {/* Fase 4: una observación puede volverse un caso (o ya tiene uno abierto). */}
       <BotonCasoObservacion t={t} prefijo={params.prefijo ?? prefijo} numero={params.numero ?? Number(numero)} />
+      {/* 2026-12-01: la observación también puede volverse una OT real en Garantías (docs/OT_GARANTIAS.md). */}
+      <BotonOTObservacion t={t} prefijo={params.prefijo ?? prefijo} numero={params.numero ?? Number(numero)} />
 
       {/* Alto mínimo en línea: `.btn-*` fija `min-h-11` sin @layer y una utilidad no lo pisa; con el zoom de la hoja hace falta más para que el dedo acierte. */}
       <div className="visor-no-imprimir flex gap-2">
