@@ -80,5 +80,6 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
 
 1. Seguimiento de OT con el estado leído de las páginas de detalle (nunca de los listados de Garantías).
 2. Resolver una INCIERTA desde GTG («ya la revisé en Garantías»), con motivo.
-3. Decidir si se quita «Abrir caso». **El chat interno del equipo se conserva** (pedido de Jhordy, 2026-12-01):
+3. ~~Decidir si se quita «Abrir caso»~~: **casos quitados el 2026-12-01** (rama `claude/quitar-casos`). **El chat interno
+   del equipo se conserva** (pedido de Jhordy, 2026-12-01):
    la OT reemplaza al seguimiento del caso, no a la conversación del equipo.

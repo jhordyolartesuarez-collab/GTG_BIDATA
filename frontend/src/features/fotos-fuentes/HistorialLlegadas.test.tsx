@@ -43,7 +43,6 @@ describe('HistorialLlegadas', () => {
         llegada('P2026-101', 101, { observaciones: { chips: [], texto: '', veredicto: 'CONFORME', revisado_por: 'MLUIS' } }),
         llegada('P2026-88', 88, {
           observaciones: { chips: ['Golpe'] as never, texto: '', veredicto: 'OBSERVACION', revisado_por: 'JOLARTE', detalles: { Golpe: 'esquina rota' } as never },
-          caso: { id: 7, estado: 'REPORTADO', estado_texto: 'Reportado' },
         }, { fotos: 4, videos: 1 }),
       ],
     })
@@ -52,9 +51,8 @@ describe('HistorialLlegadas', () => {
     expect(await screen.findByRole('heading', { name: /TSLI18513/ })).toHaveTextContent('2 llegadas · SKU 26100')
     expect(screen.getByText('Packing P2026-101')).toBeInTheDocument()
     expect(screen.getByText('Packing P2026-88')).toBeInTheDocument()
-    expect(screen.getByText('esquina rota')).toBeInTheDocument()
+    expect(screen.getAllByText('esquina rota').length).toBeGreaterThan(0) // en la evidencia y en el detalle
     expect(screen.getByText('4 foto(s) · 1 video(s)')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '#7 · Reportado' })).toHaveAttribute('href', '/fotos-fuentes/casos/7')
 
     await user.click(screen.getAllByRole('button', { name: /TSLI18513/ })[1])
     expect(onAbrir).toHaveBeenCalledWith('2026', 88, 'TSLI18513')

@@ -164,7 +164,8 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
-**OT en Garantías desde Control Packing (2026-12-01): rama `claude/ot-garantias`, SIN DESPLEGAR.** Una observación se vuelve una OT real en Garantías con el usuario de Garantías de quien la crea (guardado cifrado, `GARANTIAS_CLAVE_CIFRADO`; vacía = apagado). Nunca reintenta: una OT INCIERTA se revisa en Garantías, no en GTG. Probado con OT3114 (anulada). Detalle: docs/OT_GARANTIAS.md.
+**OT en Garantías desde Control Packing (2026-12-01): PR #150, DESPLEGADO y encendido el 2026-12-01; reemplaza a los casos
+(quitados en `claude/quitar-casos`; sus tablas siguen en la base; el chat del packing se conserva).** Una observación se vuelve una OT real en Garantías con el usuario de Garantías de quien la crea (guardado cifrado, `GARANTIAS_CLAVE_CIFRADO`; vacía = apagado). Nunca reintenta: una OT INCIERTA se revisa en Garantías, no en GTG. Probado con OT3114 (anulada). Detalle: docs/OT_GARANTIAS.md.
 
 **Cerebro de IA de Fichas TOGroup (2026-11-24): Copilot / Google AI Studio por API (Gemini) / AI Studio por navegador.**
 Se elige en Estado técnico (`ia_cerebro`; sin fila = `AI_BRAIN`); una conversación se reanuda siempre con el cerebro de
@@ -222,7 +223,7 @@ INFORME PARCIAL no se editan. `ACTUALIZAR_DESDE_GITHUB.cmd`: despliegue de un do
 rama `respaldo-<commit>` + copia de la base auxiliar, vuelta automatica a la version anterior si el build falla.
 Detalle: docs/CAPTURA_FUENTES_EQUIPO.md (Fase 9) y docs/GUIA_ACTUALIZAR_PC.md.
 
-**Casos de Fotos de fuentes, Fase 4 (2026-10-06): COMMITEADO (`53cb77f` backend, `6d47a23`, `cca6a51` frontend), SIN
+**[QUITADOS el 2026-12-01, ver OT en Garantías arriba; queda como historia] Casos de Fotos de fuentes, Fase 4 (2026-10-06): COMMITEADO (`53cb77f` backend, `6d47a23`, `cca6a51` frontend), SIN
 DESPLEGAR.** Un caso nace SOLO de una observacion (veredicto OBSERVACION, boton "Abrir caso" de la hoja); uno abierto
 por modelo y packing. Estados y decisiones: fuente unica `ACCIONES`/`CAMPOS` en `casos_service.py`; la interfaz solo
 pinta lo que el servidor devuelve en `acciones`/`campos_editables` y el servidor revalida permiso funcional

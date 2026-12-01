@@ -1,5 +1,12 @@
 # Casos de Fotos de fuentes (Fase 4, 2026-10-06)
 
+> **QUITADOS el 2026-12-01** (pedido de Jhordy): la observación ahora se vuelve una OT real en Garantías
+> (docs/OT_GARANTIAS.md). Se borraron pantallas, rutas `/api/casos`, servicio y pruebas. Las tablas `casos`,
+> `caso_eventos` y `caso_evidencias` siguen en la base auxiliar con su historial (no se borran datos), y los
+> enlaces viejos a `/fotos-fuentes/casos/...` llevan a Control Packing. El chat del packing (`ChatPacking`) es
+> otra cosa y sigue igual. Los permisos AUTORIDAD_CASOS e INFORMES_OT quedan en el catálogo sin uso.
+> Este documento queda como historia.
+
 Gestión de lo que se observa al revisar un packing: cada observación puede
 volverse un **caso** con responsable, decisiones, fotos, comentarios,
 menciones, Orden de Trabajo opcional, visto bueno final y cierre, todo

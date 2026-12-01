@@ -27,7 +27,6 @@ describe('entender (frase -> intención, sin IA)', () => {
     ['revisa el 23419', { tipo: 'sku', que: 'resumen', sku: '23419' }],
     ['packing P2025-88', { tipo: 'packing', prefijo: 'P2025', numero: 88, modelo: undefined }],
     ['abre el packing 122 en TWLC1256-SP-55', { tipo: 'packing', prefijo: 'P2026', numero: 122, modelo: 'TWLC1256-SP-55' }],
-    ['caso #45', { tipo: 'caso', numero: 45 }],
     ['sube las fichas del packing 122', { tipo: 'fichas_packing', prefijo: 'P2026', numero: 122 }],
     ['prepara el scrap para el packing 117', { tipo: 'fichas_packing', prefijo: 'P2026', numero: 117 }],
     ['genera el lote de P2025-88', { tipo: 'fichas_packing', prefijo: 'P2025', numero: 88 }],

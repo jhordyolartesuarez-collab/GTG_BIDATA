@@ -6,11 +6,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/otPacking'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
-import { mensajeErrorCaso as mensajeError } from '../casos/errores'
+import { ApiClientError } from '../../api/client'
+import { describeApiError } from '../../components/feedback/StateViews'
 
 type Ubicacion = { prefijo: string; numero: number; modelo: string }
 
 const numeroOT = (ot: string | null) => `OT${Number(ot)}`
+// El servidor explica con sus palabras por qué no (400): eso se muestra tal cual.
+const mensajeError = (err: unknown) =>
+  err instanceof ApiClientError && err.status === 400 && err.message ? err.message : describeApiError(err)
 
 export function BotonOTObservacion({ t, prefijo, numero }: { t: TarjetaCatalogo; prefijo: string; numero: number }) {
   const [abierta, setAbierta] = useState(false)
