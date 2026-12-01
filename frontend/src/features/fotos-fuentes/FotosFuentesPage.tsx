@@ -592,8 +592,8 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
 /** Videos del modelo: se graban DENTRO del sistema, con la cámara de la app (nunca con la cámara
  * nativa del teléfono, que saca al usuario de la aplicación). Los graba `CameraCapture`, que los
  * entrega a la cola de subida de `CapturaPanel`; acá se ven (a pantalla completa con un toque), se
- * borran y se pasan entre Producto y Evidencia. Solo si el navegador no puede grabar (muy viejo)
- * se ofrece elegir un video ya hecho. */
+ * borran y se pasan entre Producto y Evidencia. "Elegir video" (galería, sin `capture`) está siempre,
+ * para adjuntar uno ya grabado. */
 function VideosResumen({ params, modelo, estado, grupo, onCambio, onGrabar, subiendo }: {
   params: CapturaParams; modelo: string; estado: EstadoCaptura; grupo: api.GrupoVideo
   onCambio: (e: EstadoCaptura) => void
@@ -619,9 +619,6 @@ function VideosResumen({ params, modelo, estado, grupo, onCambio, onGrabar, subi
     window.addEventListener('beforeunload', avisar)
     return () => window.removeEventListener('beforeunload', avisar)
   }, [subir.isPending])
-  // La de evidencia es nueva: sin videos ni grabadora no ocupa lugar.
-  if (grupo === 'OBS' && (cantidad === 0 && !subiendo) && !soportada) return null
-
   return (
     <div className="flex flex-col gap-2 border-t border-[var(--color-border)] pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -633,21 +630,21 @@ function VideosResumen({ params, modelo, estado, grupo, onCambio, onGrabar, subi
         >
           {cantidad} video(s) de {titulo}
         </span>
-        {soportada ? (
-          <button type="button" className="btn-secondary" disabled={subiendo} onClick={onGrabar}>
-            {subiendo ? 'Subiendo video…' : `🎥 Grabar video${grupo === 'OBS' ? ' de evidencia' : ''}`}
-          </button>
-        ) : (
-          <>
-            <input
-              ref={inputRef} type="file" accept="video/*" hidden
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) subir.mutate(f) }}
-            />
-            <button type="button" className="btn-secondary" disabled={subir.isPending} onClick={() => inputRef.current?.click()}>
-              {subir.isPending ? 'Subiendo video…' : '📁 Elegir video'}
+        <div className="flex flex-wrap gap-2">
+          {soportada && (
+            <button type="button" className="btn-secondary" disabled={subiendo} onClick={onGrabar}>
+              {subiendo ? 'Subiendo video…' : `🎥 Grabar video${grupo === 'OBS' ? ' de evidencia' : ''}`}
             </button>
-          </>
-        )}
+          )}
+          {/* Sin `capture`: abre la galería/archivos, nunca la cámara nativa. */}
+          <input
+            ref={inputRef} type="file" accept="video/*" hidden
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) subir.mutate(f) }}
+          />
+          <button type="button" className="btn-secondary" disabled={subir.isPending} onClick={() => inputRef.current?.click()}>
+            {subir.isPending ? 'Subiendo video…' : '📁 Elegir video'}
+          </button>
+        </div>
       </div>
       {!soportada && (
         <p className="text-xs text-[var(--color-text-muted)]">Este navegador no puede grabar dentro del sistema: elige un video ya grabado.</p>

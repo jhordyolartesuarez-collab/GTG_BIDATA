@@ -228,6 +228,8 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
       .mockResolvedValueOnce({ ...estadoVacio(), VIDEO: { videos: 1 } })
 
     await abrirCaptura(user)
+    // Aunque pueda grabar, también se puede adjuntar un video ya hecho (2026-12-01).
+    expect(await screen.findByRole('button', { name: '📁 Elegir video' })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: '🎥 Grabar video' }))
     expect(screen.getByTestId('camara')).toHaveAttribute('data-en-video', 'true')
 

@@ -374,8 +374,8 @@ Pedido del usuario (Jhordy), cuatro frentes + interfaz mas compacta:
   calibrados con texto sintetico: **falta afinarlos con un celular real**.
 - **Video dentro del sistema** (`useGrabadorVideo.ts`): MediaRecorder sobre el flujo de la camara de la app (MP4
   donde el navegador pueda, si no WebM; con sonido si hay microfono; tope 2 min ~ 37 MB). Ya no se usa
-  `<input capture>` (camara nativa). Si el navegador no puede grabar se ofrece elegir un video ya hecho (sin
-  `capture`). La hoja del visor y la captura del modelo suben el video por su cola (mismo orden y mismo
+  `<input capture>` (camara nativa). "Elegir video" (galeria, sin `capture`) esta siempre junto a "Grabar video"
+  para adjuntar uno ya hecho (2026-12-01; antes solo aparecia si el navegador no podia grabar). La hoja del visor y la captura del modelo suben el video por su cola (mismo orden y mismo
   Reintentar/Descartar que las fotos).
 - **Camara del celular sin salir de la app** (`useCamara.ts`): zoom (slider y pellizco), linterna y cambio de
   lente, **solo donde el celular los ofrezca** (`getCapabilities`; en iPhone casi nunca hay zoom ni linterna).
