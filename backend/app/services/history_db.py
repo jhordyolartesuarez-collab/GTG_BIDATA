@@ -897,6 +897,35 @@ CREATE TABLE IF NOT EXISTS repuesto_menciones (
     username TEXT NOT NULL,
     PRIMARY KEY (solicitud_id, username)
 );
+-- OT en Garantías desde Control Packing (2026-12-01, docs/OT_GARANTIAS.md). Usuario de Garantías de
+-- cada persona, para que la OT quede a su nombre: la contraseña va cifrada (GARANTIAS_CLAVE_CIFRADO)
+-- y nunca sale del servidor.
+CREATE TABLE IF NOT EXISTS garantias_usuarios (
+    username TEXT PRIMARY KEY,
+    usuario_garantias TEXT NOT NULL,
+    clave_cifrada TEXT NOT NULL,
+    estado TEXT NOT NULL CHECK (estado IN ('CONECTADO', 'RECHAZADA')),
+    probado_at TEXT NOT NULL
+);
+-- Cada pedido de OT desde una observación. FALLIDA = Garantías NO la creó (se puede volver a pedir);
+-- las demás bloquean otra para el mismo modelo y packing, así nunca se manda dos veces.
+CREATE TABLE IF NOT EXISTS ot_packing (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    packing_id TEXT NOT NULL,
+    modelo TEXT NOT NULL,
+    empresa TEXT NOT NULL,
+    codigo TEXT NOT NULL,
+    cantidad INTEGER NOT NULL,
+    problema TEXT NOT NULL,
+    estado TEXT NOT NULL CHECK (estado IN ('ENVIANDO', 'CREADA', 'FALLIDA', 'INCIERTA')),
+    ot TEXT,
+    detalle_json TEXT,
+    creado_por TEXT NOT NULL,
+    usuario_garantias TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    terminado_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_ot_packing_vigente ON ot_packing(packing_id, modelo) WHERE estado != 'FALLIDA';
 """
 
 

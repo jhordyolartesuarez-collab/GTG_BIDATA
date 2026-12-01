@@ -420,6 +420,10 @@ class Settings(BaseSettings):
     GARANTIAS_URL: str = ""
     GARANTIAS_USUARIO: str = ""
     GARANTIAS_PASSWORD: SecretStr = SecretStr("")
+    # OT en Garantías desde Control Packing (2026-12-01, docs/OT_GARANTIAS.md): clave Fernet con que
+    # se cifra el usuario de Garantías de cada persona. Vacía (default) = crear OT apagado.
+    # Se genera una vez y nunca se cambia (si se pierde, cada persona vuelve a guardar su usuario).
+    GARANTIAS_CLAVE_CIFRADO: SecretStr = SecretStr("")
 
     # --- Procesamiento de fondo de imágenes (fase 2026-08-29) --------------
     # Carpeta PROPIA para los derivados (fondo procesado) -- nunca dentro de

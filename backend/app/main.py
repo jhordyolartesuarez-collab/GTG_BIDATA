@@ -17,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin, require_calidad_o_admin, require_usuario, require_ver_packing
 from app.api.routes import (
-    actualizar_data, almacen_repuestos, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, zk_import,
+    actualizar_data, almacen_repuestos, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, ot_packing, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -295,6 +295,8 @@ app.include_router(fotos_fuentes.router, dependencies=[Depends(require_ver_packi
 # mismos usuarios que fotos-fuentes; las autoridades (AUTORIDAD_CASOS,
 # INFORMES_OT) las valida `casos_service` en cada acción.
 app.include_router(casos.router, dependencies=[Depends(require_calidad_o_admin)])
+# OT de Garantías desde una observación (2026-12-01; docs/OT_GARANTIAS.md): mismos usuarios que casos.
+app.include_router(ot_packing.router, dependencies=[Depends(require_calidad_o_admin)])
 # Almacén de repuestos (2026-10-22): todos consultan y piden; registrar exige el permiso
 # ALMACEN_REPUESTOS, que revalida el servicio en cada acción.
 app.include_router(almacen_repuestos.router, dependencies=[Depends(require_usuario)])

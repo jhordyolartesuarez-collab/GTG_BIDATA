@@ -164,6 +164,8 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
+**OT en Garantías desde Control Packing (2026-12-01): rama `claude/ot-garantias`, SIN DESPLEGAR.** Una observación se vuelve una OT real en Garantías con el usuario de Garantías de quien la crea (guardado cifrado, `GARANTIAS_CLAVE_CIFRADO`; vacía = apagado). Nunca reintenta: una OT INCIERTA se revisa en Garantías, no en GTG. Probado con OT3114 (anulada). Detalle: docs/OT_GARANTIAS.md.
+
 **Cerebro de IA de Fichas TOGroup (2026-11-24): Copilot / Google AI Studio por API (Gemini) / AI Studio por navegador.**
 Se elige en Estado técnico (`ia_cerebro`; sin fila = `AI_BRAIN`); una conversación se reanuda siempre con el cerebro de
 su URL. AI Studio por navegador (PR #116/#117, desplegado) NO sirve: Google rechaza el Chrome de Selenium con
