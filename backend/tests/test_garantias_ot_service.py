@@ -55,7 +55,7 @@ def _rutas(llamadas):
 
 def test_parametros_fijos_de_calidad_y_empresa_por_prefijo():
     p = ot.parametros_ot(_datos(), "0000000012", 2)
-    assert p["origen"] == "3" and p["estado"] == "1" and p["vendedor"] == "43" and p["DocOrigen"] == ""
+    assert p["origen"] == "0" and p["estado"] == "1" and p["vendedor"] == "43" and p["DocOrigen"] == ""
     assert p["IDCliente"] == "RUC20505172419" and p["sku"] == "31876" and p["Cantidad"] == "3"
     assert p["Problema"] == 'Packing SF-86: Disco de 4 1/2" con rebaba'
     assert p["CantVidOT"] == "2" and p["fecha"] == "2026-12-01"

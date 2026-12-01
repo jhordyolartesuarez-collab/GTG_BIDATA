@@ -8,12 +8,12 @@ artefacto «OT desde Control Packing» (5 vistas).
 ## Decisiones
 
 - El formulario es el de Garantías. La persona solo llena **Codigo** (el SKU), **Cantidad** y **Problema**.
-- Fijos: origen **Calidad** (3), estado **Abierto** (1), vendedor **Yban Cordova** (43) y técnico sin elegir.
+- Fijos: origen **sin elegir** (0, como las OT de Calidad del equipo), estado **Abierto** (1), vendedor **Yban Cordova** (43) y técnico sin elegir.
 - Cliente por el prefijo del packing: **SF** = RUC 20505172419 (SAFARI IMPORT S.A.C) e **IE** = RUC 20509622451
   (IMPORT EXPORT SAFARI S.A.C.). Razón social, dirección y contacto los trae Garantías.
   Contacto: el que el formulario deja elegido (el marcado `selected`, o si no hay, el primero de la lista).
   Decidido por Jhordy el 2026-12-01: también para IE, aunque exista el contacto «calidad».
-- **Sin Documento**: con origen Calidad, Garantías desactiva ese campo (js/buscar-ticketOD.js). El packing va
+- **Sin Documento**, como las del equipo (con origen Calidad, Garantías desactiva ese campo). El packing va
   en el Problema («Packing SF-86: …») y en el Comentario Antes 1.
 - Todas las fotos de la evidencia van en **un collage en Imagen Antes 1**, y los videos en VIDEOS (hasta 10).
 - Cada persona guarda con **su propio usuario de Garantías**, porque Garantías toma el creador de la sesión. Su
@@ -53,7 +53,7 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
 - **Diferencia con las OT hechas a mano:** las de Calidad del equipo (3107, 3104, 3097, 3090, 3089) se guardan
   con Origen **0** (sin elegir) y Documento vacío. La de prueba se guardó con Origen 3 (Calidad), pero la página
   de la OT no tiene la opción Calidad, así que no la muestra y el Documento aparece como «0000000000».
-  Pendiente de decisión.
+  **Decidido por Jhordy (2026-12-01): sin origen, igual que el equipo.**
 - No se pudo ver el usuario creador en estas páginas; lo confirma Jhordy en Garantías.
 
 ## Siguiente (después de la prueba)

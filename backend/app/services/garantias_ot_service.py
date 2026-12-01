@@ -10,9 +10,9 @@ que la OT quede a su nombre (Garantías toma el creador de la sesión, no de un 
 5. POST php/recibirImg.php (multipart) -> collage en Imagen Antes 1 y videos.
 6. GET php/impri-imgOT.php -> comprueba que el collage quedó.
 
-Reglas: NUNCA se reintenta (un reintento puede duplicar la OT). Origen Calidad, estado Abierto,
-vendedor Yban Cordova, sin Documento (Garantías lo desactiva para Calidad: el packing va en el
-Problema y en el comentario de la foto) y cliente por el prefijo del packing (SF / IE). Si el paso 4
+Reglas: NUNCA se reintenta (un reintento puede duplicar la OT). Igual que las OT de Calidad que el
+equipo hace a mano: origen sin elegir, sin Documento (el packing va en el Problema y en el comentario
+de la foto), estado Abierto, vendedor Yban Cordova y cliente por el prefijo del packing (SF / IE). Si el paso 4
 dio número y lo que sigue falla, la OT YA existe: se devuelve con su número y el aviso, nunca se
 vuelve a crear. Solo se mandan valores armados aquí (sus PHP no escapan lo que reciben).
 """
@@ -34,7 +34,9 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 
 logger = logging.getLogger(__name__)
 
-ORIGEN_CALIDAD = "3"
+# Sin elegir, como las del equipo. Con Calidad (3) la página de la OT no lo muestra y el Documento
+# sale «0000000000» (OT3114 de prueba). Decidido por Jhordy el 2026-12-01.
+ORIGEN_SIN_ELEGIR = "0"
 ESTADO_ABIERTO = "1"
 VENDEDOR_YBAN_CORDOVA = "43"
 SIN_TECNICO_ELEGIDO = "0"  # lo que manda el formulario si nadie elige técnico
@@ -93,11 +95,11 @@ def _validar(datos: DatosOT) -> None:
 
 
 def parametros_ot(datos: DatosOT, contacto: str, n_videos: int) -> dict[str, str]:
-    """Lo que manda `guardarOrdeTrabajo()` a nuevo-OrdenTrabajo.php, con los fijos de Calidad."""
+    """Lo que manda `guardarOrdeTrabajo()` a nuevo-OrdenTrabajo.php, con los fijos de las OT de Calidad."""
     return {
         "CantVidOT": str(max(1, n_videos)), "IdTecnico": SIN_TECNICO_ELEGIDO, "Solucion": "",
         "Problema": texto_problema(datos), "fecha": datos.fecha.isoformat(), "estado": ESTADO_ABIERTO,
-        "fechafin": "", "origen": ORIGEN_CALIDAD, "DocOrigen": "", "vendedor": VENDEDOR_YBAN_CORDOVA,
+        "fechafin": "", "origen": ORIGEN_SIN_ELEGIR, "DocOrigen": "", "vendedor": VENDEDOR_YBAN_CORDOVA,
         "IDCliente": "RUC" + ruc_del_packing(datos.packing), "PerContac": contacto, "sku": datos.codigo,
         "Cantidad": str(datos.cantidad), "CantR": "0", "CantM": "0", "CantS": "0",
     }
