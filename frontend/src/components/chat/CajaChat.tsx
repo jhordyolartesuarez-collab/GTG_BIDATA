@@ -1,26 +1,26 @@
 // Donde se escribe: crece con el texto, Enter envía (Mayús+Enter baja de línea) y @ sugiere a quién mencionar.
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ErrorBanner } from '../feedback/StateViews'
 import { mencionEnCurso } from '../../utils/textos'
+import { Adjuntar, Bandeja } from './Adjuntar'
 import { IconoChat } from './IconoChat'
+import type { EnvioChat } from './useEnvioChat'
 
-export function CajaChat({ texto, onTexto, onEnviar, enviando, error, indicacion, personas = [], children }: {
-  texto: string
-  onTexto: (texto: string) => void
-  onEnviar: () => void
-  enviando: boolean
-  error: unknown
+export function CajaChat({ envio, indicacion, personas = [], children }: {
+  envio: EnvioChat
   indicacion: string
   /** A quién se puede mencionar. */
   personas?: string[]
   /** Encima de la caja (p. ej. sobre qué modelo va el mensaje). */
   children?: ReactNode
 }) {
+  const { texto, puede } = envio
+  const onTexto = (t: string) => envio.setTexto(() => t)
+  const formulario = useRef<HTMLFormElement>(null)
   const campo = useRef<HTMLTextAreaElement>(null)
   const [cursor, setCursor] = useState(0)
   const enCurso = mencionEnCurso(texto, cursor)
   const sugerencias = enCurso ? personas.filter((n) => n.toLowerCase().startsWith(enCurso.prefijo)).slice(0, 8) : []
-  const puede = texto.trim().length > 0 && !enviando
 
   useLayoutEffect(() => {
     const el = campo.current
@@ -28,6 +28,24 @@ export function CajaChat({ texto, onTexto, onEnviar, enviando, error, indicacion
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight + 2}px`
   }, [texto])
+
+  // Soltar archivos en cualquier parte de la conversación.
+  const { disponible, agregar } = envio
+  useEffect(() => {
+    const pared = formulario.current?.closest<HTMLElement>('.chat-pared')
+    if (!pared || !disponible) return
+    const alSoltar = (e: DragEvent) => {
+      if (!e.dataTransfer?.types.includes('Files')) return
+      e.preventDefault()
+      if (e.type === 'drop') void agregar([...e.dataTransfer.files])
+    }
+    pared.addEventListener('dragover', alSoltar)
+    pared.addEventListener('drop', alSoltar)
+    return () => {
+      pared.removeEventListener('dragover', alSoltar)
+      pared.removeEventListener('drop', alSoltar)
+    }
+  }, [disponible, agregar])
 
   function elegir(nombre: string) {
     if (!enCurso) return
@@ -38,11 +56,12 @@ export function CajaChat({ texto, onTexto, onEnviar, enviando, error, indicacion
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return
     e.preventDefault()
     if (sugerencias.length > 0) elegir(sugerencias[0])
-    else if (puede) onEnviar()
+    else envio.enviar()
   }
   return (
-    <form className="chat-caja" onSubmit={(e) => { e.preventDefault(); if (puede) onEnviar() }}>
-      {Boolean(error) && <ErrorBanner error={error} />}
+    <form ref={formulario} className="chat-caja" onSubmit={(e) => { e.preventDefault(); envio.enviar() }}>
+      {Boolean(envio.error) && <ErrorBanner error={envio.error} />}
+      <Bandeja envio={envio} />
       {children}
       {sugerencias.length > 0 && (
         <ul role="listbox" aria-label="Mencionar a" className="chat-sugerencias">
@@ -54,8 +73,15 @@ export function CajaChat({ texto, onTexto, onEnviar, enviando, error, indicacion
         </ul>
       )}
       <div className="chat-caja-fila">
+        {disponible && <Adjuntar envio={envio} />}
         <textarea ref={campo} aria-label="Mensaje" rows={1} maxLength={1000} placeholder={indicacion} value={texto} onKeyDown={teclas}
           onChange={(e) => { onTexto(e.target.value); setCursor(e.target.selectionStart) }}
+          // Una captura copiada se adjunta; si además trae texto (celdas de Excel), se pega el texto.
+          onPaste={(e) => {
+            if (!disponible || e.clipboardData.files.length === 0 || e.clipboardData.types.includes('text/plain')) return
+            e.preventDefault()
+            void agregar([...e.clipboardData.files])
+          }}
           onClick={(e) => setCursor(e.currentTarget.selectionStart)} />
         {/* preventDefault: el dedo en Enviar no le quita el foco a la caja y el teclado del celular sigue abierto. */}
         <button type="submit" className="chat-enviar" aria-label="Enviar" disabled={!puede} onMouseDown={(e) => e.preventDefault()}>

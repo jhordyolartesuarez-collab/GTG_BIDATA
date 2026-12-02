@@ -1,6 +1,7 @@
 """Chat del packing (2026-10-02): el equipo de calidad conversa dentro del
 visor, como un grupo de WhatsApp por packing; cada mensaje puede ir sobre un
-modelo. Solo texto, en la base auxiliar (`packing_mensajes`). El cliente lo
+modelo. En la base auxiliar (`packing_mensajes`; las fotos y los archivos,
+en `chat_adjuntos_service`). El cliente lo
 sondea con `desde` (último id que ya tiene), igual que los borradores.
 
 Cada mensaje avisa por push al celular del resto del equipo (`avisar`).
@@ -9,12 +10,12 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Sequence
 from urllib.parse import quote, urlencode
 
 from app.core.config import Settings
 from app.services import foto_fuentes_service as ff
-from app.services import history_db, mis_avisos_service, notification_service
+from app.services import chat_adjuntos_service as adj, history_db, mis_avisos_service, notification_service
 
 logger = logging.getLogger(__name__)
 
@@ -31,18 +32,18 @@ def listar(settings: Settings, prefijo: str, numero: int, desde: int = 0) -> lis
             " WHERE packing_id = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id",
             (packing_id, desde, _MAX_LISTA),
         ).fetchall()
-    return [dict(f) for f in filas]
+        return adj.poner(conn, f"packing:{packing_id}", [dict(f) for f in filas])
 
 
 def enviar(
     settings: Settings, prefijo: str, numero: int, *, usuario: str, texto: str, modelo: Optional[str] = None,
-    cliente_id: Optional[str] = None,
+    cliente_id: Optional[str] = None, adjuntos: Sequence[str] = (),
 ) -> tuple[dict, bool]:
     """`usuario` es SIEMPRE el de la sesión (lo pone la ruta). Devuelve (mensaje, nuevo): con un `cliente_id` ya
-    usado por esa persona (una respuesta desde el aviso que se mandó dos veces) devuelve el que ya existe."""
+    usado por esa persona (el mismo mensaje mandado dos veces) devuelve el que ya existe. `adjuntos`: ids ya subidos."""
     packing_id = ff._packing_carpeta_id(prefijo, numero)
     texto = (texto or "").strip()
-    if not texto:
+    if not texto and not adjuntos:
         raise ff.FotoFuenteError("El mensaje está vacío.")
     if len(texto) > _MAX_TEXTO:
         raise ff.FotoFuenteError(f"El mensaje no puede pasar de {_MAX_TEXTO} caracteres.")
@@ -55,11 +56,14 @@ def enviar(
             (packing_id, modelo, usuario, texto, ahora, cliente_id),
         )
         if cur.rowcount == 0:
-            return dict(conn.execute(
+            mensaje = dict(conn.execute(
                 "SELECT id, modelo, usuario, texto, creado_at FROM packing_mensajes WHERE usuario = ? AND cliente_id = ?",
                 (usuario, cliente_id),
-            ).fetchone()), False
-        return {"id": cur.lastrowid, "modelo": modelo, "usuario": usuario, "texto": texto, "creado_at": ahora}, True
+            ).fetchone())
+        else:
+            mensaje = {"id": cur.lastrowid, "modelo": modelo, "usuario": usuario, "texto": texto, "creado_at": ahora}
+            adj.enlazar(conn, usuario, f"packing:{packing_id}", mensaje["id"], adjuntos)
+        return adj.poner(conn, f"packing:{packing_id}", [mensaje])[0], cur.rowcount > 0
 
 
 def avisar(settings: Settings, prefijo: str, numero: int, mensaje: dict) -> None:
@@ -69,7 +73,8 @@ def avisar(settings: Settings, prefijo: str, numero: int, mensaje: dict) -> None
     try:
         packing_id = ff._packing_carpeta_id(prefijo, numero)
         sobre = f" · {mensaje['modelo']}" if mensaje.get("modelo") else ""
-        texto = mensaje["texto"] if len(mensaje["texto"]) <= 140 else mensaje["texto"][:139] + "…"
+        texto = adj.resumen(mensaje["adjuntos"], mensaje["texto"])
+        texto = texto if len(texto) <= 140 else texto[:139] + "…"
         consulta = {"prefijo": prefijo, "numero": numero, "chat": 1}
         chat_id = f"packing:{prefijo}-{numero}"
         chat = {

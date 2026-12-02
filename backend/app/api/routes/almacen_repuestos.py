@@ -21,7 +21,7 @@ from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.notification import PushSubscriptionRequest
 from app.services import almacen_repuestos_service as almacen
-from app.services import garantias_service, history_db, notification_service
+from app.services import chat_adjuntos_service, garantias_service, history_db, notification_service
 
 router = APIRouter(prefix="/api/almacen", tags=["almacen"])
 
@@ -29,8 +29,9 @@ _rate = Depends(rate_limit("almacen", limit=240, window_seconds=60))
 
 
 class TextoRequest(BaseModel):
-    texto: str = Field(min_length=1, max_length=1000)
+    texto: str = Field(default="", max_length=1000)  # puede ir vacío si lleva adjuntos (lo revisa el servicio)
     cliente_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    adjuntos: list[str] = []
 
 
 class AnularRequest(BaseModel):
@@ -147,7 +148,8 @@ def mensajes(solicitud_id: int, desde: int = 0, user=Depends(require_usuario),
 @router.post("/solicitudes/{solicitud_id}/mensajes", dependencies=[_rate])
 def enviar_mensaje(solicitud_id: int, body: TextoRequest, background: BackgroundTasks,
                    user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
-    mensaje, avisos = almacen.enviar_mensaje(settings, user, solicitud_id, body.texto, body.cliente_id)
+    mensaje, avisos = almacen.enviar_mensaje(settings, user, solicitud_id, body.texto, body.cliente_id,
+                                             chat_adjuntos_service.validar_ids(body.adjuntos))
     background.add_task(avisos.enviar_push, settings)
     return success_response({"mensaje": mensaje})
 

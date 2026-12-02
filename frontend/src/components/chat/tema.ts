@@ -1,6 +1,6 @@
 // Cómo se ve un chat (docs/CHATS.md). El servidor guarda solo estos nombres, por persona y por chat.
 import type { CSSProperties } from 'react'
-import type { AjustesChat, ColorChat, FondoChat, LetraChat } from '../../api/misAvisos'
+import { urlFoto, type AjustesChat, type ColorChat, type FondoChat, type LetraChat } from '../../api/misAvisos'
 
 export type TipoChat = 'packing' | 'solicitud'
 
@@ -14,7 +14,7 @@ export const COLORES: Record<ColorChat, { nombre: string; valor: string }> = {
   dorado: { nombre: 'Dorado', valor: '#a3812f' },
   turquesa: { nombre: 'Turquesa', valor: '#0b8f8f' },
 }
-export const FONDOS: Record<FondoChat, string> = { dibujos: 'Dibujos', cuadros: 'Cuadros', puntos: 'Puntos', liso: 'Liso' }
+export const FONDOS: Record<Exclude<FondoChat, 'foto'>, string> = { dibujos: 'Dibujos', cuadros: 'Cuadros', puntos: 'Puntos', liso: 'Liso' }
 export const LETRAS: Record<LetraChat, { nombre: string; tam: string }> = {
   chica: { nombre: 'Chica', tam: '13px' },
   normal: { nombre: 'Normal', tam: '15px' },
@@ -27,8 +27,11 @@ export const colorDe = (tipo: TipoChat, color: AjustesChat['color']) =>
 
 /** Lo que la persona eligió para este chat, o lo de siempre. */
 export const estiloDelChat = (tipo: TipoChat, a: AjustesChat | undefined) => ({
-  fondo: a?.fondo ?? 'dibujos',
-  variables: { '--c': colorDe(tipo, a?.color), '--letra': LETRAS[a?.letra ?? 'normal'].tam } as CSSProperties,
+  fondo: a?.fondo === 'foto' && !a.foto_fondo ? 'dibujos' : a?.fondo ?? 'dibujos',
+  variables: {
+    '--c': colorDe(tipo, a?.color), '--letra': LETRAS[a?.letra ?? 'normal'].tam,
+    ...(a?.foto_fondo && { '--foto-fondo': `url("${urlFoto(a.foto_fondo)}")` }),
+  } as CSSProperties,
 })
 
 export const ICONO: Record<TipoChat, string> = { packing: '📦', solicitud: '🔧' }

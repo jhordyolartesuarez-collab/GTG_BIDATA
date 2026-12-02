@@ -58,6 +58,8 @@ data/image_derivatives/
 data/cache_miniaturas/
 # Copias importadas del Excel DESCARGA CONTENEDORES (datos de la empresa; el repo es publico).
 data/importaciones/
+# Fotos y archivos de los chats (docs/CHATS.md): nunca al repo, es publico.
+data/chat_adjuntos/
 
 # Python
 __pycache__/

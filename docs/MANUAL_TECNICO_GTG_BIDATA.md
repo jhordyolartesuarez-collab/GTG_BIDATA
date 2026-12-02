@@ -291,7 +291,7 @@ flowchart TD
 | Aviso de **conciliación pendiente** / guardados bloqueados | Un guardado quedó en estado incierto | **No hacer nada en el sistema.** Se puede seguir consultando. Avisar al responsable (§10.3). |
 | "database is locked" | Una operación larga en curso | Esperar 1–2 min. Si se repite durante más de 15 min, revisar `logs\backend.log`. |
 | Fichas TOGroup o Copilot trabado / "pide iniciar sesión" | Chrome de Copilot o del recolector sin sesión; togroup pide verificar el dispositivo | No es urgente: el resto funciona. Iniciar sesión en esa ventana de Chrome con la cuenta que indique el responsable (captcha y código por correo: lo hace una persona). |
-| Disco casi lleno | Fotos y respaldos (no se borran solos) | Avisar. No borrar `data\` ni `backups\`. |
+| Disco casi lleno | Fotos y respaldos (no se borran solos). Con menos de 5 GB libres, los chats no aceptan fotos ni archivos | Avisar. No borrar `data\` ni `backups\`. |
 | Usuario sin acceso / contraseña olvidada | — | §11. |
 
 ---
@@ -453,6 +453,7 @@ Lo demás se hace en la PC servidora, desde la carpeta del proyecto (crear usuar
 | Los dos Excel productivos | `C:\GTG_BIDATA_DATOS\` | Copia de archivos (mejor con el sistema detenido o con VSS) |
 | Base auxiliar | `data\bd_mejorada_meta.sqlite3` | Copia **consistente**: backup de SQLite o snapshot VSS, nunca una copia en medio de una escritura |
 | Configuración | `.env` | En un lugar protegido: tiene claves |
+| Fotos y archivos de los chats | `data\chat_adjuntos\` | Copia de archivos. Los mensajes están en la base auxiliar, pero sus fotos **solo** aquí |
 | Fotos y datos de la app | `data\` completo (~6,9 GB) | Si hay espacio |
 | Respaldos del XLSM | `backups\` | Ya son respaldos; conviene copiarlos fuera de la PC |
 
@@ -517,7 +518,7 @@ flowchart LR
 | Repuestos › Almacén / Solicitudes / Kardex e I/O / Hoja | `/almacen`, `/almacen/solicitudes`, `/almacen/io`, `/almacen/hoja` | ADMIN, CALIDAD, SOLICITANTE, GARANTIAS | Stock, pedidos, movimientos y hoja tipo Excel |
 | Repuestos › Guía de repuestos | `/almacen/guia` | En el menú: ADMIN, CALIDAD. Exige `ALMACEN_REPUESTOS` | Salidas del kardex en la plantilla del almacén |
 | Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Usuarios, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/usuarios`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
-| Chats | `/chats` | todos menos MARKETING | Los chats de packings y solicitudes juntos, con lo que falta leer; personalizar cada uno (docs/CHATS.md) |
+| Chats | `/chats` | todos menos MARKETING | Los chats de packings y solicitudes juntos, con lo que falta leer; mandar fotos y archivos (10 MB) y personalizar cada uno (docs/CHATS.md) |
 | Mis avisos | `/mis-avisos` | todos menos MARKETING | Qué llega al celular, chats silenciados y foto |
 | Cuenta y tema | `/cuenta/contrasena` | los 5 roles | Contraseña y apariencia |
 | Ayuda | `/ayuda` | ADMIN, CALIDAD | Ayuda para el usuario |

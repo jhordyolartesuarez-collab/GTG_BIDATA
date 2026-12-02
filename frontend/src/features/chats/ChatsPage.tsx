@@ -4,8 +4,9 @@ import { useDeferredValue, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import type { ChatDeLista } from '../../api/misAvisos'
 import { ApiClientError } from '../../api/client'
+import { AvatarDelChat } from '../../components/chat/AvatarDelChat'
 import { IconoChat } from '../../components/chat/IconoChat'
-import { ICONO, colorDe, cuandoTexto } from '../../components/chat/tema'
+import { colorDe, cuandoTexto } from '../../components/chat/tema'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { itemsVisibles } from '../../components/layout/navItems'
 import { useChats } from '../../hooks/useAjustesChat'
@@ -36,7 +37,7 @@ function Item({ chat: c, yo, actual, onAbrir }: { chat: ChatDeLista; yo: string 
   return (
     <li>
       <button type="button" className={`chat-item ${c.sin_leer ? 'sin-leer' : ''}`} aria-current={actual || undefined} onClick={onAbrir}>
-        <span className="chat-avatar" aria-hidden="true" style={{ background: colorDe(c.tipo, c.color) }}>{ICONO[c.tipo]}</span>
+        <AvatarDelChat tipo={c.tipo} ajustes={c} style={{ background: colorDe(c.tipo, c.color) }} />
         <span className="chat-item-texto">
           <span className="chat-item-linea">
             <b>{c.nombre ?? c.titulo}</b>

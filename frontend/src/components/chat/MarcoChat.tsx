@@ -3,9 +3,10 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useAjustesChat } from '../../hooks/useAjustesChat'
+import { AvatarDelChat } from './AvatarDelChat'
 import { IconoChat } from './IconoChat'
 import { PersonalizarChat } from './PersonalizarChat'
-import { ICONO, estiloDelChat, type TipoChat } from './tema'
+import { estiloDelChat, type TipoChat } from './tema'
 import './chat.css'
 
 export interface PropsDelMarco {
@@ -32,7 +33,7 @@ export function MarcoChat({ tipo, chat, titulo, detalle, onVolver, volver, enlac
         {onVolver && volver && (
           <button type="button" className="chat-boton" aria-label={volver.texto} onClick={onVolver}><IconoChat nombre={volver.icono} /></button>
         )}
-        <span className="chat-avatar" aria-hidden="true">{ICONO[tipo]}</span>
+        <AvatarDelChat tipo={tipo} ajustes={ajustes} />
         <div className="chat-cab-titulo">
           <h2>{ajustes?.nombre ?? titulo}</h2>
           {bajo && <small>{bajo}</small>}

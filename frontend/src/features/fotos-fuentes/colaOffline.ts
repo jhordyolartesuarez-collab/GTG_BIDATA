@@ -24,11 +24,11 @@ export interface RegistroOffline {
 const BD = 'gtg-subida-fotos'
 const TABLA = 'pendientes'
 
-function abrir(): Promise<IDBDatabase | null> {
+function abrir(bd: string): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
     if (typeof indexedDB === 'undefined') return resolve(null)
     try {
-      const pedido = indexedDB.open(BD, 1)
+      const pedido = indexedDB.open(bd, 1)
       pedido.onupgradeneeded = () => pedido.result.createObjectStore(TABLA, { keyPath: 'id' })
       pedido.onsuccess = () => resolve(pedido.result)
       pedido.onerror = () => resolve(null)
@@ -39,8 +39,8 @@ function abrir(): Promise<IDBDatabase | null> {
   })
 }
 
-async function conTabla<T>(modo: IDBTransactionMode, operacion: (t: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
-  const db = await abrir()
+async function conTabla<T>(bd: string, modo: IDBTransactionMode, operacion: (t: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+  const db = await abrir(bd)
   if (!db) return undefined
   return new Promise((resolve) => {
     try {
@@ -55,10 +55,14 @@ async function conTabla<T>(modo: IDBTransactionMode, operacion: (t: IDBObjectSto
   })
 }
 
-export const guardarOffline = async (r: RegistroOffline): Promise<void> => { await conTabla('readwrite', (t) => t.put(r)) }
-export const borrarOffline = async (id: string): Promise<void> => { await conTabla('readwrite', (t) => t.delete(id)) }
-export const listarOffline = async (): Promise<RegistroOffline[]> =>
-  ((await conTabla('readonly', (t) => t.getAll())) as RegistroOffline[] | undefined)?.sort((a, b) => a.creado - b.creado) ?? []
+interface Guardable { id: string; creado: number }
+/** `bd`: el chat guarda aparte lo que tiene para mandar (`useEnvioChat`). */
+export const guardarOffline = async <T extends Guardable = RegistroOffline>(r: T, bd = BD): Promise<void> => {
+  await conTabla(bd, 'readwrite', (t) => t.put(r))
+}
+export const borrarOffline = async (id: string, bd = BD): Promise<void> => { await conTabla(bd, 'readwrite', (t) => t.delete(id)) }
+export const listarOffline = async <T extends Guardable = RegistroOffline>(bd = BD): Promise<T[]> =>
+  ((await conTabla(bd, 'readonly', (t) => t.getAll())) as T[] | undefined)?.sort((a, b) => a.creado - b.creado) ?? []
 
 /** Pide al navegador que no borre esta copia si falta espacio. Mejor esfuerzo. */
 export const pedirAlmacenamientoPersistente = () => {

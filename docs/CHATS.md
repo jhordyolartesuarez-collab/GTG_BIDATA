@@ -14,7 +14,7 @@ Se abren donde siempre (el visor del packing y la pantalla de la solicitud) y ad
 ## Partes
 
 1. **Hecha (2026-12-02):** diseño nuevo, lista de chats y personalización por chat.
-2. **Pendiente:** fotos y archivos, «Mi foto de fondo» y «Foto del chat». Antes hay que proponer un tamaño máximo.
+2. **Hecha (2026-12-02):** fotos y archivos (10 MB cada uno, Jhordy lo aceptó), «Mi foto» de fondo y «Foto del chat».
 3. **Pendiente:** reacciones, responder citando, reenviar, destacar, leído por, y tarjetas de modelo y de repuesto.
 
 Fuera a propósito: stickers, llamadas, y borrar o editar mensajes (el chat es registro).
@@ -31,12 +31,31 @@ Fuera a propósito: stickers, llamadas, y borrar o editar mensajes (el chat es r
 - **Leer una solicitud** ahora también avisa al servidor (`useLeerChat`), igual que un packing.
 - **Mascota:** no lee la pantalla `/chats` (`leerPantalla`); las conversaciones no viajan a Google.
 
+## Fotos y archivos
+
+- **Dónde se guardan:** el archivo, en `data\chat_adjuntos\` (junto a la base auxiliar, fuera de git); de qué mensaje es,
+  en la tabla `chat_adjuntos`. **Hay que respaldar las dos cosas.** Enviado, no se cambia ni se borra (triggers).
+- **Se sube y después se manda:** `chat_adjuntos_service.guardar` lo recibe y `enlazar` lo une al mensaje en la misma
+  transacción. Solo vale lo que esa persona subió a ese chat. Lo subido y nunca mandado se borra al día siguiente.
+- **Límites:** 10 MB por archivo, 10 por mensaje, y tipos de `EXTENSIONES` (nunca HTML, SVG ni programas). Con menos de
+  5 GB libres en el disco no se acepta nada: ahí vive el Excel.
+- **Fotos:** se vuelven a codificar (2560 px, sin la ubicación del celular) y llevan una miniatura. Para mandar una tal
+  cual, se elige como «Documento»: llega byte a byte.
+- **Quién ve:** `chats_service.exigir_acceso`, la misma regla del chat, en cada subida y en cada vista. Solo las fotos y
+  los PDF verdaderos se abren; lo demás se descarga, para que nunca corra como página con la sesión de la persona.
+- **En una línea** (`resumen`): «📷 2 fotos · texto», «📄 guía.pdf». Sale en la lista y en el aviso del celular.
+- **Pantalla** (`useEnvioChat`): lo elegido se guarda en el equipo (IndexedDB) y sobrevive a recargar. Se sube al enviar;
+  si falla, lo subido no se repite y el mensaje lleva siempre `cliente_id`: reintentar no lo duplica.
+- Cámara: la de la app (`CameraCapture`); al llegar a 10 fotos se cierra sola. Para ver: `VisorImagen`.
+- **Foto del chat y foto de fondo:** tabla `chat_imagenes`, por persona; nadie más las ve.
+
 ## Pantalla
 
-`MarcoChat` (cabecera y colores), `Mensajes`, `CajaChat` y `PersonalizarChat` en `components/chat/`. Los usan
+`MarcoChat` (cabecera y colores), `Mensajes`, `CajaChat`, `Adjuntar` y `PersonalizarChat` en `components/chat/`. Los usan
 `ConversacionPacking` y `ChatSolicitud`; `ChatsPage` los junta.
 
 - Dentro del visor el chat es siempre de noche, como el visor. En lo demás sigue el tema de la persona.
 - `useAltoVisible`: con el teclado del celular abierto, la caja de escribir queda a la vista.
 - `chat.css` va sin capa: gana a las utilidades de Tailwind. Un elemento con clase `chat-…` no se oculta con `hidden`.
 - **Servidor sin reiniciar:** los chats siguen igual; `/chats` y «Personalizar chat» lo explican y el botón 💬 no sale.
+  Sin la parte 2 (`foto` no viene en los ajustes) no se ofrece adjuntar ni elegir fotos.

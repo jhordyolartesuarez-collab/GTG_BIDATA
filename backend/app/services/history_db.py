@@ -704,6 +704,35 @@ CREATE TABLE IF NOT EXISTS usuario_fotos (
     actualizado_at TEXT NOT NULL
 );
 
+-- Cómo ve cada persona un chat (docs/CHATS.md): su foto del chat y su foto de fondo, vueltas a codificar.
+CREATE TABLE IF NOT EXISTS chat_imagenes (
+    usuario TEXT NOT NULL,
+    chat TEXT NOT NULL,
+    clase TEXT NOT NULL CHECK (clase IN ('FOTO', 'FONDO')),
+    imagen BLOB NOT NULL,
+    version TEXT NOT NULL,
+    PRIMARY KEY (usuario, chat, clase)
+);
+-- Fotos y archivos de un mensaje (el archivo está en disco). `mensaje_id` NULL = subido y todavía sin mandar.
+CREATE TABLE IF NOT EXISTS chat_adjuntos (
+    id TEXT PRIMARY KEY,
+    chat TEXT NOT NULL,
+    mensaje_id INTEGER,
+    orden INTEGER,
+    usuario TEXT NOT NULL,
+    nombre TEXT NOT NULL,
+    foto INTEGER NOT NULL CHECK (foto IN (0, 1)),
+    bytes INTEGER NOT NULL,
+    ancho INTEGER,
+    alto INTEGER,
+    creado_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_adjuntos ON chat_adjuntos(chat, mensaje_id);
+CREATE TRIGGER IF NOT EXISTS chat_adjuntos_sin_editar BEFORE UPDATE ON chat_adjuntos WHEN OLD.mensaje_id IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'Un adjunto enviado no se edita.'); END;
+CREATE TRIGGER IF NOT EXISTS chat_adjuntos_sin_borrar BEFORE DELETE ON chat_adjuntos WHEN OLD.mensaje_id IS NOT NULL
+BEGIN SELECT RAISE(ABORT, 'Un adjunto enviado no se borra.'); END;
+
 -- Candado de captura independiente (fase 1 de captura de fuentes por el
 -- equipo, docs/CAPTURA_FUENTES_EQUIPO.md) -- cuarto candado, distinto de los
 -- 3 de CLAUDE.md sección 1. Dueño = dispositivo, sin TTL: se libera al
