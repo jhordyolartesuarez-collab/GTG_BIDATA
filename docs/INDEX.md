@@ -65,6 +65,7 @@ el archivo completo.
 
 ## Copilot, TOGroup y notificaciones
 - [[CAPTURA_FUENTES_EQUIPO]] -- fotos del equipo (MAN/ESPEC/ALLI) por packing o independiente, spec 2026-09-22
+- [[DESCARGA_CONTENEDORES]] -- importar el Excel de importaciones desde la web, datos por packing, GNRL corregido
 - [[CASOS_FOTOS_FUENTES]] -- QUITADOS 2026-12-01 (reemplazados por [[OT_GARANTIAS]]; historia): casos desde una observacion: estados, quien decide (EVENTURA/JSERNA), OT opcional, auditoria, menciones, tiempo real (SSE), ventana propia
 - [[OT_GARANTIAS]] -- OT real en Garantias desde una observacion de packing: como guarda Garantias, decisiones (Calidad, SF/IE, collage), OT de prueba
 - [[PLAN_PACKING88_DESCRIPCIONES_OBSERVACIONES_20260929]] -- imagen de nuevos por scrapeo, descripciones a WhatsApp, chips de observacion + sugerencias de camara
@@ -81,7 +82,7 @@ el archivo completo.
 - [[USUARIO_EVENTURA]] -- usuario EVENTURA: rol CONTROL_CALIDAD + permiso funcional AUTORIDAD_CASOS, contrasena temporal obligatoria de cambiar
 
 ## Frontend, grilla y ficha tecnica
-- [[MASCOTA]] -- mascota que revisa cada pantalla, explica los errores y entiende pedidos escritos (bot de reglas «Escríbeme», sin IA; piloto JOLARTE)
+- [[MASCOTA]] -- mascota que revisa cada pantalla, explica los errores y entiende pedidos escritos («Escríbeme»: Gemini con reglas de respaldo; todos los usuarios; nunca guarda)
 - [[PLAN_MASCOTA_SIN_CLAUDE]] -- plan en 4 fases del bot de texto que reemplazó al modo Claude (fase 1 hecha)
 - [[FRONTEND_ARCHITECTURE]] -- arquitectura del frontend
 - [[RESPONSIVE_DESIGN]] -- diseno responsive
@@ -111,15 +112,16 @@ el archivo completo.
 - [[PWA_AND_NATIVE_APP_OPTIONS]] -- PWA vs app seminativa
 - [[SINGLE_ORIGIN_ARCHITECTURE]] -- arquitectura de un solo origen
 
-## Acceso remoto (Tailscale Funnel)
-- [[TAILSCALE_FUNNEL_DEPLOYMENT]] -- publicacion
-- [[TAILSCALE_FUNNEL_OPERATIONS]] -- operacion
-- [[TAILSCALE_FUNNEL_SECURITY]] -- seguridad
+## Acceso remoto (hoy: Netlify -> Cloudflare Tunnel, ver [[MANUAL_TECNICO_GTG_BIDATA]])
+- [[TAILSCALE_FUNNEL_DEPLOYMENT]] -- HISTORICO (el Funnel ya no se usa): publicacion
+- [[TAILSCALE_FUNNEL_OPERATIONS]] -- HISTORICO: operacion
+- [[TAILSCALE_FUNNEL_SECURITY]] -- HISTORICO: seguridad
 - [[REMOTE_INCIDENT_RESPONSE]] -- respuesta a incidentes
 - [[REMOTE_TEST_CHECKLIST]] -- checklist de prueba
 - [[REMOTE_ACCESS_AND_DEPLOYMENT_OPTIONS]] -- opciones evaluadas
 - [[FUTURE_CLOUDFLARE_PREREQUISITES]] -- requisitos de una publicacion futura
 - [[INFRASTRUCTURE_DECISION_RECORD]] -- decision de infraestructura
+- [[MIGRACION_SUPABASE_PLAN]] -- plan (propuesta) para que Supabase reemplace al Excel
 - [[PLAN_BUZON_SUPABASE]] -- reemplazar el Funnel por Supabase como buzon (la PC solo sale a internet)
 
 ## Ejecucion local y aceptacion
@@ -143,5 +145,4 @@ el archivo completo.
 - [REGLAS_ANTES_DE_CADA_PROMPT.md](REGLAS_ANTES_DE_CADA_PROMPT.md) — reglas obligatorias antes de tocar produccion (nacen de 5 caidas).
 
 ## Almacen de repuestos
-- [[DESCARGA_CONTENEDORES]] -- importar el Excel de importaciones desde la web, datos por packing, GNRL corregido
 - [[ALMACEN_REPUESTOS]] -- consulta, kardex, I/O y solicitudes con chat; carga inicial desde los Excel

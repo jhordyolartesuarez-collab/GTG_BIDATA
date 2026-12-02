@@ -56,7 +56,7 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
   **Decidido por Jhordy (2026-12-01): sin origen, igual que el equipo.**
 - No se pudo ver el usuario creador en estas páginas; lo confirma Jhordy en Garantías.
 
-## Fase 2: en la web (rama `claude/ot-garantias`, sin desplegar)
+## Fase 2: en la web (PR #150, desplegada y encendida el 2026-12-01)
 
 - Botón **Crear OT en Garantías** en la hoja de revisión de un modelo con ⚠ Observación (los casos se quitaron el
   2026-12-01). Abre «Nueva Orden de Trabajo» con el diseño A que eligió Jhordy («Formulario de Garantías»): ventana

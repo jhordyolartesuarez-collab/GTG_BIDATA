@@ -1,8 +1,8 @@
 # GTG.BIDATA — Manual técnico del sistema
 
 **Para:** el equipo de TI, y para cualquier persona o sesión de Claude que tenga que operar el sistema sin el
-responsable. **Responsable:** Jhordy Olarte (usuario JOLARTE). **Versión:** 2026-11-06, verificado contra el
-equipo real (`DESKTOP-QSRKNNO`) y el código de `master` (`efd29ca`). Reemplaza a `GUIA_SOPORTE_TI.md` (PR #87)
+responsable. **Responsable:** Jhordy Olarte (usuario JOLARTE). **Versión:** 2026-12-02, verificado contra el
+equipo real (`DESKTOP-QSRKNNO`) y el código de `master` (`ecc15b0`). Reemplaza a `GUIA_SOPORTE_TI.md` (PR #87)
 y a la guía para Claude (PR #96), que quedan integradas acá.
 
 > **Regla de oro: ante la duda, NO tocar.** Un sistema detenido le cuesta al equipo un rato de trabajo. Un
@@ -48,7 +48,7 @@ y a la guía para Claude (PR #96), que quedan integradas acá.
 |---|---|
 | ¿Qué es? | Aplicación web interna de SAFARI para la base de productos (fichas técnicas, fotos de control de calidad, packings, fichas TOGroup, almacén de repuestos). |
 | ¿Dónde corre? | En la PC `DESKTOP-QSRKNNO` (Windows 11 Pro), con el usuario de Windows **CALIDAD**. Carpeta: `C:\Users\Intel\Documents\BD_MEJORADA`. |
-| ¿Cómo entran los usuarios? | En la oficina: `http://127.0.0.1:8000` desde esa PC. Desde fuera y desde el celular: `https://gtg-bidata.netlify.app` o `https://desktop-qsrknno.tail7a3fb3.ts.net` (Tailscale Funnel). |
+| ¿Cómo entran los usuarios? | En la oficina: `http://127.0.0.1:8000` desde esa PC. Desde fuera y desde el celular: `https://gtg-bidata.netlify.app`, que llega a la PC por Cloudflare Tunnel (`api.gtgbidata.org`). El Tailscale Funnel ya no se usa. |
 | ¿Arranca solo? | **Solo si alguien inicia sesión en Windows** con el usuario CALIDAD. Windows no inicia sesión solo, porque `AutoAdminLogon=0`. Al iniciar sesión, el acceso directo de Inicio `GTG.BIDATA.lnk` ejecuta `ARRANCAR_GTG.cmd`. |
 | ¿Cómo lo enciendo? | Encender la PC, iniciar sesión como CALIDAD, esperar la ventana "GTG.BIDATA EN EJECUCION". Si no aparece, doble clic en `ARRANCAR_GTG.cmd`. Detalle en §5. |
 | ¿Cómo sé que funciona? | Abrir `http://127.0.0.1:8000/api/health/live` en esa PC (tiene que responder) y pedirle a alguien que entre desde el celular **con datos móviles**. Detalle en §6. |
@@ -68,13 +68,13 @@ flowchart LR
   end
   subgraph Internet
     NET["Netlify<br/>gtg-bidata.netlify.app<br/>(página + proxy /api)"]
-    FUN["Tailscale Funnel<br/>2 relays públicos<br/>desktop-qsrknno.tail7a3fb3.ts.net"]
+    CF["Cloudflare Tunnel<br/>api.gtgbidata.org"]
     SUP["Supabase<br/>(espejo de lectura + buzón)"]
     GH["GitHub privado<br/>GTG_BIDATA (código)"]
-    EXT["togroup.com · AMS · Microsoft Copilot<br/>(fuentes de fichas)"]
+    EXT["togroup.com · AMS · Copilot · Gemini<br/>(fuentes de fichas)"]
   end
   subgraph Servidor["PC servidora DESKTOP-QSRKNNO · usuario CALIDAD"]
-    TS["Servicio Tailscale<br/>(arranca solo)"]
+    TS["Servicio cloudflared<br/>(arranca solo con Windows)"]
     BE["Backend FastAPI/uvicorn<br/>127.0.0.1:8000<br/>(ventana minimizada 'GTG.BIDATA - remoto')<br/>sirve también la página compilada"]
     DB[("Base auxiliar SQLite<br/>data\bd_mejorada_meta.sqlite3")]
     XL[("XLSM productivo + ZK<br/>C:\GTG_BIDATA_DATOS")]
@@ -83,10 +83,10 @@ flowchart LR
   end
   SMB[("Carpeta de red<br/>\\192.168.2.30\Productos SAFARI")]
   OD[("OneDrive de Jhordy<br/>imágenes de productos")]
+  GAR["Garantías (PHP de la red interna)<br/>OT, TK y PR"]
 
-  CEL --> NET --> FUN
-  CEL --> FUN
-  FUN --> TS --> BE
+  CEL --> NET --> CF
+  CF --> TS --> BE
   PC --> BE
   BE --> DB
   BE --> XL
@@ -96,6 +96,7 @@ flowchart LR
   BE --> CH --> EXT
   BE --> SMB
   BE --> OD
+  BE --> GAR
   GH -. "ACTUALIZAR_DESDE_GITHUB.cmd" .-> BE
 ```
 
@@ -104,10 +105,11 @@ flowchart LR
 | Backend | Python 3.10.11, FastAPI + uvicorn | Escucha **solo** en `127.0.0.1:8000`; nunca abre puertos de red. Sirve también la página compilada (`frontend\dist`). |
 | Frontend | React + Vite + AG Grid, Node v24.13.1 | Se compila en el despliegue. `npm run build` **equivale a desplegar**. |
 | Fuente de verdad | XLSM con macros (hoja `BD_PRODUCTOS`) + `ZK_ORDENAMIENTO.xlsx` | Solo los escribe el proceso de guardado seguro (§16.1). |
-| Base auxiliar | SQLite | Usuarios, sesiones, historial de operaciones, borradores, lotes TOGroup, casos, almacén y colas. |
-| Acceso remoto | Tailscale 1.102.2, Funnel | Publica únicamente `127.0.0.1:8000`. |
-| Netlify | `netlify.toml` | Sirve la página y reenvía `/api/*` al Funnel. Corta las peticiones a los ~26 s. |
+| Base auxiliar | SQLite | Usuarios, sesiones, historial de operaciones, borradores, lotes TOGroup, OT de packing, almacén y colas. |
+| Acceso remoto | Cloudflare Tunnel (`cloudflared`, servicio de Windows con inicio automático) | `api.gtgbidata.org` → `127.0.0.1:8000`. Reemplazó al Funnel el 2026-11-07. `TAILSCALE_FUNNEL=false` en `.env`. |
+| Netlify | `netlify.toml` | Sirve la página y reenvía `/api/*` a `api.gtgbidata.org`. Publica sola cada fusión a `master`. Corta las peticiones a los ~26 s. |
 | Supabase | `SUPABASE_URL` en `.env` | Espejo de lectura y buzón. Un guardado **nunca** depende de Supabase. |
+| Garantías | PHP de la red interna (`GARANTIAS_URL`) | GTG crea OT y lee TK/OT/PR con el usuario de Garantías de cada persona (docs/OT_GARANTIAS.md). |
 | Automatizaciones | Chrome + Selenium | Copilot (fichas), recolector de repuestos (AMS/togroup) y bot TOGroup (`Documents\TOTAL_JADEVER_UI\bot_togroup.py`, fuera del repositorio). |
 | Código | GitHub privado `jhordyolartesuarez-collab/GTG_BIDATA`, rama `master` | La carpeta del servidor es un clon de `master`. |
 
@@ -121,9 +123,9 @@ flowchart LR
 | XLSM productivo | `C:\GTG_BIDATA_DATOS\Información de datos técnicos.xlsm` (`EXCEL_PATH`) |
 | ZK | `C:\GTG_BIDATA_DATOS\ZK_ORDENAMIENTO.xlsx` (`ZK_PATH`) |
 | Temporales de guardado | `C:\GTG_BIDATA_DATOS\_TEMPORAL_GTG_BIDATA` (`TEMP_DIR`). Tiene que estar en el mismo disco que los Excel para que el reemplazo sea atómico. |
-| Respaldos del XLSM (uno antes de cada guardado) | `...\BD_MEJORADA\backups` (hoy hay 125 archivos y ~317 MB) |
+| Respaldos del XLSM (uno antes de cada guardado) | `...\BD_MEJORADA\backups` (143 archivos y ~366 MB el 2026-12-02) |
 | Base auxiliar | `...\BD_MEJORADA\data\bd_mejorada_meta.sqlite3` |
-| Fotos, importaciones y perfiles de Chrome | `...\BD_MEJORADA\data\` (hoy ~5,5 GB) |
+| Fotos, importaciones y perfiles de Chrome | `...\BD_MEJORADA\data\` (~6,9 GB el 2026-12-02) |
 | Logs | `...\BD_MEJORADA\logs\` |
 | Candados de guardado | `...\BD_MEJORADA\locks\` |
 | Imágenes de productos | OneDrive de Jhordy (`PRODUCT_IMAGES_SAFARI_DIR`, `PRODUCT_IMAGES_AUTOPARTES_DIR`) |
@@ -131,7 +133,7 @@ flowchart LR
 | Carpeta de red (BIGDATA, copia para diseño) | `\\192.168.2.30\Productos SAFARI - Informacion` |
 | Archivo **legado** (lo usa el equipo a mano; GTG nunca lo escribe) | `\\192.168.2.30\...\Información de datos técnicos.xlsm` (`LEGACY_EXCEL_PATH`) |
 | Configuración | `.env` en la raíz del proyecto. **Contiene claves: no copiarlo, no enviarlo, no subirlo.** |
-| Disco | C: con ~296 GB libres de 465 GB (2026-11-06) |
+| Disco | C: con ~259 GB libres de 465 GB (2026-12-02) |
 
 ---
 
@@ -143,11 +145,11 @@ flowchart TD
   B -- "No (depende de la BIOS: 'restore on AC power loss')" --> X["Sistema caído hasta que alguien la encienda"]
   B -- Sí --> C["Windows queda en la pantalla de inicio de sesión<br/>(AutoAdminLogon=0)"]
   C --> D{"¿Alguien inicia sesión como CALIDAD?"}
-  D -- No --> X2["Sistema caído.<br/>Tailscale sí arranca (servicio), pero no hay backend"]
+  D -- No --> X2["Sistema caído.<br/>cloudflared sí arranca (servicio), pero no hay backend"]
   D -- Sí --> E["Inicio de Windows ejecuta GTG.BIDATA.lnk → ARRANCAR_GTG.cmd"]
-  E --> F{"¿Tailscale conectado?"}
-  F -- Sí --> G["LOCAL + REMOTO en ~1 min<br/>(el nombre público puede tardar hasta ~30 min en volver a resolver)"]
-  F -- No --> H["Solo LOCAL: la oficina sí entra, los celulares no"]
+  E --> F{"¿Hay internet y cloudflared está corriendo?"}
+  F -- Sí --> G["LOCAL + REMOTO en ~1 min"]
+  F -- No --> H["Solo LOCAL: se entra en la PC servidora, los celulares no"]
 ```
 
 | Situación | Qué ve el usuario | ¿Se pierden datos? | Cómo vuelve |
@@ -157,10 +159,10 @@ flowchart TD
 | **Cerrar la sesión de Windows** (o "cambiar de usuario" y cerrarla) | Se cae todo: el backend vive en la sesión de CALIDAD. | No. | Volver a iniciar sesión (se arranca solo) o ejecutar `ARRANCAR_GTG.cmd`. |
 | **Cerrar la ventana minimizada "GTG.BIDATA - remoto"** | Se cae todo: esa ventana **es** el backend. | No. | `ARRANCAR_GTG.cmd`. |
 | **Bloquear la pantalla** (Win+L) | Nada: sigue funcionando. | — | — |
-| **Suspensión o hibernación** | Se cae mientras duerme. Hoy están en "nunca". | No. | Despertar la PC; si el Funnel no responde, ver §8. |
-| **Internet caído en la oficina** | La oficina sigue entrando por `127.0.0.1`; los celulares no. Copilot, TOGroup y Supabase se detienen. | No. | Vuelve solo cuando vuelve internet; verificar el Funnel (§6). |
-| **Un relay del Funnel falla** (pasó el 2026-11-06 con `199.38.181.54`) | Errores intermitentes en los celulares (~1 de cada 2 conexiones). La mascota muestra "error 500". | No. | Suele volver solo. Si dura, `DETENER_GTG.cmd` + `ARRANCAR_GTG.cmd` fuera de horario. |
-| **Netlify caído** | La URL de Netlify no carga; la del Funnel sí. | No. | Usar la URL del Funnel mientras tanto. |
+| **Suspensión o hibernación** | Se cae mientras duerme. Hoy están en "nunca". | No. | Despertar la PC; si los celulares no entran, ver §8. |
+| **Internet caído en la oficina** | La oficina sigue entrando por `127.0.0.1`; los celulares no. Copilot, TOGroup y Supabase se detienen. | No. | Vuelve solo cuando vuelve internet; verificar (§6). |
+| **Cloudflare Tunnel caído** (servicio `cloudflared` detenido o Cloudflare con problemas) | La PC servidora entra; los celulares no. | No. | §8. Si el servicio está detenido, TI lo inicia desde `services.msc`. |
+| **Netlify caído** | `gtg-bidata.netlify.app` no carga. | No. | Esperar. `https://api.gtgbidata.org` también sirve la página (respondió 200 el 2026-12-02), pero ingresar por ahí no está probado. |
 | **Supabase caído** | Nada visible: el espejo se pone al día después. | No. | Solo. |
 | **Carpeta de red `192.168.2.30` caída** | Fallan BIGDATA y la copia para diseño; el resto funciona (los Excel productivos están en `C:`). | No. | Sola, al volver la red. |
 | **Disco lleno** | Los guardados fallan (`BACKUP_FAILED` / `TEMP_WRITE_FAILED`) sin tocar el Excel. | No. | Liberar espacio **fuera** de `data\` y `backups\`, y avisar al responsable. |
@@ -178,8 +180,8 @@ flowchart TD
    "GTG.BIDATA - remoto".
 4. Si no apareció, abrir la carpeta `C:\Users\Intel\Documents\BD_MEJORADA` y hacer doble clic en
    **`ARRANCAR_GTG.cmd`**. Si el sistema ya estaba arriba, no relanza nada.
-5. Verificar (§6). Recién encendida la PC, el acceso desde los celulares puede tardar **hasta ~30 minutos** en
-   volver: es el DNS público del Funnel, no una falla.
+5. Verificar (§6). El servicio `cloudflared` arranca solo con Windows: los celulares vuelven a entrar cuando el
+   backend responde. La espera de ~30 minutos era del Funnel, que ya no se usa.
 
 ### 5.2 Qué hace `ARRANCAR_GTG.cmd` por dentro
 
@@ -190,14 +192,11 @@ flowchart TD
   P -- No --> R["INICIAR_GTG_BIDATA_REMOTO.cmd"]
   R --> C1{"¿Existen backend\.venv, frontend\dist y .env?"}
   C1 -- No --> E1["ERROR y sale (código 1)"]
-  C1 -- Sí --> C2{"¿Tailscale Running y Online, con MagicDNS?"}
-  C2 -- No --> L["Sigue en modo LOCAL:<br/>INICIAR_BD_MEJORADA_PRODUCCION.cmd"]
-  C2 -- Sí --> U["Arranca uvicorn en una ventana minimizada<br/>'GTG.BIDATA - remoto' (log: logs\backend_remote_v2.log)"]
+  C1 -- "Sí (con TAILSCALE_FUNNEL=false no exige Tailscale)" --> U["Arranca uvicorn en una ventana minimizada<br/>'GTG.BIDATA - remoto' (log: logs\backend_remote_v2.log)"]
   U --> H{"¿/api/health/live = 200?"}
   H -- No --> E2["ERROR: detiene lo que inició y sale"]
-  H -- Sí --> F["Activa Funnel solo hacia 127.0.0.1:8000"]
-  F --> V["Prueba la URL pública → 'Verificación remota: OK'<br/>(o ADVERTENCIA si todavía no resuelve)"]
-  L --> OK2["Modo LOCAL (el remoto quedó sin activar)"]
+  H -- Sí --> F["Se asegura de que el Funnel quede apagado"]
+  F --> V["Prueba gtg-bidata.netlify.app (Cloudflare) → 'Verificación remota: OK'<br/>(o ADVERTENCIA si no responde)"]
 ```
 
 ### 5.3 Otros scripts de operación (en la carpeta del proyecto, doble clic)
@@ -205,11 +204,11 @@ flowchart TD
 | Script | Para qué | ¿Cambia algo? |
 |---|---|---|
 | `ARRANCAR_GTG.cmd` | Encender (local + remoto, con caída a solo local) | Sí, arranca |
-| `DETENER_GTG.cmd` | Apagar: primero el Funnel, luego el backend. No toca los Excel. | Sí, detiene |
+| `DETENER_GTG.cmd` | Apagar el backend: corta a todos, oficina y celulares. `cloudflared` sigue corriendo, sin nada que servir. No toca los Excel. | Sí, detiene |
 | `GTG.cmd` | Menú con todo: iniciar, estado, detener, remoto, fuentes | Según la opción |
-| `ESTADO_GTG_BIDATA_REMOTO.cmd` | Estado: backend, salud, Tailscale/Funnel, escritura habilitada, candados | No (solo lee) |
-| `DIAGNOSTICAR_GTG_BIDATA_REMOTO.cmd` | Diagnóstico de Tailscale | No (solo lee) |
-| `INSPECTOR_CONEXION.cmd` | Monitor permanente: backend, **cada relay** del Funnel, Netlify y Supabase cada 30 s, con pitido al caer o volver | No (solo lee) |
+| `ESTADO_GTG_BIDATA_REMOTO.cmd` | Estado: backend, salud, entrada pública, escritura habilitada, candados. Que el Funnel salga apagado es lo normal. | No (solo lee) |
+| `DIAGNOSTICAR_GTG_BIDATA_REMOTO.cmd` | Diagnóstico de Tailscale (solo sirve si se vuelve al Funnel) | No (solo lee) |
+| `INSPECTOR_CONEXION.cmd` | Monitor permanente: backend, Netlify, Cloudflare, Supabase y la salida a internet cada 30 s, con pitido al caer o volver | No (solo lee) |
 | `MEDIR_RENDIMIENTO_GTG.cmd` | Mediciones de rendimiento | No (solo lee) |
 | `ACTUALIZAR_DESDE_GITHUB.cmd` | Desplegar una versión nueva (§14) | Sí: reinicia |
 
@@ -219,8 +218,7 @@ La tarea programada `\ARRANCAR_GTG` existe, pero es "Solo a petición": **no** s
 
 ## 6. Cómo comprobar que funciona
 
-Se comprueba siempre **por el camino real del usuario**. Una prueba hecha desde la misma PC contra la URL
-`.ts.net` da un **falso OK**, porque entra por la red interna de Tailscale.
+Se comprueba siempre **por el camino real del usuario**: Netlify → Cloudflare Tunnel → PC.
 
 1. **Local:** en la PC servidora, abrir `http://127.0.0.1:8000/api/health/live`. Tiene que responder
    `"vivo": true`. `http://127.0.0.1:8000/api/health/ready` dice además:
@@ -230,19 +228,22 @@ Se comprueba siempre **por el camino real del usuario**. Una prueba hecha desde 
 
    Si `listo` es `false`, el backend está arriba pero no encuentra el XLSM o el ZK: revisar
    `C:\GTG_BIDATA_DATOS`.
-2. **Pública, relay por relay** (Git Bash en la PC servidora):
+2. **Pública, tramo por tramo** (Git Bash en la PC servidora):
 
    ```bash
-   nslookup desktop-qsrknno.tail7a3fb3.ts.net 8.8.8.8      # IP públicas actuales
-   for ip in 199.38.181.54 209.177.145.137; do
-     curl -s -o /dev/null -w "$ip -> %{http_code}\n" -m 15 \
-       --resolve desktop-qsrknno.tail7a3fb3.ts.net:443:$ip https://desktop-qsrknno.tail7a3fb3.ts.net/api/health/live
-   done
+   # Cloudflare -> PC (tiene que dar 200)
+   curl -s -o /dev/null -w "cloudflare %{http_code}\n" -m 30 https://api.gtgbidata.org/api/health/live
+   # Camino completo del usuario: 200 y con cabecera Cf-Ray
+   curl -s -D - -o /dev/null -m 30 https://gtg-bidata.netlify.app/api/health/live | grep -iE "^HTTP|cf-ray"
+   # El servicio del túnel (tiene que decir RUNNING)
+   sc query cloudflared
    ```
-   Las dos tienen que dar `200`. Un `000` en una de ellas significa que ~1 de cada 2 conexiones de los
-   celulares falla.
-3. **Monitor permanente:** `INSPECTOR_CONEXION.cmd` hace lo anterior más Netlify y Supabase cada 30 s, y anota
-   cada caída y cada vuelta en `logs\inspector_conexion.log`.
+   - Los dos dan `200`: la entrada pública funciona.
+   - Cloudflare da `200` y Netlify no: el problema es Netlify.
+   - Los dos fallan y `http://127.0.0.1:8000` responde: es el túnel o internet.
+   - Sin `Cf-Ray`, la respuesta no pasó por Cloudflare.
+3. **Monitor permanente:** `INSPECTOR_CONEXION.cmd` prueba cada tramo (más Supabase y la salida a internet) cada
+   30 s, y anota cada caída y cada vuelta en `logs\inspector_conexion.log`.
 4. **Prueba humana:** pedirle a alguien que entre desde su celular **con datos móviles**, no por el wifi de la
    oficina.
 
@@ -250,7 +251,7 @@ Se comprueba siempre **por el camino real del usuario**. Una prueba hecha desde 
 
 ## 7. Cómo detenerlo y reiniciarlo bien
 
-- **Detener:** `DETENER_GTG.cmd`. Apaga primero el Funnel y después el backend. No toca los Excel.
+- **Detener:** `DETENER_GTG.cmd`. Apaga el backend. No toca los Excel. El servicio `cloudflared` no se detiene ni hace falta.
 - **Reiniciar:** `DETENER_GTG.cmd`, esperar a que termine, y luego `ARRANCAR_GTG.cmd`. Después, verificar (§6).
 - **Cuándo:** fuera del horario de trabajo, o avisando antes al equipo. Un reinicio corta a quien está
   trabajando, y si hay un guardado en curso, ese guardado falla.
@@ -268,16 +269,14 @@ flowchart TD
   A -- No --> B{"¿La PC está encendida y con sesión de CALIDAD iniciada?"}
   B -- No --> B1["Encender / iniciar sesión (§5.1)"]
   B -- Sí --> B2["ARRANCAR_GTG.cmd.<br/>Si da ERROR, leer el mensaje y logs\backend_remote_v2.log"]
-  A -- Sí --> C{"¿Falla desde la oficina o solo desde los celulares?"}
-  C -- "También la oficina" --> D["Problema de la aplicación:<br/>ver el error exacto en pantalla y el catálogo (§9)"]
-  C -- "Solo los celulares" --> E{"Prueba relay por relay (§6.2)"}
-  E -- "Los dos 000" --> E1{"¿PC encendida hace < 30 min?"}
-  E1 -- Sí --> E2["Esperar: el DNS público tarda en volver"]
-  E1 -- No --> E3["Tailscale: ícono de la bandeja / DIAGNOSTICAR_GTG_BIDATA_REMOTO.cmd.<br/>Si sigue: DETENER_GTG + ARRANCAR_GTG fuera de horario"]
-  E -- "Uno 000, otro 200" --> F["Relay del Funnel intermitente (lado de Tailscale).<br/>Suele volver solo; dejar INSPECTOR_CONEXION.cmd registrando"]
-  E -- "Los dos 200" --> G{"¿Entran por Netlify?"}
-  G -- Sí --> G1["Probar la URL directa del Funnel.<br/>Si esa anda: es Netlify (504 a los ~26 s = operación pesada)"]
-  G -- No --> G2["Pedir captura del error y revisar el catálogo (§9)"]
+  A -- Sí --> C{"¿Falla también en la PC servidora, o solo desde fuera?"}
+  C -- "También en la PC" --> D["Problema de la aplicación:<br/>ver el error exacto en pantalla y el catálogo (§9)"]
+  C -- "Solo desde fuera" --> E{"Prueba tramo por tramo (§6.2)"}
+  E -- "Cloudflare falla" --> F{"sc query cloudflared:<br/>¿RUNNING?"}
+  F -- No --> F1["TI: iniciar el servicio cloudflared en services.msc"]
+  F -- Sí --> F2["¿Hay internet en la PC?<br/>Si hay, dejar INSPECTOR_CONEXION.cmd registrando y avisar al responsable"]
+  E -- "Solo falla Netlify" --> G["Es Netlify: esperar.<br/>504 a los ~26 s = operación pesada"]
+  E -- "Los dos 200" --> G2["Pedir captura del error y revisar el catálogo (§9)"]
 ```
 
 ### Síntomas frecuentes
@@ -285,8 +284,8 @@ flowchart TD
 | Síntoma | Causa habitual | Qué hacer |
 |---|---|---|
 | Nadie entra, ni desde la PC | Backend detenido (corte, reinicio, sesión cerrada, ventana cerrada) | `ESTADO_GTG_BIDATA_REMOTO.cmd`; si dice INACTIVO, `ARRANCAR_GTG.cmd`. |
-| La oficina entra; los celulares no | Funnel colgado, PC recién encendida o relay caído | Prueba §6.2. Esperar hasta ~30 min tras encender. Si sigue, reiniciar fuera de horario. |
-| Celulares con fallas a ratos; la mascota dice "error 500" | Un relay del Funnel falla (comprobado el 2026-11-06: el backend no registró ningún 5xx) | Prueba §6.2 y `INSPECTOR_CONEXION.cmd`. No es un error del código. |
+| La PC servidora entra; los celulares no | `cloudflared` detenido, sin internet, o Netlify/Cloudflare con problemas | Prueba §6.2 para saber qué tramo falla. |
+| Celulares con fallas a ratos; la mascota dice "error 500" | Corte corto de red, si el backend no registró ningún 5xx | `tiempos_peticiones.log` (¿hay 5xx a esa hora?) y `INSPECTOR_CONEXION.cmd`. |
 | Error 504 al abrir algo pesado | Netlify corta a los ~26 s | Normal en informes o lotes grandes: la app reintenta. Si pasa con todo, el backend está lento o caído. |
 | "El archivo está abierto" al guardar | Alguien abrió el XLSM o el ZK en Excel | Encontrar quién y pedir que lo cierre. **No** matar Excel en la PC. Reintentar. |
 | Aviso de **conciliación pendiente** / guardados bloqueados | Un guardado quedó en estado incierto | **No hacer nada en el sistema.** Se puede seguir consultando. Avisar al responsable (§10.3). |
@@ -309,7 +308,7 @@ flowchart TD
 | `togroup_batch_<id>.log` | Scraping de cada lote TOGroup. |
 | `chromedriver_*.log` | Automatizaciones con Chrome. |
 | `inspector_conexion.log` | Caídas y vueltas detectadas por el inspector. |
-| `funnel_state_previo.txt` | Evidencia del estado del Funnel antes de cada arranque. |
+| `funnel_state_previo.txt` | Histórico del Funnel (ya no se usa). |
 
 Cuando un usuario ve "Error inesperado [referencia abc123…]", buscar esa referencia en `backend.log`.
 
@@ -338,25 +337,25 @@ Cuando un usuario ve "Error inesperado [referencia abc123…]", buscar esa refer
 > "WinError 5" al reemplazar el archivo **no** significa falta de permisos: significa que el destino estaba
 > abierto por otro programa. No hay que afirmar causas que no se puedan demostrar.
 
-### 9.3 Errores generales de la API (`core/exceptions.py`, 56 tipos)
+### 9.3 Errores generales de la API (`core/exceptions.py`, 57 códigos)
 
 | HTTP | Códigos más comunes | Significado |
 |---|---|---|
-| 401 | `NO_AUTENTICADO`, `SESION_EXPIRADA`, `CREDENCIALES_INVALIDAS`, `CUENTA_BLOQUEADA` | Hay que volver a iniciar sesión. `CUENTA_BLOQUEADA` = demasiados intentos fallidos (bloqueo temporal). |
+| 401 | `NO_AUTENTICADO`, `SESION_EXPIRADA`, `CREDENCIALES_INVALIDAS`, `CUENTA_BLOQUEADA`, `FUERA_DE_HORARIO` | Hay que volver a iniciar sesión. `FUERA_DE_HORARIO` = fuera del horario laboral (§11). `CUENTA_BLOQUEADA` = demasiados intentos fallidos (bloqueo temporal). |
 | 403 | `ACCESO_DENEGADO`, `DISPOSITIVO_NO_AUTORIZADO`, `CAMBIO_DE_CONTRASENA_REQUERIDO`, `DRY_RUN_NO_DISPONIBLE` | El rol no alcanza; el dispositivo no está aprobado; o tiene contraseña temporal y debe cambiarla. |
 | 404 | `PRODUCTO_NO_ENCONTRADO`, `PREVIEW_NO_ENCONTRADO`, `IMAGEN_NO_ENCONTRADA`, `LOTE_TOGROUP_NO_ENCONTRADO` | No existe lo pedido. |
-| 409 | `LOTE_TOGROUP_EN_CURSO`, `TOGROUP_COPILOT_OCUPADO`, `TOGROUP_REPUESTOS_RECOLECTOR_OCUPADO`, `CASO_CAMBIO_ENTRE_TANTO` | Ya hay otra operación en curso, o alguien cambió el dato mientras tanto: recargar y reintentar. |
+| 409 | `LOTE_TOGROUP_EN_CURSO`, `TOGROUP_COPILOT_OCUPADO`, `TOGROUP_REPUESTOS_RECOLECTOR_OCUPADO` | Ya hay otra operación en curso, o alguien cambió el dato mientras tanto: recargar y reintentar. |
 | 422 | `FILTRO_PENDIENTE_DESCONOCIDO`, `TOGROUP_PLANTILLA_INVALIDA`, `TOGROUP_COPILOT_ADJUNTO_INVALIDO` | Datos de entrada inválidos. |
 | 429 | `LIMITE_DE_TASA_EXCEDIDO` | Demasiadas peticiones seguidas: esperar los segundos que indica. |
 | 503 | `WRITE_DISABLED`, `EXCEL_NO_ENCONTRADO`, `ERROR_LECTURA_EXCEL`, `HOJA_NO_ENCONTRADA`, `ENCABEZADOS_INCOMPATIBLES`, `FUENTE_ZK_AMBIGUA`, `COPILOT_SESION_NO_INICIADA`, `TOGROUP_PIPELINE_NO_CONFIGURADO` | Configuración o archivo productivo no disponible. `WRITE_DISABLED` = escritura apagada a propósito (§10.1). |
 | 500 | (sin código) | Error no controlado: aparece en `backend.log` como "Error no controlado en <ruta> [referencia …]". |
-| 502 / 504 | (no los genera el backend) | Vienen de Netlify o del Funnel. Confirmar con `tiempos_peticiones.log`. |
+| 502 / 504 | (no los genera el backend) | Vienen de Netlify o de Cloudflare. Confirmar con `tiempos_peticiones.log`. |
 
 ### 9.4 Avisos de la mascota
 
 La mascota (robot de la pantalla) muestra **errores reales** de la API: cualquier status 0 ("Sin conexión con
 el servidor") o ≥ 500, y los 4xx (salvo 401) de las acciones que no son consultas. No inventa errores. Si el
-backend no tiene esos 5xx en `tiempos_peticiones.log`, el error vino de Netlify o del Funnel.
+backend no tiene esos 5xx en `tiempos_peticiones.log`, el error vino de Netlify o de Cloudflare.
 
 Si una pantalla dice «La mascota no guarda, envía ni borra nada: ese toque es tuyo» (423 `MASCOTA_NO_GUARDA`), fue
 el candado de la mascota (docs/MASCOTA.md, fase 6): no es un error, la persona pulsa ese botón a mano.
@@ -377,7 +376,7 @@ Usarlo **solo** si se sospecha que la aplicación está dañando datos.
 
 ### 10.2 Sospecha de acceso no autorizado
 
-`DETENER_GTG.cmd` corta el acceso de inmediato (Funnel primero). Ver `docs/REMOTE_INCIDENT_RESPONSE.md`.
+`DETENER_GTG.cmd` corta el acceso de inmediato: apaga el backend y nadie entra, ni de la oficina ni de fuera. Ver `docs/REMOTE_INCIDENT_RESPONSE.md`.
 
 ### 10.3 Guardado en estado incierto (conciliación)
 
@@ -406,12 +405,14 @@ Todo se hace en la PC servidora, desde la carpeta del proyecto.
 | Desactivar / reactivar | `CREAR_ADMINISTRADOR.cmd deactivate --username USUARIO` / `activate` |
 | Crear un administrador | `CREAR_ADMINISTRADOR.cmd create --username USUARIO` |
 | Crear un usuario de otro rol | `backend\.venv\Scripts\python.exe backend\scripts\crear_usuario.py --help` |
-| Otorgar permisos funcionales | `OTORGAR_PERMISOS_CASOS.cmd`, `OTORGAR_PERMISO_ALMACEN.cmd`, `OTORGAR_PERMISO_MASCOTA.cmd` (no hacen nada si el permiso ya está dado) |
+| Otorgar permisos funcionales | `OTORGAR_PERMISO_ALMACEN.cmd`, `OTORGAR_PERMISO_MASCOTA.cmd` (no hacen nada si el permiso ya está dado) |
 
 - **Roles:**
   - `ADMINISTRADOR`: todo.
-  - `CONTROL_CALIDAD`: Control Packing UL, Casos, Buscar, ficha en lectura, almacén y Ayuda.
+  - `CONTROL_CALIDAD`: Control Packing UL, OT en Garantías, Buscar, ficha en lectura, almacén y Ayuda.
   - `SOLICITANTE`: solo el almacén de repuestos.
+  - `MARKETING`: solo **ve** los packings de Control Packing UL y descarga el informe de marketing.
+  - `GARANTIAS`: ve los packings como MARKETING y pide repuestos como SOLICITANTE.
 - **Dispositivos:** con `DEVICE_APPROVAL_REQUIRED=false` (el valor por defecto), ingresar con la contraseña
   correcta aprueba el dispositivo solo. Se revocan en "Avanzado → Dispositivos". Detalle en
   `docs/DEVICE_AUTHORIZATION.md`.
@@ -429,7 +430,7 @@ Todo se hace en la PC servidora, desde la carpeta del proyecto.
 | Los dos Excel productivos | `C:\GTG_BIDATA_DATOS\` | Copia de archivos (mejor con el sistema detenido o con VSS) |
 | Base auxiliar | `data\bd_mejorada_meta.sqlite3` | Copia **consistente**: backup de SQLite o snapshot VSS, nunca una copia en medio de una escritura |
 | Configuración | `.env` | En un lugar protegido: tiene claves |
-| Fotos y datos de la app | `data\` completo (~5,5 GB) | Si hay espacio |
+| Fotos y datos de la app | `data\` completo (~6,9 GB) | Si hay espacio |
 | Respaldos del XLSM | `backups\` | Ya son respaldos; conviene copiarlos fuera de la PC |
 
 - **Retención:** `BACKUP_RETENTION_COUNT=20` y `BACKUP_RETENTION_DAYS=90` solo **calculan** qué sobra. No hay
@@ -470,6 +471,8 @@ flowchart LR
 
 - **Durante una ausencia del responsable, no se actualiza** salvo que él lo pida.
 - Hacerlo fuera del horario de trabajo y después repetir la verificación de §6.
+- **Ojo:** al fusionar en `master`, Netlify publica la página **al instante**. El backend sigue con la versión vieja
+  hasta correr `ACTUALIZAR_DESDE_GITHUB.cmd`. Conviene hacer las dos cosas seguidas.
 - Si algo falla tras un despliegue, primero se vuelve a la versión anterior (rama `respaldo-<commit>`) y
   después se diagnostica. Guía detallada: `docs/GUIA_ACTUALIZAR_PC.md`.
 - Cada cambio deja una línea en `docs/BITACORA_CAMBIOS.md`.
@@ -487,27 +490,26 @@ flowchart LR
 | Productos › Lista / Editar en grilla / Agregar | `/productos`, `/productos-grilla`, `/agregar` | ADMIN | Editar fichas (`/productos/editar?modelo=`) y dar altas |
 | Productos › Historial | `/historial` | ADMIN | Operaciones de guardado y su detalle |
 | Productos › Fichas TOGroup | `/administracion/fichas-togroup` | ADMIN | Lotes de scraping TOGroup + Copilot |
-| Control de calidad › Control Packing UL | `/fotos-fuentes` | ADMIN, CALIDAD | Fotos de manual, especificaciones y producto por packing; informes |
-| Control de calidad › Casos | `/fotos-fuentes/casos` | ADMIN, CALIDAD | Casos nacidos de observaciones |
-| Repuestos › Almacén / Solicitudes / Kardex e I/O | `/almacen…` | los 3 roles | Stock, pedidos y movimientos de repuestos |
+| Control de calidad › Control Packing UL | `/fotos-fuentes` | ADMIN, CALIDAD (MARKETING y GARANTIAS solo miran) | Fotos de manual, especificaciones y producto por packing; informes; botón «Crear OT en Garantías» en la hoja con observación |
+| Repuestos › Almacén / Solicitudes / Kardex e I/O / Hoja | `/almacen`, `/almacen/solicitudes`, `/almacen/io`, `/almacen/hoja` | ADMIN, CALIDAD, SOLICITANTE, GARANTIAS | Stock, pedidos, movimientos y hoja tipo Excel |
+| Repuestos › Guía de repuestos | `/almacen/guia` | En el menú: ADMIN, CALIDAD. Exige `ALMACEN_REPUESTOS` | Salidas del kardex en la plantilla del almacén |
 | Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
-| Cuenta y tema | `/cuenta/contrasena` | los 3 roles | Contraseña y apariencia |
+| Cuenta y tema | `/cuenta/contrasena` | los 5 roles | Contraseña y apariencia |
 | Ayuda | `/ayuda` | ADMIN, CALIDAD | Ayuda para el usuario |
 
-Las fuentes son `frontend/src/app/router.tsx` (rutas) y `components/layout/navItems.ts` (menú). Una ruta sin
+Las fuentes son `frontend/src/app/router.tsx` (rutas) y `components/layout/navItems.ts` (menú). Los Casos se
+quitaron el 2026-12-01: `/fotos-fuentes/casos` lleva a Control Packing UL. Una ruta sin
 `roles` explícitos es solo para ADMINISTRADOR. La barrera real la pone siempre el backend.
 
 ### 15.2 Permisos funcionales (además del rol)
 
 | Permiso | Quién lo tiene | Qué permite |
 |---|---|---|
-| `AUTORIDAD_CASOS` | EVENTURA | Decisión final de los casos |
-| `INFORMES_OT` | JSERNA | Informes y OT |
+| `AUTORIDAD_CASOS` | EVENTURA | Hoy nada: era de los Casos, quitados el 2026-12-01 |
+| `INFORMES_OT` | JSERNA | Hoy nada: era de los Casos |
 | `ALMACEN_REPUESTOS` | JSERNA | Encargado del almacén |
 | `MASCOTA` | Todos los usuarios activos (`OTORGAR_PERMISO_MASCOTA.cmd`; uno nuevo: volver a correrlo) | Ver la mascota y su chat «Escríbeme» (reglas y, con `MASCOTA_GEMINI_API_KEY`, Gemini; con el poder del rol, nunca guarda) |
 | `MASCOTA_ARCHIVOS` | JOLARTE | La mascota con Gemini lee y busca en el código y los docs (solo lectura; nunca datos, `.env` ni logs) |
-
-JOLARTE es administrador, pero **no** tiene la autoridad final de los casos.
 
 ### 15.3 API (backend, prefijo → candado)
 
@@ -515,8 +517,9 @@ JOLARTE es administrador, pero **no** tiene la autoridad final de los casos.
   - `/api/auth`: login, logout, me, change-password;
   - `GET /api/health/live|ready`.
 - **Token propio:** `/api/lectura/productos`, para el Excel de diseño con `Bearer LECTURA_DISENO_TOKEN`. Sin token configurado responde 404.
-- **Calidad o administrador:** `/api/products`, `/api/fotos-fuentes`, `/api/casos` (SSE `/stream`).
-- **Los tres roles:** `/api/almacen` (las acciones exigen `ALMACEN_REPUESTOS`) y `/api/notifications`.
+- **Calidad o administrador:** `/api/products` y `/api/ot-packing` (OT en Garantías).
+- **Packings:** `/api/fotos-fuentes`: calidad y administrador completo; MARKETING y GARANTIAS solo lectura, más los dos POST del informe de marketing.
+- **ADMIN, CALIDAD, SOLICITANTE y GARANTIAS:** `/api/almacen` (las acciones del encargado exigen `ALMACEN_REPUESTOS`), `/api/notifications` y `/api/mascota`.
 - **Administrador:**
   - productos y guardado: `/api/dashboard`, `/api/audit`, `/api/save`, `/api/history`, `/api/drafts`, `/api/exports`;
   - herramientas: `/api/actualizar-data`, `/api/admin/zk`, `/api/admin/reconciliation`, `/api/admin/global-migration`;
@@ -551,10 +554,11 @@ flowchart TD
 - El estado real se verifica por hash: el SHA-256 del XLSM tiene que coincidir con `operations.source_hash_after`
   de la última operación con `replacement_performed=1`.
 
-### 16.2 Fichas TOGroup + Copilot
+### 16.2 Fichas TOGroup + IA (Copilot o Gemini)
 
 1. **Lote:** `RESOLVIENDO` → `SCRAPEANDO` (bot TOGroup: texto, medidas, manual, fotos) → `ESPERANDO_COPILOT`.
-2. **Copilot:** Chrome con perfil propio, cola y candado interproceso. La respuesta se normaliza y se
+2. **IA:** se elige en Estado técnico. Copilot usa Chrome con perfil propio, cola y candado interproceso; Gemini va
+   por API (docs/AISTUDIO_CEREBRO.md). La respuesta se normaliza y se
    interpreta en dos formas:
    - una **pregunta de auditoría**;
    - una **ficha** con seis secciones (ESPECIFICACIONES, APLICACION, RECOMENDACION, OBSERVACION, ACCESORIOS,
@@ -564,44 +568,45 @@ flowchart TD
    - togroup: en un dispositivo nuevo pide captcha y código por correo, y eso lo hace una persona.
 4. De `LISTO` a producción siempre hay un **clic humano** ("Guardado real").
 
-### 16.3 Control Packing UL, casos y almacén
+### 16.3 Control Packing UL, OT en Garantías y almacén
 
 - **Control Packing UL** (`foto_fuentes_service`):
   - modos `PACKING` / `INDEPENDIENTE`;
   - fotos `MAN`, `ESPEC`, `ALLI`, más observaciones y video;
   - veredicto `CONFORME` / `OBSERVACION`;
   - informes con las fotos a tamaño original.
-- **Casos:**
-  - nacen de una observación;
-  - estados de `REPORTADO` a `CERRADO`, con movimientos entre sedes, informe y visto bueno;
-  - tiempo real por SSE.
+- **OT en Garantías** (`ot_packing_service`; reemplazó a los Casos el 2026-12-01):
+  - una observación se vuelve una OT real, con el usuario de Garantías de quien la crea (clave guardada cifrada);
+  - estados `ENVIANDO`, `CREADA`, `FALLIDA` e `INCIERTA`;
+  - una `INCIERTA` nunca se reintenta: se revisa en Garantías;
+  - se apaga dejando vacío `GARANTIAS_CLAVE_CIFRADO` en `.env`.
 - **Almacén:**
   - todo en la base auxiliar;
   - el stock es la suma del kardex (protegido por triggers);
-  - solicitudes `ENVIADA → APROBADA/RECHAZADA → ENTREGADA` (o `CANCELADA`).
+  - solicitudes `ENVIADA → APROBADA/RECHAZADA → ENTREGADA` (o `CANCELADA`);
+  - guía de repuestos: exporta las salidas del kardex y lee RUC, razón social y técnico de Garantías.
 
 ---
 
 ## 17. Riesgos conocidos y mejoras recomendadas
 
-| Riesgo (verificado el 2026-11-06) | Impacto | Recomendación |
+| Riesgo (verificado el 2026-11-06; filas de Cloudflare y disco, el 2026-12-02) | Impacto | Recomendación |
 |---|---|---|
 | **No hay arranque sin intervención:** `AutoAdminLogon=0`; el sistema depende de que alguien inicie sesión | Tras un corte o un reinicio nocturno, cae hasta que llega alguien | Mudar a un servidor (§18), o decidir inicio automático de sesión / servicio de Windows (decisión del responsable y de TI: tiene implicaciones de seguridad) |
 | La BIOS puede no encender la PC sola tras un corte | Lo mismo | TI: revisar la opción "Restore on AC power loss" y considerar un UPS |
 | El backend vive en una ventana de consola de la sesión del usuario | Cerrar la ventana o la sesión lo apaga | Correrlo como servicio en el servidor definitivo |
-| Un relay del Funnel falló de forma intermitente | Errores a ratos en los celulares | `INSPECTOR_CONEXION.cmd` para tener registro; si se repite, reportarlo a Tailscale |
+| La entrada pública depende de un solo túnel (`cloudflared`) y de la cuenta de Cloudflare del responsable | Si falla, los celulares no entran | `INSPECTOR_CONEXION.cmd` para tener registro; vuelta atrás: el Funnel (comentario en `netlify.toml`) |
 | **Logs perdidos:** los módulos que usan `logging.getLogger(__name__)` (por ejemplo el recolector de repuestos y el pipeline TOGroup) no escriben en `backend.log` | Sus fallas no dejan rastro | Corregir en código (pendiente) |
-| `backups\` no se limpia solo | Crece el disco (hoy 317 MB, ~296 GB libres) | Política de limpieza decidida por el responsable |
+| `backups\` no se limpia solo | Crece el disco (366 MB, ~259 GB libres) | Política de limpieza decidida por el responsable |
 | PC con 7,8 GB de RAM y varios Chrome de Selenium | Con poca memoria libre, las automatizaciones se vuelven lentas o se cortan | Cerrar Chrome que no se usen; servidor con más RAM |
 | Las imágenes de productos están en el OneDrive personal del responsable | Si se desincroniza, faltan imágenes | Moverlas a una carpeta de la empresa (§18) |
-| `CLAUDE.md` §3 todavía describe los Excel en la carpeta de red | Confunde a quien lo lea | Los datos están en `C:\GTG_BIDATA_DATOS` (`MOVER_DATOS_A_LOCAL.cmd`); manda el `.env` |
 
 ---
 
 ## 18. Migración a un servidor de la empresa
 
-**Objetivo:** que GTG.BIDATA corra en un equipo que no se apague. Hoy corre en una PC que se apaga, y por eso
-cada mañana el acceso desde los celulares tarda en volver.
+**Objetivo:** que GTG.BIDATA corra en un equipo que no se apague. Hoy corre en una PC que se apaga, y mientras
+está apagada nadie puede trabajar.
 
 ### 18.1 Requisitos
 
@@ -609,23 +614,23 @@ cada mañana el acceso desde los celulares tarda en volver.
 |---|---|
 | **Windows** (Server 2019+ o Windows 10/11 Pro) | Scripts `.cmd`, candados de archivo de Windows, Chrome/Selenium. **No necesita Excel instalado.** |
 | Python 3.10, Node.js 24, Git, Google Chrome | Las mismas versiones que el equipo actual |
-| ≥ 8 GB de RAM (mejor 16), ≥ 30 GB libres | ~6 GB de datos hoy, más crecimiento |
+| ≥ 8 GB de RAM (mejor 16), ≥ 30 GB libres | ~7 GB de datos hoy, más crecimiento |
 | Sin suspensión; reinicios de Windows Update programados y conocidos | Tras cada reinicio hay que arrancar (o tener arranque automático) |
 | Un usuario de Windows fijo, con la sesión siempre iniciada | Chrome de Copilot y del recolector usan perfiles con sesión |
 | Acceso a `\\192.168.2.30\Productos SAFARI - Informacion` | BIGDATA y la copia para diseño |
-| Salida 443 a GitHub, Supabase, Netlify, Microsoft Copilot, Anthropic, Tailscale, togroup y AMS | No necesita puertos de entrada |
-| Permiso para Tailscale (o una URL HTTPS equivalente de TI) | Acceso desde los celulares |
+| Salida 443 a GitHub, Supabase, Netlify, Cloudflare, Microsoft Copilot, Google (Gemini), togroup y AMS; y acceso al Garantías de la red interna | No necesita puertos de entrada |
+| Permiso para instalar `cloudflared` como servicio (o una URL HTTPS equivalente de TI) | Acceso desde los celulares |
 
 **Decisiones del responsable antes de mudar:**
 - imágenes de productos (OneDrive o carpeta de red);
 - cuentas de Copilot, togroup y AMS en el servidor;
-- cuenta de Tailscale;
+- cuenta de Cloudflare (dueña de `gtgbidata.org` y del túnel);
 - fecha del corte.
 
 ### 18.2 Pasos
 
 **Preparación (sin cortar nada):**
-1. Instalar Python 3.10, Node 24, Git, Chrome y Tailscale, y desactivar la suspensión.
+1. Instalar Python 3.10, Node 24, Git y Chrome, y desactivar la suspensión.
 2. `git clone` del repositorio privado (rama `master`).
 3. Crear el entorno de Python (`python -m venv backend\.venv` y luego
    `backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt`), y después `cd frontend` y
@@ -637,7 +642,8 @@ cada mañana el acceso desde los celulares tarda en volver.
    `PRODUCT_IMAGES_*`, `TOGROUP_*`, `GENERADOR_PAQUETES_DIR`, `COPILOT_CHROME_PROFILE_DIR`,
    `REPUESTOS_CHROME_PROFILE_DIR`). `TEMP_DIR` tiene que estar en el mismo disco que los Excel.
 6. Ensayo con **copias** y `WRITE_ENABLED=false`.
-7. Unir el servidor a Tailscale y anotar su nombre `.ts.net`.
+7. Dejar `cloudflared` listo para instalar en el servidor. No conectarlo al túnel todavía: con dos equipos en el
+   mismo túnel, las peticiones se reparten entre los dos.
 
 **Corte (fuera de horario, con autorización del responsable):**
 8. `DETENER_GTG.cmd` en la PC vieja.
@@ -647,15 +653,16 @@ cada mañana el acceso desde los celulares tarda en volver.
 
    Comparar los hashes antes y después (`certutil -hashfile ARCHIVO SHA256`).
 10. Restaurar `WRITE_ENABLED=true` y ejecutar `ARRANCAR_GTG.cmd` en el servidor.
-11. Cambiar la URL pública en `netlify.toml` (PR + redespliegue de Netlify), en la prueba de §6 y en los
-    documentos que mencionan `desktop-qsrknno`.
+11. Detener `cloudflared` en la PC vieja e instalarlo en el servidor con el mismo túnel. La dirección
+    `api.gtgbidata.org` no cambia, así que `netlify.toml` tampoco. Corregir los documentos que mencionan
+    `desktop-qsrknno`.
 12. Iniciar sesión en Copilot, togroup y AMS en los Chrome del servidor.
 13. Verificar:
-    - la prueba de §6 con el nombre nuevo;
+    - la prueba de §6;
     - un ingreso desde un celular con datos móviles;
     - un guardado real chico, comprobando que el hash del XLSM cambie y quede en el historial.
 
-**Vuelta atrás:** detener el servidor, devolver `netlify.toml` al nombre anterior y arrancar la PC vieja. Si se
+**Vuelta atrás:** detener el servidor y su `cloudflared`, y arrancar los dos en la PC vieja. Si se
 guardó algo en el servidor, primero copiar de vuelta los Excel y la base, comparando hashes.
 
 **Después:** decidir el arranque automático (tarea programada "al iniciar el sistema" o servicio), actualizar
@@ -687,7 +694,7 @@ guardó algo en el servidor, primero copiar de vuelta los Excel y la base, compa
   - en el XLSM o el ZK fuera del pipeline de guardado;
   - SQLite a mano.
 - **Docstrings desactualizados:** la cabecera de `safe_save_service.py` dice que `commit()` no existe. Manda `api/routes/save.py`.
-- **Trampas verificadas:** falso OK del Funnel desde la propia PC; "error 500" de la mascota sin 5xx en el backend; logs de `__name__` fuera de `backend.log`; aviso de AMS; verificación de dispositivo de togroup; poca RAM con varios Chrome.
+- **Trampas verificadas:** Cloudflare responde 403 (error 1010) a scripts con el User-Agent `Python-urllib`; Cloudflare Free corta subidas de más de 100 MB; "error 500" de la mascota sin 5xx en el backend; logs de `__name__` fuera de `backend.log`; aviso de AMS; verificación de dispositivo de togroup; poca RAM con varios Chrome.
 
 ## Anexo B — Referencias
 
@@ -695,7 +702,7 @@ guardó algo en el servidor, primero copiar de vuelta los Excel y la base, compa
   - `docs/REGLAS_ANTES_DE_CADA_PROMPT.md` (reglas nacidas de caídas reales);
   - `docs/HISTORIAL_TECNICO_2026.md` y `docs/BITACORA_CAMBIOS.md`.
 - **Operación remota e incidentes:**
-  - `docs/TAILSCALE_FUNNEL_OPERATIONS.md`;
+  - `docs/TAILSCALE_FUNNEL_OPERATIONS.md` (histórico; solo si se vuelve al Funnel);
   - `docs/REMOTE_INCIDENT_RESPONSE.md`;
   - `docs/RECONCILIATION_INCIDENT_RUNBOOK.md`.
 - **Guardado y errores:**

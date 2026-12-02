@@ -113,22 +113,16 @@ Detalle completo de cada pieza en docs/*.md referenciados en la seccion 5.
 
 ## 3. Estado productivo actual
 
-Verificado por hash real de archivo (no solo por documento) el 2026-09-25:
+Verificado por hash real de archivo (no solo por documento) el 2026-12-02:
 
-- XLSM productivo: `D887BF1FE1EE018720997E0D5045A4CAC2EDF33DB0628D73A32B2F8471D4A7F1`.
+- XLSM productivo: `29B913E06E202086C886880FB22119F6FCFAEE8A0FEFCA98E693A7681040105C`.
   Coincide con `operations.source_hash_after` de la ultima operacion con
-  `replacement_performed=1` (`dc759d41`, EDIT, 2026-09-24T08:39:41 UTC).
-  Cadena sin huecos desde el `5DFCAD7F...AA5AC` documentado el 2026-09-19
-  (`4b0ca5cb`): `5DFCAD7F...AA5AC` -> (`d85d3f52`, ADD, 2026-09-22)
-  `5AD7E657D620...` -> (`4ac8707b`, EDIT, 2026-09-23T08:20) `3C4B798D360...`
-  -> (`f6515a83`, EDIT, 2026-09-23T10:16) `FB61D2A522FE...` ->
-  (`cf1efcc2`, EDIT, 2026-09-23T14:27) `BCE65A06658...` ->
-  (`dc759d41`, EDIT, 2026-09-24T08:39) `D887BF1F...4A7F1`.
-- ZK productivo: `824F2B458034FD407A442666403177046E0DB6ECCD6001F244F9D6F582D64B04`
-  (igual a `operations.zk_hash` de las ultimas tres operaciones con
-  `replacement_performed=1`: `f6515a83`, `cf1efcc2`, `dc759d41`). El valor
-  documentado antes (`3EF47CC3...6E00`, 2026-09-19) ya no es el vigente.
-- Libro: una sola hoja (BD_PRODUCTOS), tabla A1:CL7623, 90 columnas, sin
+  `replacement_performed=1` (`02b5f0a9`, 2026-12-01T10:04). Cadena sin huecos
+  desde el `D887BF1F...A7F1` documentado el 2026-09-25 (`dc759d41`): 81
+  operaciones, cada `source_hash_before` igual al `source_hash_after` anterior.
+- ZK productivo: `A5D6DEDDD951EB7C19DAF247B4D4B11CEB2FF20605EA5FF11ACB4C0BAE70B12C`
+  (igual a `operations.zk_hash` de esa misma operacion).
+- Libro (dato del 2026-09-25): una sola hoja (BD_PRODUCTOS), tabla A1:CL7623, 90 columnas, sin
   calcChain, sin externalLinks, 0 formulas en la hoja, VBA presente.
 - Verificar siempre contra `operations.source_hash_after`
   (`replacement_performed=1`), nunca contra un valor escrito en un
@@ -153,8 +147,8 @@ docs/HISTORIAL_TECNICO_2026.md.
 
 **Rutas productivas vigentes**: XLSM y ZK productivos definidos por
 `EXCEL_PATH`/`ZK_PATH` en `.env`, ambos dentro de `PRODUCTION_ZK_PATH`
-(recurso SMB compartido; `TEMP_DIR` debe vivir en el mismo recurso para
-que `os.replace()` sea atomico). `LEGACY_EXCEL_PATH` + `PRODUCTION_ROOT`
+(`C:\GTG_BIDATA_DATOS` en la PC servidora, ya no la carpeta de red;
+`TEMP_DIR` debe vivir en el mismo disco para que `os.replace()` sea atomico). `LEGACY_EXCEL_PATH` + `PRODUCTION_ROOT`
 son el fallo-cerrado que exige que `EXCEL_PATH` no sea el legado. Rutas de
 la interfaz que ya reemplazan flujos previos:
 `/administracion/conciliacion`, `/administracion/actualizar-data`,
@@ -164,7 +158,7 @@ quien mantiene el proyecto.
 
 ## 4. Decisiones activas y pendientes
 
-**Guía de repuestos (2026-12-01): rama `claude/guia-repuestos`, SIN DESPLEGAR.** `/almacen/guia` exporta las salidas del kardex en la plantilla que el almacén llenaba a mano; RUC/razón social/técnico de Garantías con el usuario de quien exporta (excepción deliberada a «nunca datos del cliente»). Solo `ALMACEN_REPUESTOS`. Detalle: docs/ALMACEN_REPUESTOS.md.
+**Guía de repuestos (2026-12-01): PR #152, DESPLEGADO (comprobado el 2026-12-02).** `/almacen/guia` exporta las salidas del kardex en la plantilla que el almacén llenaba a mano; RUC/razón social/técnico de Garantías con el usuario de quien exporta (excepción deliberada a «nunca datos del cliente»). Solo `ALMACEN_REPUESTOS`. Detalle: docs/ALMACEN_REPUESTOS.md.
 
 **OT en Garantías desde Control Packing (2026-12-01): PR #150, DESPLEGADO y encendido el 2026-12-01; reemplaza a los casos
 (quitados en `claude/quitar-casos`; sus tablas siguen en la base; el chat del packing se conserva).** Una observación se vuelve una OT real en Garantías con el usuario de Garantías de quien la crea (guardado cifrado, `GARANTIAS_CLAVE_CIFRADO`; vacía = apagado). Nunca reintenta: una OT INCIERTA se revisa en Garantías, no en GTG. Probado con OT3114 (anulada). Detalle: docs/OT_GARANTIAS.md.
@@ -178,17 +172,17 @@ Texto visible con la IA elegida: `useNombreIa()`/`textoEstadoItem()` (frontend),
 quedan ~27 + ~31 textos con «Copilot» fijo (lista en ese doc). graphify NO ve el texto de las cadenas: al agregar un
 cerebro, modelo u opción, buscar también las cadenas visibles.
 
-**Rol MARKETING (2026-11-24), SIN DESPLEGAR.** Solo ve los packings de Control Packing UL (grilla, hojas con su
+**Rol MARKETING (2026-11-24), DESPLEGADO (comprobado el 2026-12-02).** Solo ve los packings de Control Packing UL (grilla, hojas con su
 veredicto, fotos, informes, tablero, historial). `deps.require_ver_packing` (router de fotos-fuentes) le rechaza toda
 escritura salvo los dos POST del informe de marketing, que no guardan nada; sin campana, casos, independiente ni chat.
-Se crea con `crear_usuario.py NOMBRE --rol MARKETING --temporal` despues de desplegar y reiniciar el backend.
+Se crea con `crear_usuario.py USUARIO_REAL --rol MARKETING --temporal`.
 
-**Excel DESCARGA CONTENEDORES (2026-11-03), SIN DESPLEGAR.** Se IMPORTA desde la web (Control de packings, admin):
+**Excel DESCARGA CONTENEDORES (2026-11-03), DESPLEGADO (comprobado el 2026-12-02).** Se IMPORTA desde la web (Control de packings, admin):
 el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa
 copia; el Excel de importaciones nunca se escribe. Calidad ve GNRL por modelo + contenedores por packing + cambios de
 cada importacion; medidas por modelo reutilizables; "GNRL corregido" se descarga. Detalle: docs/DESCARGA_CONTENEDORES.md.
 
-**Aprobacion de dispositivos desactivada (2026-10-29), SIN DESPLEGAR.** `DEVICE_APPROVAL_REQUIRED=false` por defecto:
+**Aprobacion de dispositivos desactivada (2026-10-29), DESPLEGADO (comprobado el 2026-12-02).** `DEVICE_APPROVAL_REQUIRED=false` por defecto:
 con credenciales correctas el dispositivo queda APROBADO solo y sin vencimiento (la solicitud a veces no le aparecia a
 JOLARTE). Cookie, `/dispositivos` (revocar) y recuperacion del principal siguen igual; `true` en `.env` vuelve al flujo
 anterior. Detalle: docs/DEVICE_AUTHORIZATION.md.
@@ -210,13 +204,13 @@ las reglas son el respaldo (sin clave, sin cuota o caido). Fase 7 (7A pasos en v
 `ofrecer_pantalla`, 7C modelo elegible en Estado técnico con respaldo `MASCOTA_GEMINI_MODEL`, 7D lotes como borradores solo para el
 administrador, nunca guarda, 7E dictar por voz con el reconocimiento del navegador). Detalle: docs/MASCOTA.md.
 
-**Almacén de repuestos (2026-10-22): rama `claude/almacen-repuestos`, SIN DESPLEGAR.** Consulta / Kardex / I/O /
+**Almacén de repuestos (2026-10-22): DESPLEGADO (comprobado el 2026-12-02), en uso.** Consulta / Kardex / I/O /
 solicitudes con chat, todo en la base auxiliar (nunca XLSM ni ZK). Stock = suma del kardex; kardex, chat y código
 de repuesto protegidos por triggers. Rol nuevo `SOLICITANTE` (solo almacén) y permiso `ALMACEN_REPUESTOS` (JSERNA).
 Carga inicial con ensayo (`CARGAR_ALMACEN_REPUESTOS.cmd`), bloqueada hasta resolver el Excel de errores. Detalle y
 decisiones por defecto: docs/ALMACEN_REPUESTOS.md.
 
-**Vista previa editable de informes (`fcbd006`) + actualizador de un clic (`7996118`) (2026-10-07): COMMITEADO, SIN DESPLEGAR.** Los tres
+**Vista previa editable de informes (`fcbd006`) + actualizador de un clic (`7996118`) (2026-10-07): DESPLEGADO (comprobado el 2026-12-02).** Los tres
 informes del boton de descarga del visor abren `VistaPreviaInforme`: misma maqueta que el PDF
 (`informe_marketing_service._maquetar`/`_dibujar`), titulo/subtitulo y por modelo encabezado/etiqueta/notas
 editables (`leer_textos`), `POST .../informe-marketing/vista-previa` y `POST .../informe-marketing` con `{textos}`.
@@ -237,7 +231,7 @@ campana (`/api/notifications`, ahora por `destinatario`) tambien para CONTROL_CA
 `OTORGAR_PERMISOS_CASOS.cmd`, reconstruir el frontend y reiniciar el backend. Sin probar todavia a traves de la entrada
 publica ni en celulares reales. Detalle: docs/CASOS_FOTOS_FUENTES.md.
 
-**Usuario EVENTURA, Fase 3 (2026-10-06): COMMITEADO, SIN DESPLEGAR.** Rol `CONTROL_CALIDAD` (mismos permisos que
+**Usuario EVENTURA, Fase 3 (2026-10-06): DESPLEGADO (comprobado el 2026-12-02); el usuario ya existe.** Rol `CONTROL_CALIDAD` (mismos permisos que
 MLUIS/QJOSEPH/JSERNA) + permiso funcional `AUTORIDAD_CASOS` (tabla `permisos_funcionales`, catalogo cerrado en
 `permisos_service.PERMISOS`; no es rol administrativo; la Fase 4 lo exige con `deps.require_permiso`). `123456` incumple
 el minimo de 8: se crea con contrasena TEMPORAL segura (`CREAR_USUARIO_EVENTURA.cmd`, se muestra una sola vez) y
@@ -245,7 +239,7 @@ el minimo de 8: se crea con contrasena TEMPORAL segura (`CREAR_USUARIO_EVENTURA.
 /me, /change-password y /logout (`deps.require_sesion` vs `require_authenticated_user`). El usuario no existe en la
 base real hasta correr el .cmd en la PC servidora; su dispositivo lo aprueba JOLARTE. Detalle: docs/USUARIO_EVENTURA.md.
 
-**Rendimiento, Fase 2 (2026-10-06): COMMITEADO en `claude/vibrant-thompson-tbsyw7`, SIN DESPLEGAR.** Causas medidas
+**Rendimiento, Fase 2 (2026-10-06): DESPLEGADO (comprobado el 2026-12-02).** Causas medidas
 en el backend, no en Funnel (que no se toco): cada peticion autenticada escribia en SQLite y esperaba detras de la
 transaccion larga del guardado seguro (2,85 s -> 7 ms con una escritura de 3 s abierta); las cachés de XLSM/ZK se
 recargaban enteras dentro de una peticion cada 30 min (peor espera 6 s -> 57 ms, ahora renovacion anticipada al 75 %
@@ -257,7 +251,7 @@ Pendiente: medir la entrada publica (hoy Cloudflare Tunnel) desde los celulares 
 
 **Fotos de fuentes -- reglas por tipo, camara propia, original en la web, informes completos (2026-10-05):
 COMMITEADO en la rama `claude/vibrant-thompson-tbsyw7` (`f4f32e3`, `5d85271`, `0f82357`, `70ac3c2`, mas `30a74b7` que
-quita la seccion "Imagen del producto" de la edicion de producto), SIN DESPLEGAR.** Manual solo con hoja entera y
+quita la seccion "Imagen del producto" de la edicion de producto), DESPLEGADO (comprobado el 2026-12-02).** Manual solo con hoja entera y
 legible (escaner guiado, `evaluarHoja`/`UMBRALES_HOJA`), Producto con foto o video grabado DENTRO de la app (nada de
 `<input capture>`), Especificaciones recomienda la etiqueta, zoom/linterna/lente donde el celular los ofrezca, foto a
 tamano original (`.../original`), informes de calidad y marketing sin descartar ninguna foto, captura del modelo en
