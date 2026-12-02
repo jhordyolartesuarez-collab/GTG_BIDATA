@@ -8,7 +8,7 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
 
-function isStandaloneNow(): boolean {
+export function isStandaloneNow(): boolean {
   if (typeof window === 'undefined') return false
   // iOS Safari expone `navigator.standalone`; el resto sigue la media query estándar.
   const iosStandalone = (window.navigator as { standalone?: boolean }).standalone === true
