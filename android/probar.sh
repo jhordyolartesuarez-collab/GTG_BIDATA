@@ -5,6 +5,7 @@ set -euo pipefail
 APP=com.gtg.bidata
 mkdir -p pantallas
 foto() { adb exec-out screencap -p > "pantallas/$1.png"; }
+trap 'adb logcat -d > pantallas/registro.txt' EXIT
 
 adb install GTG.BIDATA.apk
 # La clave de prueba no es la que declara la página: a este Chrome se le pide confiar sin revisar.
