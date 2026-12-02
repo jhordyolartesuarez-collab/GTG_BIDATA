@@ -8,7 +8,7 @@ import { precacheAndRoute } from 'workbox-precaching'
 import { registerRoute } from 'workbox-routing'
 import { NetworkOnly } from 'workbox-strategies'
 import {
-  avisoNoEnviado, avisoRespondido, construirAviso, guardarLeido, guardarRespuesta, motivoNoEnviado, rutaDeAviso,
+  avisoNoEnviado, avisoRespondido, construirAviso, guardarLeido, guardarRespuesta, motivoNoEnviado, rutaDeAviso, rutaDeFoto,
   type ChatDelAviso, type DatosDelAviso, type DatosPush,
 } from './utils/avisos'
 
@@ -17,15 +17,33 @@ declare const self: ServiceWorkerGlobalScope
 precacheAndRoute(self.__WB_MANIFEST)
 registerRoute(/^\/api\//, new NetworkOnly())
 
+// La foto de quien escribe pide la sesión: se baja aquí y va dentro del aviso. Si no llega en 3 s, sale con el logo:
+// un aviso nunca se pierde ni se demora por una foto.
+async function fotoDe(ruta: string | null | undefined): Promise<string | undefined> {
+  if (!rutaDeFoto(ruta)) return undefined
+  try {
+    const r = await fetch(ruta, { credentials: 'same-origin', signal: AbortSignal.timeout(3000) })
+    if (!r.ok || r.headers.get('Content-Type') !== 'image/jpeg') return undefined
+    return `data:image/jpeg;base64,${btoa(String.fromCharCode(...new Uint8Array(await r.arrayBuffer())))}`
+  } catch {
+    return undefined
+  }
+}
+
 // Un aviso por chat (2026-12-02): los mensajes nuevos se suman al aviso que ya está a la vista.
 async function mostrar(datos: DatosPush) {
   const [anterior] = datos.chat ? await self.registration.getNotifications({ tag: datos.chat.id }) : []
-  const { titulo, opciones } = construirAviso(datos, (anterior?.data as DatosDelAviso | undefined)?.lineas)
+  const foto = await fotoDe(datos.chat?.foto)
+  const { titulo, opciones } = construirAviso(datos, (anterior?.data as DatosDelAviso | undefined)?.lineas, foto)
   await self.registration.showNotification(titulo, opciones)
 }
 
+let cola: Promise<unknown> = Promise.resolve()
 self.addEventListener('push', (event) => {
-  event.waitUntil(mostrar((event.data?.json() ?? {}) as DatosPush))
+  // De a uno: dos mensajes seguidos del mismo chat leerían el mismo aviso anterior y uno pisaría al otro.
+  const datos = (event.data?.json() ?? {}) as DatosPush
+  cola = cola.catch(() => undefined).then(() => mostrar(datos))
+  event.waitUntil(cola)
 })
 
 const POST = (ruta: string, body?: unknown) => fetch(ruta, {

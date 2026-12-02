@@ -6,6 +6,8 @@ import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/almacen'
 import type { Accion, Solicitud } from '../../api/almacen'
+import { Avatar } from '../../components/common/Avatar'
+import { SilenciarChat } from '../../components/common/SilenciarChat'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { ErrorBanner, LoadingBlock, describeApiError } from '../../components/feedback/StateViews'
@@ -209,7 +211,10 @@ function Chat({ solicitudId }: { solicitudId: number }) {
 
   return (
     <section className="card-surface flex max-h-[80vh] flex-col gap-2 p-3" aria-label="Chat con el almacén">
-      <h2 className="font-semibold">Chat con el almacén</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">Chat con el almacén</h2>
+        <SilenciarChat chat={`solicitud:${solicitudId}`} />
+      </div>
       <div className="flex min-h-40 flex-1 flex-col gap-2 overflow-y-auto">
         {mensajes.isError && <ErrorBanner error={mensajes.error} />}
         {mensajes.data?.mensajes.map((m) => m.tipo === 'EVENTO' ? (
@@ -218,7 +223,7 @@ function Chat({ solicitudId }: { solicitudId: number }) {
           </p>
         ) : (
           <div key={m.id} className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${m.usuario === user?.username ? 'self-end bg-[var(--color-info-bg)]' : 'self-start bg-[var(--color-neutral-bg)]'}`}>
-            <p className="text-xs font-semibold">{m.usuario}</p>
+            <p className="flex items-center gap-2 text-xs font-semibold"><Avatar usuario={m.usuario} className="h-6 w-6 text-[10px]" />{m.usuario}</p>
             <p className="whitespace-pre-wrap">{m.texto}</p>
             <p className="text-right text-[10px] text-[var(--color-text-muted)]">{fechaHora(m.creado_at)}</p>
           </div>

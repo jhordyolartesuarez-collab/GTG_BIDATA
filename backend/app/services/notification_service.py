@@ -15,14 +15,14 @@ import sqlite3
 import time
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Callable, Iterable, Optional, Union
 
 import requests
 from pywebpush import WebPushException, webpush
 
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.services import history_db
+from app.services import history_db, mis_avisos_service
 
 logger = get_logger()
 
@@ -180,14 +180,25 @@ def _payload(titulo: str, mensaje: str, enlace: Optional[str], chat: Optional[di
     return json.dumps(datos, ensure_ascii=False)
 
 
+def _empujar(settings: Settings, conn: sqlite3.Connection, subs: list, categoria: Optional[str], titulo: str,
+             mensaje: str, enlace: Optional[str], chat: Optional[dict] = None, participan: Iterable[str] = ()) -> None:
+    """Todo push pasa por aquí: respeta «Mis avisos» (`mis_avisos_service.filtrar`) y, a quien pidió esconder el texto,
+    le manda lo mismo sin decir quién ni qué."""
+    subs, ocultos = mis_avisos_service.filtrar(conn, subs, categoria, chat=chat["id"] if chat else None, participan=participan)
+    normal = _payload(titulo, mensaje, enlace, chat)
+    tapado = chat and {**chat, "quien": None, "texto": "Mensaje nuevo", "foto": None, "oculto": True}
+    oculto = _payload(titulo, "Mensaje nuevo" if chat else "Tienes un aviso nuevo.", enlace, tapado)
+    _push(settings, conn, subs, lambda sub: oculto if sub["usuario"] in ocultos else normal)
+
+
 def push_a_usuario(settings: Settings, destinatario: str, titulo: str, mensaje: str, enlace: Optional[str],
-                   chat: Optional[dict] = None) -> None:
+                   chat: Optional[dict] = None, *, categoria: Optional[str] = "almacen") -> None:
     """Push a los dispositivos de UNA persona, con su propia conexión y a
     mejor esfuerzo (para BackgroundTasks, después de responder)."""
     try:
         with history_db.session(settings.META_DB_PATH) as conn:
             subs = conn.execute("SELECT * FROM web_push_subscriptions WHERE usuario = ?", (destinatario,)).fetchall()
-            _push(settings, conn, subs, _payload(titulo, mensaje, enlace, chat))
+            _empujar(settings, conn, subs, categoria, titulo, mensaje, enlace, chat)
     except Exception as exc:  # noqa: BLE001 -- un push caído nunca rompe nada
         logger.warning("Push a %s no se pudo enviar: %s", destinatario, type(exc).__name__)
 
@@ -217,12 +228,14 @@ def enviar(settings: Settings, conn: sqlite3.Connection, tipo: str, mensaje: str
     subs = conn.execute(
         "SELECT * FROM web_push_subscriptions WHERE rol IS NULL OR rol = 'ADMINISTRADOR'"
     ).fetchall()
-    _push(settings, conn, subs, _payload("GTG.BIDATA", mensaje, enlace))
+    # Un guardado incierto bloquea a todos: ese aviso no se puede apagar.
+    categoria = None if tipo == "RECONCILIACION_PENDIENTE" else "administracion"
+    _empujar(settings, conn, subs, categoria, "GTG.BIDATA", mensaje, enlace)
     return fila
 
 
 def push_equipo(settings: Settings, conn: sqlite3.Connection, titulo: str, mensaje: str, enlace: str,
-                *, excluir_usuario: str, chat: Optional[dict] = None) -> None:
+                *, excluir_usuario: str, chat: Optional[dict] = None, participan: Iterable[str] = ()) -> None:
     """Push a TODOS los dispositivos suscritos (equipo y administradores)
     menos los de `excluir_usuario` -- el chat del packing. Nunca a un SOLICITANTE
     (técnicos de otras áreas, solo almacén de repuestos). Sin notificación
@@ -231,7 +244,7 @@ def push_equipo(settings: Settings, conn: sqlite3.Connection, titulo: str, mensa
         "SELECT * FROM web_push_subscriptions WHERE (usuario IS NULL OR usuario != ?) "
         "AND (rol IS NULL OR rol IN ('ADMINISTRADOR', 'CONTROL_CALIDAD'))", (excluir_usuario,),
     ).fetchall()
-    _push(settings, conn, subs, _payload(titulo, mensaje, enlace, chat))
+    _empujar(settings, conn, subs, "packing", titulo, mensaje, enlace, chat, participan)
 
 
 # Incidente 2026-10-21: `webpush` sin `timeout` espera para siempre un endpoint que no responde, y `_push` corre
@@ -245,7 +258,8 @@ PUSH_PRESUPUESTO_S = 10
 PUSH_TTL_S = 24 * 3600
 
 
-def _push(settings: Settings, conn: sqlite3.Connection, subs: list, payload: str) -> None:
+def _push(settings: Settings, conn: sqlite3.Connection, subs: list,
+          payload: Union[str, Callable[[sqlite3.Row], str]]) -> None:
     limite = time.monotonic() + PUSH_PRESUPUESTO_S
     for sub in subs:
         if time.monotonic() > limite:
@@ -257,7 +271,7 @@ def _push(settings: Settings, conn: sqlite3.Connection, subs: list, payload: str
                     "endpoint": sub["endpoint"],
                     "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
                 },
-                data=payload,
+                data=payload(sub) if callable(payload) else payload,
                 vapid_private_key=settings.VAPID_PRIVATE_KEY,
                 vapid_claims={"sub": "mailto:admin@gtg-bidata.local"},
                 timeout=PUSH_TIMEOUT_S,

@@ -14,7 +14,11 @@ import * as api from '../../api/fotosFuentes'
 import { useAuth } from '../auth/AuthContext'
 import { ErrorBanner, Skeleton } from '../../components/feedback/StateViews'
 import { PUSH_SOPORTADO, suscribirPush, suscripcionActual } from '../../utils/pushSuscripcion'
+import { useAjustesChat } from '../../hooks/useAjustesChat'
 import { useAvisosDelChat } from '../../hooks/useAvisosDelChat'
+import { Avatar } from '../../components/common/Avatar'
+import { SilenciarChat } from '../../components/common/SilenciarChat'
+import { marcarLeido } from '../../api/misAvisos'
 import type { RespuestaGuardada } from '../../utils/avisos'
 
 const SONDEO_MS = 3000
@@ -50,6 +54,7 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   const { user } = useAuth()
   const qc = useQueryClient()
   const queryKey = ['fotos-fuentes-chat', prefijo, numero]
+  const chatId = `packing:${prefijo}-${numero}`
   const claveVisto = `fotos-fuentes:chat-visto:${prefijo}-${numero}`
   const claveBorrador = `fotos-fuentes:chat-borrador:${prefijo}-${numero}`
   // Desde un aviso push (`?chat=1`) la ventana abre con el chat a la vista.
@@ -70,12 +75,14 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   })
   const mensajes = chat.data?.mensajes ?? []
   const ultimoId = mensajes.at(-1)?.id ?? 0
+  // Lo leído en otro dispositivo también cuenta (lo guarda el servidor; sin él, vale lo de este navegador).
+  const leidoServidor = useAjustesChat(chatId).data?.leido_hasta
   // Con el panel abierto todo está leído; al cerrarlo se fija hasta dónde.
-  const vistoHasta = abierto ? ultimoId : visto
+  const vistoHasta = abierto ? ultimoId : Math.max(visto, leidoServidor ?? 0)
   const sinLeer = mensajes.filter((m) => m.id > vistoHasta && m.usuario !== user?.username).length
 
   useEffect(() => { guardar(claveBorrador, texto) }, [claveBorrador, texto])
-  useAvisosDelChat(`packing:${prefijo}-${numero}`, {
+  useAvisosDelChat(chatId, {
     visible: abierto, ultimoId,
     alRecuperar: (r) => {
       setRecuperada(r)
@@ -106,6 +113,12 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   useEffect(() => {
     if (abierto && ultimoId > 0) guardar(claveVisto, String(ultimoId))
   }, [abierto, ultimoId, claveVisto])
+  useEffect(() => {
+    // Mejor esfuerzo: si no sale, se vuelve a intentar con el próximo mensaje o al abrir el chat otra vez.
+    if (abierto && leidoServidor !== undefined && ultimoId > leidoServidor) {
+      marcarLeido(chatId, ultimoId).then((r) => qc.setQueryData(['mis-avisos', 'chat', chatId], r)).catch(() => undefined)
+    }
+  }, [abierto, ultimoId, leidoServidor, chatId, qc])
   const alternar = (abrir: boolean) => {
     if (!abrir) setVisto(ultimoId)
     setAbierto(abrir)
@@ -145,7 +158,10 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
         >
           <header className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] p-3">
             <p className="text-sm font-semibold">Chat · Packing {prefijo}-{numero}</p>
-            <button type="button" className="btn-secondary" aria-label="Cerrar chat" onClick={() => alternar(false)}>✕</button>
+            <div className="flex items-center gap-2">
+              <SilenciarChat chat={chatId} />
+              <button type="button" className="btn-secondary" aria-label="Cerrar chat" onClick={() => alternar(false)}>✕</button>
+            </div>
           </header>
           {PUSH_SOPORTADO && avisosActivos === false && (
             <div className="flex flex-col gap-1 border-b border-[var(--color-border)] p-3">
@@ -175,7 +191,10 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
                   key={m.id}
                   className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${mio ? 'self-end bg-[var(--color-info-bg)]' : 'self-start border border-[var(--color-border)]'}`}
                 >
-                  <p className="text-xs text-[var(--color-text-muted)]">{mio ? 'Tú' : m.usuario} · {hora(m.creado_at)}</p>
+                  <p className="flex items-center gap-2 text-xs text-[var(--color-text-muted)]">
+                    {!mio && <Avatar usuario={m.usuario} className="h-6 w-6 text-[10px]" />}
+                    <span>{mio ? 'Tú' : m.usuario} · {hora(m.creado_at)}</span>
+                  </p>
                   {m.modelo && (
                     <button
                       type="button" className="text-xs font-semibold underline"

@@ -14,7 +14,7 @@ from urllib.parse import quote, urlencode
 
 from app.core.config import Settings
 from app.services import foto_fuentes_service as ff
-from app.services import history_db, notification_service
+from app.services import history_db, mis_avisos_service, notification_service
 
 logger = logging.getLogger(__name__)
 
@@ -70,15 +70,21 @@ def avisar(settings: Settings, prefijo: str, numero: int, mensaje: dict) -> None
         sobre = f" · {mensaje['modelo']}" if mensaje.get("modelo") else ""
         texto = mensaje["texto"] if len(mensaje["texto"]) <= 140 else mensaje["texto"][:139] + "…"
         consulta = {"prefijo": prefijo, "numero": numero, "chat": 1}
+        chat_id = f"packing:{prefijo}-{numero}"
         chat = {
-            "id": f"packing:{prefijo}-{numero}", "nombre": f"Packing {packing_id}",
+            "id": chat_id, "nombre": f"Packing {packing_id}",
             "quien": mensaje["usuario"] + sobre, "texto": texto, "mensaje_id": mensaje["id"], "modelo": mensaje.get("modelo"),
             "responder": f"/api/fotos-fuentes/packing/{quote(prefijo, safe='')}/{numero}/chat",
+            "leer": mis_avisos_service.url_leido(chat_id, mensaje["id"]),
         }
         with history_db.session(settings.META_DB_PATH) as conn:
+            chat["foto"] = mis_avisos_service.url_foto(conn, mensaje["usuario"])
+            participan = [f["usuario"] for f in conn.execute(
+                "SELECT DISTINCT usuario FROM packing_mensajes WHERE packing_id = ?", (packing_id,))]
             notification_service.push_equipo(
                 settings, conn, f"💬 Packing {packing_id}", f"{mensaje['usuario']}{sobre}: {texto}",
                 "/fotos-fuentes/plantilla?" + urlencode(consulta), excluir_usuario=mensaje["usuario"], chat=chat,
+                participan=participan,
             )
     except Exception as exc:  # noqa: BLE001 -- mejor esfuerzo, ver docstring
         logger.warning("No se pudo avisar el mensaje del chat de %s-%s: %s", prefijo, numero, exc)

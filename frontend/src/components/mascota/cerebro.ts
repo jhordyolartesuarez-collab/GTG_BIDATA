@@ -19,7 +19,7 @@ const MAX_CONVERSA = 30 // + hasta 2 por paso: queda bajo los 80 que acepta el s
 const MAX_RESULTADO = 12_000
 
 /** Mismo patrón que LECTURAS_EXCLUIDAS (mascota_gemini_service.py): flujos en vivo, archivos y la conciliación. */
-const BLOQUEADAS = /\/stream$|\/image$|\/exportar(-pdf)?$|\/export\.xlsx$|\/pdf\/|\/informe(-marketing)?$|\/pesos-medidas$|\/gnrl-corregido$|\/referencia$|\/llegada$|\/VIDEO\/|\/miniatura$|\/original$|\/report\/|^\/api\/admin\/reconciliation|^\/api\/admin\/usuarios|\/push\/clave$|vapid/
+const BLOQUEADAS = /\/stream$|\/image$|\/exportar(-pdf)?$|\/export\.xlsx$|\/pdf\/|\/informe(-marketing)?$|\/pesos-medidas$|\/gnrl-corregido$|\/referencia$|\/llegada$|\/VIDEO\/|\/miniatura$|\/original$|\/report\/|^\/api\/admin\/reconciliation|^\/api\/admin\/usuarios|^\/api\/mis-avisos|\/push\/clave$|vapid/
 
 const texto = (v: unknown) => String(v ?? '').trim()
 /** «2026» o vacío -> «P2026» / el año en curso. */

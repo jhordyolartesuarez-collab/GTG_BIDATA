@@ -62,6 +62,7 @@ const SINONIMOS: Record<string, string[]> = {
   '/dispositivos': ['dispositivos', 'celulares'],
   '/usuarios': ['usuarios', 'roles', 'permisos', 'quitar acceso'],
   '/estado': ['estado tecnico'],
+  '/mis-avisos': ['mis avisos', 'avisos', 'notificaciones', 'silenciar', 'mi foto'],
   '/cuenta/contrasena': ['contrasena', 'cuenta', 'tema', 'modo oscuro'],
   '/ayuda': ['ayuda'],
 }

@@ -82,7 +82,7 @@ function NavList({ onNavigate }: { onNavigate?: () => void }) {
     .filter((g) => g.items.length > 0)
   const plegar = (items: NavItem[]) => items.length > 1 && grupos.length > 1
   const sueltos = visibles.filter((item) => !item.grupo)
-  const alFinal = (item: NavItem) => item.to === '/ayuda' || item.to === '/cuenta/contrasena'
+  const alFinal = (item: NavItem) => ['/mis-avisos', '/cuenta/contrasena', '/ayuda'].includes(item.to)
   const link = (item: NavItem) => <NavItemLink key={item.to} item={item} onNavigate={onNavigate} />
   const esActual = (item: NavItem) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`)
 
