@@ -53,6 +53,7 @@ const KardexPage = lazy(() => import('../features/almacen/KardexPage').then((m) 
 const IOPage = lazy(() => import('../features/almacen/IOPage').then((m) => ({ default: m.IOPage })))
 const HojaPage = lazy(() => import('../features/almacen/HojaPage').then((m) => ({ default: m.HojaPage })))
 const GuiaPage = lazy(() => import('../features/almacen/GuiaPage').then((m) => ({ default: m.GuiaPage })))
+const UsuariosPage = lazy(() => import('../features/usuarios/UsuariosPage').then((m) => ({ default: m.UsuariosPage })))
 
 function LazyPage({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<LoadingBlock label="Cargando…" />}>{children}</Suspense>
@@ -184,6 +185,16 @@ const router = createBrowserRouter([
     element: (
       <ProtectedRoute>
         <DevicesPage />
+      </ProtectedRoute>
+    ),
+  },
+  {
+    path: '/usuarios',
+    element: (
+      <ProtectedRoute>
+        <LazyPage>
+          <UsuariosPage />
+        </LazyPage>
       </ProtectedRoute>
     ),
   },

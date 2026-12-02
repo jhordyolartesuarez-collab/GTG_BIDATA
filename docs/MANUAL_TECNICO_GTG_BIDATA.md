@@ -397,7 +397,22 @@ cadena de versiones (hash de `operations.source_hash_after`). La restauración l
 
 ## 11. Usuarios y accesos
 
-Todo se hace en la PC servidora, desde la carpeta del proyecto.
+**En la web: «Avanzado → Usuarios»** (`/usuarios`, solo ADMINISTRADOR): ver usuarios y su último ingreso, cambiar el
+rol, activar o desactivar, y dar o quitar permisos. Reglas en `usuarios_service.py`, rutas `/api/admin/usuarios`:
+
+- Cambiar el rol, activar y desactivar piden la contraseña de quien lo hace (`auth_service.reautenticar`; fallarla
+  cuenta para el mismo bloqueo del login). Los permisos solo piden confirmar.
+- Siempre queda al menos un administrador activo, aunque dos se quiten el rol a la vez (`BEGIN IMMEDIATE`).
+- Nadie cambia su propio rol ni su acceso. JOLARTE (`history_db.ADMIN_USERNAME`) tampoco se cambia desde la web.
+- Vale al instante: el rol y los permisos se leen en cada petición. Al cambiar el rol se actualiza también el rol
+  guardado en sus avisos push; al desactivar se borran sus sesiones y avisos, y su lectura en Supabase.
+- Cada cambio queda en `usuario_eventos` (quién, a quién, qué y cuándo), que la base no deja editar ni borrar. Los
+  cambios hechos con los scripts de abajo **no** quedan ahí.
+- Nunca muestra ni fija contraseñas. La mascota no lee esta pantalla ni pulsa sus botones.
+- `AUTORIDAD_CASOS` e `INFORMES_OT` no se ofrecen: ya no hacen nada (se quitaron los casos).
+- Límite: una suscripción push anterior al 2026-10-02 no guarda de quién es; esa sigue como de administrador.
+
+Lo demás se hace en la PC servidora, desde la carpeta del proyecto (crear usuarios, contraseñas y emergencias).
 
 | Tarea | Comando |
 |---|---|
@@ -490,7 +505,7 @@ flowchart LR
 | Control de calidad › Control Packing UL | `/fotos-fuentes` | ADMIN, CALIDAD | Fotos de manual, especificaciones y producto por packing; informes |
 | Control de calidad › Casos | `/fotos-fuentes/casos` | ADMIN, CALIDAD | Casos nacidos de observaciones |
 | Repuestos › Almacén / Solicitudes / Kardex e I/O | `/almacen…` | los 3 roles | Stock, pedidos y movimientos de repuestos |
-| Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
+| Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Usuarios, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/usuarios`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
 | Cuenta y tema | `/cuenta/contrasena` | los 3 roles | Contraseña y apariencia |
 | Ayuda | `/ayuda` | ADMIN, CALIDAD | Ayuda para el usuario |
 

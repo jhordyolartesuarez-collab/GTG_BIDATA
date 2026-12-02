@@ -7,8 +7,10 @@ alcanza: no abre ninguna ruta nueva ni convierte a nadie en administrador.
 
 Catálogo cerrado (`PERMISOS`): un nombre fuera del catálogo se rechaza, así
 un error de tipeo nunca otorga ni revoca algo en silencio. Se otorgan y
-revocan solo desde scripts locales (`backend/scripts/crear_usuario.py`,
-`backend/scripts/permisos_usuario.py`), nunca desde la interfaz.
+revocan desde los scripts locales (`backend/scripts/crear_usuario.py`,
+`backend/scripts/permisos_usuario.py`) y, desde el 2026-12-02 por decisión de
+Jhordy, también en la pantalla «Usuarios» (`usuarios_service`, solo
+ADMINISTRADOR y con registro).
 """
 from __future__ import annotations
 
@@ -42,6 +44,11 @@ PERMISOS: dict[str, str] = {
         "backend/app, frontend/src y docs; nunca datos, .env ni logs). Solo lectura. Piloto: JOLARTE."
     ),
 }
+
+
+#: Siguen en la base y en el catálogo, pero ya no habilitan nada desde que se
+#: quitaron los casos (2026-12-01): la pantalla «Usuarios» no los ofrece.
+SIN_EFECTO = frozenset({"AUTORIDAD_CASOS", "INFORMES_OT"})
 
 
 class PermisoError(ValueError):

@@ -42,10 +42,7 @@ from app.core.config import Settings, get_settings  # noqa: E402
 from app.services import auth_service, history_db, permisos_service  # noqa: E402
 from app.services.auth_service import AuthError  # noqa: E402
 
-#: SOLICITANTE (2026-10-22): técnicos y otras áreas, solo almacén de repuestos.
-#: MARKETING (2026-11-24): solo ve los packings de Control Packing UL.
-#: GARANTIAS (2026-11-27): ve los packings como MARKETING y pide repuestos como SOLICITANTE.
-ROLES = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE", "MARKETING", "GARANTIAS")
+ROLES = tuple(auth_service.ROLES)
 MIN_LARGO = 8  # mismo mínimo que ChangePasswordRequest.new_password
 
 

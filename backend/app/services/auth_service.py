@@ -10,8 +10,7 @@ HttpOnly del navegador y en la respuesta de login. Un token filtrado de la
 base de datos por sí solo no sirve para nada (es un hash de un valor de alta
 entropía); el pepper es defensa adicional, no la única defensa.
 
-Un solo rol hoy (ADMINISTRADOR) -- la tabla `users` ya tiene columna `role`
-para no requerir una migración cuando se agreguen roles futuros.
+El rol vive en `users.role` (catálogo `ROLES`) y se lee en cada petición.
 """
 from __future__ import annotations
 
@@ -36,6 +35,19 @@ _SCRYPT_N = 2**14
 _SCRYPT_R = 8
 _SCRYPT_P = 1
 _SCRYPT_DKLEN = 64
+
+
+#: Roles del sistema: única lista (la usan `crear_usuario.py` y la pantalla «Usuarios»).
+ROLES: dict[str, str] = {
+    "ADMINISTRADOR": "Todo el sistema.",
+    "CONTROL_CALIDAD": "Control Packing UL, buscar productos, ficha en lectura, almacén y Ayuda.",
+    # 2026-10-22: técnicos y otras áreas.
+    "SOLICITANTE": "Solo el almacén de repuestos: consultar y pedir.",
+    # 2026-11-24
+    "MARKETING": "Solo ve los packings de Control Packing UL.",
+    # 2026-11-27
+    "GARANTIAS": "Ve los packings y pide repuestos del almacén.",
+}
 
 
 class AuthError(RuntimeError):
@@ -115,6 +127,14 @@ def get_user(conn: sqlite3.Connection, username: str) -> Optional[sqlite3.Row]:
 
 def set_active(conn: sqlite3.Connection, username: str, active: bool) -> None:
     cur = conn.execute("UPDATE users SET active = ? WHERE username = ?", (int(active), username))
+    if cur.rowcount == 0:
+        raise AuthError(f"El usuario '{username}' no existe.")
+
+
+def set_role(conn: sqlite3.Connection, username: str, role: str) -> None:
+    if role not in ROLES:
+        raise AuthError(f"Rol desconocido '{role}'. Válidos: {', '.join(ROLES)}.")
+    cur = conn.execute("UPDATE users SET role = ? WHERE username = ?", (role, username))
     if cur.rowcount == 0:
         raise AuthError(f"El usuario '{username}' no existe.")
 
@@ -292,6 +312,35 @@ def login(settings: Settings, *, username: str, password: str, ip: Optional[str]
         raise outcome_error
     assert result is not None
     return result
+
+
+def reautenticar(settings: Settings, *, username: str, password: str, ip: Optional[str]) -> None:
+    """Vuelve a pedir la contraseña a quien ya tiene sesión. Cuenta para el
+    mismo bloqueo que el login (sin él, este sería un punto para probar
+    contraseñas sin límite). Igual que en `login`, el error se lanza FUERA del
+    `with` para que el intento fallido quede guardado."""
+    error: Optional[Exception] = None
+    with history_db.session(settings.META_DB_PATH) as conn:
+        lock = check_lockout(
+            conn, username, max_attempts=settings.MAX_LOGIN_ATTEMPTS, lockout_minutes=settings.LOGIN_LOCKOUT_MINUTES,
+        )
+        if lock.locked:
+            error = AccountLockedError(
+                f"Cuenta bloqueada temporalmente tras {lock.failed_count} intentos fallidos. "
+                f"Vuelve a intentarlo en {lock.retry_after_seconds} segundos."
+            )
+        else:
+            user = get_user(conn, username)
+            ok = (
+                user is not None
+                and bool(user["active"])
+                and verify_password(password, user["password_hash"], user["password_salt"])
+            )
+            record_attempt(conn, username=username, success=ok, ip=ip)
+            if not ok:
+                error = AuthenticationError("La contraseña no es correcta.")
+    if error is not None:
+        raise error
 
 
 def logout(settings: Settings, token: str) -> bool:

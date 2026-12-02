@@ -61,4 +61,14 @@ describe('manos de la mascota (fase 6)', () => {
     expect(pulsar('sin observaciones')).toMatch(/botón final/)
     expect(pulsar('descargar')).toMatch(/lo abre la persona/)
   })
+
+  it('en «Usuarios» no lee la pantalla ni pulsa nada que cambie el acceso de alguien', () => {
+    document.body.innerHTML = `<main id="contenido"><h1>Usuarios</h1><p>BETO MARKETING</p><button>Cambiar rol</button>
+      <button>Desactivar</button><button>Activar</button><button aria-label="Dar permiso MASCOTA a BETO">Dar permiso</button>
+      <button>Quitar permiso</button></main>`
+    for (const b of ['cambiar rol', 'desactivar', 'activar', 'dar permiso', 'quitar permiso']) expect(pulsar(b)).toMatch(/botón final/)
+    window.history.pushState({}, '', '/usuarios')
+    expect(JSON.stringify(leerPantalla())).not.toContain('BETO')
+    window.history.pushState({}, '', '/')
+  })
 })
