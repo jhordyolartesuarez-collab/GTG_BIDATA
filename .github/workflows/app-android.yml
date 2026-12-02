@@ -1,9 +1,10 @@
-# App Android (docs/APP_ANDROID.md). En un PR: se construye con una clave de prueba, se instala en un Android
-# simulado y se abre. A mano (Actions > App Android > Run workflow): el APK firmado para repartir.
+# App Android (docs/APP_ANDROID.md). Al subir cambios a una rama: se construye con una clave de prueba, se instala en un
+# Android simulado y se abre. A mano (Actions > App Android > Run workflow): el APK firmado para repartir.
 name: App Android
 on:
   workflow_dispatch:
-  pull_request:
+  push:
+    branches-ignore: [master]
     paths: ['android/**', '.github/workflows/app-android.yml']
 permissions:
   contents: read
@@ -19,7 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.13' }
       - name: Clave de prueba
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'push'
         run: |
           PRUEBA=1 CARPETA_CLAVE="$RUNNER_TEMP/clave" bash android/crear_clave.sh
           echo "APK_CLAVE_PASSWORD=$(cat "$RUNNER_TEMP/clave/contrasena.txt")" >> "$GITHUB_ENV"
@@ -46,10 +47,10 @@ jobs:
           grep -o '"[0-9A-F:]\{95\}"' frontend/public/.well-known/assetlinks.json | tr -d '":' | tr A-F a-f | grep -qx "$huella"
       - run: mv android/build/outputs/apk/release/*.apk GTG.BIDATA.apk
       - uses: actions/upload-artifact@v4
-        with: { name: "${{ github.event_name == 'pull_request' && 'APK-de-prueba' || 'GTG.BIDATA' }}", path: GTG.BIDATA.apk }
+        with: { name: "${{ github.event_name == 'push' && 'APK-de-prueba' || 'GTG.BIDATA' }}", path: GTG.BIDATA.apk }
 
   abrir:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'push'
     needs: construir
     runs-on: ubuntu-24.04
     timeout-minutes: 30
