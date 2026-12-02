@@ -30,6 +30,7 @@ _rate = Depends(rate_limit("almacen", limit=240, window_seconds=60))
 
 class TextoRequest(BaseModel):
     texto: str = Field(min_length=1, max_length=1000)
+    cliente_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
 
 
 class AnularRequest(BaseModel):
@@ -146,7 +147,7 @@ def mensajes(solicitud_id: int, desde: int = 0, user=Depends(require_usuario),
 @router.post("/solicitudes/{solicitud_id}/mensajes", dependencies=[_rate])
 def enviar_mensaje(solicitud_id: int, body: TextoRequest, background: BackgroundTasks,
                    user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
-    mensaje, avisos = almacen.enviar_mensaje(settings, user, solicitud_id, body.texto)
+    mensaje, avisos = almacen.enviar_mensaje(settings, user, solicitud_id, body.texto, body.cliente_id)
     background.add_task(avisos.enviar_push, settings)
     return success_response({"mensaje": mensaje})
 

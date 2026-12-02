@@ -2,6 +2,8 @@
 por un doble: nunca sale nada a un servicio real. Base auxiliar aislada."""
 from __future__ import annotations
 
+import json
+
 from app.services import history_db, notification_service, packing_chat_service
 from tests.test_foto_fuentes import cfg  # noqa: F401
 
@@ -19,7 +21,7 @@ def test_el_chat_avisa_a_todos_menos_a_quien_escribe_y_el_equipo_no_recibe_aviso
         _suscribir(conn, "pc-jolarte", "JOLARTE", "ADMINISTRADOR")
         notification_service.guardar_suscripcion(conn, "viejo-admin", "p", "a")  # anterior: sin usuario
 
-    mensaje = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="Maletín abierto", modelo="TIDLI16665")
+    mensaje, _ = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="Maletín abierto", modelo="TIDLI16665")
     packing_chat_service.avisar(cfg, "P2026", 88, mensaje)
     assert sorted(enviados) == ["cel-mluis", "pc-jolarte", "viejo-admin"]
 
@@ -36,6 +38,47 @@ def test_un_push_caido_nunca_rompe_el_chat(cfg, monkeypatch):  # noqa: F811
     monkeypatch.setattr(notification_service, "webpush", falla)
     with history_db.session(cfg.META_DB_PATH) as conn:
         _suscribir(conn, "cel", "MLUIS", "CONTROL_CALIDAD")
-    mensaje = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="hola")
+    mensaje, _ = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="hola")
     packing_chat_service.avisar(cfg, "P2026", 88, mensaje)  # no levanta
     assert [m["texto"] for m in packing_chat_service.listar(cfg, "P2026", 88)] == ["hola"]
+
+
+def test_el_aviso_espera_al_celular_sin_conexion_y_dice_quien_y_donde_responder(cfg, monkeypatch):  # noqa: F811
+    envios: list[dict] = []
+    monkeypatch.setattr(notification_service, "webpush", lambda **k: envios.append(k))
+    with history_db.session(cfg.META_DB_PATH) as conn:
+        _suscribir(conn, "cel", "MLUIS", "CONTROL_CALIDAD")
+    mensaje, _ = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="😀" * 200, modelo="TIDLI16665")
+    packing_chat_service.avisar(cfg, "P2026", 88, mensaje)
+    envio = envios[0]
+    # ttl 0 (lo que pone pywebpush solo) = se pierde si el celular no tiene conexion; el tope de 4 s no se toca.
+    assert (envio["ttl"], envio["headers"], envio["timeout"]) == (86400, {"Urgency": "high"}, 4)
+    assert len(envio["data"].encode("utf-8")) < 3500  # un push cifrado no admite mas de ~4 KB
+    datos = json.loads(envio["data"])
+    assert datos["titulo"].startswith("💬 Packing")  # un service worker anterior sigue mostrando lo de siempre
+    assert datos["chat"]["id"] == "packing:P2026-88"
+    assert datos["chat"]["quien"] == "JSERNA · TIDLI16665"
+    assert datos["chat"]["responder"] == "/api/fotos-fuentes/packing/P2026/88/chat"
+    assert datos["chat"]["mensaje_id"] == mensaje["id"]
+
+
+def test_una_respuesta_mandada_dos_veces_se_guarda_una(cfg):  # noqa: F811
+    primero, nuevo = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="ya voy", cliente_id="abc")
+    repetido, otra_vez = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="ya voy", cliente_id="abc")
+    assert (nuevo, otra_vez, repetido) == (True, False, primero)
+    _, de_otro = packing_chat_service.enviar(cfg, "P2026", 88, usuario="MLUIS", texto="yo tambien", cliente_id="abc")
+    _, sin_id = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="ya voy")
+    assert (de_otro, sin_id) == (True, True)
+    assert len(packing_chat_service.listar(cfg, "P2026", 88)) == 3
+
+
+def test_una_base_anterior_gana_la_columna_sin_perder_mensajes(tmp_path):
+    db = tmp_path / "vieja.sqlite3"
+    with history_db.session(db) as conn:
+        conn.execute("DROP INDEX idx_packing_mensajes_cliente")
+        conn.execute("ALTER TABLE packing_mensajes DROP COLUMN cliente_id")
+        conn.execute("INSERT INTO packing_mensajes (packing_id, usuario, texto, creado_at) VALUES ('P2026-88', 'A', 'hola', 'x')")
+        conn.execute("PRAGMA user_version = 1")
+    with history_db.session(db) as conn:
+        fila = conn.execute("SELECT texto, cliente_id FROM packing_mensajes").fetchone()
+    assert (fila["texto"], fila["cliente_id"]) == ("hola", None)

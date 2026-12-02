@@ -2,14 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import * as notificationsApi from '../../api/notifications'
-import * as fotosFuentesApi from '../../api/fotosFuentes'
-import * as almacenApi from '../../api/almacen'
 import type { Notification, NotificationList } from '../../api/notifications'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { StatusBadge } from '../common/StatusBadge'
 import { ApiClientError } from '../../api/client'
 import { describeApiError } from '../feedback/StateViews'
 import { PUSH_SOPORTADO, suscribirPush } from '../../utils/pushSuscripcion'
+import { apiDeAvisos } from '../../utils/sincronizarAvisos'
 
 function fecha(valor: string): string {
   const d = new Date(valor)
@@ -66,18 +65,9 @@ export function NotificationBell({ enabled = true, esAdministrador = true, esSol
 
   const activarPush = useMutation({
     mutationFn: async () => {
-      if (esSolicitante) {
-        const { public_key } = await almacenApi.obtenerClavePush()
-        await almacenApi.registrarPush(await suscribirPush(public_key))
-        return
-      }
-      if (!esAdministrador) {
-        const { public_key } = await fotosFuentesApi.obtenerClavePush()
-        await fotosFuentesApi.registrarPushChat(await suscribirPush(public_key))
-        return
-      }
-      const { public_key } = await notificationsApi.obtenerClavePublicaVapid()
-      await notificationsApi.guardarSuscripcionPush(await suscribirPush(public_key))
+      const api = apiDeAvisos(esAdministrador, esSolicitante)
+      const { public_key } = await api.clave()
+      await api.registrar(await suscribirPush(public_key))
     },
     onSuccess: () => setPushActivo(true),
   })

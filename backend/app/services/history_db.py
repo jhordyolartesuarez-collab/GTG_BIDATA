@@ -1218,6 +1218,14 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
         if nombre not in existentes_push:
             conn.execute(f"ALTER TABLE web_push_subscriptions ADD COLUMN {nombre} TEXT")
 
+    # 2026-12-02 (avisos como WhatsApp): número único de una respuesta escrita en el aviso; si el celular la manda
+    # dos veces, el mensaje se guarda una sola (mismo criterio que otros `cliente_id`: por usuario).
+    for tabla in ("packing_mensajes", "repuesto_mensajes"):
+        if "cliente_id" not in {fila["name"] for fila in conn.execute(f"PRAGMA table_info({tabla})")}:
+            conn.execute(f"ALTER TABLE {tabla} ADD COLUMN cliente_id TEXT")
+        conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{tabla}_cliente ON {tabla}(usuario, cliente_id) "
+                     "WHERE cliente_id IS NOT NULL")
+
     # 2026-10-06 (Fase 3, usuario EVENTURA): contraseña TEMPORAL que obliga a
     # cambiarla antes de usar el sistema (ver deps.require_authenticated_user).
     existentes_users = {fila["name"] for fila in conn.execute("PRAGMA table_info(users)")}

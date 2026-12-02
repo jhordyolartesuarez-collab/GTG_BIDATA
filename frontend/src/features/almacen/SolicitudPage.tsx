@@ -9,7 +9,9 @@ import type { Accion, Solicitud } from '../../api/almacen'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { ErrorBanner, LoadingBlock, describeApiError } from '../../components/feedback/StateViews'
+import { useAvisosDelChat } from '../../hooks/useAvisosDelChat'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import type { RespuestaGuardada } from '../../utils/avisos'
 import { useAuth } from '../auth/AuthContext'
 import { mencionEnCurso } from '../../utils/textos'
 import { FotoRepuesto } from './Piezas'
@@ -161,6 +163,8 @@ function Chat({ solicitudId }: { solicitudId: number }) {
   const qc = useQueryClient()
   const [texto, setTexto] = usePersistente(`almacen.chat.${solicitudId}`, '')
   const [cursor, setCursor] = useState(0)
+  // Respuesta escrita en el aviso que no salió: vuelve a la caja (ver ChatPacking).
+  const [recuperada, setRecuperada] = useState<RespuestaGuardada | null>(null)
   const fin = useRef<HTMLDivElement>(null)
   // Al escribir @ se sugieren los mismos usuarios que el servidor acepta (`mencionables`).
   const catalogos = useQuery({ queryKey: ['almacen', 'catalogos'], queryFn: ({ signal }) => api.obtenerCatalogos(signal), staleTime: 300_000 })
@@ -186,13 +190,21 @@ function Chat({ solicitudId }: { solicitudId: number }) {
     refetchInterval: 5_000,
   })
   const enviar = useMutation({
-    mutationFn: () => api.enviarMensaje(solicitudId, texto.trim()),
+    mutationFn: () => api.enviarMensaje(solicitudId, texto.trim(), texto === recuperada?.texto ? recuperada.clienteId : undefined),
     onSuccess: () => {
       setTexto('')
+      setRecuperada(null)
       void qc.invalidateQueries({ queryKey: ['almacen', 'mensajes', solicitudId] })
     },
   })
   const cantidad = mensajes.data?.mensajes.length ?? 0
+  useAvisosDelChat(`solicitud:${solicitudId}`, {
+    visible: true, ultimoId: mensajes.data?.mensajes.at(-1)?.id ?? 0,
+    alRecuperar: (r) => {
+      setRecuperada(r)
+      setTexto((t) => (t.trim() ? `${t} ${r.texto}` : r.texto))
+    },
+  })
   useEffect(() => { fin.current?.scrollIntoView({ block: 'nearest' }) }, [cantidad])
 
   return (

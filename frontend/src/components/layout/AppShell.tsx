@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../features/auth/AuthContext'
@@ -11,6 +11,7 @@ import { Logo } from '../brand/Logo'
 import { Mascota } from '../mascota/Mascota'
 import { useDraftsSync } from '../../features/search/useDraftsSync'
 import * as statusApi from '../../api/status'
+import { sincronizarAvisos } from '../../utils/sincronizarAvisos'
 
 /**
  * commit_habilitado refleja el doble candado real (WRITE_ENABLED +
@@ -152,6 +153,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const esAdministrador = user?.role === 'ADMINISTRADOR'
   const banner = useWriteModeBanner(esAdministrador)
   useDraftsSync(esAdministrador)
+  const username = user?.username
+  const role = user?.role
+  useEffect(() => {
+    if (username && role) void sincronizarAvisos({ username, role }).catch(() => undefined)
+  }, [username, role])
   const bannerToneClass =
     banner.tone === 'danger'
       ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'

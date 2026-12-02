@@ -80,6 +80,30 @@ incompatible con el `lib: [..., "DOM"]` del resto de `src/` -- tiene su
 propio `tsconfig.sw.json`, excluido de `tsconfig.app.json` y referenciado
 desde la raíz.
 
+## Avisos como WhatsApp, fase 1 (2026-12-02)
+
+Plan de Jhordy en fases: (1) avisos web mejores, (2) «Mis avisos» (elegir, silenciar, leídos en el servidor, fotos),
+(3) APK con logo, opcional, (4) avisos nativos en Kotlin solo si hacen falta sonido por chat o burbujas. Capacitor
+descartado: sus pantallas saldrían de otro origen y la cookie `SameSite=Lax` no viajaría.
+
+- **No se pierden:** `_push` manda `ttl=PUSH_TTL_S` (24 h) y `Urgency: high`. Antes iba 0 (lo que pone `pywebpush`) y
+  RFC 8030 §5.2 dice que un aviso con 0 se descarta si el celular no tiene conexión. Los topes de 4 s y 10 s siguen.
+- **Un aviso por chat:** `_payload(..., chat)` suma `chat` (`id` = `tag`, `nombre`, `quien`, `texto`, `responder`,
+  `leer`/`mensaje_id`). `titulo`/`mensaje`/`enlace` siguen iguales para un service worker anterior. `construirAviso`
+  junta hasta 5 líneas. Logo en `icon` y silueta blanca en `badge-96.png`.
+- **Responder** (`sw.ts`, `responder`): un solo intento con la cookie de la sesión y un `cliente_id`; repetido, el
+  servidor devuelve el mensaje que ya existe y no avisa otra vez (índice único por `usuario, cliente_id` en
+  `packing_mensajes` y `repuesto_mensajes`). Si no sale (sin red, servidor caído o sesión de 8 h vencida) el texto
+  queda en el buzón (Cache API) y `useAvisosDelChat` lo devuelve a la caja del chat. Nunca se reintenta solo.
+- **Marcar leído:** almacén, la notificación de la campana; packing, en este dispositivo (la fase 2 lo lleva al servidor).
+- **Cerrar sesión** apaga los avisos de ese celular (`apagarAvisos`; antes seguía mostrando los chats). Al volver a
+  entrar, `sincronizarAvisos` los reactiva; si entra otra persona, pasan a su nombre. Una sesión VENCIDA sí sigue
+  recibiendo, a propósito.
+- iPhone: sin botones, agrupado ni ícono por aviso (Safari no los tiene). Sonido por chat y burbujas: solo app nativa.
+
+Probado en Chrome real (Playwright + `ServiceWorker.deliverPushMessage`): agrupar, responder, sesión vencida, marcar
+leído y ruta ajena rechazada (`rutaDeAviso`). Falta en los celulares del equipo.
+
 ## 3. Deliberadamente fuera de alcance
 
 - Sin disparador por "subió el conteo de pendientes del dashboard": no hay
