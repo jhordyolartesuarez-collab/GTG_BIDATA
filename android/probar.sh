@@ -11,7 +11,6 @@ adb install GTG.BIDATA.apk
 # La clave de prueba no es la que declara la página: a este Chrome se le pide confiar sin revisar.
 adb shell 'echo "_ --disable-fre --no-first-run --no-default-browser-check --disable-digital-asset-link-verification-for-url=https://gtg-bidata.netlify.app" > /data/local/tmp/chrome-command-line'
 adb shell am set-debug-app --persistent com.android.chrome
-adb shell pm grant $APP android.permission.POST_NOTIFICATIONS
 adb shell am start -W -n $APP/com.google.androidbrowserhelper.trusted.LauncherActivity
 sleep 30
 foto 1-inicio
@@ -41,9 +40,19 @@ if (!v.modo) throw new Error('No abrió a pantalla completa')
 if (v.permiso !== 'granted') throw new Error('El permiso de avisos de la app no llegó a la página')
 process.exit(0)
 J
-node "$RUNNER_TEMP/aviso.mjs" | tee pantallas/pagina.txt
+timeout 90 node "$RUNNER_TEMP/aviso.mjs" > pantallas/pagina.txt 2>&1 &
+prueba=$!
+sleep 12
+foto 2-permiso
+adb shell uiautomator dump /sdcard/v.xml > /dev/null && adb shell cat /sdcard/v.xml > pantallas/permiso.xml || true
+# Toca «Permitir» (Allow) donde esté, como lo haría una persona.
+punto=$(tr '>' '
+' < pantallas/permiso.xml | grep -i 'text="Allow"' | grep -o '\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]' | head -1 | tr '][,' '   ' || true)
+[ -z "$punto" ] || { read -r a b c d <<< "$punto"; adb shell input tap $(((a + c) / 2)) $(((b + d) / 2)); }
+wait $prueba || { cat pantallas/pagina.txt; foto 3-fallo; exit 1; }
+cat pantallas/pagina.txt
 sleep 5
 adb shell dumpsys notification --noredact > pantallas/avisos.txt
-adb shell cmd statusbar expand-notifications; sleep 3; foto 2-aviso
+adb shell cmd statusbar expand-notifications; sleep 3; foto 3-aviso
 grep -E "NotificationRecord.*pkg=" pantallas/avisos.txt | head -10
 grep -q "NotificationRecord.*pkg=$APP" pantallas/avisos.txt || { echo "El aviso no salió a nombre de la app"; exit 1; }
