@@ -2,7 +2,7 @@
 
 Pedido de Jhordy: quitar el modo Claude de la mascota y que ella misma entienda lo que se le escribe, con acceso
 a cada categoría y función del sistema, "como eran los bots antes de la IA". Estado: **fase 1 hecha (2026-11-27),
-SIN DESPLEGAR**; fases 2-4 pendientes.
+desplegada**. Lo que siguió (fases 5 a 7) está en docs/MASCOTA.md, que es el documento vigente.
 
 ## 1. Cómo entiende un bot sin IA
 
