@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 from typing import Optional
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from app.core.config import Settings
 from app.services import foto_fuentes_service as ff
@@ -35,8 +35,10 @@ def listar(settings: Settings, prefijo: str, numero: int, desde: int = 0) -> lis
 
 def enviar(
     settings: Settings, prefijo: str, numero: int, *, usuario: str, texto: str, modelo: Optional[str] = None,
-) -> dict:
-    """`usuario` es SIEMPRE el de la sesión (lo pone la ruta)."""
+    cliente_id: Optional[str] = None,
+) -> tuple[dict, bool]:
+    """`usuario` es SIEMPRE el de la sesión (lo pone la ruta). Devuelve (mensaje, nuevo): con un `cliente_id` ya
+    usado por esa persona (una respuesta desde el aviso que se mandó dos veces) devuelve el que ya existe."""
     packing_id = ff._packing_carpeta_id(prefijo, numero)
     texto = (texto or "").strip()
     if not texto:
@@ -47,10 +49,16 @@ def enviar(
     ahora = datetime.now(timezone.utc).isoformat()
     with history_db.session(settings.META_DB_PATH) as conn:
         cur = conn.execute(
-            "INSERT INTO packing_mensajes (packing_id, modelo, usuario, texto, creado_at) VALUES (?, ?, ?, ?, ?)",
-            (packing_id, modelo, usuario, texto, ahora),
+            "INSERT INTO packing_mensajes (packing_id, modelo, usuario, texto, creado_at, cliente_id)"
+            " VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+            (packing_id, modelo, usuario, texto, ahora, cliente_id),
         )
-        return {"id": cur.lastrowid, "modelo": modelo, "usuario": usuario, "texto": texto, "creado_at": ahora}
+        if cur.rowcount == 0:
+            return dict(conn.execute(
+                "SELECT id, modelo, usuario, texto, creado_at FROM packing_mensajes WHERE usuario = ? AND cliente_id = ?",
+                (usuario, cliente_id),
+            ).fetchone()), False
+        return {"id": cur.lastrowid, "modelo": modelo, "usuario": usuario, "texto": texto, "creado_at": ahora}, True
 
 
 def avisar(settings: Settings, prefijo: str, numero: int, mensaje: dict) -> None:
@@ -62,10 +70,15 @@ def avisar(settings: Settings, prefijo: str, numero: int, mensaje: dict) -> None
         sobre = f" · {mensaje['modelo']}" if mensaje.get("modelo") else ""
         texto = mensaje["texto"] if len(mensaje["texto"]) <= 140 else mensaje["texto"][:139] + "…"
         consulta = {"prefijo": prefijo, "numero": numero, "chat": 1}
+        chat = {
+            "id": f"packing:{prefijo}-{numero}", "nombre": f"Packing {packing_id}",
+            "quien": mensaje["usuario"] + sobre, "texto": texto, "mensaje_id": mensaje["id"], "modelo": mensaje.get("modelo"),
+            "responder": f"/api/fotos-fuentes/packing/{quote(prefijo, safe='')}/{numero}/chat",
+        }
         with history_db.session(settings.META_DB_PATH) as conn:
             notification_service.push_equipo(
                 settings, conn, f"💬 Packing {packing_id}", f"{mensaje['usuario']}{sobre}: {texto}",
-                "/fotos-fuentes/plantilla?" + urlencode(consulta), excluir_usuario=mensaje["usuario"],
+                "/fotos-fuentes/plantilla?" + urlencode(consulta), excluir_usuario=mensaje["usuario"], chat=chat,
             )
     except Exception as exc:  # noqa: BLE001 -- mejor esfuerzo, ver docstring
         logger.warning("No se pudo avisar el mensaje del chat de %s-%s: %s", prefijo, numero, exc)

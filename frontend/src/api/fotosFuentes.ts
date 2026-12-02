@@ -633,9 +633,9 @@ export const listarChat = (prefijo: string, numero: number) =>
   apiRequest<{ mensajes: MensajeChat[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/chat`)
 
 /** Quién escribe lo pone el servidor (la sesión), nunca se manda desde acá. */
-export const enviarChat = (prefijo: string, numero: number, texto: string, modelo?: string) =>
+export const enviarChat = (prefijo: string, numero: number, texto: string, modelo?: string, clienteId?: string) =>
   apiRequest<MensajeChat>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/chat`, {
-    method: 'POST', body: { texto, modelo },
+    method: 'POST', body: { texto, modelo, cliente_id: clienteId },
   })
 
 /** Avisos del chat en este dispositivo (equipo de calidad y administradores). */
