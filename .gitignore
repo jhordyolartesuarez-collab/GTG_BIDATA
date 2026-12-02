@@ -133,3 +133,10 @@ ZK_ORDENAMIENTO.xlsx
 # cada captura. La ruta es configuracion (BIGDATA_DIR en .env), no contenido
 # del repositorio.
 BIGDATA/
+
+# App Android: lo construye GitHub. La clave de firma nunca va en el repo (docs/APP_ANDROID.md).
+android/build/
+android/.gradle/
+*.p12
+*.jks
+*.keystore
