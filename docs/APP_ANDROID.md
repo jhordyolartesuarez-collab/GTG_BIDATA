@@ -33,6 +33,11 @@ Al subir cambios de `android/` a una rama, GitHub lo construye con una clave de 
 y revisa que abra a pantalla completa y que el aviso salga a nombre de la app (`android/probar.sh`). Se comprueba
 también que la firma coincida con `assetlinks.json`.
 
+Probado así el 2026-12-02 (Android 14, Chrome 113): abre sin la barra de Chrome, pide «¿Permitir que GTG.BIDATA envíe
+notificaciones?» y el aviso sale como «GTG.BIDATA», con el logo y los botones «Responder» y «Marcar leído». La primera
+versión se cerraba al abrir por no declarar `ManageDataLauncherActivity`: por eso la prueba queda fija. Falta probarlo
+en los celulares del equipo y con la clave real.
+
 ## Límites
 
 - **Google, desde 2027:** pedirá que el creador de un APK esté verificado. Sin eso, cada celular tendrá que activar un
