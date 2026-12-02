@@ -67,6 +67,8 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          disk-size: 2048M
+          emulator-boot-timeout: 300
           script: bash android/probar.sh
       - uses: actions/upload-artifact@v4
         if: always()
