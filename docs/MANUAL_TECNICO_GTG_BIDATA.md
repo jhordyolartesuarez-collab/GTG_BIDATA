@@ -413,8 +413,16 @@ Todo se hace en la PC servidora, desde la carpeta del proyecto.
   - `SOLICITANTE`: solo el almacén de repuestos.
   - `MARKETING`: solo **ve** los packings de Control Packing UL y descarga el informe de marketing.
   - `GARANTIAS`: ve los packings como MARKETING y pide repuestos como SOLICITANTE.
+- **Rol y permisos:** cada usuario tiene **un** rol (qué pantallas ve) y puede tener permisos funcionales (algo extra
+  dentro de lo que su rol ya alcanza, §15.2). El servidor los lee en **cada petición** (`get_session_user`,
+  `require_permiso`): un cambio corta al instante, aunque la persona tenga la sesión abierta.
+- **Quitar acceso:** no hay pantalla de usuarios; se hace en la PC servidora.
+  - permiso funcional: `backend\scripts\permisos_usuario.py USUARIO --revocar PERMISO`;
+  - todo el acceso: `CREAR_ADMINISTRADOR.cmd deactivate --username USUARIO` (sirve para cualquier rol);
+  - **cambiar el rol no está implementado**: ni en la web ni por script.
 - **Dispositivos:** con `DEVICE_APPROVAL_REQUIRED=false` (el valor por defecto), ingresar con la contraseña
-  correcta aprueba el dispositivo solo. Se revocan en "Avanzado → Dispositivos". Detalle en
+  correcta aprueba el dispositivo solo. Se revocan en "Avanzado → Dispositivos": cierra su
+  sesión, pero con la contraseña puede volver a entrar como dispositivo nuevo. Detalle en
   `docs/DEVICE_AUTHORIZATION.md`.
 - **Contraseña temporal:** el usuario solo puede entrar a "Cuenta y tema" hasta cambiarla.
 - **Horario laboral:** con `HORARIO_LABORAL=12345=08:00-18:00;6=08:00-14:00` en `.env` (hora de Perú; 1=lunes …

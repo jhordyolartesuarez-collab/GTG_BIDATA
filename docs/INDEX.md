@@ -5,6 +5,7 @@ aqui solo se busca el detalle de un area. Consultar el fragmento necesario, no
 el archivo completo.
 
 - [[BITACORA_CAMBIOS]] -- una linea por cambio: commit, desplegado, pendiente
+- [[DECISIONES_ACTIVAS]] -- detalle de cada decision vigente y pendiente (era la seccion 4 de CLAUDE.md)
 - [[SOPORTE_SIN_JHORDY]] -- soporte cuando Jhordy no esta: arrancar/detener, sintoma -> que hacer, actualizar, volver atras, cuando escalar
 
 ## Guardado, respaldo y estado productivo
