@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.gtg.bidata",
+      "sha256_cert_fingerprints": ["66:86:FD:45:C1:F9:14:4A:02:D2:34:72:A2:2C:D5:E7:3E:21:89:5F:9C:B0:FB:B9:E5:BC:4E:71:5D:1E:19:80"]
+    }
+  }
+]

@@ -83,7 +83,7 @@ desde la raíz.
 ## Avisos como WhatsApp, fase 1 (2026-12-02)
 
 Plan de Jhordy en fases: (1) avisos web mejores, (2) «Mis avisos» (elegir, silenciar, leídos en el servidor, fotos),
-(3) APK con logo, opcional, (4) avisos nativos en Kotlin solo si hacen falta sonido por chat o burbujas. Capacitor
+(3) APK con logo ([[APP_ANDROID]]), (4) avisos nativos en Kotlin solo si hacen falta sonido por chat o burbujas. Capacitor
 descartado: sus pantallas saldrían de otro origen y la cookie `SameSite=Lax` no viajaría.
 
 - **No se pierden:** `_push` manda `ttl=PUSH_TTL_S` (24 h) y `Urgency: high`. Antes iba 0 (lo que pone `pywebpush`) y

@@ -75,6 +75,7 @@ el archivo completo.
 - [[AISTUDIO_CEREBRO]] -- Google AI Studio como cerebro alternativo: por API (Gemini, gratis, PDF comprimidos) sí; por navegador Google lo bloquea. Selector en Estado tecnico
 - [[REPUESTOS_TOTAL_FICHA]] -- ficha de repuestos TOTAL (AMS + togroup) en FICHAS TOGROUP
 - [[NOTIFICATIONS]] -- notificaciones in-app + push
+- [[APP_ANDROID]] -- APK con el logo, firma y cómo repartirlo
 
 ## Autenticacion y dispositivos
 - [[AUTHENTICATION]] -- autenticacion de administrador

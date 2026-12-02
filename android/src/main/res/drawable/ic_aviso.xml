@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- El logo de frontend/public/icons/icon-512.png. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="52" android:viewportHeight="52">
+    <group android:translateX="-6" android:translateY="-6">
+        <path android:pathData="M 50.02 19.38 A 22 22 0 1 0 50.02 44.62" android:strokeColor="#ffffff" android:strokeWidth="4.5" android:strokeLineCap="round" />
+        <path android:pathData="M 50.02 32 L 33.5 32" android:strokeColor="#ffffff" android:strokeWidth="4.5" android:strokeLineCap="round" />
+        <path android:pathData="M 29.25 32 a 2.75 2.75 0 1 0 5.5 0 a 2.75 2.75 0 1 0 -5.5 0" android:fillColor="#ffffff" />
+    </group>
+</vector>
