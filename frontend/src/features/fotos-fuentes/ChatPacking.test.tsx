@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ChatPacking } from './ChatPacking'
 import * as api from '../../api/fotosFuentes'
+import { guardarLeido, guardarRespuesta } from '../../utils/avisos'
 
 vi.mock('../../api/fotosFuentes')
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'JOLARTE', role: 'ADMINISTRADOR' } }) }))
@@ -38,7 +39,7 @@ describe('ChatPacking', () => {
     // Solo el mensaje de otro cuenta como sin leer.
     await user.click(await screen.findByRole('button', { name: 'Chat del packing, 1 sin leer' }))
     await user.type(screen.getByLabelText('Mensaje'), 'Foto subida{Enter}')
-    await waitFor(() => expect(api.enviarChat).toHaveBeenCalledWith('P2026', 88, 'Foto subida', 'TIDLI16665'))
+    await waitFor(() => expect(api.enviarChat).toHaveBeenCalledWith('P2026', 88, 'Foto subida', 'TIDLI16665', undefined))
     await waitFor(() => expect(screen.getByLabelText('Mensaje')).toHaveValue(''))
 
     await user.click(screen.getByRole('button', { name: 'TIDLI16665' }))
@@ -46,5 +47,29 @@ describe('ChatPacking', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cerrar chat' }))
     expect(screen.getByRole('button', { name: 'Chat del packing' })).toBeInTheDocument() // ya leído
+  })
+
+  it('recupera la respuesta del aviso que no salió, la envía con su número y toma lo marcado como leído', async () => {
+    const datos = new Map<string, Response>()
+    vi.stubGlobal('caches', {
+      open: async () => ({
+        put: async (k: string, v: Response) => void datos.set(k, v),
+        match: async (k: string) => datos.get(k)?.clone(),
+        delete: async (k: string) => datos.delete(k),
+      }),
+    })
+    await guardarRespuesta('packing:P2026-88', { texto: 'Ya voy', clienteId: 'num-1' })
+    await guardarLeido('packing:P2026-88', 9)
+    vi.mocked(api.listarChat).mockResolvedValue({ mensajes: [mensaje(8, 'JSERNA', 'uno'), mensaje(9, 'JSERNA', 'dos')] })
+    vi.mocked(api.enviarChat).mockResolvedValue(mensaje(10, 'JOLARTE', 'Ya voy'))
+    localStorage.clear()
+    renderChat()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Chat del packing' })) // nada sin leer
+    await waitFor(() => expect(screen.getByLabelText('Mensaje')).toHaveValue('Ya voy'))
+    await user.click(screen.getByRole('button', { name: 'Enviar' }))
+    await waitFor(() => expect(api.enviarChat).toHaveBeenLastCalledWith('P2026', 88, 'Ya voy', 'TIDLI16665', 'num-1'))
+    await waitFor(() => expect([...datos.keys()].some((k) => k.includes('respuesta'))).toBe(false))
+    vi.unstubAllGlobals()
   })
 })

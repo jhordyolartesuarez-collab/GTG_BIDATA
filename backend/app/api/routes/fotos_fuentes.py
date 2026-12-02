@@ -335,12 +335,14 @@ def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_ve
 async def enviar_chat_packing(prefijo: str, numero: int, request: Request, tareas: BackgroundTasks,
                               user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     body = await request.json()
-    mensaje = await run_in_threadpool(
+    mensaje, nuevo = await run_in_threadpool(
         packing_chat.enviar, settings, prefijo, numero, usuario=user["username"],
         texto=str(body.get("texto") or ""), modelo=str(body.get("modelo") or "") or None,
+        cliente_id=str(body.get("cliente_id") or "")[:64] or None,
     )
     # El push sale después de responder: quien escribe no espera a los celulares.
-    tareas.add_task(packing_chat.avisar, settings, prefijo, numero, mensaje)
+    if nuevo:
+        tareas.add_task(packing_chat.avisar, settings, prefijo, numero, mensaje)
     return success_response(mensaje)
 
 

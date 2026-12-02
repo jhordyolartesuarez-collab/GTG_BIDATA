@@ -6,6 +6,7 @@ import { lecturaDisponible } from '../../api/supabaseLectura'
 import { ModoLectura } from '../../components/pwa/ModoLectura'
 import { ServerUnavailableScreen } from '../../components/pwa/ServerUnavailableScreen'
 import { clearSearchWorkspace } from '../search/searchWorkspace'
+import { apagarAvisos } from '../../utils/pushSuscripcion'
 import type { UserPublic } from '../../types/api'
 
 interface AuthContextValue {
@@ -104,10 +105,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await authApi.logout()
     } finally {
+      // Mejor esfuerzo: cerrar sesión nunca espera ni falla por los avisos.
+      void apagarAvisos(user?.username).catch(() => undefined)
       setUser(null)
       clearSearchWorkspace()
     }
-  }, [])
+  }, [user?.username])
 
   const refrescarUsuario = useCallback(async () => {
     setUser(await authApi.me())

@@ -173,8 +173,8 @@ export const ejecutarAccion = (
 ) => post<{ solicitud: Solicitud }>(`/api/almacen/solicitudes/${id}/acciones/${accion.toLowerCase()}`, datos)
 export const listarMensajes = (id: number, desde: number, signal?: AbortSignal) =>
   apiRequest<{ mensajes: Mensaje[] }>(`/api/almacen/solicitudes/${id}/mensajes`, { query: { desde }, signal })
-export const enviarMensaje = (id: number, texto: string) =>
-  post<{ mensaje: Mensaje }>(`/api/almacen/solicitudes/${id}/mensajes`, { texto })
+export const enviarMensaje = (id: number, texto: string, clienteId?: string) =>
+  post<{ mensaje: Mensaje }>(`/api/almacen/solicitudes/${id}/mensajes`, { texto, cliente_id: clienteId })
 
 export const obtenerClavePush = () => apiRequest<{ public_key: string }>('/api/almacen/push/clave')
 export const registrarPush = (subscription: PushSubscriptionJSON) =>

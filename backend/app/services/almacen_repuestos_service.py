@@ -83,11 +83,11 @@ class AlmacenConflictoError(DomainError):
 class Avisos:
     """Push pendientes: se mandan DESPUÉS de confirmar la transacción (BackgroundTasks),
     nunca con la base bloqueada (incidente 2026-10-21)."""
-    push: list[tuple[str, str, str, str]] = field(default_factory=list)
+    push: list[tuple[str, str, str, str, dict]] = field(default_factory=list)
 
     def enviar_push(self, settings: Settings) -> None:
-        for destinatario, titulo, mensaje, enlace in self.push:
-            notification_service.push_a_usuario(settings, destinatario, titulo, mensaje, enlace)
+        for aviso in self.push:
+            notification_service.push_a_usuario(settings, *aviso)
 
 
 def _ahora() -> str:
@@ -636,13 +636,18 @@ def _enlace(solicitud_id: int) -> str:
 
 
 def _avisar(conn: sqlite3.Connection, avisos: Avisos, destinatarios: list[str], solicitud_id: int, mensaje: str,
-            *, excluir: str) -> None:
+            *, excluir: str, texto: Optional[str] = None) -> None:
+    """`texto`: lo que escribió `excluir` en el chat (el aviso muestra su nombre); sin él, es un cambio de estado."""
     for destinatario in dict.fromkeys(destinatarios):
         if destinatario == excluir:
             continue
-        notification_service.notificar_usuario(conn, destinatario, "ALMACEN_REPUESTOS", mensaje,
-                                               _enlace(solicitud_id), referencia=f"repuestos:{solicitud_id}")
-        avisos.push.append((destinatario, f"📦 Solicitud #{solicitud_id}", mensaje, _enlace(solicitud_id)))
+        fila = notification_service.notificar_usuario(conn, destinatario, "ALMACEN_REPUESTOS", mensaje,
+                                                      _enlace(solicitud_id), referencia=f"repuestos:{solicitud_id}")
+        chat = {"id": f"solicitud:{solicitud_id}", "nombre": f"Solicitud #{solicitud_id}",
+                "quien": excluir if texto else None, "texto": texto or mensaje,
+                "responder": f"/api/almacen/solicitudes/{solicitud_id}/mensajes",
+                "leer": f"/api/notifications/{fila['id']}/leer"}
+        avisos.push.append((destinatario, f"📦 Solicitud #{solicitud_id}", mensaje, _enlace(solicitud_id), chat))
 
 
 def _corto(texto: str) -> str:
@@ -891,18 +896,24 @@ def mensajes(settings: Settings, user: dict, solicitud_id: int, desde: int = 0) 
     return [dict(f) for f in filas]
 
 
-def enviar_mensaje(settings: Settings, user: dict, solicitud_id: int, texto: Any) -> tuple[dict, Avisos]:
+def enviar_mensaje(settings: Settings, user: dict, solicitud_id: int, texto: Any,
+                   cliente_id: Optional[str] = None) -> tuple[dict, Avisos]:
+    """`cliente_id`: una respuesta desde el aviso que se mandó dos veces se guarda y se avisa una sola vez."""
     texto = _texto(texto, "el mensaje", obligatorio=True, maximo=_MAX_TEXTO)
     avisos = Avisos()
     with history_db.session(settings.META_DB_PATH) as conn:
         fila = _solicitud(conn, user, solicitud_id)
-        cur = conn.execute("INSERT INTO repuesto_mensajes (solicitud_id, usuario, texto, creado_at) VALUES (?, ?, ?, ?)",
-                           (solicitud_id, user["username"], texto, _ahora()))
+        cur = conn.execute("INSERT INTO repuesto_mensajes (solicitud_id, usuario, texto, creado_at, cliente_id) "
+                           "VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                           (solicitud_id, user["username"], texto, _ahora(), cliente_id))
+        if cur.rowcount == 0:
+            return dict(conn.execute("SELECT * FROM repuesto_mensajes WHERE usuario = ? AND cliente_id = ?",
+                                     (user["username"], cliente_id)).fetchone()), avisos
         mensaje = dict(conn.execute("SELECT * FROM repuesto_mensajes WHERE id = ?", (cur.lastrowid,)).fetchone())
         mencionados = _mencionar(conn, avisos, solicitud_id, user["username"], texto)
         destinatarios = encargados(conn) if user["username"] == fila["solicitante"] else [fila["solicitante"]]
         _avisar(conn, avisos, [d for d in destinatarios if d not in mencionados], solicitud_id,
-                f"{user['username']}: {_corto(texto)}", excluir=user["username"])
+                f"{user['username']}: {_corto(texto)}", excluir=user["username"], texto=_corto(texto))
     return mensaje, avisos
 
 

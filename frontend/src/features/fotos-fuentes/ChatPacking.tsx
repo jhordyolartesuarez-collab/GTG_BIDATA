@@ -14,6 +14,8 @@ import * as api from '../../api/fotosFuentes'
 import { useAuth } from '../auth/AuthContext'
 import { ErrorBanner, Skeleton } from '../../components/feedback/StateViews'
 import { PUSH_SOPORTADO, suscribirPush, suscripcionActual } from '../../utils/pushSuscripcion'
+import { useAvisosDelChat } from '../../hooks/useAvisosDelChat'
+import type { RespuestaGuardada } from '../../utils/avisos'
 
 const SONDEO_MS = 3000
 
@@ -57,6 +59,9 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   const [texto, setTexto] = useState(() => leer(claveBorrador))
   const [sobreModelo, setSobreModelo] = useState(true)
   const [visto, setVisto] = useState(() => Number(leer(claveVisto)) || 0)
+  // Respuesta escrita en el aviso que no salió: vuelve a la caja y, si se envía tal cual, con su mismo número
+  // (el servidor no la duplica si en realidad sí le había llegado).
+  const [recuperada, setRecuperada] = useState<RespuestaGuardada | null>(null)
   const finRef = useRef<HTMLDivElement>(null)
 
   const chat = useQuery({
@@ -70,6 +75,17 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   const sinLeer = mensajes.filter((m) => m.id > vistoHasta && m.usuario !== user?.username).length
 
   useEffect(() => { guardar(claveBorrador, texto) }, [claveBorrador, texto])
+  useAvisosDelChat(`packing:${prefijo}-${numero}`, {
+    visible: abierto, ultimoId,
+    alRecuperar: (r) => {
+      setRecuperada(r)
+      setTexto((t) => (t.trim() ? `${t}\n${r.texto}` : r.texto))
+    },
+    alLeer: (id) => {
+      setVisto((v) => Math.max(v, id))
+      if (id > (Number(leer(claveVisto)) || 0)) guardar(claveVisto, String(id))
+    },
+  })
   // Si este navegador ya tiene avisos, se vuelven a registrar a nombre de la
   // sesión: así nunca le llega el aviso de su propio mensaje.
   useEffect(() => {
@@ -99,9 +115,11 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   }, [abierto, ultimoId])
 
   const enviar = useMutation({
-    mutationFn: () => api.enviarChat(prefijo, numero, texto, sobreModelo ? modeloActual ?? undefined : undefined),
+    mutationFn: () => api.enviarChat(prefijo, numero, texto, sobreModelo ? modeloActual ?? undefined : undefined,
+      texto === recuperada?.texto ? recuperada.clienteId : undefined),
     onSuccess: () => {
       setTexto('')
+      setRecuperada(null)
       void qc.invalidateQueries({ queryKey })
     },
   })

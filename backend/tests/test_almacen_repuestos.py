@@ -258,8 +258,16 @@ def test_chat_avisa_a_la_otra_parte(s):
     alm.enviar_mensaje(s, u("JSERNA"), sol["id"], "¿Es para el MD-200A de la tienda?")
     _, avisos = alm.enviar_mensaje(s, u("TECNICO1"), sol["id"], "Sí, el de Cangallo")
     assert [p[0] for p in avisos.push] == ["JSERNA"]
+    chat = avisos.push[0][4]
+    assert (chat["quien"], chat["texto"]) == ("TECNICO1", "Sí, el de Cangallo")
+    assert chat["responder"] == f"/api/almacen/solicitudes/{sol['id']}/mensajes"
+    assert chat["leer"].startswith("/api/notifications/") and chat["leer"].endswith("/leer")
+    # Una respuesta desde el aviso que se manda dos veces: un mensaje y un aviso.
+    uno, avisos = alm.enviar_mensaje(s, u("TECNICO1"), sol["id"], "Gracias", "num-1")
+    dos, repetidos = alm.enviar_mensaje(s, u("TECNICO1"), sol["id"], "Gracias", "num-1")
+    assert uno["id"] == dos["id"] and len(avisos.push) == 1 and repetidos.push == []
     textos = [m["texto"] for m in alm.mensajes(s, u("JSERNA"), sol["id"]) if m["tipo"] == "MENSAJE"]
-    assert textos == ["¿Es para el MD-200A de la tienda?", "Sí, el de Cangallo"]
+    assert textos == ["¿Es para el MD-200A de la tienda?", "Sí, el de Cangallo", "Gracias"]
     assert _avisos(s, "TECNICO1")[0]["enlace"] == f"/almacen/solicitudes/{sol['id']}"
 
 
