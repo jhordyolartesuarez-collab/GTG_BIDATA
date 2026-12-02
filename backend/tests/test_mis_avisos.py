@@ -161,7 +161,7 @@ def test_leido_nunca_retrocede_y_el_silencio_sigue(escena):
     tc = escena.tc
     tc.post(f"{URL}/silenciar", json={"chat": CHAT, "cuanto": "SIEMPRE"})
     assert tc.post(f"{URL}/leido/packing%3AP2026-88/9").json()["data"]["leido_hasta"] == 9
-    assert tc.post(f"{URL}/leido/{CHAT}/4").json()["data"] == {"silenciado_hasta": "SIEMPRE", "leido_hasta": 9}
+    assert tc.post(f"{URL}/leido/{CHAT}/4").json()["data"] == {**avisos.SIN_AJUSTES, "silenciado_hasta": "SIEMPRE", "leido_hasta": 9}
     assert tc.get(f"{URL}/chats/{CHAT}").json()["data"]["leido_hasta"] == 9
     assert tc.post(f"{URL}/leido/{CHAT}/{10**30}").status_code == 422
     assert tc.post(avisos.url_leido(CHAT, 12)).json()["data"]["leido_hasta"] == 12

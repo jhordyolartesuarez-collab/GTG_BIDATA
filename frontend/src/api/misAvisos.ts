@@ -9,8 +9,25 @@ export interface Preferencias {
 export type Cuanto = '8H' | '1SEM' | 'SIEMPRE'
 export interface Silenciado { chat: string; nombre: string; enlace: string; hasta: string }
 export interface MisAvisos { preferencias: Preferencias; silenciados: Silenciado[]; foto: string | null }
-/** `silenciado_hasta`: 'SIEMPRE', una fecha, o null si avisa. */
-export interface AjustesChat { silenciado_hasta: string | null; leido_hasta: number }
+export type ColorChat = 'tinta' | 'verde' | 'azul' | 'morado' | 'rosa' | 'naranja' | 'dorado' | 'turquesa'
+export type FondoChat = 'dibujos' | 'cuadros' | 'puntos' | 'liso'
+export type LetraChat = 'chica' | 'normal' | 'grande'
+/** Cómo ve esta persona un chat; null = como viene. */
+export interface Personalizacion {
+  nombre: string | null; color: ColorChat | null; fondo: FondoChat | null; letra: LetraChat | null; fijado: boolean
+}
+/** `silenciado_hasta`: 'SIEMPRE', una fecha, o null si avisa. La personalización falta en un servidor sin actualizar. */
+export interface AjustesChat extends Partial<Personalizacion> { silenciado_hasta: string | null; leido_hasta: number }
+export type ChatDeLista = AjustesChat & Personalizacion & {
+  /** «packing:P2026-88» o «solicitud:39». */
+  chat: string
+  tipo: 'packing' | 'solicitud'
+  titulo: string
+  /** Estado de la solicitud. */
+  detalle: string | null
+  ultimo: { id: number; tipo: 'MENSAJE' | 'EVENTO'; usuario: string; texto: string; modelo: string | null; creado_at: string }
+  sin_leer: number
+}
 
 const RAIZ = '/api/mis-avisos'
 /** Cabe en una dirección: el id trae «:» («packing:P2026-88»). */
@@ -21,6 +38,9 @@ export const guardar = (cambios: Partial<Preferencias>) =>
   apiRequest<{ preferencias: Preferencias }>(RAIZ, { method: 'POST', body: cambios })
 export const probar = () => apiRequest<{ dispositivos: number }>(`${RAIZ}/probar`, { method: 'POST' })
 
+export const listarChats = (signal?: AbortSignal) => apiRequest<{ chats: ChatDeLista[] }>(`${RAIZ}/chats`, { signal })
+export const personalizar = (chat: string, cambios: Partial<Personalizacion>) =>
+  apiRequest<AjustesChat>(`${RAIZ}/chats/${id(chat)}/personalizar`, { method: 'POST', body: cambios })
 export const ajustesChat = (chat: string, signal?: AbortSignal) => apiRequest<AjustesChat>(`${RAIZ}/chats/${id(chat)}`, { signal })
 export const silenciar = (chat: string, cuanto: Cuanto | null) =>
   apiRequest<AjustesChat>(`${RAIZ}/silenciar`, { method: 'POST', body: { chat, cuanto } })

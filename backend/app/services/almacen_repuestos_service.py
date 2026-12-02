@@ -772,15 +772,20 @@ def detalle(settings: Settings, user: dict, solicitud_id: int) -> dict:
     return solicitud
 
 
+def condicion_visibles(conn: sqlite3.Connection, user: dict, *, todas: bool) -> tuple[str, list[Any]]:
+    """Qué solicitudes ve esta persona, para un WHERE sobre `repuesto_solicitudes s` (vacío = todas)."""
+    if todas and (user["role"] == "ADMINISTRADOR" or es_almacen(conn, user)):
+        return "", []
+    return ("(s.solicitante = ? OR s.id IN (SELECT solicitud_id FROM repuesto_menciones WHERE username = ?))",
+            [user["username"], user["username"]])
+
+
 def listar_solicitudes(settings: Settings, user: dict, *, estado: Optional[str] = None,
                        todas: bool = False) -> list[dict]:
     """El encargado y el administrador ven todas (con `todas`); el resto, las suyas y en las que lo mencionaron."""
     with history_db.session(settings.META_DB_PATH) as conn:
-        ve_todas = todas and (user["role"] == "ADMINISTRADOR" or es_almacen(conn, user))
-        condiciones, params = [], []
-        if not ve_todas:
-            condiciones.append("(s.solicitante = ? OR s.id IN (SELECT solicitud_id FROM repuesto_menciones WHERE username = ?))")
-            params += [user["username"], user["username"]]
+        visibles, params = condicion_visibles(conn, user, todas=todas)
+        condiciones = [visibles] if visibles else []
         if estado == "ABIERTAS":
             condiciones.append("s.estado IN ('ENVIADA', 'APROBADA')")
         elif estado:
@@ -894,8 +899,8 @@ def ejecutar(settings: Settings, user: dict, solicitud_id: int, accion: str, dat
 def mensajes(settings: Settings, user: dict, solicitud_id: int, desde: int = 0) -> list[dict]:
     with history_db.session(settings.META_DB_PATH) as conn:
         _solicitud(conn, user, solicitud_id)
-        filas = conn.execute("SELECT * FROM repuesto_mensajes WHERE solicitud_id = ? AND id > ? ORDER BY id LIMIT 500",
-                             (solicitud_id, desde)).fetchall()
+        filas = conn.execute("SELECT * FROM (SELECT * FROM repuesto_mensajes WHERE solicitud_id = ? AND id > ? "
+                             "ORDER BY id DESC LIMIT 500) ORDER BY id", (solicitud_id, desde)).fetchall()
     return [dict(f) for f in filas]
 
 

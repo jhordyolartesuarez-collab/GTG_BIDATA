@@ -26,6 +26,7 @@ export type Grupo = (typeof GRUPOS)[number]
 // orden de GRUPOS, y abajo Cuenta y Ayuda (ver NavList en AppShell.tsx).
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: '📊' },
+  { to: '/chats', label: 'Chats', icon: '💬', roles: ROLES_ALMACEN },
   { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_TODOS, grupo: 'Productos' },
   { to: '/productos', label: 'Lista de productos', icon: '✏️', grupo: 'Productos' },
   { to: '/productos-grilla', label: 'Editar en grilla', icon: '🗂️', grupo: 'Productos' },
@@ -34,7 +35,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/administracion/fichas-togroup', label: 'Fichas TOGroup', icon: '📦', grupo: 'Productos' },
   { to: '/fotos-fuentes', label: 'Control Packing UL', icon: '📷', roles: ROLES_PACKING, grupo: 'Control de calidad' },
   { to: '/almacen', label: 'Almacén de repuestos', icon: '🔧', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
-  { to: '/almacen/solicitudes', label: 'Solicitudes de repuestos', icon: '💬', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
+  { to: '/almacen/solicitudes', label: 'Solicitudes de repuestos', icon: '📝', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/almacen/io', label: 'Kardex e I/O', icon: '📒', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/almacen/hoja', label: 'Hoja del almacén', icon: '🧾', roles: ROLES_ALMACEN, grupo: 'Repuestos' },
   { to: '/almacen/guia', label: 'Guía de repuestos', icon: '📤', roles: ['ADMINISTRADOR', 'CONTROL_CALIDAD'], grupo: 'Repuestos' },

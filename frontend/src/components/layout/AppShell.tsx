@@ -5,9 +5,11 @@ import { useAuth } from '../../features/auth/AuthContext'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { GRUPOS, NAV_ITEMS, itemsVisibles, type NavItem } from './navItems'
 import { InstallPwaButton } from '../pwa/InstallPwaButton'
+import { BotonChats } from './BotonChats'
 import { NotificationBell } from './NotificationBell'
 import { ReconciliationBanner } from './ReconciliationBanner'
 import { Logo } from '../brand/Logo'
+import { ROLES_ALMACEN } from '../../features/auth/rutas'
 import { Mascota } from '../mascota/Mascota'
 import { useDraftsSync } from '../../features/search/useDraftsSync'
 import * as statusApi from '../../api/status'
@@ -167,8 +169,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col text-[var(--color-text)]">
-      <header className="glass-surface sticky top-0 z-20 flex min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] items-center justify-between px-4 pt-[env(safe-area-inset-top,0px)]">
-        <div className="flex items-center gap-3">
+      <header className="glass-surface sticky top-0 z-20 flex min-h-[calc(3.5rem+env(safe-area-inset-top,0px))] items-center justify-between px-2 pt-[env(safe-area-inset-top,0px)] sm:px-4">
+        <div className="flex items-center gap-1 sm:gap-3">
           <button
             type="button"
             className="rounded-md p-2 text-xl md:hidden"
@@ -186,7 +188,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             {banner.text}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-3">
+        <div className="flex items-center gap-1 sm:gap-3">
+          <BotonChats enabled={ROLES_ALMACEN.includes(role ?? '')} />
           <NotificationBell enabled={Boolean(user) && user?.role !== 'MARKETING'} esAdministrador={esAdministrador} esSolicitante={user?.role === 'SOLICITANTE' || user?.role === 'GARANTIAS'} />
           <InstallPwaButton />
           {user && (

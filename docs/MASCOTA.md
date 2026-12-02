@@ -133,7 +133,7 @@ sesión del navegador de quien escribe, así que nunca puede más que su rol (el
 - **Lee todo lo que el rol ve** (`consultar_api`): cualquier `GET /api/...` del catálogo que arma el servidor desde
   `app.openapi()` (`catalogo_lecturas`: ruta, parámetros y la primera línea de su doc). Fuera del catálogo y bloqueado
   también en el navegador (`BLOQUEADAS` en `cerebro.ts` = `LECTURAS_EXCLUIDAS` del servidor): flujos en vivo, fotos,
-  videos, PDF/Excel, la conciliación, los usuarios (tampoco lee la pantalla `/usuarios`) y la propia mascota. Respuesta recortada a 12.000 caracteres.
+  videos, PDF/Excel, la conciliación, los usuarios (tampoco lee las pantallas `/usuarios` y `/chats`) y la propia mascota. Respuesta recortada a 12.000 caracteres.
 - **Opera la pantalla** (`pantalla.ts`): `leer_pantalla` (ruta, título, avisos, campos con su valor y opciones,
   botones, texto; nunca contraseñas), `escribir_en_campo` (input, lista, casilla; con el setter nativo + `input`/
   `change` para que React lo vea, probado en `manos.test.tsx`) y `pulsar` (botones, pestañas y enlaces internos).
