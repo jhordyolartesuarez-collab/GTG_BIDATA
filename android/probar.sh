@@ -26,7 +26,7 @@ const ws = new WebSocket(pagina.webSocketDebuggerUrl)
 await new Promise((r, x) => { ws.onopen = r; ws.onerror = x })
 const expression = `(async () => {
   const reg = await navigator.serviceWorker.ready
-  const permiso = Notification.permission
+  const permiso = await Notification.requestPermission()  // lo que hace el botón «Activar avisos»
   if (permiso === 'granted') await reg.showNotification('JSERNA · Packing P2026-88', { body: 'Falta la etiqueta', tag: 'packing:P2026-88',
     icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
     actions: [{ action: 'responder', type: 'text', title: 'Responder' }, { action: 'leido', title: 'Marcar leído' }] })
