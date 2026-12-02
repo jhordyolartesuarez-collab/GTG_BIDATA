@@ -35,8 +35,8 @@ también que la firma coincida con `assetlinks.json`.
 
 Probado así el 2026-12-02 (Android 14, Chrome 113): abre sin la barra de Chrome, pide «¿Permitir que GTG.BIDATA envíe
 notificaciones?» y el aviso sale como «GTG.BIDATA», con el logo y los botones «Responder» y «Marcar leído». La primera
-versión se cerraba al abrir por no declarar `ManageDataLauncherActivity`: por eso la prueba queda fija. Falta probarlo
-en los celulares del equipo y con la clave real.
+versión se cerraba al abrir por no declarar `ManageDataLauncherActivity`: por eso la prueba queda fija. El APK con
+la clave real funciona en el celular de Jhordy (2026-12-02). Falta instalarlo en los celulares del equipo.
 
 ## Límites
 

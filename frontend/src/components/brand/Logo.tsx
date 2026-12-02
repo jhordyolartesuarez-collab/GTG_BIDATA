@@ -27,7 +27,7 @@ export function Logo({ size = 32, className = '' }: { size?: number; className?:
       <line x1="32" y1="6" x2="32" y2="58" stroke="var(--grid-line)" strokeWidth="1" />
       <line x1="6" y1="32" x2="58" y2="32" stroke="var(--grid-line)" strokeWidth="1" />
       <path
-        d="M 50.02 19.38 A 22 22 0 1 1 50.02 44.62"
+        d="M 50.02 19.38 A 22 22 0 1 0 50.02 44.62"
         stroke="var(--color-info)"
         strokeWidth="4.5"
         strokeLinecap="round"
