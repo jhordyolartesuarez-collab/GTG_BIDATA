@@ -1,5 +1,9 @@
 # Frontend BD_MEJORADA (Etapas 6-9 + fase PWA)
 
+> **Historia por etapas (agosto de 2026), no el estado de hoy.** Donde diga que la escritura real está
+> deshabilitada, ya no es así. Estado actual: `../README.md`, `../CLAUDE.md` y
+> `../docs/MANUAL_TECNICO_GTG_BIDATA.md`.
+
 **PWA + build de producción (2026-08-05):** el frontend es ahora instalable (manifest, service worker restringido al cascarón vía `vite-plugin-pwa`, `NetworkOnly` para toda `/api/*`, aviso de actualización controlada, aviso de "servidor no disponible" que distingue sin-internet de backend-caído). `npm run build` genera `dist/` con `VITE_API_BASE_URL` vacío (`.env.production`) -- en producción la API es siempre relativa al mismo origen (`window.location.origin`), nunca una URL de desarrollo codificada. Ver `../docs/PWA_IMPLEMENTATION.md`, `../docs/SINGLE_ORIGIN_ARCHITECTURE.md` y `../docs/LOCAL_PRODUCTION_BUILD.md`.
 
 Interfaz web responsive (React + TypeScript + Vite) para BD_MEJORADA. Consume exclusivamente el backend FastAPI de `../backend` -- nunca duplica reglas de negocio (validación, AVANCE, VIGENTE, FT.WEB, clasificación híbrida siguen siendo autoridad exclusiva del servidor). Ver `../docs/FRONTEND_ARCHITECTURE.md` para el detalle de arquitectura, `../docs/AUTHENTICATION.md` para la autenticación real, `../docs/EXCEL_GRID_USER_GUIDE.md` para la grilla tipo Excel (Etapa 8, `/productos-grilla`, y dentro de Agregar/Híbrido) construida con **AG Grid Community** (MIT, sin funciones de pago), y `../docs/TECHNICAL_SHEET_PREVIEW_USER_GUIDE.md` para la vista previa de ficha técnica (Etapa 9) disponible desde Editar, la grilla, Agregar, Híbrido y Auditoría previa.

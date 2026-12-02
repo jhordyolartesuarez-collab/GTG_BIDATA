@@ -11,10 +11,10 @@ sistema como está, anotar lo que se vio y esperar (sección 7).
 | PC servidora | `DESKTOP-QSRKNNO`. Sirve la app a todo el equipo. Si se apaga, nadie trabaja. | Oficina |
 | Carpeta de producción | `Documents\BD_MEJORADA`. Es la que sirve al equipo, **no es un borrador**. | PC servidora |
 | Backend | Python (FastAPI/uvicorn) en `127.0.0.1:8000`. Sirve también la web (`frontend\dist`). | PC servidora |
-| Acceso remoto | Tailscale Funnel: `https://desktop-qsrknno.tail7a3fb3.ts.net` (celulares y fuera de la oficina). | Internet |
-| Respaldo web | `https://gtg-bidata.netlify.app` reenvía a la PC. Corta rutas que tardan >26 s. | Internet |
-| Excel productivo (XLSM) y ZK | Fuente de verdad de los productos. Rutas en `.env` (`EXCEL_PATH`, `ZK_PATH`). | Recurso compartido de red |
-| Base auxiliar (SQLite) | Usuarios, historial, borradores, casos, avisos. | `data\` |
+| Acceso remoto | `https://gtg-bidata.netlify.app` (celulares y fuera de la oficina). Corta rutas que tardan >26 s. | Internet |
+| Túnel | Cloudflare Tunnel: `api.gtgbidata.org` → la PC. Servicio de Windows `cloudflared`, arranca solo. El Tailscale Funnel ya no se usa. | PC servidora |
+| Excel productivo (XLSM) y ZK | Fuente de verdad de los productos. Rutas en `.env` (`EXCEL_PATH`, `ZK_PATH`). | `C:\GTG_BIDATA_DATOS` en la PC servidora |
+| Base auxiliar (SQLite) | Usuarios, historial, borradores, almacén, avisos. | `data\` |
 | Código | GitHub (repo privado). Todo cambio entra por Pull Request. | GitHub |
 
 ## 2. Lo que NUNCA se hace (cada regla nace de una caída real)
@@ -41,30 +41,26 @@ Todos los `.cmd` están en la raíz de `Documents\BD_MEJORADA` y se ejecutan con
 | Arrancar todo (local + remoto) | `ARRANCAR_GTG.cmd` |
 | Detener todo | `DETENER_GTG.cmd` |
 | Ver si está arriba (solo lectura) | `ESTADO_GTG_BIDATA_REMOTO.cmd` |
-| Diagnóstico de red/Tailscale (solo lectura) | `DIAGNOSTICAR_GTG_BIDATA_REMOTO.cmd` |
-| Cortar el acceso remoto YA (sospecha de intruso) | `DETENER_GTG_BIDATA_REMOTO.cmd` |
+| Vigilar cada tramo de la conexión (solo lectura) | `INSPECTOR_CONEXION.cmd` |
+| Cortar el acceso YA (sospecha de intruso; corta a **todos**) | `DETENER_GTG.cmd` |
 | Actualizar a la última versión de GitHub | `ACTUALIZAR_DESDE_GITHUB.cmd` (sección 5) |
 
-**Tras encender o reiniciar la PC nada arranca solo** (a propósito). Hay que ejecutar `ARRANCAR_GTG.cmd`.
-Ojo: tras encender, el nombre público del Funnel puede tardar **hasta ~30 min** en volver a funcionar desde
-internet (DNS). En la oficina `http://127.0.0.1:8000` funciona en seguida.
+**Tras encender o reiniciar la PC, alguien tiene que iniciar sesión en Windows como CALIDAD.** Ahí el acceso
+directo de Inicio ejecuta `ARRANCAR_GTG.cmd` solo. Si la ventana no aparece, ejecutarlo a mano.
 
 ### Cómo comprobar que "funciona" de verdad
 
-Desde la PC servidora, `curl` al dominio `ts.net` engaña (va por la red interna). Probar así, en Git Bash:
+En Git Bash, en la PC servidora:
 
 ```bash
-# 1) Local
+# 1) El backend (tiene que dar 200)
 curl -s -o /dev/null -w "local -> %{http_code}\n" http://127.0.0.1:8000/api/health/live
-# 2) ¿El nombre público existe en internet? (si dice NXDOMAIN, esperar)
-nslookup desktop-qsrknno.tail7a3fb3.ts.net 8.8.8.8
-# 3) Entrada pública del Funnel (ambas deben dar 200)
-for ip in 199.38.181.54 209.177.145.137; do
-  curl -s -o /dev/null -w "$ip -> %{http_code}\n" -m 15 \
-    --resolve desktop-qsrknno.tail7a3fb3.ts.net:443:$ip https://desktop-qsrknno.tail7a3fb3.ts.net/api/health/live
-done
-# 4) Respaldo Netlify
-curl -s -o /dev/null -w "netlify -> %{http_code}\n" https://gtg-bidata.netlify.app/api/health/live
+# 2) Cloudflare -> PC (200)
+curl -s -o /dev/null -w "cloudflare -> %{http_code}\n" -m 30 https://api.gtgbidata.org/api/health/live
+# 3) El camino real del equipo: Netlify -> Cloudflare -> PC (200 y con Cf-Ray)
+curl -s -D - -o /dev/null -m 30 https://gtg-bidata.netlify.app/api/health/live | grep -iE "^HTTP|cf-ray"
+# 4) El servicio del túnel (RUNNING)
+sc query cloudflared
 ```
 
 La prueba de oro sigue siendo: **abrir la app desde un celular con datos móviles (sin WiFi de la oficina)**.
@@ -74,10 +70,9 @@ La prueba de oro sigue siendo: **abrir la app desde un celular con datos móvile
 | Síntoma | Causa más probable | Qué hacer |
 |---|---|---|
 | Nadie entra, ni en la oficina | Backend apagado (PC reiniciada, corte de luz) | `ESTADO_GTG_BIDATA_REMOTO.cmd`; si dice INACTIVO, `ARRANCAR_GTG.cmd`. |
-| En la oficina entra, en el celular no | Funnel caído o DNS aún no propagado | Prueba de la sección 3. NXDOMAIN → esperar 30 min. `000`/error TLS → `DETENER_GTG.cmd` y luego `ARRANCAR_GTG.cmd` (avisar antes). |
-| Funcionaba y dejó de andar tras cambio de red / suspensión | Funnel "colgado" | Igual que la fila anterior. |
-| Netlify da 502 | La PC está apagada/arrancando o el DNS del Funnel aún no existe | Esperar o usar la URL del Funnel. |
-| Netlify da 504 en informes o Fichas TOGroup | Netlify corta a ~26 s | Normal: ese trabajo hacerlo por la URL del Funnel. |
+| En la PC servidora entra, en el celular no | Servicio `cloudflared` detenido, sin internet, o Netlify caído | Prueba de la sección 3. Si `sc query cloudflared` no dice RUNNING, TI lo inicia en `services.msc`. |
+| Netlify da 502 | La PC está apagada o arrancando, o el túnel está caído | Igual que la fila anterior. |
+| Netlify da 504 en informes o Fichas TOGroup | Netlify corta a ~26 s | Normal: la app reintenta. Si urge, hacerlo en la PC servidora (`http://127.0.0.1:8000`). |
 | "Database is locked" o todo muy lento | Un guardado grande en curso | **Esperar**. No reiniciar: mata el guardado. Ver `logs\backend.log`. |
 | Banner de conciliación / guardado incierto | Un guardado se cortó a mitad | **No tocar**. Avisar que no guarden ese producto; esperar a Jhordy. |
 | "Archivo abierto" al guardar | Alguien tiene el Excel productivo abierto | Pedir que lo cierre (normalmente), y reintentar desde la app. |
@@ -117,13 +112,13 @@ ARRANCAR_GTG.cmd
 
 Esto no borra nada (la versión nueva sigue en `master`). Avisar a Jhordy: la carpeta queda fuera de `master` y
 la próxima actualización exige volver con `git switch master`. La base auxiliar **no** se restaura salvo que lo
-pida Jhordy (se perderían casos y avisos posteriores).
+pida Jhordy (se perderían movimientos de almacén y avisos posteriores).
 
 ## 7. Cuándo NO tocar nada y escalar
 
 - Cualquier cosa con **conciliación**, Excel productivo dañado, o hashes que no coinciden.
 - Mensajes que no entiendes en `logs\backend.log`.
-- Sospecha de acceso no autorizado: `DETENER_GTG_BIDATA_REMOTO.cmd` (corta solo el acceso remoto) y avisar.
+- Sospecha de acceso no autorizado: `DETENER_GTG.cmd` (apaga el backend: corta a todos) y avisar.
   Procedimiento: `REMOTE_INCIDENT_RESPONSE.md`.
 
 Al escalar, mandar: hora, qué se vio (captura), qué se ejecutó y su salida. "No sé todavía" es una respuesta
@@ -151,7 +146,8 @@ No leer `graphify-out/GRAPH_REPORT.md` entero (~200 KB). Todo cambio: rama → P
 
 - Reglas de producción: `REGLAS_ANTES_DE_CADA_PROMPT.md`
 - Actualizar paso a paso: `GUIA_ACTUALIZAR_PC.md`
-- Funnel: `TAILSCALE_FUNNEL_OPERATIONS.md`, `REMOTE_INCIDENT_RESPONSE.md`
+- Incidentes de acceso: `REMOTE_INCIDENT_RESPONSE.md` (los pasos del Funnel son históricos)
+- Manual técnico completo: `MANUAL_TECNICO_GTG_BIDATA.md`
 - Guardado incierto: `RECONCILIATION_INCIDENT_RUNBOOK.md`
 - Uso de la app: `USER_GUIDE.md`
 - Mapa de todos los documentos: `INDEX.md`
