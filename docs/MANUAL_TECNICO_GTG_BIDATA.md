@@ -517,6 +517,7 @@ flowchart LR
 | Repuestos › Almacén / Solicitudes / Kardex e I/O / Hoja | `/almacen`, `/almacen/solicitudes`, `/almacen/io`, `/almacen/hoja` | ADMIN, CALIDAD, SOLICITANTE, GARANTIAS | Stock, pedidos, movimientos y hoja tipo Excel |
 | Repuestos › Guía de repuestos | `/almacen/guia` | En el menú: ADMIN, CALIDAD. Exige `ALMACEN_REPUESTOS` | Salidas del kardex en la plantilla del almacén |
 | Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Usuarios, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/usuarios`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
+| Mis avisos | `/mis-avisos` | todos menos MARKETING | Qué llega al celular, chats silenciados y foto |
 | Cuenta y tema | `/cuenta/contrasena` | los 5 roles | Contraseña y apariencia |
 | Ayuda | `/ayuda` | ADMIN, CALIDAD | Ayuda para el usuario |
 
@@ -546,6 +547,7 @@ quitaron el 2026-12-01: `/fotos-fuentes/casos` lleva a Control Packing UL. Una r
 - **Administrador:**
   - productos y guardado: `/api/dashboard`, `/api/audit`, `/api/save`, `/api/history`, `/api/drafts`, `/api/exports`;
   - usuarios: `/api/admin/usuarios` (§11);
+  - avisos de cada persona: `/api/mis-avisos` (docs/NOTIFICATIONS.md);
   - herramientas: `/api/actualizar-data`, `/api/admin/zk`, `/api/admin/reconciliation`, `/api/admin/global-migration`;
   - TOGroup y Copilot: `/api/admin/togroup-pipeline`, `/api/admin/copilot`;
   - estado y metadatos: `/api/status`, `/api/metadata`, `GET /api/health`.

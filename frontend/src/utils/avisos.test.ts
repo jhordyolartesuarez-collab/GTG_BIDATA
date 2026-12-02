@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   avisoNoEnviado, avisoRespondido, borrarRespuesta, construirAviso, guardarLeido, guardarRespuesta, leerLeido,
-  leerRespuesta, motivoNoEnviado, rutaDeAviso, vaciarBuzon, type ChatDelAviso, type Linea,
+  leerRespuesta, motivoNoEnviado, rutaDeAviso, rutaDeFoto, vaciarBuzon, type ChatDelAviso, type Linea,
 } from './avisos'
 
 const CHAT: ChatDelAviso = {
@@ -51,6 +51,24 @@ describe('construirAviso', () => {
     expect(opciones.body).toBe('JSERNA: Falta la etiqueta\nTú: Ya voy')
     expect([opciones.silent, opciones.renotify]).toEqual([true, false])
     expect(opciones.data.chat).toEqual(CHAT)
+  })
+
+  it('con foto, va la de quien escribe; si no llegó, el logo', () => {
+    expect(construirAviso({ chat: CHAT }, [], 'data:image/jpeg;base64,x').opciones.icon).toBe('data:image/jpeg;base64,x')
+    expect(construirAviso({ chat: CHAT }).opciones.icon).toBe('/icons/icon-192.png')
+    expect(rutaDeFoto('/api/mis-avisos/foto/JSERNA?v=abc123')).toBe(true)
+    for (const mala of ['https://otro.com/x?v=1', '/api/mis-avisos/foto/../usuarios?v=1', '/api/mis-avisos/foto/A', null]) expect(rutaDeFoto(mala)).toBe(false)
+  })
+
+  it('con el texto escondido solo cuenta los mensajes, también los que ya se veían y lo que se responde', () => {
+    const oculto = { ...CHAT, quien: null, texto: 'Mensaje nuevo', oculto: true }
+    const primero = construirAviso({ chat: oculto }).opciones
+    expect(primero.body).toBe('Mensaje nuevo')
+    let lineas: Linea[] = [{ quien: 'JSERNA', texto: 'secreto' }]
+    for (let i = 0; i < 6; i++) lineas = construirAviso({ chat: oculto }, lineas).opciones.data.lineas!
+    expect(construirAviso({ chat: oculto }, lineas).opciones.body).toBe('8 mensajes nuevos')
+    const { titulo, opciones } = avisoRespondido({ enlace: '/c', chat: oculto, lineas }, 'mi respuesta')
+    expect([titulo, opciones.body, opciones.data.lineas]).toEqual(['Packing P2026-88', 'Respondiste', []])
   })
 
   it('si no salió, dice por qué y abre el chat', () => {

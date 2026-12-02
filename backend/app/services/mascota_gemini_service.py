@@ -101,7 +101,7 @@ HERRAMIENTAS_ADMIN = [
 #: (no viaja a Google) y la conciliación (CLAUDE.md §1). Mismo patrón en frontend/src/components/mascota/cerebro.ts (`BLOQUEADAS`).
 LECTURAS_EXCLUIDAS = re.compile(
     r"/stream$|/image$|/exportar(-pdf)?$|/export\.xlsx$|/pdf/|/informe(-marketing)?$|/pesos-medidas$|/gnrl-corregido$"
-    r"|/referencia$|/llegada$|/VIDEO/|/miniatura$|/original$|/report/|^/api/admin/reconciliation|^/api/admin/usuarios|/push/clave$|vapid")
+    r"|/referencia$|/llegada$|/VIDEO/|/miniatura$|/original$|/report/|^/api/admin/reconciliation|^/api/admin/usuarios|^/api/mis-avisos|/push/clave$|vapid")
 
 
 def catalogo_lecturas(openapi: dict[str, Any]) -> str:

@@ -12,8 +12,12 @@ export interface ChatDelAviso {
   quien?: string | null
   texto: string
   responder: string
-  /** Aviso de la campana que se marca como leído (almacén). */
+  /** Ruta que lo marca como leído: el aviso de la campana (almacén) o el chat (packing). */
   leer?: string
+  /** Foto de quien escribió (`/api/mis-avisos/foto/...`). */
+  foto?: string | null
+  /** La persona pidió esconder el texto: solo se dice cuántos mensajes hay. */
+  oculto?: boolean
   /** Último mensaje del aviso (packing): hasta ahí queda leído. */
   mensaje_id?: number
   modelo?: string | null
@@ -34,9 +38,13 @@ const ICONOS = { icon: '/icons/icon-192.png', badge: '/icons/badge-96.png' }
 
 /** Solo estas rutas propias se llaman desde un aviso. */
 export const rutaDeAviso = (ruta: string | undefined): ruta is string =>
-  /^\/api\/(fotos-fuentes\/packing\/[^/]+\/\d+\/chat|almacen\/solicitudes\/\d+\/mensajes|notifications\/\w+\/leer)$/.test(ruta ?? '')
+  /^\/api\/(fotos-fuentes\/packing\/[^/]+\/\d+\/chat|almacen\/solicitudes\/\d+\/mensajes|notifications\/\w+\/leer|mis-avisos\/leido\/[^/]+\/\d+)$/.test(ruta ?? '')
+
+/** Solo se pide una foto propia del servidor. */
+export const rutaDeFoto = (ruta: string | null | undefined): ruta is string => /^\/api\/mis-avisos\/foto\/[^/?]+\?v=\w+$/.test(ruta ?? '')
 
 function textoDeLineas(chat: ChatDelAviso, lineas: Linea[]): { titulo: string; body: string } {
+  if (chat.oculto) return { titulo: chat.nombre, body: lineas.length === 1 ? 'Mensaje nuevo' : `${lineas.length} mensajes nuevos` }
   if (lineas.length === 1) {
     const { quien, texto } = lineas[0]
     return { titulo: quien ? `${quien} · ${chat.nombre}` : chat.nombre, body: texto }
@@ -45,16 +53,17 @@ function textoDeLineas(chat: ChatDelAviso, lineas: Linea[]): { titulo: string; b
 }
 
 /** El aviso a mostrar: los de un chat se juntan con las líneas que ya estaban a la vista. */
-export function construirAviso(datos: DatosPush, previas: Linea[] = []): { titulo: string; opciones: OpcionesAviso } {
+export function construirAviso(datos: DatosPush, previas: Linea[] = [], foto?: string): { titulo: string; opciones: OpcionesAviso } {
   const enlace = datos.enlace ?? '/'
   const { chat } = datos
   if (!chat) return { titulo: datos.titulo ?? 'GTG.BIDATA', opciones: { ...ICONOS, body: datos.mensaje, data: { enlace } } }
-  const lineas = [...previas, { quien: chat.quien, texto: chat.texto }].slice(-MAX_LINEAS)
+  const todas = [...previas, { quien: chat.quien, texto: chat.texto }]
+  const lineas = chat.oculto ? todas : todas.slice(-MAX_LINEAS)
   const { titulo, body } = textoDeLineas(chat, lineas)
   return {
     titulo,
     opciones: {
-      ...ICONOS, body, tag: chat.id, renotify: true, data: { enlace, chat, lineas },
+      ...ICONOS, icon: foto ?? ICONOS.icon, body, tag: chat.id, renotify: true, data: { enlace, chat, lineas },
       actions: [
         { action: 'responder', type: 'text', title: 'Responder', placeholder: 'Escribe un mensaje' },
         { action: 'leido', title: 'Marcar leído' },
@@ -65,8 +74,10 @@ export function construirAviso(datos: DatosPush, previas: Linea[] = []): { titul
 
 /** Después de responder: el mismo aviso con lo que escribió la persona, sin volver a sonar. */
 export function avisoRespondido(datos: DatosDelAviso & { chat: ChatDelAviso }, texto: string) {
-  const aviso = construirAviso({ enlace: datos.enlace, chat: { ...datos.chat, quien: 'Tú', texto } }, datos.lineas)
-  return { titulo: aviso.titulo, opciones: { ...aviso.opciones, renotify: false, silent: true, data: { ...aviso.opciones.data, chat: datos.chat } } }
+  const { chat } = datos
+  const aviso = construirAviso({ enlace: datos.enlace, chat: { ...chat, quien: 'Tú', texto } }, chat.oculto ? [] : datos.lineas)
+  const opciones = { ...aviso.opciones, renotify: false, silent: true, data: { ...aviso.opciones.data, chat } }
+  return { titulo: aviso.titulo, opciones: chat.oculto ? { ...opciones, body: 'Respondiste', data: { ...opciones.data, lineas: [] } } : opciones }
 }
 
 /** Aparte del aviso del chat: un mensaje nuevo no debe tapar que la respuesta no salió. */

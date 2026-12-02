@@ -4,9 +4,11 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ChatPacking } from './ChatPacking'
 import * as api from '../../api/fotosFuentes'
+import * as misAvisos from '../../api/misAvisos'
 import { guardarLeido, guardarRespuesta } from '../../utils/avisos'
 
 vi.mock('../../api/fotosFuentes')
+vi.mock('../../api/misAvisos')
 vi.mock('../auth/AuthContext', () => ({ useAuth: () => ({ user: { username: 'JOLARTE', role: 'ADMINISTRADOR' } }) }))
 
 const mensaje = (id: number, usuario: string, texto: string, modelo: string | null = null) =>
@@ -47,6 +49,49 @@ describe('ChatPacking', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cerrar chat' }))
     expect(screen.getByRole('button', { name: 'Chat del packing' })).toBeInTheDocument() // ya leído
+  })
+
+  it('lo leído en otro dispositivo cuenta, y al abrirlo aquí se avisa al servidor', async () => {
+    const user = userEvent.setup()
+    vi.mocked(misAvisos.ajustesChat).mockResolvedValue({ silenciado_hasta: null, leido_hasta: 1 })
+    vi.mocked(misAvisos.marcarLeido).mockResolvedValue({ silenciado_hasta: null, leido_hasta: 2 })
+    vi.mocked(misAvisos.fotos).mockResolvedValue({ fotos: { JSERNA: '/api/mis-avisos/foto/JSERNA?v=1' } })
+    vi.mocked(misAvisos.urlFoto).mockImplementation((r) => r)
+    vi.mocked(api.listarChat).mockResolvedValue({ mensajes: [mensaje(1, 'JSERNA', 'visto en la PC'), mensaje(2, 'JSERNA', 'nuevo')] })
+    renderChat()
+
+    await user.click(await screen.findByRole('button', { name: 'Chat del packing, 1 sin leer' }))
+    await waitFor(() => expect(misAvisos.marcarLeido).toHaveBeenCalledWith('packing:P2026-88', 2))
+    expect(misAvisos.marcarLeido).toHaveBeenCalledTimes(1)
+    expect(document.querySelectorAll('img[src="/api/mis-avisos/foto/JSERNA?v=1"]')).toHaveLength(2)
+  })
+
+  it('silencia el chat desde su cabecera y deja ver hasta cuándo', async () => {
+    const user = userEvent.setup()
+    vi.mocked(misAvisos.ajustesChat).mockResolvedValue({ silenciado_hasta: null, leido_hasta: 0 })
+    vi.mocked(misAvisos.silenciar).mockResolvedValue({ silenciado_hasta: 'SIEMPRE', leido_hasta: 0 })
+    vi.mocked(api.listarChat).mockResolvedValue({ mensajes: [] })
+    renderChat()
+
+    await user.click(await screen.findByRole('button', { name: 'Chat del packing' }))
+    const lista = await screen.findByLabelText('Avisos de este chat')
+    await user.selectOptions(lista, 'SIEMPRE')
+    expect(misAvisos.silenciar).toHaveBeenCalledWith('packing:P2026-88', 'SIEMPRE')
+    await waitFor(() => expect(lista).toHaveDisplayValue('🔕 Siempre'))
+    await user.selectOptions(lista, '')
+    expect(misAvisos.silenciar).toHaveBeenLastCalledWith('packing:P2026-88', null)
+  })
+
+  it('con el servidor viejo (sin «Mis avisos») el chat sigue igual', async () => {
+    const user = userEvent.setup()
+    vi.mocked(misAvisos.ajustesChat).mockRejectedValue(new Error('404'))
+    vi.mocked(misAvisos.fotos).mockRejectedValue(new Error('404'))
+    vi.mocked(api.listarChat).mockResolvedValue({ mensajes: [mensaje(1, 'JSERNA', 'hola')] })
+    renderChat()
+    await user.click(await screen.findByRole('button', { name: 'Chat del packing, 1 sin leer' }))
+    expect(screen.getByText('hola')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Avisos de este chat')).not.toBeInTheDocument()
+    expect(misAvisos.marcarLeido).not.toHaveBeenCalled()
   })
 
   it('recupera la respuesta del aviso que no salió, la envía con su número y toma lo marcado como leído', async () => {

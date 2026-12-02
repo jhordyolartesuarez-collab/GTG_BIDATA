@@ -31,7 +31,9 @@ from typing import Any, Optional
 
 from app.core.config import Settings
 from app.core.exceptions import AuthorizationError, DomainError
-from app.services import history_db, notification_service, permisos_service, zk_consulta_service
+from app.services import (
+    history_db, mis_avisos_service, notification_service, permisos_service, zk_consulta_service,
+)
 from app.utils.normalization import normalize_sku
 
 logger = logging.getLogger(__name__)
@@ -645,6 +647,7 @@ def _avisar(conn: sqlite3.Connection, avisos: Avisos, destinatarios: list[str], 
                                                       _enlace(solicitud_id), referencia=f"repuestos:{solicitud_id}")
         chat = {"id": f"solicitud:{solicitud_id}", "nombre": f"Solicitud #{solicitud_id}",
                 "quien": excluir if texto else None, "texto": texto or mensaje,
+                "foto": mis_avisos_service.url_foto(conn, excluir) if texto else None,
                 "responder": f"/api/almacen/solicitudes/{solicitud_id}/mensajes",
                 "leer": f"/api/notifications/{fila['id']}/leer"}
         avisos.push.append((destinatario, f"📦 Solicitud #{solicitud_id}", mensaje, _enlace(solicitud_id), chat))

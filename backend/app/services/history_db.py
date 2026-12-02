@@ -679,6 +679,31 @@ CREATE TABLE IF NOT EXISTS web_push_subscriptions (
     creado_at TEXT NOT NULL
 );
 
+-- «Mis avisos» (2026-12-02, docs/NOTIFICATIONS.md): qué quiere recibir cada persona en el celular. Sin fila = todo.
+CREATE TABLE IF NOT EXISTS aviso_preferencias (
+    usuario TEXT PRIMARY KEY,
+    packing TEXT NOT NULL DEFAULT 'TODOS' CHECK (packing IN ('TODOS', 'PARTICIPO', 'NINGUNO')),
+    almacen INTEGER NOT NULL DEFAULT 1,
+    administracion INTEGER NOT NULL DEFAULT 1,
+    ocultar_texto INTEGER NOT NULL DEFAULT 0,
+    actualizado_at TEXT NOT NULL
+);
+-- Un chat ('packing:P2026-88', 'solicitud:5') para una persona: hasta cuándo está callado y hasta dónde lo leyó.
+CREATE TABLE IF NOT EXISTS chat_ajustes (
+    usuario TEXT NOT NULL,
+    chat TEXT NOT NULL,
+    silenciado_hasta TEXT,
+    leido_hasta INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (usuario, chat)
+);
+-- Foto de cada persona para chats y avisos: JPEG de 192 px, vuelto a codificar por el servidor.
+CREATE TABLE IF NOT EXISTS usuario_fotos (
+    usuario TEXT PRIMARY KEY,
+    imagen BLOB NOT NULL,
+    version TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL
+);
+
 -- Candado de captura independiente (fase 1 de captura de fuentes por el
 -- equipo, docs/CAPTURA_FUENTES_EQUIPO.md) -- cuarto candado, distinto de los
 -- 3 de CLAUDE.md sección 1. Dueño = dispositivo, sin TTL: se libera al

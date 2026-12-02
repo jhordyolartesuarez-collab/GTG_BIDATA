@@ -95,7 +95,7 @@ descartado: sus pantallas saldrían de otro origen y la cookie `SameSite=Lax` no
   servidor devuelve el mensaje que ya existe y no avisa otra vez (índice único por `usuario, cliente_id` en
   `packing_mensajes` y `repuesto_mensajes`). Si no sale (sin red, servidor caído o sesión de 8 h vencida) el texto
   queda en el buzón (Cache API) y `useAvisosDelChat` lo devuelve a la caja del chat. Nunca se reintenta solo.
-- **Marcar leído:** almacén, la notificación de la campana; packing, en este dispositivo (la fase 2 lo lleva al servidor).
+- **Marcar leído:** almacén, la notificación de la campana; packing, en el servidor desde la fase 2.
 - **Cerrar sesión** apaga los avisos de ese celular (`apagarAvisos`; antes seguía mostrando los chats). Al volver a
   entrar, `sincronizarAvisos` los reactiva; si entra otra persona, pasan a su nombre. Una sesión VENCIDA sí sigue
   recibiendo, a propósito.
@@ -104,12 +104,31 @@ descartado: sus pantallas saldrían de otro origen y la cookie `SameSite=Lax` no
 Probado en Chrome real (Playwright + `ServiceWorker.deliverPushMessage`): agrupar, responder, sesión vencida, marcar
 leído y ruta ajena rechazada (`rutaDeAviso`). Falta en los celulares del equipo.
 
+## «Mis avisos», fase 2 (2026-12-02)
+
+Pantalla `/mis-avisos` (todos los roles menos MARKETING; también desde la campana). Servidor: `mis_avisos_service.py`
+y `/api/mis-avisos`; cada persona solo toca lo suyo (el usuario es siempre el de la sesión).
+
+- **Un solo lugar decide:** todo push pasa por `notification_service._empujar`, que usa `mis_avisos_service.filtrar`.
+  Solo decide el aviso del celular: la campana y los chats guardan todo igual. Sin fila guardada = como antes.
+- **Qué recibir** (`aviso_preferencias`): packing `TODOS` / `PARTICIPO` (solo donde ya escribí) / `NINGUNO`, almacén y
+  administración. `RECONCILIACION_PENDIENTE` no se puede apagar: un guardado incierto bloquea a todos.
+- **Esconder el texto:** el servidor ya no manda quién ni qué (`oculto`); el celular solo cuenta los mensajes.
+- **Silenciar un chat** (`chat_ajustes.silenciado_hasta`): 8 horas, 1 semana o siempre, con `SilenciarChat` en la
+  cabecera de los dos chats. La hora es la del servidor.
+- **Leído** (`chat_ajustes.leido_hasta`): solo avanza. El aviso, `ChatPacking` y los demás dispositivos comparten la
+  marca (se consulta cada 30 s); `localStorage` queda de respaldo. Leer en la PC no borra el aviso del celular: un push
+  no puede ser invisible.
+- **Foto** (`usuario_fotos`): el servidor la vuelve a codificar (JPEG 192 px, sin EXIF ni ubicación) y solo acepta JPG,
+  PNG o WEBP de hasta 5 MB. `sw.ts` (`fotoDe`) la baja con la sesión y en 3 s como mucho; si no llega, sale el logo.
+- **De a uno:** `sw.ts` muestra los avisos en fila; antes, dos mensajes a la vez podían pisarse.
+- La mascota no lee `/api/mis-avisos` (`LECTURAS_EXCLUIDAS` y `BLOQUEADAS`).
+- Con el servidor sin reiniciar la pantalla lo dice y los chats siguen igual, sin silenciar ni fotos.
+
 ## 3. Deliberadamente fuera de alcance
 
 - Sin disparador por "subió el conteo de pendientes del dashboard": no hay
   un único punto de escritura para eso hoy.
-- Sin preferencias/silenciar por tipo: un solo rol admin, dos tipos de
-  evento en total.
 - Sin cola de reintentos de push fallido: mejor esfuerzo, se podan
   suscripciones muertas, se loguea el resto.
 

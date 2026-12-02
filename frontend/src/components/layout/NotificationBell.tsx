@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import * as notificationsApi from '../../api/notifications'
 import type { Notification, NotificationList } from '../../api/notifications'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
@@ -163,6 +163,7 @@ function NotificationPanel({
             : 'No se pudieron activar los avisos en este dispositivo. Revisa que el navegador tenga permitido mostrar notificaciones.'}
         </p>
       )}
+      <Link to="/mis-avisos" onClick={onClose} className="mt-2 block text-xs font-medium underline">⚙️ Elegir qué me llega al celular</Link>
 
       {datos.notificaciones.length === 0 ? (
         <p className="mt-3 text-sm text-[var(--color-text-muted)]">Sin notificaciones.</p>
