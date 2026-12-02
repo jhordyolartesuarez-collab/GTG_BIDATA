@@ -54,19 +54,21 @@ describe('ChatPacking', () => {
   it('lo leído en otro dispositivo cuenta, y al abrirlo aquí se avisa al servidor', async () => {
     const user = userEvent.setup()
     vi.mocked(misAvisos.ajustesChat).mockResolvedValue({ silenciado_hasta: null, leido_hasta: 1 })
-    vi.mocked(misAvisos.marcarLeido).mockResolvedValue({ silenciado_hasta: null, leido_hasta: 2 })
+    vi.mocked(misAvisos.marcarLeido).mockResolvedValue({ silenciado_hasta: null, leido_hasta: 3 })
     vi.mocked(misAvisos.fotos).mockResolvedValue({ fotos: { JSERNA: '/api/mis-avisos/foto/JSERNA?v=1' } })
     vi.mocked(misAvisos.urlFoto).mockImplementation((r) => r)
-    vi.mocked(api.listarChat).mockResolvedValue({ mensajes: [mensaje(1, 'JSERNA', 'visto en la PC'), mensaje(2, 'JSERNA', 'nuevo')] })
+    vi.mocked(api.listarChat).mockResolvedValue({ mensajes: [mensaje(1, 'JSERNA', 'visto en la PC'), mensaje(2, 'JSERNA', 'nuevo'), mensaje(3, 'JSERNA', 'otro')] })
     renderChat()
 
-    await user.click(await screen.findByRole('button', { name: 'Chat del packing, 1 sin leer' }))
-    await waitFor(() => expect(misAvisos.marcarLeido).toHaveBeenCalledWith('packing:P2026-88', 2))
+    await user.click(await screen.findByRole('button', { name: 'Chat del packing, 2 sin leer' }))
+    await waitFor(() => expect(misAvisos.marcarLeido).toHaveBeenCalledWith('packing:P2026-88', 3))
     expect(misAvisos.marcarLeido).toHaveBeenCalledTimes(1)
+    // La raya de lo que falta leer, y una sola foto por grupo de mensajes seguidos: uno antes de la raya y uno después.
     expect(document.querySelectorAll('img[src="/api/mis-avisos/foto/JSERNA?v=1"]')).toHaveLength(2)
+    expect(screen.getByText('2 mensajes sin leer')).toBeInTheDocument()
   })
 
-  it('silencia el chat desde su cabecera y deja ver hasta cuándo', async () => {
+  it('silencia el chat desde «Personalizar chat» y deja ver hasta cuándo', async () => {
     const user = userEvent.setup()
     vi.mocked(misAvisos.ajustesChat).mockResolvedValue({ silenciado_hasta: null, leido_hasta: 0 })
     vi.mocked(misAvisos.silenciar).mockResolvedValue({ silenciado_hasta: 'SIEMPRE', leido_hasta: 0 })
@@ -74,12 +76,33 @@ describe('ChatPacking', () => {
     renderChat()
 
     await user.click(await screen.findByRole('button', { name: 'Chat del packing' }))
+    await user.click(await screen.findByRole('button', { name: 'Personalizar chat' }))
     const lista = await screen.findByLabelText('Avisos de este chat')
     await user.selectOptions(lista, 'SIEMPRE')
     expect(misAvisos.silenciar).toHaveBeenCalledWith('packing:P2026-88', 'SIEMPRE')
     await waitFor(() => expect(lista).toHaveDisplayValue('🔕 Siempre'))
     await user.selectOptions(lista, '')
     expect(misAvisos.silenciar).toHaveBeenLastCalledWith('packing:P2026-88', null)
+  })
+
+  it('cambia el color al tocarlo, y si el servidor lo rechaza vuelve a como estaba', async () => {
+    const user = userEvent.setup()
+    const ajustes = { silenciado_hasta: null, leido_hasta: 0, nombre: null, color: null, fondo: null, letra: null, fijado: false }
+    vi.mocked(misAvisos.ajustesChat).mockResolvedValue(ajustes)
+    vi.mocked(misAvisos.personalizar).mockResolvedValueOnce({ ...ajustes, color: 'rosa' }).mockRejectedValueOnce(new Error('no'))
+    vi.mocked(api.listarChat).mockResolvedValue({ mensajes: [] })
+    renderChat()
+
+    await user.click(await screen.findByRole('button', { name: 'Chat del packing' }))
+    await user.click(await screen.findByRole('button', { name: 'Personalizar chat' }))
+    vi.mocked(misAvisos.ajustesChat).mockResolvedValue({ ...ajustes, color: 'rosa' })
+    await user.click(screen.getByRole('button', { name: 'Rosa' }))
+    expect(misAvisos.personalizar).toHaveBeenCalledWith('packing:P2026-88', { color: 'rosa' })
+    expect(screen.getByRole('button', { name: 'Rosa' })).toHaveAttribute('aria-pressed', 'true')
+
+    await user.click(screen.getByRole('button', { name: 'Verde' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Rosa' })).toHaveAttribute('aria-pressed', 'true'))
   })
 
   it('con el servidor viejo (sin «Mis avisos») el chat sigue igual', async () => {
@@ -90,7 +113,7 @@ describe('ChatPacking', () => {
     renderChat()
     await user.click(await screen.findByRole('button', { name: 'Chat del packing, 1 sin leer' }))
     expect(screen.getByText('hola')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Avisos de este chat')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Personalizar chat' })).not.toBeInTheDocument()
     expect(misAvisos.marcarLeido).not.toHaveBeenCalled()
   })
 

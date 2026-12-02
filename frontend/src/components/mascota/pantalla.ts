@@ -61,6 +61,7 @@ type Campo = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
 
 export function leerPantalla() {
   // La lista de usuarios no viaja a Google (docs/MASCOTA.md): ni por la API ni leyendo la pantalla.
+  if (location.pathname === '/chats') return { ruta: '/chats', titulo: 'Chats', texto: 'Esta pantalla no se lee: las conversaciones son privadas.' }
   if (location.pathname === '/usuarios') return { ruta: '/usuarios', titulo: 'Usuarios', texto: 'Esta pantalla no se lee: los datos de los usuarios son privados.' }
   const contenido = (document.querySelector('#contenido') ?? document.body) as HTMLElement
   const campos = [...document.querySelectorAll<Campo>(CAMPOS)].filter(visible).slice(0, 40).map((el) => {

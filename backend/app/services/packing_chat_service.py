@@ -26,8 +26,9 @@ def listar(settings: Settings, prefijo: str, numero: int, desde: int = 0) -> lis
     packing_id = ff._packing_carpeta_id(prefijo, numero)
     with history_db.session(settings.META_DB_PATH) as conn:
         filas = conn.execute(
-            "SELECT id, modelo, usuario, texto, creado_at FROM packing_mensajes"
-            " WHERE packing_id = ? AND id > ? ORDER BY id LIMIT ?",
+            # Los ÚLTIMOS: con el tope al revés, pasado ese número los mensajes nuevos no se verían nunca.
+            "SELECT * FROM (SELECT id, modelo, usuario, texto, creado_at FROM packing_mensajes"
+            " WHERE packing_id = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id",
             (packing_id, desde, _MAX_LISTA),
         ).fetchall()
     return [dict(f) for f in filas]

@@ -104,10 +104,45 @@ def _silencio(valor: Optional[str]) -> Optional[str]:
     return valor if valor and valor > _ahora() else None
 
 
+#: Lo que cada persona puede cambiar de un chat; solo lo ve ella. El color, el fondo y la letra son nombres que la
+#: pantalla traduce (`frontend/src/components/chat/tema.ts`).
+COLORES = ("tinta", "verde", "azul", "morado", "rosa", "naranja", "dorado", "turquesa")
+FONDOS = ("dibujos", "cuadros", "puntos", "liso")
+LETRAS = ("chica", "normal", "grande")
+PERSONALIZABLE = ("nombre", "color", "fondo", "letra", "fijado")
+SIN_AJUSTES: dict[str, Any] = {"silenciado_hasta": None, "leido_hasta": 0, "nombre": None, "color": None, "fondo": None,
+                               "letra": None, "fijado": False}
+
+
+def _ajustes(f: sqlite3.Row) -> dict[str, Any]:
+    return {"silenciado_hasta": _silencio(f["silenciado_hasta"]), "leido_hasta": f["leido_hasta"],
+            **{c: f[c] for c in ("nombre", "color", "fondo", "letra")}, "fijado": bool(f["fijado"])}
+
+
 def ajustes_chat(conn: sqlite3.Connection, usuario: str, chat: str) -> dict[str, Any]:
     _validar_chat(chat)
     f = conn.execute("SELECT * FROM chat_ajustes WHERE usuario = ? AND chat = ?", (usuario, chat)).fetchone()
-    return {"silenciado_hasta": _silencio(f["silenciado_hasta"]) if f else None, "leido_hasta": f["leido_hasta"] if f else 0}
+    return _ajustes(f) if f else dict(SIN_AJUSTES)
+
+
+def ajustes_de_chats(conn: sqlite3.Connection, usuario: str) -> dict[str, dict[str, Any]]:
+    return {f["chat"]: _ajustes(f) for f in conn.execute("SELECT * FROM chat_ajustes WHERE usuario = ?", (usuario,))}
+
+
+def personalizar(conn: sqlite3.Connection, usuario: str, chat: str, cambios: dict[str, Any]) -> dict[str, Any]:
+    """`cambios`: solo claves de `PERSONALIZABLE` (los valores los valida la ruta); None vuelve a lo de siempre."""
+    _validar_chat(chat)
+    cambios = {c: cambios[c] for c in PERSONALIZABLE if c in cambios}
+    if "nombre" in cambios:
+        cambios["nombre"] = " ".join((cambios["nombre"] or "").split()) or None
+    if "fijado" in cambios:
+        cambios["fijado"] = int(bool(cambios["fijado"]))
+    if cambios:
+        conn.execute(
+            f"INSERT INTO chat_ajustes (usuario, chat, {', '.join(cambios)}) VALUES (?, ?{', ?' * len(cambios)}) "
+            f"ON CONFLICT(usuario, chat) DO UPDATE SET {', '.join(f'{c} = excluded.{c}' for c in cambios)}",
+            (usuario, chat, *cambios.values()))
+    return ajustes_chat(conn, usuario, chat)
 
 
 def silenciar(conn: sqlite3.Connection, usuario: str, chat: str, cuanto: Optional[str]) -> dict[str, Any]:

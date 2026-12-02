@@ -1251,6 +1251,13 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
         conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{tabla}_cliente ON {tabla}(usuario, cliente_id) "
                      "WHERE cliente_id IS NOT NULL")
 
+    # 2026-12-02 (chat nuevo, docs/CHATS.md): cómo ve cada persona cada chat. NULL = como viene.
+    existentes_chat = {fila["name"] for fila in conn.execute("PRAGMA table_info(chat_ajustes)")}
+    for nombre, definicion in (("nombre", "TEXT"), ("color", "TEXT"), ("fondo", "TEXT"), ("letra", "TEXT"),
+                               ("fijado", "INTEGER NOT NULL DEFAULT 0")):
+        if nombre not in existentes_chat:
+            conn.execute(f"ALTER TABLE chat_ajustes ADD COLUMN {nombre} {definicion}")
+
     # 2026-10-06 (Fase 3, usuario EVENTURA): contraseña TEMPORAL que obliga a
     # cambiarla antes de usar el sistema (ver deps.require_authenticated_user).
     existentes_users = {fila["name"] for fila in conn.execute("PRAGMA table_info(users)")}

@@ -11,7 +11,7 @@ from app.api.deps import require_usuario
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
-from app.services import history_db, mis_avisos_service as avisos, notification_service
+from app.services import chats_service, history_db, mis_avisos_service as avisos, notification_service
 
 router = APIRouter(prefix="/api/mis-avisos", tags=["mis-avisos"])
 
@@ -30,6 +30,14 @@ class PreferenciasRequest(BaseModel):
 class SilenciarRequest(BaseModel):
     chat: str = Field(min_length=1, max_length=80)
     cuanto: Optional[Literal["8H", "1SEM", "SIEMPRE"]] = None
+
+
+class PersonalizarRequest(BaseModel):
+    nombre: Optional[str] = Field(default=None, max_length=40)
+    color: Optional[Literal[avisos.COLORES]] = None
+    fondo: Optional[Literal[avisos.FONDOS]] = None
+    letra: Optional[Literal[avisos.LETRAS]] = None
+    fijado: Optional[bool] = None
 
 
 @router.get("", dependencies=[_rate])
@@ -58,6 +66,19 @@ def probar(background: BackgroundTasks, user=Depends(require_usuario), settings:
     background.add_task(notification_service.push_a_usuario, settings, user["username"], "Aviso de prueba",
                         "Así llegan tus avisos de GTG.BIDATA.", "/mis-avisos", categoria=None)
     return success_response({"dispositivos": dispositivos})
+
+
+@router.get("/chats", dependencies=[_rate])
+def listar_chats(user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    """Todos los chats que esta persona puede ver, con lo que le falta leer."""
+    return success_response({"chats": chats_service.listar(settings, user)})
+
+
+@router.post("/chats/{chat}/personalizar", dependencies=[_rate])
+def personalizar(chat: str, body: PersonalizarRequest, user=Depends(require_usuario),
+                 settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        return success_response(avisos.personalizar(conn, user["username"], chat, body.model_dump(exclude_unset=True)))
 
 
 @router.get("/chats/{chat}", dependencies=[_rate])

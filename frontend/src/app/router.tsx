@@ -54,6 +54,7 @@ const KardexPage = lazy(() => import('../features/almacen/KardexPage').then((m) 
 const IOPage = lazy(() => import('../features/almacen/IOPage').then((m) => ({ default: m.IOPage })))
 const HojaPage = lazy(() => import('../features/almacen/HojaPage').then((m) => ({ default: m.HojaPage })))
 const GuiaPage = lazy(() => import('../features/almacen/GuiaPage').then((m) => ({ default: m.GuiaPage })))
+const ChatsPage = lazy(() => import('../features/chats/ChatsPage').then((m) => ({ default: m.ChatsPage })))
 const MisAvisosPage = lazy(() => import('../features/mis-avisos/MisAvisosPage').then((m) => ({ default: m.MisAvisosPage })))
 const UsuariosPage = lazy(() => import('../features/usuarios/UsuariosPage').then((m) => ({ default: m.UsuariosPage })))
 
@@ -318,6 +319,7 @@ const router = createBrowserRouter([
     ['/almacen/io', <IOPage />],
     ['/almacen/hoja', <HojaPage />],
     ['/almacen/guia', <GuiaPage />],
+    ['/chats', <ChatsPage />],
     ['/mis-avisos', <MisAvisosPage />], // los mismos roles: todos menos MARKETING, que no recibe avisos
   ] as const).map(([path, pagina]) => ({
     path,

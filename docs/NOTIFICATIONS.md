@@ -114,8 +114,8 @@ y `/api/mis-avisos`; cada persona solo toca lo suyo (el usuario es siempre el de
 - **Qué recibir** (`aviso_preferencias`): packing `TODOS` / `PARTICIPO` (solo donde ya escribí) / `NINGUNO`, almacén y
   administración. `RECONCILIACION_PENDIENTE` no se puede apagar: un guardado incierto bloquea a todos.
 - **Esconder el texto:** el servidor ya no manda quién ni qué (`oculto`); el celular solo cuenta los mensajes.
-- **Silenciar un chat** (`chat_ajustes.silenciado_hasta`): 8 horas, 1 semana o siempre, con `SilenciarChat` en la
-  cabecera de los dos chats. La hora es la del servidor.
+- **Silenciar un chat** (`chat_ajustes.silenciado_hasta`): 8 horas, 1 semana o siempre, con `SilenciarChat` en
+  «Personalizar chat» ([[CHATS]]). La hora es la del servidor.
 - **Leído** (`chat_ajustes.leido_hasta`): solo avanza. El aviso, `ChatPacking` y los demás dispositivos comparten la
   marca (se consulta cada 30 s); `localStorage` queda de respaldo. Leer en la PC no borra el aviso del celular: un push
   no puede ser invisible.
