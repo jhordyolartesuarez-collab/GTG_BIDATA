@@ -17,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import require_admin, require_calidad_o_admin, require_usuario, require_ver_packing
 from app.api.routes import (
-    actualizar_data, almacen_repuestos, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, zk_import,
+    actualizar_data, almacen_repuestos, audit, auth, casos, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, ot_adjuntos, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -298,6 +298,9 @@ app.include_router(casos.router, dependencies=[Depends(require_calidad_o_admin)]
 # Almacén de repuestos (2026-10-22): todos consultan y piden; registrar exige el permiso
 # ALMACEN_REPUESTOS, que revalida el servicio en cada acción.
 app.include_router(almacen_repuestos.router, dependencies=[Depends(require_usuario)])
+# Bandeja de las OT de Garantías (2026-11-30, docs/OT_ADJUNTOS.md): el técnico adjunta fotos y
+# videos a su OT; cualquier rol los ve. Nada se escribe en Garantías.
+app.include_router(ot_adjuntos.router, dependencies=[Depends(require_usuario)])
 # Cerebro Gemini de la mascota (fase 5, docs/MASCOTA.md): cualquier rol con el permiso MASCOTA (lo exige
 # cada ruta); solo piensa y lee código con MASCOTA_ARCHIVOS, nunca escribe.
 app.include_router(mascota.router, dependencies=[Depends(require_usuario)])

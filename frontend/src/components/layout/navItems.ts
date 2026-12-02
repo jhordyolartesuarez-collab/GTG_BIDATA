@@ -26,6 +26,8 @@ export type Grupo = (typeof GRUPOS)[number]
 // orden de GRUPOS, y abajo Cuenta y Ayuda (ver NavList en AppShell.tsx).
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: '📊' },
+  // Suelto, siempre a la vista: es la pantalla diaria del técnico (2026-11-30).
+  { to: '/ot', label: 'OT: fotos y videos', icon: '📸', roles: ROLES_ALMACEN },
   { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_TODOS, grupo: 'Productos' },
   { to: '/productos', label: 'Lista de productos', icon: '✏️', grupo: 'Productos' },
   { to: '/productos-grilla', label: 'Editar en grilla', icon: '🗂️', grupo: 'Productos' },

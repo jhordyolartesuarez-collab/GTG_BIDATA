@@ -748,6 +748,23 @@ CREATE TABLE IF NOT EXISTS caso_evidencias (
 );
 CREATE INDEX IF NOT EXISTS idx_caso_evidencias_caso ON caso_evidencias(caso_id, id);
 
+-- Bandeja de las OT de Garantías (2026-11-30, docs/OT_ADJUNTOS.md): fotos y videos que el
+-- técnico adjunta desde el celular. Espacio temporal: nada pasa a Garantías desde aquí.
+CREATE TABLE IF NOT EXISTS ot_adjuntos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ot INTEGER NOT NULL,
+    tipo TEXT NOT NULL,                -- FOTO | VIDEO
+    archivo TEXT NOT NULL,             -- nombre generado por el servidor, nunca el del usuario
+    bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    subido_por TEXT NOT NULL,
+    subido_at TEXT NOT NULL,
+    cliente_id TEXT                    -- id del celular: reintentar nunca duplica
+);
+CREATE INDEX IF NOT EXISTS idx_ot_adjuntos_ot ON ot_adjuntos(ot, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ot_adjuntos_cliente
+    ON ot_adjuntos(subido_por, cliente_id) WHERE cliente_id IS NOT NULL;
+
 -- Control Packing UL (2026-10-19, ver control_packing_service): lo que el sistema no
 -- sabe de un packing. `estado_importado`/`fecha_descarga`/`supervisor`: fila del Excel
 -- "Control Packing 2026" (scripts/importar_control_packing.py). `estado_manual`: el

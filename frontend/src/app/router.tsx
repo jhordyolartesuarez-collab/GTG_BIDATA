@@ -51,6 +51,8 @@ const CasosListaVentanaPage = lazy(() =>
 )
 // Almacén de repuestos (2026-10-22): diferido, una página por vista.
 const ConsultaPage = lazy(() => import('../features/almacen/ConsultaPage').then((m) => ({ default: m.ConsultaPage })))
+// Bandeja de las OT (2026-11-30, docs/OT_ADJUNTOS.md): mismos roles que el almacén.
+const OtPage = lazy(() => import('../features/ot/OtPage').then((m) => ({ default: m.OtPage })))
 const SolicitudesPage = lazy(() => import('../features/almacen/SolicitudesPage').then((m) => ({ default: m.SolicitudesPage })))
 const NuevaSolicitudPage = lazy(() => import('../features/almacen/NuevaSolicitudPage').then((m) => ({ default: m.NuevaSolicitudPage })))
 const SolicitudPage = lazy(() => import('../features/almacen/SolicitudPage').then((m) => ({ default: m.SolicitudPage })))
@@ -349,6 +351,7 @@ const router = createBrowserRouter([
     ['/almacen/kardex/:codigo', <KardexPage />],
     ['/almacen/io', <IOPage />],
     ['/almacen/hoja', <HojaPage />],
+    ['/ot', <OtPage />],
   ] as const).map(([path, pagina]) => ({
     path,
     element: (
