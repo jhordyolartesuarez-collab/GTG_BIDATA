@@ -7,6 +7,7 @@ import { ModoLectura } from '../../components/pwa/ModoLectura'
 import { ServerUnavailableScreen } from '../../components/pwa/ServerUnavailableScreen'
 import { clearSearchWorkspace } from '../search/searchWorkspace'
 import { apagarAvisos } from '../../utils/pushSuscripcion'
+import { olvidarRuta } from '../../app/ultimaRuta'
 import type { UserPublic } from '../../types/api'
 
 interface AuthContextValue {
@@ -107,6 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       // Mejor esfuerzo: cerrar sesión nunca espera ni falla por los avisos.
       void apagarAvisos(user?.username).catch(() => undefined)
+      olvidarRuta()
       setUser(null)
       clearSearchWorkspace()
     }

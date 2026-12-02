@@ -26,6 +26,7 @@ import { HelpPage } from '../features/help/HelpPage'
 import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { LoadingBlock } from '../components/feedback/StateViews'
+import { guardarRuta, volverALaUltimaRuta } from './ultimaRuta'
 import { ROLES_ALMACEN, ROLES_CUENTA, ROLES_PACKING } from '../features/auth/rutas'
 
 // Cargadas de forma diferida (React.lazy): son las 3 únicas páginas que
@@ -59,6 +60,8 @@ const UsuariosPage = lazy(() => import('../features/usuarios/UsuariosPage').then
 function LazyPage({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<LoadingBlock label="Cargando…" />}>{children}</Suspense>
 }
+
+volverALaUltimaRuta()
 
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
@@ -350,6 +353,9 @@ const router = createBrowserRouter([
   },
   { path: '*', element: <NotFoundPage /> },
 ])
+
+guardarRuta(router.state.location)
+router.subscribe(({ location }) => guardarRuta(location))
 
 export function AppRouter() {
   return <RouterProvider router={router} />

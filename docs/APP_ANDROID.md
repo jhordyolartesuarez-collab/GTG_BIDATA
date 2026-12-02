@@ -35,8 +35,16 @@ también que la firma coincida con `assetlinks.json`.
 
 Probado así el 2026-12-02 (Android 14, Chrome 113): abre sin la barra de Chrome, pide «¿Permitir que GTG.BIDATA envíe
 notificaciones?» y el aviso sale como «GTG.BIDATA», con el logo y los botones «Responder» y «Marcar leído». La primera
-versión se cerraba al abrir por no declarar `ManageDataLauncherActivity`: por eso la prueba queda fija. Falta probarlo
-en los celulares del equipo y con la clave real.
+versión se cerraba al abrir por no declarar `ManageDataLauncherActivity`: por eso la prueba queda fija. El APK con
+la clave real funciona en el celular de Jhordy (2026-12-02). Falta instalarlo en los celulares del equipo.
+
+## Volver a la última pantalla
+
+La app siempre carga `/` cuando el celular la cerró (memoria, o deslizarla); si sigue viva, el icono solo la trae al
+frente. `guardarRuta()` anota la dirección en cada cambio y `volverALaUltimaRuta()` la repone antes de crear el router
+(`frontend/src/app/ultimaRuta.ts`). Solo instalada, también en iPhone. Un enlace directo (un aviso) manda. La olvidan
+`logout` y una pantalla que falla (`onCaughtError` en `main.tsx`): sin barra de direcciones se abriría siempre rota.
+Vuelve la pantalla, no lo que estaba a medio escribir: eso depende del borrador de cada una.
 
 ## Límites
 
