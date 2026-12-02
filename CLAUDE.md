@@ -214,6 +214,9 @@ y en el documento que cada línea nombra.
 **Cerrado, solo historia:** plan mega UX, auditoría visual, ficha en celular, conexión de ventanas, TG10911576, preview
 `32387a88` (huérfano, sin acción).
 
+**Sin desplegar:** pantalla Usuarios (`/usuarios`): rol, acceso y permisos desde la web; reglas solo en `usuarios_service`, registro en
+`usuario_eventos`. Siempre queda un administrador activo; JOLARTE no se cambia desde la web. Manual §11.
+
 **Pendiente:** flujo completo cola -> varios ítems reales de Copilot con el candado; notificación inmediata al fallar un
 ítem; detalle con anterior/siguiente en ACTUALIZAR DATA; exportar «Solo en ZK»; pruebas intermitentes
 `AppShell.test.tsx` (aviso de modo de prueba) y `test_dashboard_service.py` (fixture `bd.xlsm`).

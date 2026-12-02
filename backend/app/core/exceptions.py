@@ -142,6 +142,12 @@ class PasswordChangeRequiredError(DomainError):
     status_code = 403
 
 
+class UsuarioOperationError(DomainError):
+    """Cambio de usuario que las reglas no permiten (pantalla «Usuarios»)."""
+    codigo = "OPERACION_USUARIO_INVALIDA"
+    status_code = 400
+
+
 class DeviceOperationError(DomainError):
     """Operación inválida sobre un dispositivo: no existe, ya estaba resuelta,
     código de recuperación inválido o caducado. Es un error del USUARIO (400),

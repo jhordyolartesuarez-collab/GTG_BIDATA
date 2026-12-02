@@ -396,7 +396,22 @@ cadena de versiones (hash de `operations.source_hash_after`). La restauración l
 
 ## 11. Usuarios y accesos
 
-Todo se hace en la PC servidora, desde la carpeta del proyecto.
+**En la web: «Avanzado → Usuarios»** (`/usuarios`, solo ADMINISTRADOR): ver usuarios y su último ingreso, cambiar el
+rol, activar o desactivar, y dar o quitar permisos. Reglas en `usuarios_service.py`, rutas `/api/admin/usuarios`:
+
+- Cambiar el rol, activar y desactivar piden la contraseña de quien lo hace (`auth_service.reautenticar`; fallarla
+  cuenta para el mismo bloqueo del login). Los permisos solo piden confirmar.
+- Siempre queda al menos un administrador activo, aunque dos se quiten el rol a la vez (`BEGIN IMMEDIATE`).
+- Nadie cambia su propio rol ni su acceso. JOLARTE (`history_db.ADMIN_USERNAME`) tampoco se cambia desde la web.
+- Vale al instante: el rol y los permisos se leen en cada petición. Al cambiar el rol se actualiza también el rol
+  guardado en sus avisos push; al desactivar se borran sus sesiones y avisos, y su lectura en Supabase.
+- Cada cambio queda en `usuario_eventos` (quién, a quién, qué y cuándo), que la base no deja editar ni borrar. Los
+  cambios hechos con los scripts de abajo **no** quedan ahí.
+- Nunca muestra ni fija contraseñas. La mascota no lee esta pantalla ni pulsa sus botones.
+- `AUTORIDAD_CASOS` e `INFORMES_OT` no se ofrecen: ya no hacen nada (se quitaron los casos).
+- Límite: una suscripción push anterior al 2026-10-02 no guarda de quién es; esa sigue como de administrador.
+
+Lo demás se hace en la PC servidora, desde la carpeta del proyecto (crear usuarios, contraseñas y emergencias).
 
 | Tarea | Comando |
 |---|---|
@@ -416,10 +431,10 @@ Todo se hace en la PC servidora, desde la carpeta del proyecto.
 - **Rol y permisos:** cada usuario tiene **un** rol (qué pantallas ve) y puede tener permisos funcionales (algo extra
   dentro de lo que su rol ya alcanza, §15.2). El servidor los lee en **cada petición** (`get_session_user`,
   `require_permiso`): un cambio corta al instante, aunque la persona tenga la sesión abierta.
-- **Quitar acceso:** no hay pantalla de usuarios; se hace en la PC servidora.
+- **Quitar acceso:** en «Avanzado → Usuarios». Si la web no responde, en la PC servidora (sin registro):
   - permiso funcional: `backend\scripts\permisos_usuario.py USUARIO --revocar PERMISO`;
   - todo el acceso: `CREAR_ADMINISTRADOR.cmd deactivate --username USUARIO` (sirve para cualquier rol);
-  - **cambiar el rol no está implementado**: ni en la web ni por script.
+  - cambiar el rol solo se puede en la web.
 - **Dispositivos:** con `DEVICE_APPROVAL_REQUIRED=false` (el valor por defecto), ingresar con la contraseña
   correcta aprueba el dispositivo solo. Se revocan en "Avanzado → Dispositivos": cierra su
   sesión, pero con la contraseña puede volver a entrar como dispositivo nuevo. Detalle en
@@ -501,7 +516,7 @@ flowchart LR
 | Control de calidad › Control Packing UL | `/fotos-fuentes` | ADMIN, CALIDAD (MARKETING y GARANTIAS solo miran) | Fotos de manual, especificaciones y producto por packing; informes; botón «Crear OT en Garantías» en la hoja con observación |
 | Repuestos › Almacén / Solicitudes / Kardex e I/O / Hoja | `/almacen`, `/almacen/solicitudes`, `/almacen/io`, `/almacen/hoja` | ADMIN, CALIDAD, SOLICITANTE, GARANTIAS | Stock, pedidos, movimientos y hoja tipo Excel |
 | Repuestos › Guía de repuestos | `/almacen/guia` | En el menú: ADMIN, CALIDAD. Exige `ALMACEN_REPUESTOS` | Salidas del kardex en la plantilla del almacén |
-| Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
+| Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Usuarios, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/usuarios`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
 | Cuenta y tema | `/cuenta/contrasena` | los 5 roles | Contraseña y apariencia |
 | Ayuda | `/ayuda` | ADMIN, CALIDAD | Ayuda para el usuario |
 
@@ -530,6 +545,7 @@ quitaron el 2026-12-01: `/fotos-fuentes/casos` lleva a Control Packing UL. Una r
 - **ADMIN, CALIDAD, SOLICITANTE y GARANTIAS:** `/api/almacen` (las acciones del encargado exigen `ALMACEN_REPUESTOS`), `/api/notifications` y `/api/mascota`.
 - **Administrador:**
   - productos y guardado: `/api/dashboard`, `/api/audit`, `/api/save`, `/api/history`, `/api/drafts`, `/api/exports`;
+  - usuarios: `/api/admin/usuarios` (§11);
   - herramientas: `/api/actualizar-data`, `/api/admin/zk`, `/api/admin/reconciliation`, `/api/admin/global-migration`;
   - TOGroup y Copilot: `/api/admin/togroup-pipeline`, `/api/admin/copilot`;
   - estado y metadatos: `/api/status`, `/api/metadata`, `GET /api/health`.

@@ -60,6 +60,7 @@ const SINONIMOS: Record<string, string[]> = {
   '/administracion/conciliacion': ['conciliacion', 'conciliar'],
   '/administracion/migracion-columnas-calculadas': ['migracion', 'columnas calculadas'],
   '/dispositivos': ['dispositivos', 'celulares'],
+  '/usuarios': ['usuarios', 'roles', 'permisos', 'quitar acceso'],
   '/estado': ['estado tecnico'],
   '/cuenta/contrasena': ['contrasena', 'cuenta', 'tema', 'modo oscuro'],
   '/ayuda': ['ayuda'],

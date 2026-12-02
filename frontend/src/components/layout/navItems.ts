@@ -48,6 +48,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon: '🧮',
     grupo: 'Avanzado',
   },
+  { to: '/usuarios', label: 'Usuarios', icon: '👥', grupo: 'Avanzado' },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'Avanzado' },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'Avanzado' },
   { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_CUENTA },

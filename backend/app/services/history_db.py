@@ -167,6 +167,21 @@ CREATE TABLE IF NOT EXISTS permisos_funcionales (
     FOREIGN KEY (username) REFERENCES users(username)
 );
 
+-- Pantalla «Usuarios» (2026-12-02): quién le cambió qué a quién. Nunca se edita ni se borra.
+CREATE TABLE IF NOT EXISTS usuario_eventos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario TEXT NOT NULL,
+    evento TEXT NOT NULL CHECK (evento IN
+        ('ROL', 'ACTIVADO', 'DESACTIVADO', 'PERMISO_OTORGADO', 'PERMISO_REVOCADO')),
+    detalle TEXT,                      -- 'CONTROL_CALIDAD -> MARKETING', o el permiso
+    actor TEXT NOT NULL,
+    creado_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS usuario_eventos_sin_editar BEFORE UPDATE ON usuario_eventos
+BEGIN SELECT RAISE(ABORT, 'El registro de cambios de usuarios no se edita.'); END;
+CREATE TRIGGER IF NOT EXISTS usuario_eventos_sin_borrar BEFORE DELETE ON usuario_eventos
+BEGIN SELECT RAISE(ABORT, 'El registro de cambios de usuarios no se borra.'); END;
+
 -- Autorización de dispositivos (fase 2026-08-13, ver docs/DEVICE_AUTHORIZATION.md).
 -- Credenciales correctas NO bastan: un dispositivo desconocido queda
 -- PENDIENTE hasta que el administrador lo apruebe desde su celular principal.

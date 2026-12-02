@@ -97,11 +97,11 @@ HERRAMIENTAS_ADMIN = [
            "valor": {"type": _TXT}}}}),
 ]
 
-#: Lecturas que la mascota NO usa: flujos en vivo, archivos (imagen, PDF, Excel, video) y la conciliación
-#: (CLAUDE.md §1). Mismo patrón en frontend/src/components/mascota/cerebro.ts (`BLOQUEADAS`).
+#: Lecturas que la mascota NO usa: flujos en vivo, archivos (imagen, PDF, Excel, video), la lista de usuarios
+#: (no viaja a Google) y la conciliación (CLAUDE.md §1). Mismo patrón en frontend/src/components/mascota/cerebro.ts (`BLOQUEADAS`).
 LECTURAS_EXCLUIDAS = re.compile(
     r"/stream$|/image$|/exportar(-pdf)?$|/export\.xlsx$|/pdf/|/informe(-marketing)?$|/pesos-medidas$|/gnrl-corregido$"
-    r"|/referencia$|/llegada$|/VIDEO/|/miniatura$|/original$|/report/|^/api/admin/reconciliation|/push/clave$|vapid")
+    r"|/referencia$|/llegada$|/VIDEO/|/miniatura$|/original$|/report/|^/api/admin/reconciliation|^/api/admin/usuarios|/push/clave$|vapid")
 
 
 def catalogo_lecturas(openapi: dict[str, Any]) -> str:

@@ -44,7 +44,7 @@ export function buscarElemento(texto: string): HTMLElement | null {
 
 /** Botones que la mascota nunca pulsa: los toca la persona (CLAUDE.md §1). Aunque se colara uno, el candado de
  * `api/client.ts` no deja salir ninguna escritura justo después de un gesto de la mascota. */
-const FINALES = /\b(guarda|guardar|envia|enviar|aprueba|aprobar|rechaza|rechazar|elimina|eliminar|borra|borrar|anula|anular|confirma|confirmar|inicia|iniciar|aplica|aplicar|entrega|entregar|cerrar caso|descarta|descartar|restaura|restaurar|libera|liberar|revoca|revocar|sube|subir|importa|importar|publica|publicar|limpia|limpiar|reintenta|reintentar|procesa|procesar|genera|generar|reemplaza|reemplazar|concilia|conciliar|vacia|vaciar|cancela|cancelar|sin observaciones|observacion)\b/
+const FINALES = /\b(guarda|guardar|envia|enviar|aprueba|aprobar|rechaza|rechazar|elimina|eliminar|borra|borrar|anula|anular|confirma|confirmar|inicia|iniciar|aplica|aplicar|entrega|entregar|cerrar caso|descarta|descartar|restaura|restaurar|libera|liberar|revoca|revocar|sube|subir|importa|importar|publica|publicar|limpia|limpiar|reintenta|reintentar|procesa|procesar|genera|generar|reemplaza|reemplazar|concilia|conciliar|vacia|vaciar|cancela|cancelar|sin observaciones|observacion|activar|desactivar|otorgar|dar permiso|quitar permiso|cambiar rol)\b/
 
 const unicos = (xs: string[], max: number) => [...new Set(xs.filter(Boolean))].slice(0, max)
 
@@ -60,6 +60,8 @@ function elegir<T extends HTMLElement>(candidatos: T[], texto: (el: T) => string
 type Campo = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
 
 export function leerPantalla() {
+  // La lista de usuarios no viaja a Google (docs/MASCOTA.md): ni por la API ni leyendo la pantalla.
+  if (location.pathname === '/usuarios') return { ruta: '/usuarios', titulo: 'Usuarios', texto: 'Esta pantalla no se lee: los datos de los usuarios son privados.' }
   const contenido = (document.querySelector('#contenido') ?? document.body) as HTMLElement
   const campos = [...document.querySelectorAll<Campo>(CAMPOS)].filter(visible).slice(0, 40).map((el) => {
     const campo = etiquetaDeCampo(el) || '(sin etiqueta)'
