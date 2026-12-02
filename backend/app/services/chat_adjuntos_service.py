@@ -32,7 +32,7 @@ _LADO_FOTO, _LADO_MINI = 2560, 480
 _PENDIENTE = timedelta(days=1)
 _ID = re.compile(r"[0-9a-f]{32}")
 #: Caracteres de control, los que Windows no admite y los que voltean el texto (esconden la extensión verdadera).
-_RAROS = re.compile('[\x00-\x1f\x7f<>:"|?*‎‏‪-‮⁦-⁩]')
+_RAROS = re.compile('[\x00-\x1f\x7f<>:"|?*\u200e\u200f\u202a-\u202e\u2066-\u2069]')
 EXTENSIONES = {"pdf", "doc", "docx", "xls", "xlsx", "xlsm", "ppt", "pptx", "txt", "csv", "zip", "jpg", "jpeg", "png",
                "webp", "heic", "mp4"}
 
