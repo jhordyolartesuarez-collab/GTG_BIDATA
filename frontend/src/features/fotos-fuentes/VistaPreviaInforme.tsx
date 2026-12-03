@@ -248,7 +248,7 @@ export function VistaPreviaInforme({ prefijo, numero, areas, titulo, onCerrar, r
 
   return createPortal(
     <div ref={panel} role="dialog" aria-modal="true" aria-label={`Vista previa: ${titulo}`}
-      className="fixed inset-0 z-50 flex flex-col bg-[#3c3c3c] text-[var(--color-text)]">
+      className="modal-enter fixed inset-0 z-50 flex flex-col bg-[#3c3c3c] text-[var(--color-text)]">
       <header className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-bg)] px-3 py-2">
         <div className="min-w-0 flex-1 basis-56">
           <h2 className="truncate text-base font-semibold">Vista previa · {titulo}</h2>

@@ -122,6 +122,8 @@ export function alIrse(el: HTMLElement | null, pagina = false) {
   const ancestros: { n: HTMLElement; sigue: Node | null }[] = []
   for (let n: HTMLElement | null = el; n; n = n.parentElement) ancestros.push({ n, sigue: n.nextSibling })
   const caja = document.getElementById('contenido')?.getBoundingClientRect()
+  // Al volver a entrar, el navegador pone todo arriba: se recuerda hasta dónde estaba corrido.
+  const corridos = [el, ...el.querySelectorAll('*')].filter((x) => x.scrollTop || x.scrollLeft).map((x) => [x, x.scrollTop, x.scrollLeft] as const)
   queueMicrotask(() => {
     if (el.isConnected) return // StrictMode desmonta y vuelve a montar: no se fue
     const i = ancestros.findIndex(({ n }) => n.isConnected)
@@ -153,6 +155,7 @@ export function alIrse(el: HTMLElement | null, pagina = false) {
       }
       padre.insertBefore(quitado, sigue?.parentNode === padre ? sigue : null)
     }
+    for (const [x, arriba, lado] of corridos) { x.scrollTop = arriba; x.scrollLeft = lado }
     const opciones: KeyframeAnimationOptions = { easing: ACELERA, fill: 'both' }
     const cuadros = pagina ? { opacity: 0, transform: `translateX(${-60 * sentido}px) scale(0.8)` } : salidaDe(el, r)
     terminar(animar(el, [{}, cuadros], pagina ? DURA / 2 : SALE, opciones), () => sobra.remove())
@@ -164,6 +167,7 @@ function salidaDe(el: HTMLElement, r: DOMRect): Keyframe {
   if (el.classList.contains('drawer-enter')) return { transform: 'translateX(-105%)' }
   if (el.classList.contains('dropdown-enter')) return { opacity: 0, transform: 'scale(0.8)' }
   if (r.width > innerWidth * 0.95 && r.height > innerHeight * 0.95) return { opacity: 0 }
+  if (el.matches('aside')) return { transform: 'translateX(105%)' } // panel de la derecha
   if (r.bottom >= innerHeight - 2) return { transform: 'translateY(105%)' } // hoja pegada abajo
   return { opacity: 0, transform: 'translateY(60px) scale(0.8)' }
 }
@@ -177,21 +181,49 @@ let antes = { ruta: '', idx: 0 }
 const quieta = (ruta: string) => /^\/(productos-grilla|productos\/nuevo-desde-zk|agregar|hibrido|ficha)/.test(ruta)
   || (innerWidth < 768 && /^\/(chats|administracion\/conciliacion)/.test(ruta))
 
+const enHistorial = () => Number((history.state as { idx?: number } | null)?.idx ?? 0)
+
 /** Mira hacia dónde se va ANTES de que se vaya la pantalla anterior (se llama al pintar la nueva). */
 export function anotarRuta(ruta: string) {
   if (ruta === antes.ruta) return
-  const idx = Number((history.state as { idx?: number } | null)?.idx ?? 0)
+  const idx = enHistorial()
   sentido = idx < antes.idx || antes.ruta.startsWith(`${ruta === '/' ? '' : ruta}/`) ? -1 : 1
   antes = { ruta, idx }
+  dentro = { ruta: '', idx }
 }
 
 export function entrarPagina(el: HTMLElement, ruta: string) {
-  const marco = el.parentElement
+  const marco = document.getElementById('contenido') ?? el.parentElement
   if (!marco || quieta(ruta)) return
   const a = animar(el, [{ transform: `translateX(${100 * sentido}%) scale(0.9)` }, {}], DURA, { easing: ESTANDAR })
   if (!a) return
   marco.style.overflowX = 'clip' // que deslizarse no abra la barra horizontal
   terminar(a, () => { marco.style.overflowX = '' })
+}
+
+/** La última pantalla interna (PantallaInterna); vacía al cambiar de dirección. */
+let dentro = { ruta: '', idx: 0 }
+let entran: HTMLElement[] = []
+/** La pantalla de afuera ya se está moviendo: lo de adentro va con ella. */
+const afueraSeMueve = (el: HTMLElement) => puedeMoverse() && (el.parentElement?.closest('.page-enter')?.getAnimations().length ?? 0) > 0
+
+export function entrarDentro(el: HTMLElement, ruta: string) {
+  const de = dentro
+  dentro = { ruta, idx: enHistorial() }
+  if (de.ruta !== ruta) sentido = dentro.idx < de.idx || de.ruta.startsWith(`${ruta}/`) ? -1 : 1
+  entran.push(el)
+  if (entran.length > 1) return
+  // Después de los efectos de toda la pintada: si hay una dentro de otra, se mueve solo la de afuera.
+  queueMicrotask(() => {
+    const juntas = entran
+    entran = []
+    if (!de.ruta || de.ruta === ruta) return // recién se llegó a la página
+    for (const e of juntas) if (!juntas.some((otra) => otra !== e && otra.contains(e)) && !afueraSeMueve(e)) entrarPagina(e, ruta)
+  })
+}
+
+export function irseDentro(el: HTMLElement) {
+  if (!afueraSeMueve(el)) alIrse(el, true)
 }
 
 // ---------- Guardado ----------

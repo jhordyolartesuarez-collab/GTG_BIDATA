@@ -8,9 +8,12 @@ import { useAuth } from '../auth/AuthContext'
 import { suscripcionActual } from '../../utils/pushSuscripcion'
 import { useAjustesChat } from '../../hooks/useAjustesChat'
 import { useAltoVisible } from '../../hooks/useAltoVisible'
+import { alIrse } from '../../utils/movimiento'
 import { useAvisosDelChat } from '../../hooks/useAvisosDelChat'
 import { ConversacionPacking } from './ConversacionPacking'
 import { claveVisto, guardar, leer, useMensajesPacking } from './mensajesPacking'
+
+const irse = (el: HTMLElement | null) => () => alIrse(el)
 
 export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
   prefijo: string; numero: number
@@ -64,7 +67,7 @@ export function ChatPacking({ prefijo, numero, modeloActual, onIrAModelo }: {
         )}
       </button>
       {abierto && (
-        <aside role="dialog" aria-label="Chat del packing" className="chat-pantalla visor-oscuro visor-no-imprimir right-0 z-40 w-full shadow-xl sm:w-[26rem]">
+        <aside ref={irse} role="dialog" aria-label="Chat del packing" className="chat-pantalla visor-oscuro visor-no-imprimir right-0 z-40 w-full shadow-xl sm:w-[26rem]">
           <ConversacionPacking
             prefijo={prefijo} numero={numero} modeloActual={modeloActual}
             onIrAModelo={(m) => { onIrAModelo(m); if (window.innerWidth < 640) alternar(false) }}

@@ -61,6 +61,12 @@
   position: fixed;
   top: var(--arriba-visible, 0px);
   height: var(--alto-visible, 100dvh);
+  animation: chat-pantalla 500ms var(--motion-ease-standard);
+}
+@keyframes chat-pantalla {
+  from {
+    transform: translateX(105%);
+  }
 }
 /* Página /chats: en el celular ocupa la pantalla; en la computadora, lista y conversación lado a lado. */
 .chats {

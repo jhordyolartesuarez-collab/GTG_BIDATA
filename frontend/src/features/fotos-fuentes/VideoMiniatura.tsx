@@ -47,7 +47,7 @@ export function VisorVideo({ src, etiqueta, onCerrar }: { src: string; etiqueta:
     return () => window.removeEventListener('keydown', alTeclear)
   }, [onCerrar])
   return (
-    <div ref={ref} role="dialog" aria-modal="true" aria-label={etiqueta} className="fixed inset-0 z-50 flex flex-col bg-black text-white">
+    <div ref={ref} role="dialog" aria-modal="true" aria-label={etiqueta} className="modal-enter fixed inset-0 z-50 flex flex-col bg-black text-white">
       <div className="flex items-center justify-between gap-2 p-2">
         <span className="truncate text-sm">{etiqueta}</span>
         <button

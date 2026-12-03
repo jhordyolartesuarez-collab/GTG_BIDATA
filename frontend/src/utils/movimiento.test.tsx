@@ -4,6 +4,7 @@ import { MutationObserver as Mutacion } from '@tanstack/react-query'
 import { useRef } from 'react'
 import { ListaViva } from '../components/common/ListaViva'
 import { Numero } from '../components/common/Numero'
+import { PantallaInterna } from '../components/common/PantallaInterna'
 import { queryClient } from '../app/queryClient'
 import { useAlIrse } from '../hooks/useAlIrse'
 import { CLAVE_ANIMACIONES, anotarRuta, entrarPagina, instalarMovimiento, leerAnimaciones, movimientoReducido, ponerAnimaciones, puedeMoverse } from './movimiento'
@@ -74,6 +75,38 @@ describe('cambio de pantalla', () => {
   it('la grilla y la ficha no se deslizan', () => {
     expect(desdeDonde('/productos-grilla', 9)).toBeUndefined()
     expect(desdeDonde('/ficha', 10)).toBeUndefined()
+  })
+})
+
+describe('pantalla interna (abrir un packing)', () => {
+  const ver = (ruta: string, dentro = false) => {
+    const contenido = <PantallaInterna key={ruta} ruta={ruta}>{ruta}</PantallaInterna>
+    return dentro ? <PantallaInterna key="lista" ruta={ruta}>{contenido}</PantallaInterna> : contenido
+  }
+  const movidas = async () => {
+    await Promise.resolve()
+    return pedidas.filter((p) => String(p.cuadros[0].transform).startsWith('translateX')).map((p) => [p.el.textContent, p.cuadros[0].transform])
+  }
+
+  it('al llegar no se mueve; al abrir entra desde la derecha y al volver desde la izquierda', async () => {
+    window.history.replaceState({ idx: 1 }, '')
+    anotarRuta('/fotos-fuentes')
+    const { rerender } = render(ver('/packing'))
+    expect(await movidas()).toEqual([])
+    rerender(ver('/packing/P-1'))
+    expect(await movidas()).toEqual([['/packing/P-1', 'translateX(100%) scale(0.9)']])
+    pedidas = []
+    rerender(ver('/packing'))
+    expect(await movidas()).toEqual([['/packing', 'translateX(-100%) scale(0.9)']])
+  })
+
+  it('con una dentro de otra se mueve solo la de afuera', async () => {
+    anotarRuta('/otra')
+    anotarRuta('/fotos-fuentes')
+    const { rerender } = render(ver('/packing/P-1/captura'))
+    await movidas()
+    rerender(ver('/packing/P-1', true))
+    expect(await movidas()).toHaveLength(1)
   })
 })
 
