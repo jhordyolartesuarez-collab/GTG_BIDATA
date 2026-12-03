@@ -5,7 +5,7 @@ de excepciones -- mismo criterio que `models/global_migration.py`.
 """
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -359,6 +359,31 @@ class TogroupVistaRequest(BaseModel):
     packing_numero: str = Field(default="", max_length=20)
     incluir_repuestos: bool = False
     seleccionados: list[str] = Field(default_factory=list, max_length=2000)
+
+
+class OtrasMarcasFoto(BaseModel):
+    """Una foto escogida: de qué packing y qué versión (nunca una ruta)."""
+    p: str = Field(pattern=r"^P[A-Za-z0-9]{1,20}-\d{1,6}$")
+    v: str = Field(min_length=1, max_length=30)
+
+
+class OtrasMarcasGuardarRequest(BaseModel):
+    """Fichas de otras marcas: solo se guarda lo que llega."""
+    nota: Optional[str] = Field(default=None, max_length=20_000)
+    peso: Optional[str] = Field(default=None, max_length=60)
+    medida: Optional[str] = Field(default=None, max_length=60)
+    fotos: Optional[dict[Literal["ALLI", "MAN", "ESPEC"], Annotated[list[OtrasMarcasFoto], Field(max_length=200)]]] = None
+
+
+class OtrasMarcasTraerRequest(BaseModel):
+    desde: str = Field(pattern=r"^P\d{4}-\d{1,4}$")
+    grupos: list[Literal["ALLI", "MAN", "ESPEC"]] = Field(default_factory=list, max_length=3)
+    con_nota: bool = False
+    reemplazar_nota: bool = False
+
+
+class OtrasMarcasEnviarRequest(BaseModel):
+    modelos: list[Annotated[str, Field(min_length=1, max_length=80)]] = Field(min_length=1, max_length=100)
 
 
 class TogroupPipelineDirRutaRequest(BaseModel):

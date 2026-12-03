@@ -73,6 +73,7 @@ el archivo completo.
 - [[COPILOT_BRIDGE_2B2]] -- bridge de Copilot
 - [[COPILOT_PROCESS_LOCK_2C]] -- candado interproceso
 - [[AISTUDIO_CEREBRO]] -- Google AI Studio como cerebro alternativo: por API (Gemini, gratis, PDF comprimidos) sí; por navegador Google lo bloquea. Selector en Estado tecnico
+- [[FICHAS_OTRAS_MARCAS]] -- fichas de marcas que no son TOTAL ni JADEVER: nota por packing + fotos escogidas, sin scraping
 - [[REPUESTOS_TOTAL_FICHA]] -- ficha de repuestos TOTAL (AMS + togroup) en FICHAS TOGROUP
 - [[NOTIFICATIONS]] -- notificaciones in-app + push
 - [[CHATS]] -- chats con aspecto de WhatsApp: lista, fotos y archivos, personalización por chat, reacciones, citas, reenviar, destacar, leído por y tarjetas

@@ -11,26 +11,29 @@ const QUERY_KEY_PLANTILLA_PERSONALIZADA = ['togroup-plantilla-personalizada']
  * copia por item: se edita acá UNA vez y "Preparar" (por item, o en bloque
  * para todo un lote) la reusa. Nunca sobrescribe TEMPLATE_V1/V2/V3. */
 export function PlantillaPersonalizadaCard({
-  batchId, items, repuestos = false,
+  batchId, items, repuestos = false, otrasMarcas = false,
 }: {
   batchId: string | null
   items: TogroupBatchItem[]
   /** La plantilla de los repuestos -SP- (2026-11-03): un -SP- preparado con
    * "custom" usa esta en vez de la general. */
   repuestos?: boolean
+  /** La plantilla de las fichas de otras marcas, con su propia dirección. */
+  otrasMarcas?: boolean
 }) {
   const queryClient = useQueryClient()
-  const queryKey = [...QUERY_KEY_PLANTILLA_PERSONALIZADA, repuestos]
+  const queryKey = [...QUERY_KEY_PLANTILLA_PERSONALIZADA, otrasMarcas ? 'otras' : repuestos]
   const plantillaQuery = useQuery({
     queryKey,
-    queryFn: ({ signal }) => api.plantillaPersonalizada(signal, repuestos),
+    queryFn: ({ signal }) => otrasMarcas ? api.otrasMarcasPlantilla(signal) : api.plantillaPersonalizada(signal, repuestos),
   })
   const [texto, setTexto] = useState<string | null>(null)
   const valor = texto ?? plantillaQuery.data?.texto ?? ''
   const hayCambiosSinGuardar = texto !== null && texto !== (plantillaQuery.data?.texto ?? '')
 
   const guardar = useMutation({
-    mutationFn: () => api.guardarPlantillaPersonalizada(valor, repuestos),
+    mutationFn: () => otrasMarcas
+      ? api.guardarOtrasMarcasPlantilla(valor) : api.guardarPlantillaPersonalizada(valor, repuestos),
     onSuccess: (data) => {
       queryClient.setQueryData(queryKey, data)
       setTexto(null)
@@ -61,7 +64,9 @@ export function PlantillaPersonalizadaCard({
   return (
     <section className="card-surface space-y-2 text-sm">
       <h2 className="font-semibold">
-        {repuestos ? 'Plantilla de prompt de repuestos (-SP-)' : 'Plantilla de prompt personalizada'}
+        {otrasMarcas
+          ? 'Plantilla de prompt de otras marcas'
+          : repuestos ? 'Plantilla de prompt de repuestos (-SP-)' : 'Plantilla de prompt personalizada'}
       </h2>
       {repuestos && (
         <p className="text-[var(--color-text-muted)]">
@@ -69,12 +74,18 @@ export function PlantillaPersonalizadaCard({
           compatibles, número de parte, unidad, peso, fácil de dañar) y redacta la ficha con este texto.
         </p>
       )}
+      {otrasMarcas ? (
+        <p className="text-[var(--color-text-muted)]">
+          Lo que se le pide a la IA en estas fichas. Cambiarla no toca las de TOTAL y JADEVER.
+        </p>
+      ) : (
       <p className="text-[var(--color-text-muted)]">
         Plantilla general (version=&quot;custom&quot;), aparte de v1/v2/v3 -- editarla acá la cambia para
         TODOS los items, no solo el que estés viendo. Aplicala preparando un item puntual (&quot;Ver
         prompt&quot;) o en bloque con el botón de abajo. Nunca envía nada a Copilot -- eso sigue
         exigiendo la plantilla que autorice la cola.
       </p>
+      )}
       {plantillaQuery.isLoading && <LoadingBlock label="Cargando plantilla…" />}
       {plantillaQuery.isError && <ErrorBanner error={plantillaQuery.error} />}
       {plantillaQuery.data && (
@@ -82,7 +93,9 @@ export function PlantillaPersonalizadaCard({
           <p className="text-xs text-[var(--color-text-muted)]">
             {plantillaQuery.data.personalizada
               ? `Editada por ${plantillaQuery.data.actualizado_por} · ${plantillaQuery.data.actualizado_at}`
-              : repuestos
+              : otrasMarcas
+                ? 'Todavía sin editar.'
+                : repuestos
                 ? 'Todavía sin editar -- arranca del borrador de repuestos.'
                 : 'Todavía sin editar -- arranca de la plantilla v3.'}
             {' '}Debe conservar los marcadores <code>&quot;modelo&quot;</code>, <code>&quot;descripcion&quot;</code>,{' '}
@@ -90,7 +103,9 @@ export function PlantillaPersonalizadaCard({
             <code>&quot;imagen_estado&quot;</code>.
           </p>
           <textarea
-            aria-label={repuestos ? 'Plantilla de prompt de repuestos' : 'Plantilla de prompt personalizada'}
+            aria-label={otrasMarcas
+              ? 'Plantilla de prompt de otras marcas'
+              : repuestos ? 'Plantilla de prompt de repuestos' : 'Plantilla de prompt personalizada'}
             className="h-64 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono text-xs"
             value={valor}
             maxLength={100000}

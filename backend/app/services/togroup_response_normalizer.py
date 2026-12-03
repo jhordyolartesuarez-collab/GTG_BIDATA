@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import re
 
-from app.services.togroup_prompt_parser import ETIQUETA_DESCRIPCION, ETIQUETAS
+from app.services.togroup_prompt_parser import ETIQUETA_DESCRIPCION, ETIQUETAS, ETIQUETAS_OTRAS_MARCAS
 
 #: Ancla al INICIO absoluto del texto (`match()`, no `search()`) y exige que
 #: la línea termine ahí mismo (salto de línea o fin de cadena) -- nunca
@@ -70,9 +70,12 @@ def normalizar_encabezado_razonamiento(texto: str) -> tuple[str, bool]:
 #: Incluye DESCRIPCION (opcional): pegada tras EMPAQUE quedaba dentro de su
 #: contenido ("EMPAQUE: Etiqueta DESCRIPCION: ...", THT18803, 2026-11-06).
 _RE_ETIQUETA_PEGADA = re.compile(r"(?<!\n)\b(?:" + "|".join((*ETIQUETAS, ETIQUETA_DESCRIPCION)) + r"):")
+_RE_ETIQUETA_PEGADA_OTRAS_MARCAS = re.compile(
+    r"(?<!\n)\b(?:" + "|".join((*ETIQUETAS, ETIQUETA_DESCRIPCION, *ETIQUETAS_OTRAS_MARCAS)) + r"):"
+)
 
 
-def normalizar_etiquetas_sin_salto_de_linea(texto: str) -> tuple[str, bool]:
+def normalizar_etiquetas_sin_salto_de_linea(texto: str, *, otras_marcas: bool = False) -> tuple[str, bool]:
     """Devuelve `(texto_normalizado, se_aplico)`. Inserta un `\\n` antes de
     cada etiqueta exacta de `togroup_prompt_parser.ETIQUETAS` que aparezca
     pegada a texto previo no vacío. Nunca toca etiquetas ya al inicio de su
@@ -89,5 +92,6 @@ def normalizar_etiquetas_sin_salto_de_linea(texto: str) -> tuple[str, bool]:
         aplico = True
         return "\n" + match.group(0)
 
-    normalizado = _RE_ETIQUETA_PEGADA.sub(_con_salto, texto)
+    patron = _RE_ETIQUETA_PEGADA_OTRAS_MARCAS if otras_marcas else _RE_ETIQUETA_PEGADA
+    normalizado = patron.sub(_con_salto, texto)
     return normalizado, aplico

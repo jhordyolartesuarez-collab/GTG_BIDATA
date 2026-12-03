@@ -1795,16 +1795,31 @@ def construir_fuentes(
 _MARCADORES_PLANTILLA_PROPIOS = ('"manual_estado"', '"imagen_estado"')
 
 
-def obtener_plantilla_personalizada(settings: Settings, *, repuestos: bool = False) -> dict[str, Any]:
+#: Marca de `fuentes_json` de las fichas de otras marcas (ver `fichas_otras_marcas_service`).
+TIPO_FICHA_OTRAS_MARCAS = "otras_marcas"
+
+
+def es_otras_marcas(item: Any) -> bool:
+    """¿El item se armó con nota y fotos escogidas (otras marcas), sin scraping de TOGroup?"""
+    if item is None or not item["fuentes_json"]:
+        return False
+    return json.loads(item["fuentes_json"]).get("tipo_ficha") == TIPO_FICHA_OTRAS_MARCAS
+
+
+def obtener_plantilla_personalizada(
+    settings: Settings, *, repuestos: bool = False, otras_marcas: bool = False,
+) -> dict[str, Any]:
     """Fase 2026-09-03: plantilla editable desde la interfaz
     (`version="custom"`). Si nadie la guardó todavía, arranca de TEMPLATE_V3
     (la plantilla autorizada hoy para la cola) -- así el editor nunca abre
-    vacío. `repuestos`: la de los -SP-, que arranca de TEMPLATE_REPUESTOS."""
+    vacío. `repuestos`: la de los -SP-, que arranca de TEMPLATE_REPUESTOS;
+    `otras_marcas`: la de las fichas sin TOGroup, de TEMPLATE_OTRAS_MARCAS."""
     with history_db.session(settings.META_DB_PATH) as conn:
-        fila = history_db.get_togroup_prompt_custom_template(conn, repuestos=repuestos)
+        fila = history_db.get_togroup_prompt_custom_template(conn, repuestos=repuestos, otras_marcas=otras_marcas)
     if fila is None:
         return {
-            "texto": (togroup_prompt_templates.TEMPLATE_REPUESTOS if repuestos
+            "texto": (togroup_prompt_templates.TEMPLATE_OTRAS_MARCAS if otras_marcas
+                      else togroup_prompt_templates.TEMPLATE_REPUESTOS if repuestos
                       else togroup_prompt_templates.TEMPLATE_V3),
             "actualizado_at": None, "actualizado_por": None, "personalizada": False,
         }
@@ -1815,7 +1830,7 @@ def obtener_plantilla_personalizada(settings: Settings, *, repuestos: bool = Fal
 
 
 def guardar_plantilla_personalizada(
-    settings: Settings, *, texto: str, usuario: str, repuestos: bool = False,
+    settings: Settings, *, texto: str, usuario: str, repuestos: bool = False, otras_marcas: bool = False,
 ) -> dict[str, Any]:
     """Valida y persiste la plantilla editable. Nunca toca TEMPLATE_V1/V2/V3
     (siguen inmutables para que un prompt ya preparado con esa versión siga
@@ -1832,8 +1847,8 @@ def guardar_plantilla_personalizada(
         )
     with history_db.session(settings.META_DB_PATH) as conn:
         history_db.set_togroup_prompt_custom_template(
-            conn, texto=texto, usuario=usuario, ahora=_now(), repuestos=repuestos)
-    return obtener_plantilla_personalizada(settings, repuestos=repuestos)
+            conn, texto=texto, usuario=usuario, ahora=_now(), repuestos=repuestos, otras_marcas=otras_marcas)
+    return obtener_plantilla_personalizada(settings, repuestos=repuestos, otras_marcas=otras_marcas)
 
 
 def construir_prompt_determinista(
@@ -1849,9 +1864,12 @@ def construir_prompt_determinista(
     son propios de esta plantilla, no existen en el script original.
 
     Medida y peso NUNCA entran acá -- ni como argumento de esta función.
-    Un repuesto -SP- con `version="custom"` usa la plantilla de repuestos.
+    Un repuesto -SP- con `version="custom"` usa la plantilla de repuestos; una ficha
+    de otras marcas usa SIEMPRE la suya (las demás no piden Medida ni Peso).
     """
-    if version == togroup_prompt_templates.CUSTOM_TEMPLATE_VERSION:
+    if fuentes.get("tipo_ficha") == TIPO_FICHA_OTRAS_MARCAS:
+        plantilla = obtener_plantilla_personalizada(settings, otras_marcas=True)["texto"]
+    elif version == togroup_prompt_templates.CUSTOM_TEMPLATE_VERSION:
         plantilla = obtener_plantilla_personalizada(
             settings, repuestos=es_repuesto(fuentes.get("modelo")))["texto"]
     else:
@@ -1920,7 +1938,9 @@ def preparar_fuentes_y_prompt(
     try:
         # Solo se pasa cuando existe: el camino normal (scraping) llama igual que siempre.
         extra = {"especificaciones_respaldo": especificaciones_respaldo} if especificaciones_respaldo else {}
-        fuentes = construir_fuentes(settings, modelo=modelo, codigo_ingresado=codigo_ingresado, **extra)
+        # Otras marcas: las fuentes son las que escogió la persona, nunca se recalculan del disco.
+        fuentes = (json.loads(item["fuentes_json"]) if es_otras_marcas(item) else
+                   construir_fuentes(settings, modelo=modelo, codigo_ingresado=codigo_ingresado, **extra))
         # Valida que se pueda construir con la versión objetivo; el texto se
         # descarta acá (se recalcula bajo demanda en `obtener_prompt`).
         construir_prompt_determinista(settings, fuentes, version=version_objetivo)
@@ -2239,7 +2259,7 @@ def _ejecutar_lote(settings: Settings, batch_id: str, solo_fotos: Optional[list[
 # explícita del llamador y deja un registro en `togroup_reprocess_log`.
 # --------------------------------------------------------------------------
 
-def _reprocesar_respuesta_pura(crudo: str) -> dict[str, Any]:
+def _reprocesar_respuesta_pura(crudo: str, *, otras_marcas: bool = False) -> dict[str, Any]:
     from app.services import togroup_prompt_parser
     from app.services.togroup_response_normalizer import (
         normalizar_encabezado_razonamiento,
@@ -2247,8 +2267,9 @@ def _reprocesar_respuesta_pura(crudo: str) -> dict[str, Any]:
     )
 
     sin_razonamiento, normalizacion_aplicada = normalizar_encabezado_razonamiento(crudo)
-    normalizado, etiquetas_aplicada = normalizar_etiquetas_sin_salto_de_linea(sin_razonamiento)
-    resultado = togroup_prompt_parser.parsear_respuesta_copilot(normalizado)
+    normalizado, etiquetas_aplicada = normalizar_etiquetas_sin_salto_de_linea(
+        sin_razonamiento, otras_marcas=otras_marcas)
+    resultado = togroup_prompt_parser.parsear_respuesta_copilot(normalizado, otras_marcas=otras_marcas)
     if isinstance(resultado, togroup_prompt_parser.ResultadoAuditoria):
         return {
             "resultado_tipo": "AUDITORIA", "normalizacion_aplicada": normalizacion_aplicada,
@@ -2264,6 +2285,7 @@ def _reprocesar_respuesta_pura(crudo: str) -> dict[str, Any]:
                 "especificaciones": resultado.especificaciones, "aplicacion": resultado.aplicacion,
                 "recomendacion": resultado.recomendacion, "observacion": resultado.observacion,
                 "accesorios": resultado.accesorios, "empaque": resultado.empaque,
+                **({"medida": resultado.medida, "peso": resultado.peso} if otras_marcas else {}),
             },
         }
     return {
@@ -2271,6 +2293,12 @@ def _reprocesar_respuesta_pura(crudo: str) -> dict[str, Any]:
         "normalizacion_etiquetas_aplicada": etiquetas_aplicada,
         "pregunta_auditoria": None, "ficha": None, "motivo_invalido": resultado.motivo,
     }
+
+
+def peso_y_medida_de_la_ia(item: Any, medida: Optional[str], peso: Optional[str]) -> dict[str, str]:
+    """Lo que separó la IA (solo otras marcas) para lo que está vacío: lo que ya puso la
+    persona o midió CCA siempre gana."""
+    return {k: v for k, v in (("medida", medida), ("peso", peso)) if v and not item[k]}
 
 
 #: Mismo criterio de "activo" que el polling del frontend (`ESTADOS_ACTIVOS`
@@ -2347,7 +2375,8 @@ def reprocesar_respuesta_guardada(settings: Settings, batch_id: str, codigo_ingr
         raise TogroupReprocesoInvalidoError(
             f"El item '{codigo_ingresado}' no tiene una respuesta cruda de Copilot guardada para reprocesar."
         )
-    resultado = _reprocesar_respuesta_pura(item["respuesta_cruda_copilot"])
+    resultado = _reprocesar_respuesta_pura(
+        item["respuesta_cruda_copilot"], otras_marcas=es_otras_marcas(item))
     return {
         "codigo_ingresado": codigo_ingresado, "modelo_resuelto": item["modelo_resuelto"],
         **resultado,
@@ -2373,6 +2402,8 @@ def confirmar_reprocesamiento(
                 especificaciones=f["especificaciones"], aplicacion=f["aplicacion"],
                 recomendacion=f["recomendacion"], observacion=f["observacion"],
                 accesorios=f["accesorios"], empaque=f["empaque"], pregunta_auditoria=None,
+                **peso_y_medida_de_la_ia(
+                    history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado), f.get("medida"), f.get("peso")),
                 copilot_error=None, normalizacion_reasoning_aplicada=int(preview["normalizacion_aplicada"]),
                 normalizacion_etiquetas_aplicada=int(preview["normalizacion_etiquetas_aplicada"]),
                 actualizado_at=ahora,

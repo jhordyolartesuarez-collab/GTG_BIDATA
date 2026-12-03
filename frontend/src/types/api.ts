@@ -1229,7 +1229,7 @@ export interface TogroupBatchEstado {
   usuario: string
   estado: TogroupBatchEstadoLote
   paso_actual: string | null
-  modo: TogroupModoLote
+  modo: TogroupModoLote | 'otras_marcas'
   packing_prefix: string | null
   packing_numero: number | null
   workers_copilot: number
@@ -1237,6 +1237,86 @@ export interface TogroupBatchEstado {
   actualizado_at: string
   error: string | null
   items: TogroupBatchItem[]
+}
+
+// --- Fichas de otras marcas (docs/FICHAS_OTRAS_MARCAS.md) ---
+
+/** Producto, Manual y Especificaciones. */
+export type OtrasMarcasGrupo = 'ALLI' | 'MAN' | 'ESPEC'
+
+export interface OtrasMarcasPacking {
+  packing_id: string
+  prefijo: string
+  numero: number
+  emp: string | null
+  proveedor: string | null
+  fecha_descarga: string | null
+}
+
+export interface OtrasMarcasModelo {
+  modelo: string
+  marca: string | null
+  sku: string | null
+  descripcion: string | null
+  motivo: 'NO_ESTA' | 'SIN_ESPECIFICACIONES'
+  /** Lo que falta para poder enviarlo a la IA. */
+  faltan: string[]
+  estado: 'FALTA' | 'LISTO_PARA_ENVIAR' | 'EN_IA' | 'DECIDE' | 'LISTA' | 'ERROR'
+  batch_id: string | null
+  error: string | null
+}
+
+export interface OtrasMarcasLista {
+  packing_id: string
+  prefijo: string
+  numero: number
+  modelos: OtrasMarcasModelo[]
+  /** Sin ficha, pero CCA no les tomó ninguna foto. */
+  sin_fotos: string[]
+  de_togroup: number
+  con_ficha: number
+}
+
+export interface OtrasMarcasFoto {
+  /** El packing dueño de la foto (puede ser uno anterior: foto prestada). */
+  packing_id: string
+  indice: number
+  /** Versión de la foto; 'pdf' = manual importado en PDF, sin miniatura. */
+  v: string
+  escogida: boolean
+}
+
+export interface OtrasMarcasDetalle {
+  packing_id: string
+  modelo: string
+  nota: string
+  peso: string
+  medida: string
+  medido_por_cca: { peso: string | null; medida: string | null }
+  grupos: Record<OtrasMarcasGrupo, OtrasMarcasFoto[]>
+  faltan: string[]
+  anteriores: { packing_id: string; nota: string; fotos: Record<OtrasMarcasGrupo, number> }[]
+  batch_id: string | null
+}
+
+export interface OtrasMarcasCambios {
+  nota?: string
+  peso?: string
+  medida?: string
+  fotos?: Partial<Record<OtrasMarcasGrupo, { p: string; v: string }[]>>
+}
+
+export interface OtrasMarcasTraer {
+  desde: string
+  grupos: OtrasMarcasGrupo[]
+  con_nota: boolean
+  reemplazar_nota: boolean
+}
+
+export interface OtrasMarcasEnvio {
+  batch_id: string
+  enviados: number
+  omitidos: { modelo: string; motivo: string }[]
 }
 
 export interface CopilotStatus {

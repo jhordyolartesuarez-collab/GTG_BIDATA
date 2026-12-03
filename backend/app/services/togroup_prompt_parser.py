@@ -28,7 +28,16 @@ ETIQUETAS: tuple[str, ...] = (
 #: que las demás, pero excluida de las validaciones de "falta(n) etiqueta(s)".
 ETIQUETA_DESCRIPCION = "DESCRIPCION"
 
-_RE_LINEA_ETIQUETA = re.compile(r"^(" + "|".join((*ETIQUETAS, ETIQUETA_DESCRIPCION)) + r"):(.*)$")
+#: Solo en las fichas de otras marcas (2026-12-03): ahí no hay Excel de TOGroup y la IA
+#: separa peso y medida de la nota. También opcionales, y pueden venir vacías.
+ETIQUETAS_OTRAS_MARCAS: tuple[str, ...] = ("MEDIDA", "PESO")
+
+
+def _re_linea_etiqueta(otras_marcas: bool) -> re.Pattern[str]:
+    extra = ETIQUETAS_OTRAS_MARCAS if otras_marcas else ()
+    return re.compile(r"^(" + "|".join((*ETIQUETAS, ETIQUETA_DESCRIPCION, *extra)) + r"):(.*)$")
+
+
 _MARCADOR_AUDITORIA = "AUDITORIA:"
 
 #: Fase 2B.1, corrección 6: dos formas de Markdown ESTRUCTURAL inequívocas
@@ -59,6 +68,9 @@ class ResultadoFicha:
     empaque: str = ""
     #: `None` = Copilot no la incluyó (Descripción original sigue valiendo).
     descripcion: Optional[str] = None
+    #: Solo otras marcas; `None` = la IA no las encontró (nunca se inventan).
+    medida: Optional[str] = None
+    peso: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -70,11 +82,12 @@ class ResultadoInvalido:
 ResultadoParseo = ResultadoAuditoria | ResultadoFicha | ResultadoInvalido
 
 
-def _contiene_alguna_etiqueta(texto: str) -> bool:
-    return any(_RE_LINEA_ETIQUETA.match(linea.strip()) for linea in texto.splitlines())
+def _contiene_alguna_etiqueta(texto: str, otras_marcas: bool) -> bool:
+    patron = _re_linea_etiqueta(otras_marcas)
+    return any(patron.match(linea.strip()) for linea in texto.splitlines())
 
 
-def parsear_respuesta_copilot(texto_crudo: str) -> ResultadoParseo:
+def parsear_respuesta_copilot(texto_crudo: str, *, otras_marcas: bool = False) -> ResultadoParseo:
     texto = (texto_crudo or "").strip()
     if not texto:
         return ResultadoInvalido(motivo="Contenido vacío no permitido.")
@@ -84,16 +97,17 @@ def parsear_respuesta_copilot(texto_crudo: str) -> ResultadoParseo:
 
     if texto.startswith(_MARCADOR_AUDITORIA):
         resto = texto[len(_MARCADOR_AUDITORIA):].strip()
-        if _contiene_alguna_etiqueta(texto):
+        if _contiene_alguna_etiqueta(texto, otras_marcas):
             return ResultadoInvalido(motivo="Mezcla AUDITORIA con etiquetas de ficha.")
         if not resto:
             return ResultadoInvalido(motivo="AUDITORIA sin pregunta.")
         return ResultadoAuditoria(pregunta=resto)
 
-    return _parsear_ficha(texto)
+    return _parsear_ficha(texto, otras_marcas)
 
 
-def _parsear_ficha(texto: str) -> ResultadoParseo:
+def _parsear_ficha(texto: str, otras_marcas: bool) -> ResultadoParseo:
+    patron = _re_linea_etiqueta(otras_marcas)
     lineas = texto.splitlines()
     secciones: dict[str, list[str]] = {}
     conteo: dict[str, int] = {}
@@ -101,7 +115,7 @@ def _parsear_ficha(texto: str) -> ResultadoParseo:
 
     for linea in lineas:
         limpia = linea.strip()
-        m = _RE_LINEA_ETIQUETA.match(limpia)
+        m = patron.match(limpia)
         if m:
             tag, resto = m.group(1), m.group(2).strip()
             conteo[tag] = conteo.get(tag, 0) + 1
@@ -133,7 +147,7 @@ def _parsear_ficha(texto: str) -> ResultadoParseo:
         return ResultadoInvalido(motivo=f"Falta(n) etiqueta(s): {', '.join(faltantes)}.")
 
     contenidos = {tag: "\n".join(lineas_tag).strip() for tag, lineas_tag in secciones.items()}
-    vacias = [tag for tag, contenido in contenidos.items() if not contenido]
+    vacias = [tag for tag, contenido in contenidos.items() if not contenido and tag not in ETIQUETAS_OTRAS_MARCAS]
     if vacias:
         return ResultadoInvalido(
             motivo=f"Etiqueta(s) sin contenido (usar 'NO APLICA' si no corresponde): {', '.join(sorted(vacias))}."
@@ -147,7 +161,15 @@ def _parsear_ficha(texto: str) -> ResultadoParseo:
         accesorios=contenidos["ACCESORIOS"],
         empaque=contenidos["EMPAQUE"],
         descripcion=_sin_comillas(contenidos.get(ETIQUETA_DESCRIPCION)),
+        medida=_dato(contenidos.get("MEDIDA")),
+        peso=_dato(contenidos.get("PESO")),
     )
+
+
+def _dato(texto: Optional[str]) -> Optional[str]:
+    """Un dato real, o `None` si la IA dijo que no lo encontró."""
+    limpio = (texto or "").strip().rstrip(".").strip()
+    return limpio if limpio and limpio.upper() not in {"NO APLICA", "NO ESPECIFICADO", "N/A", "-"} else None
 
 
 def _sin_comillas(texto: Optional[str]) -> Optional[str]:

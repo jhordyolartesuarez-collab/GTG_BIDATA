@@ -47,6 +47,19 @@ describe('TogroupPipelinePage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     clearSearchWorkspace()
+    sessionStorage.clear()
+  })
+
+  it('un aviso de un lote de otras marcas abre esa pestaña, en su packing', async () => {
+    vi.mocked(api.estado).mockResolvedValue({ ...BASE_ESTADO, modo: 'otras_marcas', packing_prefix: 'P2026', packing_numero: 91 })
+    vi.mocked(api.otrasMarcasPackings).mockResolvedValue(['P2026-95', 'P2026-91'].map((id) => (
+      { packing_id: id, prefijo: 'P2026', numero: Number(id.slice(-2)), emp: null, proveedor: null, fecha_descarga: null })))
+    vi.mocked(api.otrasMarcasLista).mockResolvedValue(
+      { packing_id: 'P2026-91', prefijo: 'P2026', numero: 91, modelos: [], sin_fotos: [], de_togroup: 0, con_ficha: 0 })
+    renderPage('/administracion/fichas-togroup?batch=abc&item=EJ-1')
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Otras marcas' })).toHaveAttribute('aria-selected', 'true'))
+    expect(await screen.findByLabelText('Packing revisado')).toHaveValue('P2026-91')
+    expect(screen.queryByRole('button', { name: 'Iniciar lote' })).toBeNull()
   })
 
   it('el botón "Iniciar lote" es visible (sin button-loading) antes de enviar', async () => {

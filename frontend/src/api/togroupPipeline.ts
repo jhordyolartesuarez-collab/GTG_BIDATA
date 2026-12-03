@@ -2,6 +2,12 @@ import { apiRequest } from './client'
 import type {
   CopilotStatus,
   CopilotStatusWorkers,
+  OtrasMarcasCambios,
+  OtrasMarcasDetalle,
+  OtrasMarcasEnvio,
+  OtrasMarcasLista,
+  OtrasMarcasPacking,
+  OtrasMarcasTraer,
   TogroupBatchEstado,
   TogroupDesdePackingResponse,
   TogroupEncolarResponse,
@@ -183,6 +189,38 @@ export function guardarPlantillaPersonalizada(texto: string, repuestos = false) 
     body: { texto },
   })
 }
+
+// --- Fichas de otras marcas (docs/FICHAS_OTRAS_MARCAS.md): nota + fotos escogidas, sin scraping ---
+
+const OTRAS = `${BASE}/otras-marcas`
+const otrasPacking = (p: { prefijo: string; numero: number }) => `${OTRAS}/${encodeURIComponent(p.prefijo)}/${p.numero}`
+const otrasModelo = (p: { prefijo: string; numero: number }, modelo: string) =>
+  `${otrasPacking(p)}/modelos/${encodeURIComponent(modelo)}`
+
+export const otrasMarcasPackings = (signal?: AbortSignal) =>
+  apiRequest<OtrasMarcasPacking[]>(`${OTRAS}/packings`, { signal })
+
+export const otrasMarcasLista = (p: { prefijo: string; numero: number }, signal?: AbortSignal) =>
+  apiRequest<OtrasMarcasLista>(otrasPacking(p), { signal })
+
+export const otrasMarcasDetalle = (p: { prefijo: string; numero: number }, modelo: string, signal?: AbortSignal) =>
+  apiRequest<OtrasMarcasDetalle>(otrasModelo(p, modelo), { signal })
+
+/** Guarda solo lo que se manda: la nota y las fotos se guardan por separado. */
+export const otrasMarcasGuardar = (p: { prefijo: string; numero: number }, modelo: string, body: OtrasMarcasCambios) =>
+  apiRequest<{ guardado_en: string }>(otrasModelo(p, modelo), { method: 'PATCH', body })
+
+export const otrasMarcasTraer = (p: { prefijo: string; numero: number }, modelo: string, body: OtrasMarcasTraer) =>
+  apiRequest<OtrasMarcasDetalle>(`${otrasModelo(p, modelo)}/traer`, { method: 'POST', body })
+
+export const otrasMarcasEnviar = (p: { prefijo: string; numero: number }, modelos: string[]) =>
+  apiRequest<OtrasMarcasEnvio>(`${otrasPacking(p)}/enviar`, { method: 'POST', body: { modelos } })
+
+export const otrasMarcasPlantilla = (signal?: AbortSignal) =>
+  apiRequest<TogroupPlantillaPersonalizada>(`${OTRAS}/plantilla`, { signal })
+
+export const guardarOtrasMarcasPlantilla = (texto: string) =>
+  apiRequest<TogroupPlantillaPersonalizada>(`${OTRAS}/plantilla`, { method: 'POST', body: { texto } })
 
 // --- Fase 2026-09-07: ruta configurable del Excel de packings. Nunca copia
 // ni abre el archivo -- solo lee/escribe dónde está. ---
