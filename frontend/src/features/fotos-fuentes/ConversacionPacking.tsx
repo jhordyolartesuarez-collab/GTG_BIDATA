@@ -41,11 +41,13 @@ function ActivarAvisos() {
   )
 }
 
-export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo, ...marco }: {
+export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo, irA, ...marco }: {
   prefijo: string; numero: number
   /** Modelo de la hoja que se está viendo: el mensaje nuevo va sobre él (se puede quitar). */
   modeloActual: string | null
   onIrAModelo: (modelo: string) => void
+  /** Mensaje al que se llega desde los destacados. */
+  irA?: number
 } & Pick<PropsDelMarco, 'onVolver' | 'volver' | 'enlace'>) {
   const { user } = useAuth()
   const chatId = `packing:${prefijo}-${numero}`
@@ -56,7 +58,7 @@ export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo
   const [sobreModelo, setSobreModelo] = useState(true)
   const [vistoAqui] = useState(() => Number(leer(visto)) || 0)
   const chat = useMensajesPacking(prefijo, numero)
-  const mensajes = chat.data?.mensajes ?? []
+  const { mensajes = [], leidos } = chat.data ?? {}
   const ultimoId = mensajes.at(-1)?.id ?? 0
   const leido = useLeerChat(chatId, true, ultimoId)
   const ajustes = useAjustesChat(chatId)
@@ -64,16 +66,17 @@ export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo
   useEffect(() => { guardar(claveBorrador, texto) }, [claveBorrador, texto])
   useEffect(() => { if (ultimoId > 0) guardar(visto, String(ultimoId)) }, [visto, ultimoId])
   const envio = useEnvioChat({
-    chat: chatId, usuario: user?.username, texto, setTexto, alEnviar: () => void chat.refetch(),
-    mandar: (t, clienteId, adjuntos) => api.enviarChat(prefijo, numero, t, sobreModelo ? modeloActual ?? undefined : undefined, clienteId, adjuntos),
+    chat: chatId, usuario: user?.username, texto, setTexto, alEnviar: () => void chat.refetch(), completo: leidos !== undefined,
+    mandar: (t, clienteId, con) => api.enviarChat(prefijo, numero, t, sobreModelo ? modeloActual ?? undefined : undefined, clienteId, con),
   })
   useAvisosDelChat(chatId, { visible: true, ultimoId, alRecuperar: envio.alRecuperar })
   return (
     <MarcoChat tipo="packing" chat={chatId} titulo={`Packing ${prefijo}-${numero}`} detalle="Equipo de calidad" {...marco}>
       <ActivarAvisos />
       <Mensajes
-        mensajes={mensajes} yo={user?.username} cargando={chat.isLoading} error={chat.error}
+        chat={chatId} mensajes={mensajes} yo={user?.username} cargando={chat.isLoading} error={chat.error}
         vacio="Todavía no hay mensajes en este packing." onModelo={onIrAModelo}
+        leidos={leidos} irA={irA} onResponder={envio.responder} alCambiar={() => void chat.refetch()}
         // Con el servidor viejo vale lo leído en este navegador.
         leidoHasta={ajustes.isLoading ? undefined : Math.max(vistoAqui, leido ?? 0)}
       />

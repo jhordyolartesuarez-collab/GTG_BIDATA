@@ -15,7 +15,8 @@ Se abren donde siempre (el visor del packing y la pantalla de la solicitud) y ad
 
 1. **Hecha (2026-12-02):** diseño nuevo, lista de chats y personalización por chat.
 2. **Hecha (2026-12-02):** fotos y archivos (10 MB cada uno, Jhordy lo aceptó), «Mi foto» de fondo y «Foto del chat».
-3. **Pendiente:** reacciones, responder citando, reenviar, destacar, leído por, y tarjetas de modelo y de repuesto.
+3. **Hecha (2026-12-03):** reacciones, responder citando, reenviar, destacar, leído por, y tarjetas de modelo y de
+   repuesto.
 
 Fuera a propósito: stickers, llamadas, y borrar o editar mensajes (el chat es registro).
 
@@ -49,13 +50,35 @@ Fuera a propósito: stickers, llamadas, y borrar o editar mensajes (el chat es r
 - Cámara: la de la app (`CameraCapture`); al llegar a 10 fotos se cierra sola. Para ver: `VisorImagen`.
 - **Foto del chat y foto de fondo:** tabla `chat_imagenes`, por persona; nadie más las ve.
 
+## Lo que se hace con un mensaje
+
+El mensaje nunca cambia: todo se guarda aparte (`chat_mensajes_service`, que junta `completar` al leer un chat). En todo
+hay que poder entrar al chat (`exigir_acceso`). Los `EVENTO` de una solicitud no se citan, reaccionan ni reenvían.
+
+- **Responder:** `responde_a`, solo a un mensaje del mismo chat (`uno`). En una solicitud también avisa a quien se cita.
+- **Reaccionar** (`reaccionar`, tabla `chat_reacciones`): una por persona, de 6 fijas. No avisa al celular. El pedido dice
+  cuál queda (o ninguna): repetirlo no cambia nada.
+- **Destacar** (`destacar`, tabla `chat_destacados`): es de cada uno. Se ven en `/chats`, solo los de chats que esa
+  persona todavía ve (`chats_service.destacados`).
+- **Reenviar** (`chats_service.reenviar`): exige entrar a los dos chats y sale como cualquier mensaje. Las fotos no se
+  copian en disco: la fila nueva usa el archivo del original (`chat_adjuntos.archivo`, `copiar`). Un @ reenviado a una
+  solicitud no se la abre a nadie.
+- **Leído por** (`chats_service.leidos`): packing, los que conversan ahí; solicitud, quien la pidió, los mencionados, el
+  almacén y los que escribieron. ✓ enviado, ✓✓ lo leyó alguien, ✓✓ azul lo leyeron todos.
+- **Tarjetas** (`chat_tarjetas_service`): del navegador solo llega cuál es; el texto lo arma el servidor (`resolver`) y
+  queda como estaba al mandarla, **sin stock** (cambia: se ve en el almacén). Modelo: solo para quien entra a los
+  productos; si tiene varias filas en el ZK, muestra lo que es igual en todas. Solo lee.
+
 ## Pantalla
 
 `MarcoChat` (cabecera y colores), `Mensajes`, `CajaChat`, `Adjuntar` y `PersonalizarChat` en `components/chat/`. Los usan
 `ConversacionPacking` y `ChatSolicitud`; `ChatsPage` los junta.
 
+- `Burbuja` (un mensaje), `MenuMensaje` (sus opciones y `Reenviar`), `Tarjetas` y `HojaChat` (la ventanita de abajo).
+- Con el dedo (`useGestos`): dejar apretado abre el menú y arrastrar a la derecha responde. Con el ratón, la flechita.
 - Dentro del visor el chat es siempre de noche, como el visor. En lo demás sigue el tema de la persona.
 - `useAltoVisible`: con el teclado del celular abierto, la caja de escribir queda a la vista.
 - `chat.css` va sin capa: gana a las utilidades de Tailwind. Un elemento con clase `chat-…` no se oculta con `hidden`.
 - **Servidor sin reiniciar:** los chats siguen igual; `/chats` y «Personalizar chat» lo explican y el botón 💬 no sale.
-  Sin la parte 2 (`foto` no viene en los ajustes) no se ofrece adjuntar ni elegir fotos.
+  Sin la parte 2 (`foto` no viene en los ajustes) no se ofrece adjuntar ni elegir fotos. Sin la parte 3 (`leidos` no
+  viene con los mensajes) solo se leen: sin menú ni tarjetas.

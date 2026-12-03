@@ -56,7 +56,7 @@ describe('adjuntar', () => {
     expect(within(await screen.findByRole('list', { name: 'Para enviar' })).getAllByRole('listitem')).toHaveLength(3)
     await user.click(screen.getByRole('button', { name: 'Quitar foto 2' }))
     await user.click(enviar())
-    await waitFor(() => expect(fotos.enviarChat).toHaveBeenCalledWith('P2026', 88, '', undefined, expect.any(String), ['id-caja.jpg', 'id-guía.pdf']))
+    await waitFor(() => expect(fotos.enviarChat).toHaveBeenCalledWith('P2026', 88, '', undefined, expect.any(String), { adjuntos: ['id-caja.jpg', 'id-guía.pdf'] }))
     expect(vi.mocked(api.subirAdjunto).mock.calls.map(([chat, archivo, esFoto]) => [chat, archivo.name, esFoto]))
       .toEqual([[CHAT, 'caja.jpg', true], [CHAT, 'guía.pdf', false]])
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Para enviar' })).not.toBeInTheDocument())

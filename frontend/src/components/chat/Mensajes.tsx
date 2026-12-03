@@ -1,33 +1,19 @@
 // Los mensajes de un chat: días, quién habla, lo que falta leer y el salto al último.
-import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react'
-import type { Adjunto } from '../../api/misAvisos'
-import { Avatar } from '../common/Avatar'
-import { ErrorBanner, Skeleton } from '../feedback/StateViews'
-import { AdjuntosMensaje } from './AdjuntosMensaje'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import * as api from '../../api/misAvisos'
+import type { Cita, Leidos } from '../../api/misAvisos'
+import { ErrorBanner, Skeleton, describeApiError } from '../feedback/StateViews'
+import { enCorto } from './adjuntos'
+import { Burbuja, type MensajeDeChat } from './Burbuja'
 import { IconoChat } from './IconoChat'
-import { colorDePersona, diaTexto, horaTexto } from './tema'
-
-export interface MensajeDeChat {
-  id: number
-  usuario: string
-  texto: string
-  creado_at: string
-  /** EVENTO: lo que pasó (aprobada, entregada); no es algo que alguien escribió. */
-  tipo?: 'MENSAJE' | 'EVENTO'
-  modelo?: string | null
-  adjuntos?: Adjunto[]
-}
+import { MenuMensaje, Reenviar } from './MenuMensaje'
+import { diaTexto, horaTexto } from './tema'
 
 const esEvento = (m: MensajeDeChat) => m.tipo === 'EVENTO'
 
-/** Las @menciones a personas que existen, resaltadas. */
-function Texto({ texto, personas }: { texto: string; personas: string[] }) {
-  if (personas.length === 0) return texto
-  return texto.split(/(@[A-Za-z0-9_.-]+)/).map((t, i) =>
-    i % 2 && personas.includes(t.slice(1).toUpperCase()) ? <span key={i} className="chat-mencion">{t}</span> : t)
-}
-
-export function Mensajes({ mensajes, yo, cargando, error, vacio, leidoHasta, personas = [], onModelo }: {
+export function Mensajes({ chat, mensajes, yo, cargando, error, vacio, leidoHasta, leidos, irA, personas = [], onModelo, onResponder, alCambiar }: {
+  chat: string
   mensajes: MensajeDeChat[]
   yo: string | undefined
   cargando: boolean
@@ -35,13 +21,23 @@ export function Mensajes({ mensajes, yo, cargando, error, vacio, leidoHasta, per
   vacio: string
   /** Hasta dónde estaba leído (undefined: todavía no se sabe). Solo cuenta el primero: lo de «sin leer» no salta. */
   leidoHasta: number | undefined
+  /** Quién leyó hasta dónde; un servidor sin actualizar no lo manda y los mensajes solo se leen. */
+  leidos: Leidos | undefined
+  /** Mensaje al que se llega desde los destacados. */
+  irA?: number
   personas?: string[]
   onModelo?: (modelo: string) => void
+  onResponder: (cita: Cita) => void
+  /** Cambió una reacción o un destacado. */
+  alCambiar: () => void
 }) {
   const cajaRef = useRef<HTMLDivElement>(null)
   const nuevosRef = useRef<HTMLParagraphElement>(null)
   const abiertoRef = useRef(false)
   const [lejos, setLejos] = useState(false)
+  const [menuDe, setMenuDe] = useState<number | null>(null)
+  const [reenviando, setReenviando] = useState<MensajeDeChat | null>(null)
+  const accion = useMutation({ mutationFn: (hacer: () => Promise<unknown>) => hacer(), onSuccess: alCambiar })
   const ultimo = mensajes.at(-1)
   const ultimoId = ultimo?.id ?? 0
 
@@ -65,6 +61,23 @@ export function Mensajes({ mensajes, yo, cargando, error, vacio, leidoHasta, per
   const primero = sinLeer[0]?.id
   useEffect(() => { if (primero) nuevosRef.current?.scrollIntoView?.({ block: 'center' }) }, [primero])
 
+  /** Lleva a un mensaje y lo marca un momento. */
+  function ver(id: number) {
+    const el = cajaRef.current?.querySelector<HTMLElement>(`[data-id="${id}"]`)
+    el?.scrollIntoView?.({ block: 'center' })
+    el?.animate?.([{ boxShadow: '0 0 0 4px var(--ch-acento)' }, { boxShadow: '0 0 0 4px transparent' }], 1800)
+  }
+  // Va después de los de arriba: llegar desde un destacado manda sobre «lo que falta leer».
+  const hayMensajes = ultimoId > 0
+  useEffect(() => { if (irA && hayMensajes) ver(irA) }, [irA, hayMensajes, primero])
+
+  const responder = (m: MensajeDeChat) => onResponder({ id: m.id, usuario: m.usuario, texto: enCorto(m).slice(0, 140) })
+  const reaccionar = (m: MensajeDeChat, emoji: string) => {
+    const puesta = m.reacciones?.some((r) => r.emoji === emoji && yo !== undefined && r.usuarios.includes(yo))
+    accion.mutate(() => api.reaccionar(chat, m.id, puesta ? null : emoji))
+  }
+  const elegido = mensajes.find((m) => m.id === menuDe)
+
   return (
     <>
       <div ref={cajaRef} className="chat-mensajes" role="log" aria-live="polite" aria-label="Mensajes"
@@ -86,7 +99,6 @@ export function Mensajes({ mensajes, yo, cargando, error, vacio, leidoHasta, per
           const dia = diaTexto(m.creado_at)
           const otroDia = !antes || diaTexto(antes.creado_at) !== dia
           const raya = m.id === primero
-          const soyYo = m.usuario === yo
           const primera = otroDia || raya || antes.usuario !== m.usuario || esEvento(antes)
           return (
             <Fragment key={m.id}>
@@ -95,20 +107,9 @@ export function Mensajes({ mensajes, yo, cargando, error, vacio, leidoHasta, per
               {esEvento(m) ? (
                 <p className="chat-evento">{m.usuario} · {m.texto} · {horaTexto(m.creado_at)}</p>
               ) : (
-                <div className={`chat-burbuja ${soyYo ? 'yo' : ''} ${primera ? 'primera' : ''}`} style={{ '--u': colorDePersona(m.usuario) } as CSSProperties}>
-                  {!soyYo && primera && <span className="chat-burbuja-foto"><Avatar usuario={m.usuario} className="h-7 w-7 text-[10px]" /></span>}
-                  <span className={soyYo || !primera ? 'sr-only' : 'chat-persona'}>
-                    {soyYo ? 'Tú' : m.usuario}
-                  </span>
-                  {m.modelo && (
-                    <button type="button" className="chat-modelo" onClick={() => onModelo?.(m.modelo!)}>{m.modelo}</button>
-                  )}
-                  {m.adjuntos && m.adjuntos.length > 0 && <AdjuntosMensaje adjuntos={m.adjuntos} />}
-                  {m.texto && <span className="chat-texto"><Texto texto={m.texto} personas={personas} /></span>}
-                  <span className="chat-hora" title={new Date(m.creado_at).toLocaleString('es')}>
-                    {horaTexto(m.creado_at)}{soyYo && <span aria-label="enviado"> ✓</span>}
-                  </span>
-                </div>
+                <Burbuja m={m} yo={yo} primera={primera} personas={personas} leidos={leidos} onModelo={onModelo} onIrA={ver}
+                  onMenu={leidos && m.reacciones ? () => setMenuDe(m.id) : undefined}
+                  onResponder={() => responder(m)} onReaccionar={(e) => reaccionar(m, e)} />
               )}
             </Fragment>
           )
@@ -122,6 +123,13 @@ export function Mensajes({ mensajes, yo, cargando, error, vacio, leidoHasta, per
           </button>
         </div>
       )}
+      {accion.error && <p role="alert" className="chat-evento">{describeApiError(accion.error)}</p>}
+      {elegido && (
+        <MenuMensaje m={elegido} yo={yo} leidos={leidos} onCerrar={() => setMenuDe(null)}
+          onReaccionar={(e) => reaccionar(elegido, e)} onResponder={() => responder(elegido)} onReenviar={() => setReenviando(elegido)}
+          onDestacar={() => accion.mutate(() => api.destacar(chat, elegido.id, !elegido.destacado))} />
+      )}
+      {reenviando && <Reenviar chat={chat} m={reenviando} onCerrar={() => setReenviando(null)} />}
     </>
   )
 }

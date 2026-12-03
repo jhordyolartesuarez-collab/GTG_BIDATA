@@ -1,6 +1,6 @@
 import { ApiClientError, apiRequest, BASE_URL, fetchConEspera, ForbiddenError, NotAuthenticatedError } from './client'
 import { emitUnauthenticated } from './authEvents'
-import type { Adjunto } from './misAvisos'
+import type { ConElMensaje, ExtrasMensaje, Leidos } from './misAvisos'
 import { descargar } from './exports'
 
 /** OBS: evidencia de la observación de calidad (carpeta propia). No es una
@@ -621,23 +621,22 @@ export const exportarPdf = (p: CapturaParams, modelo: string, tipos: TipoFuente[
   }, `${modelo}_fotos.pdf`.replace(/[^A-Za-z0-9._-]+/g, '_'))
 
 /** Chat del packing: un mensaje del equipo, opcionalmente sobre un modelo. */
-export interface MensajeChat {
+export interface MensajeChat extends ExtrasMensaje {
   id: number
   modelo: string | null
   usuario: string
   texto: string
   /** UTC, ISO 8601. */
   creado_at: string
-  adjuntos?: Adjunto[]
 }
 
 export const listarChat = (prefijo: string, numero: number) =>
-  apiRequest<{ mensajes: MensajeChat[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/chat`)
+  apiRequest<{ mensajes: MensajeChat[]; leidos?: Leidos }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/chat`)
 
 /** Quién escribe lo pone el servidor (la sesión), nunca se manda desde acá. */
-export const enviarChat = (prefijo: string, numero: number, texto: string, modelo: string | undefined, clienteId: string, adjuntos: string[]) =>
+export const enviarChat = (prefijo: string, numero: number, texto: string, modelo: string | undefined, clienteId: string, con: ConElMensaje) =>
   apiRequest<MensajeChat>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/chat`, {
-    method: 'POST', body: { texto, modelo, cliente_id: clienteId, adjuntos },
+    method: 'POST', body: { texto, modelo, cliente_id: clienteId, ...con },
   })
 
 /** Avisos del chat en este dispositivo (equipo de calidad y administradores). */

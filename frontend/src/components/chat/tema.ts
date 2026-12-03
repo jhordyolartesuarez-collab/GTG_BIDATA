@@ -34,6 +34,9 @@ export const estiloDelChat = (tipo: TipoChat, a: AjustesChat | undefined) => ({
   } as CSSProperties,
 })
 
+/** Los roles que conversan en los packings son los que entran a la ficha de un producto. */
+export const veProductos = (rol: string | undefined) => rol === 'ADMINISTRADOR' || rol === 'CONTROL_CALIDAD'
+
 export const ICONO: Record<TipoChat, string> = { packing: '📦', solicitud: '🔧' }
 
 const DE_PERSONAS = ['#b5481f', '#7a4bb0', '#0b7f86', '#b3306f', '#1f7a3d', '#2a62b5', '#8a6a1c', '#a32f3f']

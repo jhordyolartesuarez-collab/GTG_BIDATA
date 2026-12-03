@@ -12,7 +12,8 @@ from app.api.deps import require_usuario
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
-from app.services import chat_adjuntos_service as adj, chats_service, history_db, mis_avisos_service as avisos
+from app.services import chat_adjuntos_service as adj, chat_mensajes_service as cm, chat_tarjetas_service as tarjetas
+from app.services import chats_service, history_db, mis_avisos_service as avisos
 from app.services import notification_service
 
 router = APIRouter(prefix="/api/mis-avisos", tags=["mis-avisos"])
@@ -42,6 +43,20 @@ class PersonalizarRequest(BaseModel):
     fondo: Optional[Literal[avisos.FONDOS]] = None
     letra: Optional[Literal[avisos.LETRAS]] = None
     fijado: Optional[bool] = None
+
+
+class ReaccionRequest(BaseModel):
+    emoji: Optional[Literal[cm.EMOJIS]] = None
+
+
+class DestacarRequest(BaseModel):
+    destacado: bool
+
+
+class ReenviarRequest(BaseModel):
+    origen: str = Field(min_length=1, max_length=80)
+    mensaje_id: int = Field(gt=0, lt=2**53)
+    cliente_id: str = Field(min_length=1, max_length=64)
 
 
 @router.get("", dependencies=[_rate])
@@ -212,3 +227,46 @@ def ver_imagen(chat: str, clase: Clase, user=Depends(require_usuario), settings:
         imagen = avisos.imagen(conn, user["username"], chat, clase)
     return Response(imagen, media_type="image/jpeg",
                     headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+# --- un mensaje: reaccionar, destacar, reenviar y tarjetas (docs/CHATS.md, parte 3) --------
+
+IdMensaje = Path(gt=0, lt=2**53)
+
+
+@router.post("/chats/{chat}/mensajes/{mensaje_id}/reaccion", dependencies=[_rate])
+def reaccionar(chat: str, body: ReaccionRequest, mensaje_id: int = IdMensaje, user=Depends(require_usuario),
+               settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        chat = chats_service.exigir_acceso(conn, user, chat)
+        return success_response({"reacciones": cm.reaccionar(conn, user["username"], chat, mensaje_id, body.emoji)})
+
+
+@router.post("/chats/{chat}/mensajes/{mensaje_id}/destacar", dependencies=[_rate])
+def destacar(chat: str, body: DestacarRequest, mensaje_id: int = IdMensaje, user=Depends(require_usuario),
+             settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        chat = chats_service.exigir_acceso(conn, user, chat)
+        cm.destacar(conn, user["username"], chat, mensaje_id, body.destacado)
+    return success_response({"ok": True})
+
+
+@router.get("/destacados", dependencies=[_rate])
+def destacados(user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    return success_response({"destacados": chats_service.destacados(settings, user)})
+
+
+@router.post("/chats/{chat}/reenviar", dependencies=[_rate])
+def reenviar(chat: str, body: ReenviarRequest, background: BackgroundTasks, user=Depends(require_usuario),
+             settings: Settings = Depends(get_settings)):
+    """`chat` es el destino."""
+    aviso = chats_service.reenviar(settings, user, body.origen, body.mensaje_id, chat, body.cliente_id)
+    if aviso:
+        background.add_task(aviso)
+    return success_response({"ok": True})
+
+
+@router.get("/tarjetas", dependencies=[_rate])
+def buscar_tarjetas(tipo: Literal[tarjetas.TIPOS], q: str = Query(max_length=80), user=Depends(require_usuario),
+                    settings: Settings = Depends(get_settings)):
+    return success_response({"tarjetas": tarjetas.buscar(settings, user, tipo, q)})

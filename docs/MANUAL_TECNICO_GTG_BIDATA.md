@@ -518,7 +518,7 @@ flowchart LR
 | Repuestos › Almacén / Solicitudes / Kardex e I/O / Hoja | `/almacen`, `/almacen/solicitudes`, `/almacen/io`, `/almacen/hoja` | ADMIN, CALIDAD, SOLICITANTE, GARANTIAS | Stock, pedidos, movimientos y hoja tipo Excel |
 | Repuestos › Guía de repuestos | `/almacen/guia` | En el menú: ADMIN, CALIDAD. Exige `ALMACEN_REPUESTOS` | Salidas del kardex en la plantilla del almacén |
 | Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Usuarios, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/usuarios`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
-| Chats | `/chats` | todos menos MARKETING | Los chats de packings y solicitudes juntos, con lo que falta leer; mandar fotos y archivos (10 MB) y personalizar cada uno (docs/CHATS.md) |
+| Chats | `/chats` | todos menos MARKETING | Los chats de packings y solicitudes juntos, con lo que falta leer; mandar fotos, archivos (10 MB) y tarjetas de repuesto o modelo; responder, reaccionar, reenviar, destacar y ver quién leyó; personalizar cada uno (docs/CHATS.md) |
 | Mis avisos | `/mis-avisos` | todos menos MARKETING | Qué llega al celular, chats silenciados y foto |
 | Cuenta y tema | `/cuenta/contrasena` | los 5 roles | Contraseña y apariencia |
 | Ayuda | `/ayuda` | ADMIN, CALIDAD | Ayuda para el usuario |

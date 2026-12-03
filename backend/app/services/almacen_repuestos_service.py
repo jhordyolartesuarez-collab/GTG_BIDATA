@@ -32,7 +32,7 @@ from typing import Any, Optional, Sequence
 from app.core.config import Settings
 from app.core.exceptions import AuthorizationError, DomainError
 from app.services import (
-    chat_adjuntos_service as adj, history_db, mis_avisos_service, notification_service, permisos_service, zk_consulta_service,
+    chat_adjuntos_service as adj, chat_mensajes_service as cm, history_db, mis_avisos_service, notification_service, permisos_service, zk_consulta_service,
 )
 from app.utils.normalization import normalize_sku
 
@@ -901,30 +901,36 @@ def mensajes(settings: Settings, user: dict, solicitud_id: int, desde: int = 0) 
         _solicitud(conn, user, solicitud_id)
         filas = conn.execute("SELECT * FROM (SELECT * FROM repuesto_mensajes WHERE solicitud_id = ? AND id > ? "
                              "ORDER BY id DESC LIMIT 500) ORDER BY id", (solicitud_id, desde)).fetchall()
-        return adj.poner(conn, f"solicitud:{solicitud_id}", [dict(f) for f in filas])
+        return cm.completar(conn, user["username"], f"solicitud:{solicitud_id}", [dict(f) for f in filas])
 
 
 def enviar_mensaje(settings: Settings, user: dict, solicitud_id: int, texto: Any,
-                   cliente_id: Optional[str] = None, adjuntos: Sequence[str] = ()) -> tuple[dict, Avisos]:
-    """`cliente_id`: el mismo mensaje mandado dos veces se guarda y se avisa una sola. `adjuntos`: ids ya subidos."""
-    texto = _texto(texto, "el mensaje", obligatorio=not adjuntos, maximo=_MAX_TEXTO) or ""
+                   cliente_id: Optional[str] = None, adjuntos: Sequence[str] = (), responde_a: Optional[int] = None,
+                   tarjeta: Optional[str] = None, reenviado: bool = False) -> tuple[dict, Avisos]:
+    """`cliente_id`: el mismo mensaje mandado dos veces se guarda y se avisa una sola. `adjuntos`: ids ya subidos.
+    `tarjeta`: la que arma `chat_tarjetas_service.resolver`, nunca la del navegador."""
+    texto = _texto(texto, "el mensaje", obligatorio=not adjuntos and not tarjeta, maximo=_MAX_TEXTO) or ""
     chat = f"solicitud:{solicitud_id}"
     avisos = Avisos()
     with history_db.session(settings.META_DB_PATH) as conn:
         fila = _solicitud(conn, user, solicitud_id)
-        cur = conn.execute("INSERT INTO repuesto_mensajes (solicitud_id, usuario, texto, creado_at, cliente_id) "
-                           "VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                           (solicitud_id, user["username"], texto, _ahora(), cliente_id))
+        citado = cm.uno(conn, chat, responde_a) if responde_a is not None else None
+        cur = conn.execute("INSERT INTO repuesto_mensajes (solicitud_id, usuario, texto, creado_at, cliente_id, responde_a, "
+                           "tarjeta, reenviado) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+                           (solicitud_id, user["username"], texto, _ahora(), cliente_id, responde_a, tarjeta, int(reenviado)))
         if cur.rowcount == 0:
             mensaje = dict(conn.execute("SELECT * FROM repuesto_mensajes WHERE usuario = ? AND cliente_id = ?",
                                         (user["username"], cliente_id)).fetchone())
-            return adj.poner(conn, chat, [mensaje])[0], avisos
+            return cm.completar(conn, user["username"], chat, [mensaje])[0], avisos
         adj.enlazar(conn, user["username"], chat, cur.lastrowid, adjuntos)
         mensaje = dict(conn.execute("SELECT * FROM repuesto_mensajes WHERE id = ?", (cur.lastrowid,)).fetchone())
-        adj.poner(conn, chat, [mensaje])
-        corto = _corto(adj.resumen(mensaje["adjuntos"], texto))
-        mencionados = _mencionar(conn, avisos, solicitud_id, user["username"], texto)
+        cm.completar(conn, user["username"], chat, [mensaje])
+        corto = _corto(cm.resumen(mensaje))
+        # Un @ que viene de otro chat no le abre esta solicitud a nadie.
+        mencionados = [] if reenviado else _mencionar(conn, avisos, solicitud_id, user["username"], texto)
         destinatarios = encargados(conn) if user["username"] == fila["solicitante"] else [fila["solicitante"]]
+        if citado:
+            destinatarios = [*destinatarios, citado["usuario"]]
         _avisar(conn, avisos, [d for d in destinatarios if d not in mencionados], solicitud_id,
                 f"{user['username']}: {corto}", excluir=user["username"], texto=corto)
     return mensaje, avisos

@@ -136,6 +136,18 @@ def _limpiar(settings: Settings) -> None:
         _borrar_archivos(settings, adjunto_id)
 
 
+def copiar(conn: sqlite3.Connection, usuario: str, chat: str, ids: Iterable[str]) -> list[str]:
+    """Los adjuntos de un mensaje que se reenvía, listos para enlazar en el otro chat. Comparten el archivo."""
+    nuevos = []
+    for adjunto_id in ids:
+        nuevos.append(uuid.uuid4().hex)
+        conn.execute("INSERT INTO chat_adjuntos (id, chat, usuario, nombre, foto, bytes, ancho, alto, archivo, creado_at) "
+                     "SELECT ?, ?, ?, nombre, foto, bytes, ancho, alto, COALESCE(archivo, id), ? FROM chat_adjuntos "
+                     "WHERE id = ?",
+                     (nuevos[-1], chat, usuario, datetime.now().isoformat(timespec="seconds"), adjunto_id))
+    return nuevos
+
+
 def validar_ids(ids: Any) -> list[str]:
     if ids is None:
         return []
@@ -189,7 +201,7 @@ def buscar(conn: sqlite3.Connection, adjunto_id: str) -> sqlite3.Row:
 def archivo(settings: Settings, fila: sqlite3.Row, *, mini: bool = False) -> tuple[Path, Optional[str]]:
     """Ruta en disco y tipo si se puede ver en el navegador. Lo demás (tipo None) solo se descarga: nunca se abre como
     página con la sesión de la persona."""
-    ruta = _ruta(settings, fila["id"], mini=mini and bool(fila["foto"]))
+    ruta = _ruta(settings, fila["archivo"] or fila["id"], mini=mini and bool(fila["foto"]))
     if not ruta.is_file():
         raise AdjuntoNoEncontradoError("Ese archivo ya no está en el servidor.")
     if fila["foto"]:

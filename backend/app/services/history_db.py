@@ -732,6 +732,23 @@ CREATE TRIGGER IF NOT EXISTS chat_adjuntos_sin_editar BEFORE UPDATE ON chat_adju
 BEGIN SELECT RAISE(ABORT, 'Un adjunto enviado no se edita.'); END;
 CREATE TRIGGER IF NOT EXISTS chat_adjuntos_sin_borrar BEFORE DELETE ON chat_adjuntos WHEN OLD.mensaje_id IS NOT NULL
 BEGIN SELECT RAISE(ABORT, 'Un adjunto enviado no se borra.'); END;
+-- Una reacción por persona y mensaje (docs/CHATS.md, parte 3); se puede cambiar o quitar.
+CREATE TABLE IF NOT EXISTS chat_reacciones (
+    chat TEXT NOT NULL,
+    mensaje_id INTEGER NOT NULL,
+    usuario TEXT NOT NULL,
+    emoji TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    PRIMARY KEY (chat, mensaje_id, usuario)
+);
+-- Los mensajes que cada persona guarda para ella.
+CREATE TABLE IF NOT EXISTS chat_destacados (
+    usuario TEXT NOT NULL,
+    chat TEXT NOT NULL,
+    mensaje_id INTEGER NOT NULL,
+    creado_at TEXT NOT NULL,
+    PRIMARY KEY (usuario, chat, mensaje_id)
+);
 
 -- Candado de captura independiente (fase 1 de captura de fuentes por el
 -- equipo, docs/CAPTURA_FUENTES_EQUIPO.md) -- cuarto candado, distinto de los
@@ -1279,6 +1296,14 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE {tabla} ADD COLUMN cliente_id TEXT")
         conn.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{tabla}_cliente ON {tabla}(usuario, cliente_id) "
                      "WHERE cliente_id IS NOT NULL")
+        # 2026-12-03 (docs/CHATS.md, parte 3): a qué mensaje responde, si viene reenviado y su tarjeta (JSON).
+        existentes_msj = {fila["name"] for fila in conn.execute(f"PRAGMA table_info({tabla})")}
+        for nombre, definicion in (("responde_a", "INTEGER"), ("reenviado", "INTEGER NOT NULL DEFAULT 0"), ("tarjeta", "TEXT")):
+            if nombre not in existentes_msj:
+                conn.execute(f"ALTER TABLE {tabla} ADD COLUMN {nombre} {definicion}")
+    # Un adjunto reenviado usa el archivo del original (que nunca se borra): no se copia en disco.
+    if "archivo" not in {fila["name"] for fila in conn.execute("PRAGMA table_info(chat_adjuntos)")}:
+        conn.execute("ALTER TABLE chat_adjuntos ADD COLUMN archivo TEXT")
 
     # 2026-12-02 (chat nuevo, docs/CHATS.md): cómo ve cada persona cada chat. NULL = como viene.
     existentes_chat = {fila["name"] for fila in conn.execute("PRAGMA table_info(chat_ajustes)")}

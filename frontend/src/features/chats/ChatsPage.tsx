@@ -1,12 +1,14 @@
 // Todos los chats juntos, como en WhatsApp (2026-12-02, docs/CHATS.md): los de los packings y los de las solicitudes
 // de repuestos. En el celular ocupa la pantalla; en la computadora, la lista a la izquierda y el chat a la derecha.
 import { useDeferredValue, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import * as api from '../../api/misAvisos'
 import type { ChatDeLista } from '../../api/misAvisos'
 import { ApiClientError } from '../../api/client'
 import { AvatarDelChat } from '../../components/chat/AvatarDelChat'
 import { IconoChat } from '../../components/chat/IconoChat'
-import { colorDe, cuandoTexto } from '../../components/chat/tema'
+import { colorDe, cuandoTexto, veProductos } from '../../components/chat/tema'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { itemsVisibles } from '../../components/layout/navItems'
 import { useChats } from '../../hooks/useAjustesChat'
@@ -26,7 +28,8 @@ const FILTROS = {
   packing: { texto: 'Packings', pasa: (c: ChatDeLista) => c.tipo === 'packing' },
   solicitud: { texto: 'Repuestos', pasa: (c: ChatDeLista) => c.tipo === 'solicitud' },
 } as const
-type Filtro = keyof typeof FILTROS
+/** Los destacados son mensajes sueltos, no chats. */
+type Filtro = keyof typeof FILTROS | 'destacados'
 /** Las pestañas de abajo del celular: la pantalla completa tapa el menú. */
 const PESTANAS: Record<string, string> = { '/': 'Inicio', '/fotos-fuentes': 'Packings', '/chats': 'Chats', '/almacen': 'Almacén', '/mis-avisos': 'Avisos' }
 
@@ -55,9 +58,36 @@ function Item({ chat: c, yo, actual, onAbrir }: { chat: ChatDeLista; yo: string 
   )
 }
 
-function Conversacion({ chat, datos, onVolver }: { chat: string; datos: ChatDeLista | undefined; onVolver: () => void }) {
+function Destacados({ buscado, yo, onAbrir }: { buscado: string; yo: string | undefined; onAbrir: (chat: string, mensaje: number) => void }) {
+  const query = useQuery({ queryKey: ['mis-avisos', 'destacados'], queryFn: ({ signal }) => api.listarDestacados(signal), retry: false })
+  if (query.isLoading) return <LoadingBlock />
+  if (query.error instanceof ApiClientError && query.error.status === 404) return <p className="chat-vacio">Los destacados estarán listos cuando se actualice el servidor.</p>
+  if (query.error) return <div className="p-3"><ErrorBanner error={query.error} onRetry={() => void query.refetch()} /></div>
+  const todos = query.data?.destacados ?? []
+  const visibles = todos.filter((d) => normalizar(`${d.titulo} ${d.usuario} ${d.texto}`).includes(buscado))
+  if (visibles.length === 0) {
+    return <p className="chat-vacio">{todos.length ? 'Ningún mensaje coincide.' : 'Abre las opciones de un mensaje y toca «Destacar»: lo tendrás aquí a mano.'}</p>
+  }
+  return (
+    <ul>
+      {visibles.map((d) => (
+        <li key={`${d.chat} ${d.id}`}>
+          <button type="button" className="chat-item" onClick={() => onAbrir(d.chat, d.id)}>
+            <span className="chat-avatar" aria-hidden="true">⭐</span>
+            <span className="chat-item-texto">
+              <span className="chat-item-linea"><b>{d.titulo}</b><span className="cuando">{cuandoTexto(d.creado_at)}</span></span>
+              <span className="chat-item-linea"><span className="chat-item-ultimo">{d.usuario === yo ? 'Tú' : d.usuario}: {d.texto}</span></span>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function Conversacion({ chat, datos, irA, onVolver }: { chat: string; datos: ChatDeLista | undefined; irA: number | undefined; onVolver: () => void }) {
   const navigate = useNavigate()
-  const comun = { onVolver, volver: VOLVER }
+  const comun = { onVolver, volver: VOLVER, irA }
   const packing = /^packing:(.+)-(\d+)$/.exec(chat)
   if (packing) {
     const [, prefijo, numero] = packing
@@ -87,8 +117,8 @@ export function ChatsPage() {
   const query = useChats(true, 5_000)
   const chats = query.data?.chats ?? []
   const menu = itemsVisibles(user?.role)
-  const puedePacking = user?.role === 'ADMINISTRADOR' || user?.role === 'CONTROL_CALIDAD'
-  const visibles = chats.filter((c) => FILTROS[filtro].pasa(c) && (!buscado
+  const puedePacking = veProductos(user?.role)
+  const visibles = chats.filter((c) => filtro !== 'destacados' && FILTROS[filtro].pasa(c) && (!buscado
     || normalizar([c.nombre, c.titulo, estado(c.detalle), c.ultimo.usuario, c.ultimo.texto].filter(Boolean).join(' ')).includes(buscado)))
   const sinLeer = chats.filter(FILTROS.sinLeer.pasa).length
   const servidorViejo = query.error instanceof ApiClientError && query.error.status === 404
@@ -103,18 +133,20 @@ export function ChatsPage() {
             <input type="search" aria-label="Buscar un chat" placeholder="Buscar un chat" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
           </label>
           <div className="chat-chips" role="group" aria-label="Mostrar">
-            {(Object.keys(FILTROS) as Filtro[]).filter((f) => puedePacking || (f !== 'packing' && f !== 'solicitud')).map((f) => (
+            {(Object.keys(FILTROS) as (keyof typeof FILTROS)[]).filter((f) => puedePacking || (f !== 'packing' && f !== 'solicitud')).map((f) => (
               <button key={f} type="button" aria-pressed={filtro === f} onClick={() => setFiltro(f)}>
                 {FILTROS[f].texto}{f === 'sinLeer' && sinLeer > 0 && ` ${sinLeer}`}
               </button>
             ))}
+            <button type="button" aria-pressed={filtro === 'destacados'} onClick={() => setFiltro('destacados')}>⭐ Destacados</button>
           </div>
           <div className="chat-lista">
+            {filtro === 'destacados' && <Destacados buscado={buscado} yo={user?.username} onAbrir={(chat, mensaje) => setParams({ chat, mensaje: String(mensaje) })} />}
             {query.isLoading && <LoadingBlock />}
             {servidorViejo
               ? <p className="chat-vacio">La lista de chats estará lista cuando se actualice el servidor. Los chats siguen funcionando en cada packing y en cada solicitud.</p>
               : query.error && !query.data && <div className="p-3"><ErrorBanner error={query.error} onRetry={() => void query.refetch()} /></div>}
-            {query.data && visibles.length === 0 && (
+            {query.data && filtro !== 'destacados' && visibles.length === 0 && (
               <p className="chat-vacio">{chats.length === 0 ? 'Todavía no tienes chats.' : 'Ningún chat coincide.'}</p>
             )}
             <ul>
@@ -142,7 +174,7 @@ export function ChatsPage() {
       </div>
       <div className={`${abierto ? '' : 'hidden lg:block'} h-full min-w-0 flex-1`}>
         {abierto
-          ? <Conversacion key={abierto} chat={abierto} datos={chats.find((c) => c.chat === abierto)} onVolver={() => setParams({})} />
+          ? <Conversacion key={abierto} chat={abierto} datos={chats.find((c) => c.chat === abierto)} irA={Number(params.get('mensaje')) || undefined} onVolver={() => setParams({})} />
           : <div className="chat-marco h-full"><div className="chat-pared" data-fondo="dibujos"><p className="chat-vacio"><span className="chat-evento">Elige un chat de la lista</span></p></div></div>}
       </div>
     </div>

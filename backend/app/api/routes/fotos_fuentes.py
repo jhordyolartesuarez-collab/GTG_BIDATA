@@ -25,7 +25,7 @@ from app.services import descarga_contenedores_service as descarga_contenedores
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
-from app.services import chat_adjuntos_service, history_db, notification_service
+from app.services import chat_adjuntos_service, chat_tarjetas_service, chats_service, history_db, notification_service
 from app.services import packing_chat_service as packing_chat
 from app.services import trabajos_en_segundo_plano as trabajos
 from app.services.foto_fuentes_service import MODOS, FotoFuenteError, FotoFuenteNoEncontradaError, Repuestos
@@ -325,18 +325,23 @@ def marcar_revisando(prefijo: str, numero: int, modelo: str, salir: bool = False
 
 
 @router.get("/packing/{prefijo}/{numero}/chat", dependencies=[_rate_catalogo])
-def chat_packing(prefijo: str, numero: int, desde: int = 0, _=Depends(require_ver_packing),
+def chat_packing(prefijo: str, numero: int, desde: int = 0, user=Depends(require_ver_packing),
                  settings: Settings = Depends(get_settings)):
     """Mensajes del chat del packing con id mayor que `desde` (sondeo)."""
-    return success_response({"mensajes": packing_chat.listar(settings, prefijo, numero, desde)})
+    return success_response({
+        "mensajes": packing_chat.listar(settings, prefijo, numero, desde, user["username"]),
+        "leidos": chats_service.leidos(settings, f"packing:{fotos._packing_carpeta_id(prefijo, numero)}"),
+    })
 
 
 @router.post("/packing/{prefijo}/{numero}/chat", dependencies=[_rate])
 async def enviar_chat_packing(prefijo: str, numero: int, request: Request, tareas: BackgroundTasks,
                               user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     body = await request.json()
+    tarjeta = await run_in_threadpool(chat_tarjetas_service.resolver, settings, user, body.get("tarjeta"))
     mensaje, nuevo = await run_in_threadpool(
-        packing_chat.enviar, settings, prefijo, numero, usuario=user["username"],
+        packing_chat.enviar, settings, prefijo, numero, usuario=user["username"], tarjeta=tarjeta,
+        responde_a=body.get("responde_a"),
         texto=str(body.get("texto") or ""), modelo=str(body.get("modelo") or "") or None,
         cliente_id=str(body.get("cliente_id") or "")[:64] or None,
         adjuntos=chat_adjuntos_service.validar_ids(body.get("adjuntos")),

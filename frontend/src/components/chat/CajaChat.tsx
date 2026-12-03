@@ -1,9 +1,12 @@
 // Donde se escribe: crece con el texto, Enter envía (Mayús+Enter baja de línea) y @ sugiere a quién mencionar.
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import type { Tarjeta } from '../../api/misAvisos'
 import { ErrorBanner } from '../feedback/StateViews'
 import { mencionEnCurso } from '../../utils/textos'
 import { Adjuntar, Bandeja } from './Adjuntar'
 import { IconoChat } from './IconoChat'
+import { ElegirTarjeta, TarjetaMensaje } from './Tarjetas'
+import { colorDePersona } from './tema'
 import type { EnvioChat } from './useEnvioChat'
 
 export function CajaChat({ envio, indicacion, personas = [], children }: {
@@ -19,6 +22,7 @@ export function CajaChat({ envio, indicacion, personas = [], children }: {
   const formulario = useRef<HTMLFormElement>(null)
   const campo = useRef<HTMLTextAreaElement>(null)
   const [cursor, setCursor] = useState(0)
+  const [eligiendo, setEligiendo] = useState<Tarjeta['tipo'] | null>(null)
   const enCurso = mencionEnCurso(texto, cursor)
   const sugerencias = enCurso ? personas.filter((n) => n.toLowerCase().startsWith(enCurso.prefijo)).slice(0, 8) : []
 
@@ -28,6 +32,10 @@ export function CajaChat({ envio, indicacion, personas = [], children }: {
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight + 2}px`
   }, [texto])
+
+  // Al responder, a escribir: dentro del mismo toque, para que en el celular salga el teclado.
+  const { foco } = envio
+  useLayoutEffect(() => { if (foco > 0) campo.current?.focus() }, [foco])
 
   // Soltar archivos en cualquier parte de la conversación.
   const { disponible, agregar } = envio
@@ -59,8 +67,18 @@ export function CajaChat({ envio, indicacion, personas = [], children }: {
     else envio.enviar()
   }
   return (
+    <>
     <form ref={formulario} className="chat-caja" onSubmit={(e) => { e.preventDefault(); envio.enviar() }}>
       {Boolean(envio.error) && <ErrorBanner error={envio.error} />}
+      {envio.cita && (
+        <div className="chat-por-enviar">
+          <p className="chat-cita" style={{ '--u': colorDePersona(envio.cita.usuario) } as CSSProperties}>
+            <b>Respondes a {envio.cita.usuario}</b><span>{envio.cita.texto}</span>
+          </p>
+          <button type="button" className="chat-boton" aria-label="No responder a ese mensaje" onClick={envio.quitarCita}><IconoChat nombre="cerrar" /></button>
+        </div>
+      )}
+      {envio.tarjeta && <div className="chat-por-enviar"><TarjetaMensaje tarjeta={envio.tarjeta} onQuitar={() => envio.ponerTarjeta()} /></div>}
       <Bandeja envio={envio} />
       {children}
       {sugerencias.length > 0 && (
@@ -73,7 +91,7 @@ export function CajaChat({ envio, indicacion, personas = [], children }: {
         </ul>
       )}
       <div className="chat-caja-fila">
-        {disponible && <Adjuntar envio={envio} />}
+        {disponible && <Adjuntar envio={envio} onTarjeta={setEligiendo} />}
         <textarea ref={campo} aria-label="Mensaje" rows={1} maxLength={1000} placeholder={indicacion} value={texto} onKeyDown={teclas}
           onChange={(e) => { onTexto(e.target.value); setCursor(e.target.selectionStart) }}
           // Una captura copiada se adjunta; si además trae texto (celdas de Excel), se pega el texto.
@@ -89,5 +107,8 @@ export function CajaChat({ envio, indicacion, personas = [], children }: {
         </button>
       </div>
     </form>
+    {/* Fuera del formulario: Enter en su buscador mandaría el mensaje. */}
+    {eligiendo && <ElegirTarjeta tipo={eligiendo} onElegir={envio.ponerTarjeta} onCerrar={() => setEligiendo(null)} />}
+    </>
   )
 }
