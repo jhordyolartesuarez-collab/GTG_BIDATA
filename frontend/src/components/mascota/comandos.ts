@@ -47,7 +47,7 @@ const SINONIMOS: Record<string, string[]> = {
   '/productos-grilla': ['grilla', 'edicion masiva'],
   '/agregar': ['agregar', 'alta de productos', 'nuevo producto'],
   '/historial': ['historial', 'guardados', 'operaciones'],
-  '/administracion/fichas-togroup': ['togroup', 'fichas togroup', 'copilot'],
+  '/administracion/fichas-togroup': ['togroup', 'fichas togroup', 'copilot', 'otras marcas', 'fichas de otras marcas'],
   '/fotos-fuentes': ['control packing', 'packing', 'packings', 'fotos de fuentes', 'fotos'],
   '/almacen': ['almacen', 'repuestos', 'stock'],
   '/almacen/solicitudes': ['solicitudes', 'pedidos de repuestos'],

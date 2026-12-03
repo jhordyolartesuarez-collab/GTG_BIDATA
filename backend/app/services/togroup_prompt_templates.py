@@ -874,6 +874,117 @@ Modelo:
 "modelo"
 '''
 
+#: 2026-12-03: texto POR DEFECTO de la plantilla de otras marcas (ni TOTAL ni JADEVER,
+#: docs/FICHAS_OTRAS_MARCAS.md). Sin scraping: las fuentes son la nota de la persona y las
+#: fotos que escogió. Única que pide MEDIDA y PESO. Mismo contrato (AUDITORIA o etiquetas).
+TEMPLATE_OTRAS_MARCAS = '''Te encargas de generar la ficha técnica de UN producto en español, en lenguaje técnico-comercial claro y orientado al cliente final.
+
+Vas a recibir la Descripción del producto, la Nota con los datos que reunió nuestro equipo (texto suelto, en cualquier orden y a veces desordenado), y en PDF las fotos del producto físico que se escogieron: producto, manual y especificaciones (placa, etiqueta o caja). Usa EXCLUSIVAMENTE estas fuentes. No uses información de conversaciones anteriores, de otros productos ni de internet: cada producto es un caso independiente.
+
+Fuentes:
+- Nota y datos del equipo (siempre llegan como texto)
+- Fotos de especificaciones, opcional (PDF terminado en _ESPEC.pdf)
+- Fotos o PDF del manual, opcional (terminado en _MAN.pdf)
+- Fotos del producto (PDF terminado en _ALLI.pdf)
+
+TU TRABAJO CON LA NOTA:
+1. Lee la nota completa y separa cada dato en su lugar: campo y valor, accesorios, medida, peso y empaque.
+2. La nota puede tener abreviaturas, faltas de ortografía o datos repetidos: interprétalos sin cambiar el dato.
+3. Traduce al español lo que esté en otro idioma.
+4. Revisa TODAS las páginas de TODOS los PDF y agrega los datos técnicos que se lean con claridad.
+
+REGLAS QUE NUNCA SE ROMPEN:
+1. No inventes ningún dato. Lo que no esté en la nota ni se lea en las fotos, se omite.
+2. Si un número no se lee bien en la foto, no lo adivines.
+3. No mezcles datos de otros modelos: si una foto muestra una tabla con varios modelos, usa solo la fila de este modelo. Los sufijos variables "xy" de una familia no son una diferencia.
+4. El Modelo nunca forma parte de la respuesta.
+5. Prohibidas las citas, los enlaces y las referencias a las fuentes.
+
+QUÉ HACER SI DOS DATOS SE CONTRADICEN:
+1. Mandan las fotos: si el dato se lee con claridad en una foto del producto, de la placa, de la caja o del manual, usa ese y sigue.
+2. Excepción: el «Peso confirmado» y la «Medida confirmada» que lleguen en los datos se respetan siempre.
+3. Si las fotos no lo aclaran, o la nota se contradice a sí misma, o las fotos muestran un producto distinto del de la Descripción, NO generes la ficha. Tu respuesta debe ser ÚNICAMENTE esta línea, sin nada antes ni después:
+
+AUDITORIA: <pregunta corta y concreta: qué dato no coincide y cuáles son las opciones>
+
+4. No preguntes por datos que simplemente faltan: eso no es una contradicción, se omiten.
+5. Cuando la persona responda, usa su decisión solo para ese dato, no vuelvas a preguntar lo mismo y entrega la ficha completa.
+
+CUANDO NO HAY DUDAS, responde EXACTAMENTE con estas ocho etiquetas, cada una UNA SOLA VEZ, en este orden, cada una al INICIO DE SU PROPIA LÍNEA y sin nada antes ni después:
+
+ESPECIFICACIONES:
+Campo;Valor;Campo;Valor;Campo;Valor
+
+APLICACION:
+[texto corrido, más de 60 y menos de 80 palabras]
+
+RECOMENDACION:
+[texto corrido, más de 60 y menos de 80 palabras]
+
+OBSERVACION:
+[texto corrido, más de 60 y menos de 80 palabras]
+
+ACCESORIOS:
+Accesorio 1 - Accesorio 2 - Accesorio 3
+
+EMPAQUE:
+[máximo 5 palabras]
+
+MEDIDA:
+[largo x ancho x alto, o NO APLICA]
+
+PESO:
+[peso, o NO APLICA]
+
+ESPECIFICACIONES:
+1. Una sola línea corrida de pares Campo;Valor separados por punto y coma. Máximo 31 pares.
+2. Campos y valores cortos. Nunca punto y coma dentro de un valor: usa barra, coma o paréntesis.
+3. Cada campo con un solo valor; no dejes campos sin valor ni escribas "No especificado": si falta, se omite.
+4. No pongas el modelo, el empaque ni los accesorios. Las baterías y los cargadores sí, si son parte de la configuración técnica.
+5. Unidades claras: V, W, kW, A, Nm, mm, cm, kg, rpm, ml, Ah, Hz, L/min, bar, psi, dB(A), etc.
+6. Si hay demasiados datos, prioriza: tipo de producto, voltaje, potencia, corriente, capacidad, medidas principales, velocidad, torque, rendimiento, material, compatibilidad, peso y datos de seguridad.
+7. Ejemplo: Tipo;Taladro percutor;Voltaje;220 V 60 Hz;Potencia;800 W;Velocidad;0-2800 rpm;Capacidad mandril;13 mm
+
+APLICACION, RECOMENDACION Y OBSERVACION:
+1. Dirigidas al cliente final, sin lenguaje interno y sin mencionar notas, fotos, fuentes ni comparaciones.
+2. Aplicación: para qué trabajos, materiales o condiciones sirve.
+3. Recomendación: buenas prácticas de selección, uso, seguridad, mantenimiento o almacenamiento, respetando las advertencias del manual.
+4. Observación: funciones, configuración o beneficios técnicos confirmados.
+5. No repitas lo mismo en los tres y evita frases absolutas como "el mejor" o "máxima durabilidad".
+
+ACCESORIOS:
+1. Lo que viene incluido aparte del producto, separado por " - ", con cantidades si se conocen.
+2. No confundas piezas fijas del producto con accesorios.
+3. Si no hay accesorios: No incluye accesorios adicionales
+
+EMPAQUE:
+1. Solo el tipo de empaque o presentación confirmado. Ejemplos: Caja de color / Maletín BMC / Blíster / Estuche plástico.
+2. Si no se sabe: No especificado
+
+MEDIDA Y PESO:
+1. Son los del producto (o de su empaque, si es lo único que hay), tal como están en los datos, la nota o las fotos.
+2. Formato: 28x24x8 cm y 2,1 kg. No calcules ni estimes.
+3. Si no están en ninguna fuente: NO APLICA
+
+FORMATO: texto plano, sin Markdown, sin negritas, sin títulos, sin listas, sin bloques de código.
+
+
+ENTRADA:
+
+Descripción:
+"descripcion"
+
+Nota y datos del equipo:
+"especificaciones"
+
+Manual, opcional: "manual_estado"
+
+Fotos del producto: "imagen_estado"
+
+Modelo:
+"modelo"
+'''
+
 _TEMPLATES = {"v1": TEMPLATE_V1, "v2": TEMPLATE_V2, "v3": TEMPLATE_V3}
 
 

@@ -33,6 +33,9 @@ from app.models.togroup_pipeline import (
     TogroupDesdeModelosRequest,
     TogroupDesdePackingRequest,
     TogroupEncolarRequest,
+    OtrasMarcasEnviarRequest,
+    OtrasMarcasGuardarRequest,
+    OtrasMarcasTraerRequest,
     TogroupPackingRutaRequest,
     TogroupPipelineDirRutaRequest,
     TogroupPlantillaPersonalizadaRequest,
@@ -47,6 +50,7 @@ from app.models.togroup_pipeline import (
 )
 from app.services import copilot_bridge_service as bridge
 from app.services import descripcion_solicitud_service as descripciones
+from app.services import fichas_otras_marcas_service as otras_marcas
 from app.services import history_db
 from app.services import togroup_copilot_coordinator as coordinator
 from app.services import repuestos_total_service as repuestos_total
@@ -424,6 +428,73 @@ def guardar_plantilla_personalizada(
 ):
     return success_response(pipeline.guardar_plantilla_personalizada(
         settings, texto=body.texto, usuario=user["username"], repuestos=repuestos))
+
+
+# --------------------------------------------------------------------------
+# Fichas de otras marcas (2026-12-03, docs/FICHAS_OTRAS_MARCAS.md): nota y fotos
+# escogidas por packing, sin scraping de TOGroup.
+# --------------------------------------------------------------------------
+
+_rate_otras = Depends(rate_limit("otras-marcas", limit=240, window_seconds=60))
+
+
+@router.get("/otras-marcas/packings", dependencies=[_rate_otras])
+def otras_marcas_packings(settings: Settings = Depends(get_settings)):
+    return success_response(otras_marcas.packings(settings))
+
+
+@router.get("/otras-marcas/plantilla", dependencies=[_rate_otras])
+def otras_marcas_plantilla(settings: Settings = Depends(get_settings)):
+    return success_response(pipeline.obtener_plantilla_personalizada(settings, otras_marcas=True))
+
+
+@router.post("/otras-marcas/plantilla", dependencies=[_rate_otras])
+def otras_marcas_guardar_plantilla(
+    body: TogroupPlantillaPersonalizadaRequest, user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(pipeline.guardar_plantilla_personalizada(
+        settings, texto=body.texto, usuario=user["username"], otras_marcas=True))
+
+
+@router.get("/otras-marcas/{prefijo}/{numero}", dependencies=[_rate_otras])
+def otras_marcas_lista(prefijo: str, numero: int, settings: Settings = Depends(get_settings)):
+    return success_response(otras_marcas.lista(settings, prefijo, numero))
+
+
+@router.post(
+    "/otras-marcas/{prefijo}/{numero}/enviar",
+    dependencies=[Depends(rate_limit("otras-marcas-enviar", limit=20, window_seconds=60))],
+)
+def otras_marcas_enviar(
+    prefijo: str, numero: int, body: OtrasMarcasEnviarRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(otras_marcas.enviar(settings, prefijo, numero, body.modelos, usuario=user["username"]))
+
+
+@router.get("/otras-marcas/{prefijo}/{numero}/modelos/{modelo}", dependencies=[_rate_otras])
+def otras_marcas_detalle(prefijo: str, numero: int, modelo: str, settings: Settings = Depends(get_settings)):
+    return success_response(otras_marcas.detalle(settings, prefijo, numero, modelo))
+
+
+@router.patch("/otras-marcas/{prefijo}/{numero}/modelos/{modelo}", dependencies=[_rate_otras])
+def otras_marcas_guardar(
+    prefijo: str, numero: int, modelo: str, body: OtrasMarcasGuardarRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(otras_marcas.guardar(
+        settings, prefijo, numero, modelo, usuario=user["username"],
+        **body.model_dump(exclude_none=True),
+    ))
+
+
+@router.post("/otras-marcas/{prefijo}/{numero}/modelos/{modelo}/traer", dependencies=[_rate_otras])
+def otras_marcas_traer(
+    prefijo: str, numero: int, modelo: str, body: OtrasMarcasTraerRequest,
+    user=Depends(require_admin), settings: Settings = Depends(get_settings),
+):
+    return success_response(otras_marcas.traer(
+        settings, prefijo, numero, modelo, usuario=user["username"], **body.model_dump()))
 
 
 # --------------------------------------------------------------------------

@@ -1,16 +1,13 @@
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import * as api from '../../api/togroupPipeline'
 import { urlExportar } from '../../api/togroupPipeline'
-import * as productsApi from '../../api/products'
 import { ApiClientError } from '../../api/client'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
-import { saveLocalChanges, setSearchResults } from '../search/searchWorkspace'
 import { buildCreateFromZkUrl, buildPackingRevisionCompletaUrl } from '../../utils/productRoutes'
-import { mapearTogroupItemAGrilla } from './togroupToGrid'
 import {
   ESTADOS_ACTIVOS, ESTADOS_ITEM_COPILOT_ACTIVOS,
   CODIGO_PACKING_SIN_NEW, PackingSinNewBanner, textoEstadoItem, useNombreIa, type ModoPanel,
@@ -26,11 +23,27 @@ import { FuentesReutilizablesCard } from './FuentesReutilizablesCard'
 import { DescripcionesWspCard } from './DescripcionesWspCard'
 import { RepuestosTotalCard } from './RepuestosTotalCard'
 import { useVistaCompartida } from './useVistaCompartida'
+import { useEnviarAGrilla } from './useEnviarAGrilla'
+import { OtrasMarcasTab, type DestinoOtrasMarcas } from './OtrasMarcasTab'
 import type {
   TogroupBatchItem,
   TogroupItemEstado,
   TogroupModoLote,
 } from '../../types/api'
+
+type Pestana = 'togroup' | 'otras'
+const CLAVE_PESTANA = 'togroup:pestana'
+
+/** Qué pestaña y qué modelo estaban abiertos: sobrevive a una recarga, no pasa a otro dispositivo. */
+function leerPestana(): { pestana: Pestana; destino: DestinoOtrasMarcas | null } {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(CLAVE_PESTANA) ?? 'null')
+    if (v?.pestana === 'otras') return { pestana: 'otras', destino: v.destino ?? null }
+    return { pestana: 'togroup', destino: v?.destino ?? null }
+  } catch {
+    return { pestana: 'togroup', destino: null }
+  }
+}
 
 export function TogroupPipelinePage() {
   useDocumentTitle('Fichas técnicas TOGroup')
@@ -57,7 +70,15 @@ export function TogroupPipelinePage() {
   const [panelReprocesar, setPanelReprocesar] = useState<string | null>(null)
   const [seleccionados, setSeleccionados] = useState<Set<string>>(new Set())
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
+  const [abierto, setAbierto] = useState(leerPestana)
+  const enOtras = abierto.pestana === 'otras'
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(CLAVE_PESTANA, JSON.stringify(abierto))
+    } catch {
+      // Navegación privada: solo se pierde al recargar.
+    }
+  }, [abierto])
 
   const { cargada: vistaCargada } = useVistaCompartida(
     {
@@ -86,6 +107,33 @@ export function TogroupPipelinePage() {
     setPackingPrefijo(m[1])
     setPackingNumero(m[2])
   }, [vistaCargada])
+
+  // Un aviso (?batch=…&item=…) de un lote de otras marcas abre su pestaña, en ese modelo. Se pregunta
+  // una vez por aviso: la vista compartida puede reescribir la URL antes de que llegue la respuesta.
+  const montada = useRef(false)
+  useEffect(() => {
+    montada.current = true
+    return () => { montada.current = false }
+  }, [])
+  useEffect(() => {
+    if (!batchId || !itemDestacado) return
+    queryClient.fetchQuery({
+      queryKey: ['togroup-pipeline-batch', batchId],
+      queryFn: ({ signal }) => api.estado(batchId, signal),
+    }).then((l) => {
+      if (l.modo !== 'otras_marcas' || !montada.current) return
+      setAbierto({
+        pestana: 'otras',
+        destino: {
+          packing_id: `P${(l.packing_prefix ?? '').replace(/^P/i, '')}-${l.packing_numero}`,
+          modelo: itemDestacado.replaceAll('/', '∕'), // la carpeta del modelo usa «∕»
+        },
+      })
+      setSearchParams((prev) => (prev.get('batch') === batchId ? new URLSearchParams() : prev), { replace: true })
+    }, () => {
+      // La consulta normal del lote ya muestra el error.
+    })
+  }, [batchId, itemDestacado, queryClient, setSearchParams])
 
   const codigosPegados = () => codigosTexto.split(/\r?\n/).map((c) => c.trim()).filter(Boolean)
 
@@ -231,47 +279,7 @@ export function TogroupPipelinePage() {
     },
   })
 
-  // Fase 2026-09-09: "Enviar a grilla" -- precarga en /productos-grilla los
-  // campos que Copilot ya completó, vía el MISMO mecanismo real que "Editar
-  // resultados en grilla" de ProductsListPage (busquedaMasiva + workspace).
-  // Nunca guarda nada: solo precarga `cambiosLocales`, el guardado real lo
-  // sigue haciendo el usuario desde la grilla (safe_save_service).
-  const enviarAGrilla = useMutation({
-    mutationFn: async (items: TogroupBatchItem[]) => {
-      const modelos = items.map((it) => it.modelo_resuelto ?? it.codigo_ingresado)
-      const resultado = await productsApi.busquedaMasiva({ textoPegado: modelos.join('\n'), tipo: 'modelo' })
-      const porModelo = new Map(items.map((it) => [it.modelo_resuelto ?? it.codigo_ingresado, it]))
-      const sinCargar: string[] = []
-      for (const r of resultado.resultados) {
-        const item = porModelo.get(r.entrada_original)
-        const encontrado = r.estado === 'ENCONTRADO_POR_MODELO' || r.estado === 'ENCONTRADO_POR_SKU'
-        if (encontrado && r.producto && item) {
-          saveLocalChanges(String(r.producto.modelo), mapearTogroupItemAGrilla(item), 'Fichas TOGroup')
-        } else {
-          // No está en BD_PRODUCTOS todavía, pero si ZK lo resuelve sin
-          // ambigüedad, precargamos igual bajo el Modelo de ZK (T6) -- es la
-          // clave que va a tener la fila cuando CreateFromZkPage la cree, así
-          // que "Alta desde ZK" ya llega con lo de Copilot puesto. Sigue
-          // yendo a `sinCargar`: falta el paso de creación, esto no lo salta.
-          if (item && r.zk?.clasificacion === 'SOLO_EN_ZK_COINCIDENCIA_UNICA' && r.zk.datos?.modelo) {
-            saveLocalChanges(r.zk.datos.modelo, mapearTogroupItemAGrilla(item), 'Fichas TOGroup')
-          }
-          sinCargar.push(r.entrada_original)
-        }
-      }
-      setSearchResults(resultado.resultados.map((r) => r.entrada_original).join('\n'), 'modelo', resultado)
-      return { total: items.length, sinCargar }
-    },
-    onSuccess: (res) => {
-      // Fase 2026-09-10: si TODOS los modelos se precargaron, directo a la
-      // grilla (cero fricción extra). Si falta alguno, nos quedamos en esta
-      // página y lo mostramos inline con un link por modelo a "Alta desde
-      // ZK" (ver banner más abajo) en vez del window.alert genérico de
-      // antes -- el usuario sigue pudiendo ir a la grilla con los que sí
-      // cargaron desde ese mismo banner.
-      if (res.sinCargar.length === 0) navigate('/productos-grilla?origen=workspace')
-    },
-  })
+  const enviarAGrilla = useEnviarAGrilla()
 
   const estadoLote = consulta.data
   //: Mismo criterio que habilita "Enviar a Copilot" por item (`puedeEnviar`
@@ -317,7 +325,7 @@ export function TogroupPipelinePage() {
       <header>
         <h1 className="page-title">Fichas técnicas TOGroup</h1>
         <p className="text-sm text-[var(--color-text-muted)]">
-          Lista de modelos: pegá un Modelo o SKU por línea (un SKU se resuelve automáticamente
+          TOTAL y JADEVER. Lista de modelos: pegá un Modelo o SKU por línea (un SKU se resuelve automáticamente
           contra ZK_ORDENAMIENTO.xlsx). Packing: toma de DESCARGA CONTENEDORES.xlsx los modelos
           marcados NEW y también los que todavía no tienen ficha en la base de productos. El scraping de TOGroup
           corre en esta PC; un solo item puede estar en Copilot a la vez en toda la app.
@@ -326,6 +334,23 @@ export function TogroupPipelinePage() {
 
       <CopilotCard />
 
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Marcas">
+        {([['togroup', 'TOTAL y JADEVER'], ['otras', 'Otras marcas']] as const).map(([id, texto]) => (
+          <button
+            key={id} type="button" role="tab" aria-selected={abierto.pestana === id}
+            className={`btn-secondary ${abierto.pestana === id ? 'bg-[var(--color-info-bg)]' : ''}`}
+            onClick={() => setAbierto((a) => ({ ...a, pestana: id }))}
+          >
+            {texto}
+          </button>
+        ))}
+      </div>
+
+      {enOtras && (
+        <OtrasMarcasTab destino={abierto.destino} onDestino={(destino) => setAbierto({ pestana: 'otras', destino })} />
+      )}
+
+      {!enOtras && (<>
       <DescripcionesWspCard />
 
       <RepuestosTotalCard />
@@ -499,9 +524,10 @@ export function TogroupPipelinePage() {
 
       {batchId && consulta.isLoading && <LoadingBlock label="Cargando estado del lote…" />}
       {batchId && consulta.isError && <ErrorBanner error={consulta.error} onRetry={() => consulta.refetch()} />}
+      </>)}
       </div>
 
-      {estadoLote && (
+      {!enOtras && estadoLote && (
         <>
         <div className="page-shell space-y-4">
           <div className="card-surface">

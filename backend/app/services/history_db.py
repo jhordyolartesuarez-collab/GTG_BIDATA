@@ -553,6 +553,33 @@ CREATE TABLE IF NOT EXISTS togroup_prompt_repuestos_template (
     actualizado_por TEXT NOT NULL
 );
 
+-- Lo mismo, para las fichas de otras marcas (2026-12-03).
+CREATE TABLE IF NOT EXISTS togroup_prompt_otras_marcas_template (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    texto TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    actualizado_por TEXT NOT NULL
+);
+
+-- Fichas de otras marcas (2026-12-03, docs/FICHAS_OTRAS_MARCAS.md): la nota, el
+-- peso/medida y las fotos escogidas de UN producto en UN packing. Nunca en la
+-- carpeta de captura: una captura con solo una nota taparia a la anterior.
+-- peso/medida NULL = nadie los toco: vale lo que midio CCA. fotos_json:
+-- {tipo: [{"p": packing_id, "v": version}]}; prestados_json: {tipo: [packing_id]}.
+CREATE TABLE IF NOT EXISTS fichas_otras_marcas (
+    packing_id TEXT NOT NULL,
+    modelo TEXT NOT NULL COLLATE NOCASE,
+    nota TEXT NOT NULL DEFAULT '',
+    peso TEXT,
+    medida TEXT,
+    fotos_json TEXT NOT NULL DEFAULT '{}',
+    prestados_json TEXT NOT NULL DEFAULT '{}',
+    batch_id TEXT,
+    actualizado_por TEXT NOT NULL,
+    actualizado_at TEXT NOT NULL,
+    PRIMARY KEY (packing_id, modelo)
+);
+
 -- Override de TOGROUP_PIPELINE_DIR editable desde la interfaz (fase
 -- 2026-09-16), fila única (id=1). A diferencia de packings/specs_lineas (que
 -- viven en config.json DENTRO de esa carpeta) esto tiene que estar en la base
@@ -1958,6 +1985,11 @@ def get_togroup_batch_item(conn: sqlite3.Connection, batch_id: str, codigo_ingre
     ).fetchone()
 
 
+#: Una ficha de otras marcas nunca pasó por el scraper (2026-12-03): sus fuentes y su
+#: medida no valen para reusar ni cuentan como "ya scrapeado".
+_SIN_OTRAS_MARCAS = "batch_id NOT IN (SELECT batch_id FROM togroup_batches WHERE modo = 'otras_marcas')"
+
+
 def list_togroup_items_scrapeados_por_modelo(conn: sqlite3.Connection, modelo: str) -> list[sqlite3.Row]:
     """Ocurrencias, en cualquier lote y estado, de un modelo que ya pasó por el
     scraper de TOGroup (tiene `medida`, que solo escribe `_finalizar_scraping`),
@@ -1965,7 +1997,7 @@ def list_togroup_items_scrapeados_por_modelo(conn: sqlite3.Connection, modelo: s
     salen medida/peso; de la más reciente con especificaciones, el respaldo."""
     return list(conn.execute(
         "SELECT * FROM togroup_batch_items WHERE UPPER(modelo_resuelto) = UPPER(?) "
-        "AND medida IS NOT NULL ORDER BY rowid DESC",
+        f"AND medida IS NOT NULL AND {_SIN_OTRAS_MARCAS} ORDER BY rowid DESC",
         (modelo,),
     ))
 
@@ -1977,7 +2009,7 @@ def list_togroup_items_con_fuentes(conn: sqlite3.Connection, *, limite: int = 20
     listar_items_con_fuentes` deduplica por modelo quedándose con el
     primero que encuentra."""
     return list(conn.execute(
-        "SELECT * FROM togroup_batch_items WHERE fuentes_json IS NOT NULL "
+        f"SELECT * FROM togroup_batch_items WHERE fuentes_json IS NOT NULL AND {_SIN_OTRAS_MARCAS} "
         "ORDER BY rowid DESC LIMIT ?",
         (limite,),
     ))
@@ -2000,7 +2032,7 @@ def get_ultimo_togroup_batch(conn: sqlite3.Connection) -> Optional[sqlite3.Row]:
     frío (sin `?batch=` en la URL) adopte el último lote sin que el usuario
     tenga que buscarlo."""
     return conn.execute(
-        "SELECT * FROM togroup_batches ORDER BY creado_at DESC LIMIT 1"
+        "SELECT * FROM togroup_batches WHERE modo <> 'otras_marcas' ORDER BY creado_at DESC LIMIT 1"
     ).fetchone()
 
 
@@ -2166,23 +2198,49 @@ def list_togroup_reprocess_log(conn: sqlite3.Connection, batch_id: str, codigo_i
     ))
 
 
-def _tabla_plantilla(repuestos: bool) -> str:
+def _tabla_plantilla(repuestos: bool, otras_marcas: bool = False) -> str:
+    if otras_marcas:
+        return "togroup_prompt_otras_marcas_template"
     return "togroup_prompt_repuestos_template" if repuestos else "togroup_prompt_custom_template"
 
 
-def get_togroup_prompt_custom_template(conn: sqlite3.Connection, *, repuestos: bool = False) -> Optional[sqlite3.Row]:
-    return conn.execute(f"SELECT * FROM {_tabla_plantilla(repuestos)} WHERE id = 1").fetchone()
+def get_togroup_prompt_custom_template(
+    conn: sqlite3.Connection, *, repuestos: bool = False, otras_marcas: bool = False,
+) -> Optional[sqlite3.Row]:
+    return conn.execute(f"SELECT * FROM {_tabla_plantilla(repuestos, otras_marcas)} WHERE id = 1").fetchone()
 
 
 def set_togroup_prompt_custom_template(
     conn: sqlite3.Connection, *, texto: str, usuario: str, ahora: str, repuestos: bool = False,
+    otras_marcas: bool = False,
 ) -> None:
     conn.execute(
-        f"INSERT INTO {_tabla_plantilla(repuestos)} (id, texto, actualizado_at, actualizado_por) "
+        f"INSERT INTO {_tabla_plantilla(repuestos, otras_marcas)} (id, texto, actualizado_at, actualizado_por) "
         "VALUES (1, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET "
         "texto = excluded.texto, actualizado_at = excluded.actualizado_at, actualizado_por = excluded.actualizado_por",
         (texto, ahora, usuario),
+    )
+
+
+def get_ficha_otras_marcas(conn: sqlite3.Connection, packing_id: str, modelo: str) -> Optional[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM fichas_otras_marcas WHERE packing_id = ? AND modelo = ?", (packing_id, modelo),
+    ).fetchone()
+
+
+def guardar_ficha_otras_marcas(
+    conn: sqlite3.Connection, packing_id: str, modelo: str, *, usuario: str, ahora: str, **campos: Any,
+) -> None:
+    """Crea la fila o cambia SOLO los campos dados (columnas fijas del servicio, nunca del cliente)."""
+    campos = {**campos, "actualizado_por": usuario, "actualizado_at": ahora}
+    columnas = ", ".join(("packing_id", "modelo", *campos))
+    marcas = ", ".join("?" for _ in range(len(campos) + 2))
+    cambios = ", ".join(f"{c} = excluded.{c}" for c in campos)
+    conn.execute(
+        f"INSERT INTO fichas_otras_marcas ({columnas}) VALUES ({marcas}) "
+        f"ON CONFLICT(packing_id, modelo) DO UPDATE SET {cambios}",
+        (packing_id, modelo, *campos.values()),
     )
 
 

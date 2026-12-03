@@ -1381,8 +1381,12 @@ def _aplicar_respuesta(
     resultados son terminales para el ciclo de auditoría (si lo había):
     liberan la reserva."""
     sin_razonamiento, razonamiento_aplicado = normalizar_encabezado_razonamiento(crudo)
-    normalizado, etiquetas_aplicado = normalizar_etiquetas_sin_salto_de_linea(sin_razonamiento)
-    resultado = togroup_prompt_parser.parsear_respuesta_copilot(normalizado)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        item_previo = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
+    otras_marcas = pipeline.es_otras_marcas(item_previo)
+    normalizado, etiquetas_aplicado = normalizar_etiquetas_sin_salto_de_linea(
+        sin_razonamiento, otras_marcas=otras_marcas)
+    resultado = togroup_prompt_parser.parsear_respuesta_copilot(normalizado, otras_marcas=otras_marcas)
     ahora = _now()
     #: Fase 2026-09-15: se decide DENTRO del `with` (según la categoría real
     #: del resultado) pero se ejecuta DESPUÉS de cerrarlo -- borrar un chat es
@@ -1434,6 +1438,8 @@ def _aplicar_respuesta(
             # real, solo este item -- mismo espíritu que un borrador.
             if resultado.descripcion is not None:
                 campos_ficha["descripcion_corregida"] = resultado.descripcion
+            if otras_marcas:
+                campos_ficha.update(pipeline.peso_y_medida_de_la_ia(item_previo, resultado.medida, resultado.peso))
             history_db.update_togroup_batch_item(conn, batch_id, codigo_ingresado, **campos_ficha)
             _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
             pipeline.avisar_si_lote_listo(settings, conn, batch_id)
@@ -1597,6 +1603,8 @@ def _debe_responder_auditoria_por_fotos(
     item = history_db.get_togroup_batch_item(conn, batch_id, codigo_ingresado)
     if item is None or not item["copilot_chat_url"] or not modelo:
         return False  # sin conversación no hay nada que reanudar
+    if pipeline.es_otras_marcas(item):
+        return False  # ya recibió las fotos que escogió la persona: la duda que queda la decide ella
     from app.services import foto_fuentes_service  # perezoso: importa togroup_pipeline_service
     try:
         return foto_fuentes_service.hay_fotos_del_equipo(settings, modelo)
