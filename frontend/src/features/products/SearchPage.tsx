@@ -651,11 +651,11 @@ function BulkSearch() {
 export function SearchPage() {
   useDocumentTitle('Buscar productos')
   const { user } = useAuth()
-  // CONTROL_CALIDAD (equipo de calidad) solo revisa fichas en modo lectura --
+  // CONTROL_CALIDAD (equipo de calidad) e IMPORTACIONES solo revisan fichas en modo lectura --
   // búsqueda masiva, borradores acumulados y "editar en grilla" son todos
   // caminos hacia edición/auditoría, fuera de su alcance (backend 403 si se
   // intentaran).
-  if (user?.role === 'CONTROL_CALIDAD') {
+  if (user?.role !== 'ADMINISTRADOR') {
     return (
       <div className="page-shell space-y-4">
         <h1 className="page-title">Buscar productos</h1>

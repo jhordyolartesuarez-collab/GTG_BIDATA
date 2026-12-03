@@ -22,6 +22,12 @@ veredicto, fotos, informes, tablero, historial). `deps.require_ver_packing` (rou
 escritura salvo los dos POST del informe de marketing, que no guardan nada; sin campana, casos, independiente ni chat.
 Se crea con `crear_usuario.py USUARIO_REAL --rol MARKETING --temporal`.
 
+**Rol IMPORTACIONES (2026-12-03, pedido de Jhordy), pendiente de desplegar.** El área de importaciones ve la descarga de
+contenedores (Control Packing UL en lectura, como MARKETING), busca productos y abre la ficha en lectura, y conversa en
+los chats de los packings (recibe sus avisos). Candados: `require_ver_packing`, `require_ver_productos` (solo GET) y
+`ROLES_CHAT_PACKING`. Sin almacén (`require_almacen`) ni solicitudes, ni tarjetas de repuesto. Importar el Excel sigue
+siendo solo del administrador. Se crea con `crear_usuario.py USUARIO --rol IMPORTACIONES --temporal`.
+
 **Excel DESCARGA CONTENEDORES (2026-11-03), DESPLEGADO (comprobado el 2026-12-02).** Se IMPORTA desde la web (Control de packings, admin):
 el sistema guarda su copia en `DATA_DIR/importaciones/` y todo lo que lee packings (visor, TOGroup, tablero) usa esa
 copia; el Excel de importaciones nunca se escribe. Calidad ve GNRL por modelo + contenedores por packing + cambios de

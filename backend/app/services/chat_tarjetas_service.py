@@ -50,6 +50,11 @@ def _modelos_del_zk(settings: Settings, user: dict) -> dict:
     return modelos
 
 
+def _exigir_almacen(user: dict) -> None:
+    if user["role"] not in almacen.ROLES_CON_ALMACEN:
+        raise AuthorizationError("Tu usuario no entra al almacén de repuestos.")
+
+
 def buscar(settings: Settings, user: dict, tipo: str, q: str) -> list[dict[str, Any]]:
     """Hasta 20 que tengan todas las palabras."""
     palabras = q.upper().split()
@@ -63,6 +68,7 @@ def buscar(settings: Settings, user: dict, tipo: str, q: str) -> list[dict[str, 
                 hallados.append((not codigo.startswith(palabras[0]), codigo, filas))
         hallados.sort(key=lambda h: h[:2])  # primero los que empiezan así
         return [_modelo(settings, filas) for _, _, filas in hallados[:_MAX]]
+    _exigir_almacen(user)
     zk = almacen._zk(settings)
     # ponytail: LIKE no iguala tildes ni ñ/Ñ; las descripciones del almacén van en mayúsculas sin tildes.
     donde = " AND ".join(["codigo || ' ' || COALESCE(sku, '') || ' ' || descripcion LIKE '%' || ? || '%'"] * len(palabras))
@@ -83,6 +89,7 @@ def resolver(settings: Settings, user: dict, datos: Any) -> Optional[str]:
         filas = _modelos_del_zk(settings, user).get(normalize_modelo(clave).normalized)
         tarjeta = _modelo(settings, filas) if filas else None
     else:
+        _exigir_almacen(user)
         with history_db.session(settings.META_DB_PATH) as conn:
             f = conn.execute("SELECT * FROM repuestos WHERE codigo = ?", (clave,)).fetchone()
         tarjeta = _repuesto(settings, almacen._zk(settings), f) if f else None

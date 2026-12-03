@@ -1,4 +1,4 @@
-import { ROLES_ALMACEN, ROLES_CUENTA, ROLES_PACKING } from '../../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_PACKING, ROLES_PRODUCTOS } from '../../features/auth/rutas'
 
 export interface NavItem {
   to: string
@@ -26,8 +26,8 @@ export type Grupo = (typeof GRUPOS)[number]
 // orden de GRUPOS, y abajo Cuenta y Ayuda (ver NavList en AppShell.tsx).
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: '📊' },
-  { to: '/chats', label: 'Chats', icon: '💬', roles: ROLES_ALMACEN },
-  { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_TODOS, grupo: 'Productos' },
+  { to: '/chats', label: 'Chats', icon: '💬', roles: ROLES_CHATS },
+  { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_PRODUCTOS, grupo: 'Productos' },
   { to: '/productos', label: 'Lista de productos', icon: '✏️', grupo: 'Productos' },
   { to: '/productos-grilla', label: 'Editar en grilla', icon: '🗂️', grupo: 'Productos' },
   { to: '/agregar', label: 'Agregar productos', icon: '➕', grupo: 'Productos' },
@@ -52,7 +52,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/usuarios', label: 'Usuarios', icon: '👥', grupo: 'Avanzado' },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'Avanzado' },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'Avanzado' },
-  { to: '/mis-avisos', label: 'Mis avisos', icon: '🔔', roles: ROLES_ALMACEN },
+  { to: '/mis-avisos', label: 'Mis avisos', icon: '🔔', roles: ROLES_CHATS },
   { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_CUENTA },
   { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
 ]

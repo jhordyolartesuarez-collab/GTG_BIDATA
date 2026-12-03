@@ -1,6 +1,6 @@
 """Almacén de repuestos (2026-10-22, docs/ALMACEN_REPUESTOS.md).
 
-Todo el router exige sesión con cualquier rol (`require_usuario`, registrado en
+Todo el router exige un rol con almacén (`require_almacen`, registrado en
 main.py): consultar y pedir es para todos. Registrar movimientos y atender
 solicitudes lo revalida `almacen_repuestos_service` con el permiso funcional
 ALMACEN_REPUESTOS. El usuario de cada acción es SIEMPRE el de la sesión.

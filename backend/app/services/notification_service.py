@@ -22,7 +22,7 @@ from pywebpush import WebPushException, webpush
 
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.services import history_db, mis_avisos_service
+from app.services import auth_service, history_db, mis_avisos_service
 
 logger = get_logger()
 
@@ -236,13 +236,14 @@ def enviar(settings: Settings, conn: sqlite3.Connection, tipo: str, mensaje: str
 
 def push_equipo(settings: Settings, conn: sqlite3.Connection, titulo: str, mensaje: str, enlace: str,
                 *, excluir_usuario: str, chat: Optional[dict] = None, participan: Iterable[str] = ()) -> None:
-    """Push a TODOS los dispositivos suscritos (equipo y administradores)
-    menos los de `excluir_usuario` -- el chat del packing. Nunca a un SOLICITANTE
+    """Push a TODOS los dispositivos suscritos de quienes conversan en los packings
+    (`ROLES_CHAT_PACKING`) menos los de `excluir_usuario`. Nunca a un SOLICITANTE
     (técnicos de otras áreas, solo almacén de repuestos). Sin notificación
     in-app: el mensaje ya vive en el chat."""
     subs = conn.execute(
         "SELECT * FROM web_push_subscriptions WHERE (usuario IS NULL OR usuario != ?) "
-        "AND (rol IS NULL OR rol IN ('ADMINISTRADOR', 'CONTROL_CALIDAD'))", (excluir_usuario,),
+        f"AND (rol IS NULL OR rol IN ({', '.join('?' * len(auth_service.ROLES_CHAT_PACKING))}))",
+        (excluir_usuario, *auth_service.ROLES_CHAT_PACKING),
     ).fetchall()
     _empujar(settings, conn, subs, "packing", titulo, mensaje, enlace, chat, participan)
 

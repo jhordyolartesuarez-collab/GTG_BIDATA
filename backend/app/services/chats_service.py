@@ -11,11 +11,11 @@ from typing import Any, Callable, Optional
 from app.core.config import Settings
 from app.core.exceptions import AuthorizationError, DomainError
 from app.services import (
-    almacen_repuestos_service, chat_adjuntos_service, chat_mensajes_service, foto_fuentes_service, history_db,
+    almacen_repuestos_service, auth_service, chat_adjuntos_service, chat_mensajes_service, foto_fuentes_service, history_db,
     mis_avisos_service, packing_chat_service,
 )
 
-ROLES_CHAT_PACKING = ("ADMINISTRADOR", "CONTROL_CALIDAD")
+ROLES_CHAT_PACKING = auth_service.ROLES_CHAT_PACKING
 _MAX_CHATS = 200
 #: Un chat que nunca se abrió desde que se guarda lo leído: solo cuenta lo de estos días, no toda su historia.
 _DIAS_SIN_MARCA = timedelta(days=7)
@@ -32,6 +32,8 @@ def exigir_acceso(conn: sqlite3.Connection, user: dict, chat: str) -> str:
     """El id del chat tal como se guarda, o un error si esa persona no conversa en él."""
     m = mis_avisos_service.validar_chat(chat)
     if m["solicitud"]:
+        if user["role"] not in almacen_repuestos_service.ROLES_CON_ALMACEN:
+            raise AuthorizationError("Tu usuario no entra al almacén de repuestos.")
         return f"solicitud:{almacen_repuestos_service._solicitud(conn, user, int(m['solicitud']))['id']}"
     if user["role"] not in ROLES_CHAT_PACKING:
         raise AuthorizationError("Tu usuario no conversa en los packings.")
@@ -78,6 +80,8 @@ def _packings(conn: sqlite3.Connection, user: dict) -> list[dict]:
 
 
 def _solicitudes(conn: sqlite3.Connection, user: dict) -> list[dict]:
+    if user["role"] not in almacen_repuestos_service.ROLES_CON_ALMACEN:  # p. ej. quien pidió repuestos antes de cambiar de rol
+        return []
     donde, params = almacen_repuestos_service.condicion_visibles(conn, user, todas=True)
     filas = conn.execute(
         "SELECT m.*, s.estado, s.solicitante, (SELECT r.descripcion FROM repuesto_solicitud_lineas l "

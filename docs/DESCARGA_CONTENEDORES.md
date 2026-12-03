@@ -15,7 +15,7 @@ Archivo de importaciones. Servicio: `backend/app/services/descarga_contenedores_
   packing respecto de la anterior: modelos que entran, salen y cuya cantidad cambio. Se ve en el
   tablero y en la tarjeta del packing.
 
-## Lo que ve calidad
+## Lo que ve calidad (y, en solo lectura, el rol IMPORTACIONES)
 - GNRL: en la hoja de revision de cada modelo, "Importaciones: cantidad · cajas de CxC · L×A×H ·
   kg/und · kg/caja" (cantidades sumadas si el modelo se repite en el packing).
 - Hojas de año ("2026", "2027"...; `26-104` = P2026-104): tarjeta "Datos de importaciones" del

@@ -10,7 +10,7 @@ import { useDebouncedValue } from '../../utils/useDebouncedValue'
 import { ErrorBanner, LoadingBlock } from '../feedback/StateViews'
 import { HojaChat } from './HojaChat'
 import { IconoChat } from './IconoChat'
-import { veProductos } from './tema'
+import { veAlmacen, veProductos } from './tema'
 
 function Datos({ tarjeta }: { tarjeta: Tarjeta }) {
   return <span className="chat-tarjeta-datos"><b>{tarjeta.titulo}</b><small>{tarjeta.detalle}</small></span>
@@ -29,7 +29,7 @@ export function TarjetaMensaje({ tarjeta, onQuitar }: {
       <FotoRepuesto foto_sku={tarjeta.foto_sku} foto_modelo={tarjeta.foto_modelo} tam={52} alt={tarjeta.titulo} />
       <div className="min-w-0 flex-1">
         <Datos tarjeta={tarjeta} />
-        {!onQuitar && (esRepuesto || veProductos(user?.role)) && <Link to={a}>{esRepuesto ? 'Ver en el almacén' : 'Ver ficha'}</Link>}
+        {!onQuitar && (esRepuesto ? veAlmacen : veProductos)(user?.role) && <Link to={a}>{esRepuesto ? 'Ver en el almacén' : 'Ver ficha'}</Link>}
       </div>
       {onQuitar && <button type="button" className="chat-boton" aria-label={`Quitar ${tarjeta.titulo}`} onClick={onQuitar}><IconoChat nombre="cerrar" /></button>}
     </div>
