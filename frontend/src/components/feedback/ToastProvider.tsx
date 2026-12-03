@@ -9,9 +9,9 @@ interface Toast {
   leaving: boolean
 }
 
-/** Debe coincidir con --motion-duration-modal (index.css): tiempo que se le
- * da a la animación de salida antes de quitar el nodo del DOM de verdad. */
-const EXIT_MS = 280
+/** Lo que dura `toast-sale` (--anima-sale, index.css) antes de quitar el nodo
+ * del DOM de verdad. */
+const EXIT_MS = 260
 
 interface ToastContextValue {
   show: (kind: ToastKind, message: string) => void
@@ -31,16 +31,6 @@ const KIND_LABEL: Record<ToastKind, string> = {
   error: 'Error',
   warning: 'Advertencia',
   info: 'Información',
-}
-
-/** Destello breve de una sola vez al aparecer -- 'info' no tiene una clase
- * de estado propia en el sistema de movimiento (no es éxito/advertencia/
- * error), así que no destella. */
-const FEEDBACK_CLASS: Record<ToastKind, string> = {
-  success: 'success-feedback',
-  error: 'error-feedback',
-  warning: 'warning-feedback',
-  info: '',
 }
 
 let nextId = 1
@@ -80,8 +70,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role={t.kind === 'error' ? 'alert' : 'status'}
-            className={`section-enter rounded-md border px-4 py-3 text-sm shadow-md transition-[opacity,transform] duration-[var(--motion-duration-modal)] ${KIND_STYLES[t.kind]} ${FEEDBACK_CLASS[t.kind]} ${t.leaving ? 'opacity-0 translate-x-4' : 'opacity-100 translate-x-0'}`}
+            className={`rounded-md border px-4 py-3 text-sm shadow-md ${KIND_STYLES[t.kind]} ${t.leaving ? 'toast-sale' : 'toast-enter'}`}
           >
+            {!t.leaving && <i className="toast-tiempo" aria-hidden="true" />}
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="font-semibold">{KIND_LABEL[t.kind]}</p>

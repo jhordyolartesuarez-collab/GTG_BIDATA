@@ -9,6 +9,7 @@ import { EmptyState, ErrorBanner, LoadingBlock, describeApiError } from '../../c
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { ReferenciaGarantias } from './ReferenciaGarantias'
 import { CLAVE_CARRITO, type ItemCarrito, usePersistente } from './comun'
+import { ListaViva } from '../../components/common/ListaViva'
 
 interface Borrador {
   area: string
@@ -32,6 +33,7 @@ export function NuevaSolicitudPage() {
   const catalogos = useQuery({ queryKey: ['almacen', 'catalogos'], queryFn: ({ signal }) => api.obtenerCatalogos(signal) })
 
   const enviar = useMutation({
+    meta: { visto: true },
     mutationFn: () => api.crearSolicitud({
       area: b.area, motivo: b.motivo, ref_tipo: b.ref_tipo as RefTipo, ref_numero: b.ref_numero || undefined,
       nota: b.nota || undefined, mensaje: b.mensaje || undefined,
@@ -60,7 +62,7 @@ export function NuevaSolicitudPage() {
       {carrito.length === 0 ? (
         <EmptyState title="Tu pedido está vacío" description="Agrega repuestos desde Consulta con el botón «+ Pedir»." />
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ListaViva className="flex flex-col gap-2">
           {carrito.map((i) => (
             <li key={i.codigo} className="card-surface flex flex-wrap items-center gap-2 p-3">
               <span className="min-w-0 flex-1 text-sm"><b>{i.codigo}</b> · {i.descripcion}</span>
@@ -72,7 +74,7 @@ export function NuevaSolicitudPage() {
                 onClick={() => setCarrito((prev) => prev.filter((x) => x.codigo !== i.codigo))}>Quitar</button>
             </li>
           ))}
-        </ul>
+        </ListaViva>
       )}
       <Link to="/almacen" className="text-sm underline">+ Agregar más repuestos</Link>
 

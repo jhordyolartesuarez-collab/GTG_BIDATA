@@ -10,6 +10,7 @@ import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 import { ApiClientError } from '../../api/client'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { describeApiError } from '../../components/feedback/StateViews'
+import { alIrse } from '../../utils/movimiento'
 
 type Ubicacion = { prefijo: string; numero: number; modelo: string }
 
@@ -32,7 +33,7 @@ export function BotonOTObservacion({ t, prefijo, numero }: { t: TarjetaCatalogo;
       </button>
       {abierta && (
         <dialog
-          ref={(el) => { if (el && !el.open) el.showModal() }} onClose={cerrar} aria-labelledby="ot-titulo"
+          ref={(el) => { if (!el) return; if (!el.open) el.showModal(); return () => alIrse(el) }} onClose={cerrar} aria-labelledby="ot-titulo"
           className="w-[calc(100%-2rem)] max-w-[980px] overflow-hidden rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-0 text-[var(--color-text)] shadow-2xl backdrop:bg-[rgba(42,40,35,0.45)] max-sm:m-0 max-sm:h-dvh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
         >
           <NuevaOT u={{ prefijo, numero, modelo: t.modelo }} revisor={t.observaciones.revisado_por} onCerrar={cerrar} />

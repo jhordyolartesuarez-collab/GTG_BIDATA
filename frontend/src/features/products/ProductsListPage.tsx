@@ -23,6 +23,7 @@ import {
 import { ProductResultActions, LIMITE_GRILLA } from '../../components/export/ProductResultActions'
 import { LoadingBlock, ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente, toneForBool } from '../../components/common/StatusBadge'
+import { ListaViva } from '../../components/common/ListaViva'
 
 const PAGE_SIZE = 25
 
@@ -364,7 +365,7 @@ export function ProductsListPage() {
                   <th scope="col" className="px-3 py-2" />
                 </tr>
               </thead>
-              <tbody>
+              <ListaViva como="tbody">
                 {listQuery.data.items.map((p) => (
                   <tr
                     key={p.excel_row}
@@ -420,12 +421,12 @@ export function ProductsListPage() {
                     </td>
                   </tr>
                 ))}
-              </tbody>
+              </ListaViva>
             </table>
           </div>
 
           {/* Celular: tarjetas resumidas -- nunca una tabla de 12 columnas imposible de usar */}
-          <ul className="space-y-2 md:hidden">
+          <ListaViva className="space-y-2 md:hidden">
             {listQuery.data.items.map((p) => (
               <li
                 key={p.excel_row}
@@ -464,7 +465,7 @@ export function ProductsListPage() {
                 </Link>
               </li>
             ))}
-          </ul>
+          </ListaViva>
 
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span className="text-[var(--color-text-muted)]">

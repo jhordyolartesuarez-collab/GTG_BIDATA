@@ -172,6 +172,7 @@ test.describe('Sistema de movimiento -- prefers-reduced-motion', () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(() => localStorage.setItem('gtg_bidata_animaciones', 'sistema')) // de fábrica: «siempre»
     await login(page)
     await navigateViaMenu(page, 'Buscar productos')
     const heading = page.getByRole('heading', { name: 'Buscar productos' })
@@ -180,7 +181,7 @@ test.describe('Sistema de movimiento -- prefers-reduced-motion', () => {
       .locator('.page-enter')
       .first()
       .evaluate((el) => getComputedStyle(el).animationDuration)
-    // El bloque prefers-reduced-motion fuerza 0.001ms -- nunca 0s (eso
+    // El bloque data-movimiento='reducido' fuerza 0.001ms -- nunca 0s (eso
     // desactivaría por completo el evento de fin de animación en algunos
     // navegadores); el navegador serializa ese valor en notación científica.
     // Se comprueba que quedó neutralizada, no que desapareció.
@@ -192,6 +193,7 @@ test.describe('Sistema de movimiento -- prefers-reduced-motion', () => {
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'mobile-390', 'El drawer solo existe en el layout móvil')
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(() => localStorage.setItem('gtg_bidata_animaciones', 'sistema')) // de fábrica: «siempre»
     await login(page)
     await page.getByRole('button', { name: 'Abrir menú de navegación' }).click()
     await expect(page.getByRole('dialog', { name: 'Menú de navegación' })).toBeVisible()

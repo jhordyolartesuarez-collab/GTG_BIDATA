@@ -10,6 +10,8 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { EmptyState, ErrorBanner, LoadingBlock, describeApiError } from '../../components/feedback/StateViews'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { ListaViva } from '../../components/common/ListaViva'
+import { alIrse } from '../../utils/movimiento'
 
 /** Cambio que espera la contraseña de quien lo hace. */
 type Pendiente = { username: string; rolActual: string } & ({ rol: string } | { activo: boolean })
@@ -122,7 +124,7 @@ function PedirContrasena({ pendiente, ocupado, error, onConfirmar, onCerrar }: {
       ? `Activar a ${pendiente.username} con el rol ${legible(pendiente.rolActual)}. Podrá volver a entrar.`
       : `Desactivar a ${pendiente.username}. Se cierra su sesión al instante y no podrá entrar.`
   return (
-    <dialog ref={(el) => { if (el && !el.open) el.showModal() }} onClose={onCerrar} aria-labelledby="usuarios-clave"
+    <dialog ref={(el) => { if (!el) return; if (!el.open) el.showModal(); return () => alIrse(el) }} onClose={onCerrar} aria-labelledby="usuarios-clave"
       className="card-surface w-[calc(100%-2rem)] max-w-sm backdrop:bg-black/40">
       <form className="space-y-4" onSubmit={(e: FormEvent) => { e.preventDefault(); onConfirmar(password) }}>
         <h2 id="usuarios-clave" className="font-semibold">Confirma con tu contraseña</h2>
@@ -158,6 +160,7 @@ export function UsuariosPage() {
   }
 
   const conClave = useMutation({
+    meta: { visto: true },
     mutationFn: ({ p, password }: { p: Pendiente; password: string }) =>
       'rol' in p ? api.cambiarRol(p.username, p.rol, password) : api.cambiarActivo(p.username, p.activo, password),
     onSuccess: (r, { p }) =>
@@ -204,7 +207,7 @@ export function UsuariosPage() {
       )}
       {permiso.isError && <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(permiso.error)}</p>}
 
-      <ul className="space-y-3">
+      <ListaViva className="space-y-3">
         {lista.usuarios.map((u) => (
           // `role` en la clave: tras cambiar el rol, la lista vuelve a mostrar el rol real.
           <TarjetaUsuario key={`${u.username}:${u.role}`} u={u} lista={lista} ocupado={conClave.isPending || permiso.isPending}
@@ -212,7 +215,7 @@ export function UsuariosPage() {
             onActivo={() => pedir({ username: u.username, rolActual: u.role, activo: !u.activo })}
             onPermiso={(id, otorgado) => void cambiarPermiso(u, id, otorgado)} />
         ))}
-      </ul>
+      </ListaViva>
 
       <section aria-labelledby="usuarios-registro">
         <h2 id="usuarios-registro" className="font-semibold">Últimos cambios</h2>

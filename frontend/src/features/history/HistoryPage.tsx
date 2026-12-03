@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import * as historyApi from '../../api/history'
 import { LoadingBlock, ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { ListaViva } from '../../components/common/ListaViva'
 
 const ESTADO_TONE: Record<string, 'success' | 'danger' | 'warning' | 'neutral'> = {
   COMPLETED: 'success',
@@ -133,7 +134,7 @@ export function HistoryPage() {
                 <th scope="col" className="px-3 py-2" />
               </tr>
             </thead>
-            <tbody>
+            <ListaViva como="tbody">
               {query.data.items.map((op) => (
                 <tr key={op.operation_id} className="border-t border-[var(--color-border)]">
                   <td className="px-3 py-2 font-mono text-xs">{op.inicio}</td>
@@ -152,7 +153,7 @@ export function HistoryPage() {
                   </td>
                 </tr>
               ))}
-            </tbody>
+            </ListaViva>
           </table>
         </div>
       )}

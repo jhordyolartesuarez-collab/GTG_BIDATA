@@ -11,6 +11,7 @@ import {
   type ProductFilters,
 } from '../../utils/productFilters'
 import type { GroupBreakdown, PendingFilterDef } from '../../types/api'
+import { Numero } from '../../components/common/Numero'
 
 /** Todo enlace de esta página al listado pasa por aquí: nunca se escribe un
  * `/productos?...` a mano. Marca el origen para poder ofrecer "Volver al
@@ -27,7 +28,7 @@ function Card({
   aviso,
 }: {
   label: string
-  value: string | number
+  value: number
   to?: string
   tone?: 'danger' | 'warning' | 'success' | 'default'
   /** Lo que la mascota explica al señalar esta tarjeta (docs/MASCOTA.md). */
@@ -50,7 +51,7 @@ function Card({
       data-mascota-detalle={aviso ? 'Tócala para ver el listado filtrado.' : undefined}
       data-mascota-ir={aviso ? to : undefined}
     >
-      <p className="text-2xl font-semibold tracking-tight">{value}</p>
+      <p className="text-2xl font-semibold tracking-tight tabular-nums"><Numero n={value} /></p>
       <p className="mt-1 text-sm text-[var(--color-text-muted)]">{label}</p>
     </div>
   )
@@ -84,7 +85,7 @@ function PendingRow({
       className="flex items-center justify-between rounded-md px-3 py-2 text-sm hover:bg-[var(--color-neutral-bg)]"
     >
       <span>{label}</span>
-      <span className="font-semibold text-[var(--color-warning)]">{value.toLocaleString('es')}</span>
+      <span className="font-semibold tabular-nums text-[var(--color-warning)]"><Numero n={value} /></span>
     </Link>
   )
 }
@@ -515,10 +516,10 @@ export function DashboardPage() {
           huecos intermedios" y "Total errores", que eran subconjuntos o
           incidencias mostradas como si fueran magnitudes equiparables. */}
       <div className="stagger-in grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        <Card label="Total de productos" value={s.total_productos.toLocaleString('es')} to={urlListado({})} />
+        <Card label="Total de productos" value={s.total_productos} to={urlListado({})} />
         <Card
           label="Errores Campo/Valor (productos)"
-          value={s.productos_con_errores_campo_valor.toLocaleString('es')}
+          value={s.productos_con_errores_campo_valor}
           tone="danger"
           aviso={
             s.productos_con_errores_campo_valor > 0
@@ -529,23 +530,23 @@ export function DashboardPage() {
         />
         <Card
           label="FT.WEB actual = SI"
-          value={s.ft_web_actual_si.toLocaleString('es')}
+          value={s.ft_web_actual_si}
           to={urlListado({ ft_web_actual: 'SI' })}
         />
         <Card
           label="FT.WEB actual = NO"
-          value={s.ft_web_actual_no.toLocaleString('es')}
+          value={s.ft_web_actual_no}
           to={urlListado({ ft_web_actual: 'NO' })}
         />
         <Card
           label="VIGENTE"
-          value={s.vigente.toLocaleString('es')}
+          value={s.vigente}
           tone="success"
           to={urlListado({ vigente_actual: 'VIGENTE' })}
         />
         <Card
           label="DESCONTINUADO"
-          value={s.descontinuado.toLocaleString('es')}
+          value={s.descontinuado}
           tone="danger"
           to={urlListado({ vigente_actual: 'DESCONTINUADO' })}
         />
@@ -553,10 +554,10 @@ export function DashboardPage() {
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span>
-          Completos: <strong className="text-[var(--color-success)]">{s.productos_completos.toLocaleString('es')}</strong>
+          Completos: <strong className="text-[var(--color-success)]"><Numero n={s.productos_completos} /></strong>
         </span>
         <span>
-          Pendientes: <strong className="text-[var(--color-warning)]">{s.productos_pendientes.toLocaleString('es')}</strong>
+          Pendientes: <strong className="text-[var(--color-warning)]"><Numero n={s.productos_pendientes} /></strong>
         </span>
         <button
           type="button"

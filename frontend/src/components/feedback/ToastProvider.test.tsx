@@ -13,7 +13,7 @@ function Trigger() {
 }
 
 describe('ToastProvider -- sistema de movimiento (entrada/salida animada)', () => {
-  it('la notificación entra con la clase de destello de su tipo y sale sin desaparecer de golpe', async () => {
+  it('la notificación entra de costado y sale sin desaparecer de golpe', async () => {
     render(
       <ToastProvider>
         <Trigger />
@@ -23,12 +23,12 @@ describe('ToastProvider -- sistema de movimiento (entrada/salida animada)', () =
     await user.click(screen.getByRole('button', { name: 'Disparar' }))
 
     const toast = await screen.findByRole('status')
-    expect(toast).toHaveClass('success-feedback')
+    expect(toast).toHaveClass('toast-enter')
     expect(toast).toHaveTextContent('Guardado correctamente')
 
     await user.click(screen.getByRole('button', { name: 'Cerrar notificación' }))
-    // Primero se marca "saliendo" (opacidad 0) sin quitarse del DOM todavía.
-    expect(toast).toHaveClass('opacity-0')
+    // Primero se marca "saliendo" sin quitarse del DOM todavía.
+    expect(toast).toHaveClass('toast-sale')
     // Y solo después de la transición desaparece de verdad.
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
   })

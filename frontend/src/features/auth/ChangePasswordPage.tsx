@@ -21,6 +21,7 @@ export function ChangePasswordPage() {
   const [errorLocal, setErrorLocal] = useState<string | null>(null)
 
   const cambiar = useMutation({
+    meta: { visto: true },
     mutationFn: () => changePassword(actual, nueva),
     onSuccess: async () => {
       setActual(''); setNueva(''); setRepetida('')

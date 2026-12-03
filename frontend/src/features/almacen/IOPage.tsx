@@ -15,6 +15,7 @@ import { useDebouncedValue } from '../../utils/useDebouncedValue'
 import { TablaMovimientos } from './TablaMovimientos'
 import { TIPO_TEXTO, hoy, usePersistente } from './comun'
 import { FotoRepuesto } from './Piezas'
+import { ListaViva } from '../../components/common/ListaViva'
 
 type Form = 'ingreso' | 'salida' | 'ajuste' | 'alta'
 type Tono = 'success' | 'danger' | 'warning' | 'info'
@@ -122,6 +123,7 @@ function FormMovimiento({ tipo, cat, repuestos, recienCreado }: {
   const qc = useQueryClient()
   const toast = useToast()
   const guardar = useMutation({
+    meta: { visto: (r: { buenas: number; malas: object }) => r.buenas > 0 && Object.keys(r.malas).length === 0 },
     mutationFn: async () => {
       const malas: Record<number, string> = {}
       let buenas = 0
@@ -156,7 +158,7 @@ function FormMovimiento({ tipo, cat, repuestos, recienCreado }: {
       <datalist id="almacen-repuestos">
         {repuestos.filter((r) => r.activo).map((r) => <option key={r.codigo} value={`${r.codigo} · ${r.descripcion}`} />)}
       </datalist>
-      <ol className="flex flex-col gap-2">
+      <ListaViva como="ol" className="flex flex-col gap-2">
         {f.filas.map((x, i) => {
           const r = elegido(x)
           const n = Number(x.cantidad)
@@ -197,7 +199,7 @@ function FormMovimiento({ tipo, cat, repuestos, recienCreado }: {
             </li>
           )
         })}
-      </ol>
+      </ListaViva>
       <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-muted)]">
         <button type="button" className="btn-secondary px-3 text-sm" onClick={() => { setF((p) => ({ ...p, filas: [...p.filas, FILA] })); enfocar(f.filas.length, 'codigo') }}>
           + Otra fila
@@ -256,6 +258,7 @@ function FormAlta({ cat, onIngresar }: { cat: Catalogos; onIngresar: (codigo: st
   const set = (campo: keyof typeof vacio) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [campo]: e.target.value }))
   const qc = useQueryClient()
   const guardar = useMutation({
+    meta: { visto: true },
     mutationFn: () => api.altaRepuesto({ ...f, sku: f.sku.trim() || undefined }),
     onSuccess: ({ codigo }) => {
       setCreado(codigo)

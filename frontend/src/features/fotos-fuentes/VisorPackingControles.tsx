@@ -355,7 +355,7 @@ export function AtajosDialog({ onCerrar }: { onCerrar: () => void }) {
       className="visor-oscuro fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
       onClick={onCerrar}
     >
-      <div className="card-surface flex w-full max-w-sm flex-col gap-3 text-[var(--color-text)]" onClick={(e) => e.stopPropagation()}>
+      <div className="card-surface modal-enter flex w-full max-w-sm flex-col gap-3 text-[var(--color-text)]" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-base font-semibold">Atajos de teclado</h2>
         <dl className="flex flex-col gap-2 text-sm">
           {ATAJOS.map(([tecla, accion]) => (

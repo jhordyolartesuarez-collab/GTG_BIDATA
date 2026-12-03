@@ -520,7 +520,7 @@ flowchart LR
 | Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Usuarios, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/usuarios`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
 | Chats | `/chats` | todos menos MARKETING | Los chats de packings y solicitudes juntos, con lo que falta leer; mandar fotos, archivos (10 MB) y tarjetas de repuesto o modelo; responder, reaccionar, reenviar, destacar y ver quién leyó; personalizar cada uno (docs/CHATS.md) |
 | Mis avisos | `/mis-avisos` | todos menos MARKETING | Qué llega al celular, chats silenciados y foto |
-| Cuenta y tema | `/cuenta/contrasena` | los 5 roles | Contraseña y apariencia |
+| Cuenta y tema | `/cuenta/contrasena` | los 5 roles | Contraseña, tema y animaciones |
 | Ayuda | `/ayuda` | ADMIN, CALIDAD | Ayuda para el usuario |
 
 Las fuentes son `frontend/src/app/router.tsx` (rutas) y `components/layout/navItems.ts` (menú). Los Casos se

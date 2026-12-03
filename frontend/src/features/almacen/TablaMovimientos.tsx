@@ -8,6 +8,7 @@ import * as api from '../../api/almacen'
 import type { Movimiento } from '../../api/almacen'
 import { describeApiError } from '../../components/feedback/StateViews'
 import { TIPO_TEXTO, cantidadConSigno, referenciaTexto } from './comun'
+import { ListaViva } from '../../components/common/ListaViva'
 
 export function TablaMovimientos({ movimientos, esAlmacen, conRepuesto = false }: {
   movimientos: Movimiento[]
@@ -32,7 +33,7 @@ export function TablaMovimientos({ movimientos, esAlmacen, conRepuesto = false }
             {esAlmacen && <th className="p-2" />}
           </tr>
         </thead>
-        <tbody>
+        <ListaViva como="tbody">
           {movimientos.map((m) => (
             <tr key={m.id} className={`border-t border-[var(--color-border)] align-top ${m.anulado_por ? 'opacity-50' : ''}`}>
               <td className="whitespace-nowrap p-2">{m.fecha}</td>
@@ -65,7 +66,7 @@ export function TablaMovimientos({ movimientos, esAlmacen, conRepuesto = false }
               )}
             </tr>
           ))}
-        </tbody>
+        </ListaViva>
       </table>
     </div>
   )
@@ -75,6 +76,7 @@ export function FormAnular({ id, onListo }: { id: number; onListo: () => void })
   const qc = useQueryClient()
   const [nota, setNota] = useState('')
   const anular = useMutation({
+    meta: { visto: true },
     mutationFn: () => api.anularMovimiento(id, nota.trim()),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['almacen'] })

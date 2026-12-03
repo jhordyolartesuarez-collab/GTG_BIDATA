@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from 'react'
+import { useAlIrse } from './useAlIrse'
 
 /** Focus trap + cierre con Escape + restauración de foco, para cualquier
  * superficie modal (diálogo, drawer, dropdown). Extraído del `useFocusTrap`
@@ -6,6 +7,7 @@ import { useEffect, type RefObject } from 'react'
  * en el repo) para que Drawer móvil y ColumnSelectorPanel dejen de necesitar
  * su propia copia. Comportamiento sin cambios respecto al original. */
 export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, onClose: () => void) {
+  useAlIrse(containerRef)
   useEffect(() => {
     const container = containerRef.current
     if (!container) return

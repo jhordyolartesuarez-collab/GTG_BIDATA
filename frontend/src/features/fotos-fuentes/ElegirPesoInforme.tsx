@@ -15,7 +15,7 @@ export function ElegirPesoInforme({ opciones, titulo, onDescargar, onCerrar }: {
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div ref={panel} role="dialog" aria-modal="true" aria-label={`Peso de ${titulo}`}
-        className="flex w-full max-w-md flex-col gap-3 rounded-lg bg-[var(--color-bg)] p-4 text-[var(--color-text)] shadow-xl">
+        className="modal-enter flex w-full max-w-md flex-col gap-3 rounded-lg bg-[var(--color-bg)] p-4 text-[var(--color-text)] shadow-xl">
         <h2 className="text-base font-semibold">{titulo}</h2>
         <p className="text-sm text-[var(--color-text-muted)]">
           Elige cuánto debe pesar el PDF. Las versiones media y baja llevan las fotos más livianas; el original no pierde calidad.

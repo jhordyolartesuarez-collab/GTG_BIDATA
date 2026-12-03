@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { SALE, puedeMoverse } from '../../utils/movimiento'
 
 /** Confirmaciones sobre `<dialog>` nativo (Tanda 4, plan mega UX/UI
  * 2026-09-24): sustituye 7 `window.confirm` que rompían la estética, no
@@ -31,12 +32,20 @@ function Dialog({
   onResultado: (confirmado: boolean) => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  // Mientras sale sigue mostrando lo que preguntó, en vez de vaciarse.
+  const [saliendo, setSaliendo] = useState<PeticionConfirm | null>(null)
+  const visible = peticion ?? saliendo
 
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
     if (peticion && !dialog.open) dialog.showModal()
     else if (!peticion && dialog.open) dialog.close()
+    if (!peticion || !puedeMoverse()) return
+    return () => {
+      setSaliendo(peticion)
+      window.setTimeout(() => setSaliendo((s) => (s === peticion ? null : s)), SALE)
+    }
   }, [peticion])
 
   return (
@@ -47,20 +56,20 @@ function Dialog({
         if (peticion) onResultado(false)
       }}
     >
-      {peticion && (
-        <div className="space-y-4">
-          <p className="whitespace-pre-line text-sm">{peticion.mensaje}</p>
+      {visible && (
+        <div key={visible.mensaje} className="space-y-4">
+          <p className="whitespace-pre-line text-sm">{visible.mensaje}</p>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-secondary" onClick={() => onResultado(false)}>
-              {peticion.textoCancelar ?? 'Cancelar'}
+              {visible.textoCancelar ?? 'Cancelar'}
             </button>
             <button
               type="button"
               autoFocus
-              className={peticion.tono === 'danger' ? 'btn-danger' : 'btn-primary'}
+              className={visible.tono === 'danger' ? 'btn-danger' : 'btn-primary'}
               onClick={() => onResultado(true)}
             >
-              {peticion.textoConfirmar ?? 'Confirmar'}
+              {visible.textoConfirmar ?? 'Confirmar'}
             </button>
           </div>
         </div>

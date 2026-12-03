@@ -1,7 +1,7 @@
 // Kardex de un repuesto: su foto, saldo, cómo fue cambiando y todos sus movimientos
 // como línea de tiempo (entradas / salidas). El encargado edita la ficha (ubicación,
 // descripción, unidad o la baja, auditado) y anula movimientos: nunca se borran.
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/almacen'
@@ -12,6 +12,8 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { FormAnular } from './TablaMovimientos'
 import { TIPO_TEXTO, cantidadConSigno, referenciaTexto, ubicacion } from './comun'
 import { FotoRepuesto } from './Piezas'
+import { ListaViva } from '../../components/common/ListaViva'
+import { useContador } from '../../hooks/useContador'
 
 export function KardexPage() {
   const codigo = useParams().codigo ?? ''
@@ -52,29 +54,6 @@ export function KardexPage() {
       <LineaTiempo movimientos={movimientos} esAlmacen={esAlmacen} />
     </div>
   )
-}
-
-/** Cuenta hasta `n` desde lo último que mostró (con «reducir movimiento», de golpe). */
-function useContador(n: number): number {
-  const [valor, setValor] = useState(0)
-  const desde = useRef(0)
-  useEffect(() => {
-    const duracion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 700
-    const inicio = desde.current
-    let t0 = 0
-    let raf = 0
-    const paso = (t: number) => {
-      t0 ||= t
-      const p = duracion ? Math.min(1, (t - t0) / duracion) : 1
-      const v = Math.round(inicio + (n - inicio) * (1 - (1 - p) ** 3))
-      setValor(v)
-      desde.current = v
-      if (p < 1) raf = requestAnimationFrame(paso)
-    }
-    raf = requestAnimationFrame(paso)
-    return () => cancelAnimationFrame(raf)
-  }, [n])
-  return valor
 }
 
 function Cifra({ etiqueta, n, unidad, tono }: { etiqueta: string; n: number; unidad?: string; tono: 'info' | 'success' | 'danger' | 'warning' }) {
@@ -126,7 +105,7 @@ function LineaTiempo({ movimientos, esAlmacen }: { movimientos: Movimiento[]; es
             onClick={() => setFiltro(v)}>{t}</button>
         ))}
       </div>
-      <ol key={filtro} className="card-surface section-enter flex flex-col p-0">
+      <ListaViva como="ol" key={filtro} className="card-surface flex flex-col p-0">
         {vistos.length === 0 && <li className="p-3 text-sm text-[var(--color-text-muted)]">Sin movimientos.</li>}
         {vistos.map((m) => {
           const [signo, tono] = icono(m)
@@ -156,7 +135,7 @@ function LineaTiempo({ movimientos, esAlmacen }: { movimientos: Movimiento[]; es
             </li>
           )
         })}
-      </ol>
+      </ListaViva>
     </section>
   )
 }
@@ -165,6 +144,7 @@ function EditarFicha({ r, unidades, onListo }: { r: Repuesto; unidades: string[]
   const qc = useQueryClient()
   const [f, setF] = useState({ descripcion: r.descripcion, unidad: r.unidad, estante: r.estante ?? '', fila: r.fila ?? '', activo: r.activo })
   const guardar = useMutation({
+    meta: { visto: true },
     mutationFn: () => api.editarRepuesto(r.codigo, f),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['almacen'] })

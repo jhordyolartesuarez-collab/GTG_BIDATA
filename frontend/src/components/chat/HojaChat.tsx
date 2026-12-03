@@ -1,5 +1,6 @@
 // La ventanita que sale de abajo en un chat (menú de un mensaje, reenviar, elegir una tarjeta): <dialog> nativo.
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useAlIrse } from '../../hooks/useAlIrse'
 import { IconoChat } from './IconoChat'
 
 export function HojaChat({ titulo, alta = false, onCerrar, children }: {
@@ -10,6 +11,7 @@ export function HojaChat({ titulo, alta = false, onCerrar, children }: {
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
+  useAlIrse(ref)
   useEffect(() => {
     const d = ref.current
     if (!d || d.open) return

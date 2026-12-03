@@ -156,6 +156,7 @@ export function CommitPanel({
   const revisado = !puedeGuardarse && requiereRevision && textoRevisado.trim().toUpperCase() === 'REVISADO'
   const habilitado = puedeGuardarse || revisado
   const mutation = useMutation({
+    meta: { visto: (r: { status: string }) => r.status === 'COMPLETED' },
     mutationFn: () =>
       revisado
         ? saveApi.commit(previewId, user?.username ?? 'desconocido', 'REVISADO')
