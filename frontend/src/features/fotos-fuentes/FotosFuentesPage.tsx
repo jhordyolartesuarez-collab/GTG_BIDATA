@@ -352,6 +352,7 @@ function NotaEspecForm({ params, modelo, clasificacion, onGuardado }: {
   const sinPlacaRef = useRef<HTMLInputElement>(null)
   const notaRef = useRef<HTMLTextAreaElement>(null)
   const guardar = useMutation({
+    meta: { visto: true },
     mutationFn: () => api.guardarNotaEspec(params, modelo, sinPlacaRef.current!.checked, notaRef.current!.value),
     onSuccess: onGuardado,
   })
@@ -386,6 +387,7 @@ function ObservacionesForm({ params, modelo, observaciones, onGuardado }: {
   const [chips, setChips] = useState<ChipObservacion[]>(observaciones.chips)
   const textoRef = useRef<HTMLTextAreaElement>(null)
   const guardar = useMutation({
+    meta: { visto: true },
     mutationFn: () => api.guardarObservaciones(params, modelo, chips, textoRef.current!.value),
     onSuccess: onGuardado,
   })

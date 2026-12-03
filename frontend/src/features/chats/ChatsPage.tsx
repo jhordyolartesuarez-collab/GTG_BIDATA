@@ -19,6 +19,7 @@ import { ESTADO_TEXTO } from '../almacen/comun'
 import { useAuth } from '../auth/AuthContext'
 import { ConversacionPacking } from '../fotos-fuentes/ConversacionPacking'
 import { normalizar } from '../fotos-fuentes/busquedaCatalogo'
+import { ListaViva } from '../../components/common/ListaViva'
 import '../../components/chat/chat.css'
 
 const VOLVER = { icono: 'atras', texto: 'Volver a los chats' } as const
@@ -69,7 +70,7 @@ function Destacados({ buscado, yo, onAbrir }: { buscado: string; yo: string | un
     return <p className="chat-vacio">{todos.length ? 'Ningún mensaje coincide.' : 'Abre las opciones de un mensaje y toca «Destacar»: lo tendrás aquí a mano.'}</p>
   }
   return (
-    <ul>
+    <ListaViva>
       {visibles.map((d) => (
         <li key={`${d.chat} ${d.id}`}>
           <button type="button" className="chat-item" onClick={() => onAbrir(d.chat, d.id)}>
@@ -81,7 +82,7 @@ function Destacados({ buscado, yo, onAbrir }: { buscado: string; yo: string | un
           </button>
         </li>
       ))}
-    </ul>
+    </ListaViva>
   )
 }
 
@@ -149,11 +150,11 @@ export function ChatsPage() {
             {query.data && filtro !== 'destacados' && visibles.length === 0 && (
               <p className="chat-vacio">{chats.length === 0 ? 'Todavía no tienes chats.' : 'Ningún chat coincide.'}</p>
             )}
-            <ul>
+            <ListaViva>
               {visibles.map((c) => (
                 <Item key={c.chat} chat={c} yo={user?.username} actual={c.chat === abierto} onAbrir={() => setParams({ chat: c.chat })} />
               ))}
-            </ul>
+            </ListaViva>
           </div>
           <div className="relative">
             <details className="chat-mas">

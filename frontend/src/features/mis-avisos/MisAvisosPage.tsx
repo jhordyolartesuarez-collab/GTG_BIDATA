@@ -14,6 +14,7 @@ import { PUSH_SOPORTADO, suscribirPush, suscripcionActual } from '../../utils/pu
 import { apiDeAvisos } from '../../utils/sincronizarAvisos'
 import { hastaCuando } from '../../utils/silencio'
 import { reducirFoto } from '../fotos-fuentes/reducirFoto'
+import { ListaViva } from '../../components/common/ListaViva'
 
 const CLAVE = ['mis-avisos', 'todo']
 
@@ -170,7 +171,7 @@ export function MisAvisosPage() {
         {silenciados.length === 0
           ? <p className="text-sm text-[var(--color-text-muted)]">Ninguno. Para silenciar uno, abre el chat y toca 🔔.</p>
           : (
-            <ul className="space-y-2">
+            <ListaViva className="space-y-2">
               {silenciados.map((s) => (
                 <li key={s.chat} className="flex flex-wrap items-center justify-between gap-2">
                   <span>
@@ -181,7 +182,7 @@ export function MisAvisosPage() {
                     aria-label={`Volver a recibir avisos de ${s.nombre}`} onClick={() => quitarSilencio.mutate(s.chat)}>Volver a avisar</button>
                 </li>
               ))}
-            </ul>
+            </ListaViva>
           )}
         {quitarSilencio.error && <ErrorBanner error={quitarSilencio.error} />}
       </Seccion>

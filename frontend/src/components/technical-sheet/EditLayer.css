@@ -77,8 +77,8 @@
   cursor: pointer;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .ts-editable-field {
+:root:not([data-movimiento='reducido']) {
+  & .ts-editable-field {
     transition: background-color 0.12s ease, outline-color 0.12s ease;
   }
 }

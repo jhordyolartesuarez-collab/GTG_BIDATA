@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@custom-variant motion-reduce (&:where(:root[data-movimiento='reducido'] *));
 
 /* Paleta semántica (sección 6 del encargo): verde=completo/válido/encontrado,
    rojo=error bloqueante, naranja=advertencia/pendiente, azul=acción/información,
@@ -190,9 +191,9 @@
    docs/GTG_BIDATA_MOTION_SYSTEM.md). Fuente única de duraciones, curvas,
    desplazamientos y clases reutilizables -- ningún componente vuelve a
    escribir un valor de animación a mano. Reglas del encargo: animaciones
-   breves y consistentes, CSS nativo antes que dependencias, nunca blur ni
-   transform sobre AG Grid o la ficha técnica, nunca animación masiva de
-   filas, prefers-reduced-motion siempre respetado. */
+   consistentes, CSS nativo antes que dependencias, nunca blur ni transform
+   sobre AG Grid o la ficha técnica, nunca animación masiva de filas. El ajuste
+   «Animaciones» (utils/movimiento.ts) pone `data-movimiento` en <html>. */
 :root {
   /* Duraciones -- por escala de superficie, sección "SISTEMA VISUAL" del
      encargo (microinteracción 100-160ms .. modal 220-320ms). */
@@ -203,8 +204,8 @@
   --motion-duration-modal: 280ms;
 
   /* Curvas: decelerate para entradas (llega y frena), accelerate para
-     salidas (arranca y se va), standard para hover/estado. Ninguna de estas
-     rebota; la única que sí es el resorte de abajo. */
+     salidas (arranca y se va), standard para hover/estado. Estas no
+     rebotan; el resorte de abajo sí. */
   --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --motion-ease-decelerate: cubic-bezier(0, 0, 0, 1);
   --motion-ease-accelerate: cubic-bezier(0.3, 0, 1, 1);
@@ -217,6 +218,11 @@
   --motion-shift-sm: 4px;
   --motion-shift-md: 8px;
   --motion-scale-sm: 0.98;
+
+  /* Nivel «Llamativa» (2026-12-03): lo mismo que utils/movimiento.ts. */
+  --anima: 640ms;
+  --anima-sale: 260ms;
+  --anima-paso: 85ms;
 
   /* Sombras de tarjeta (card-surface / interactive-card más abajo): suave y
      difusa abajo + filo claro arriba (inset), la burbuja del material vidrio. */
@@ -274,7 +280,7 @@ textarea,
 /* -------------------------------------------------------------------------
    Entradas por escala de superficie. Todas usan solo opacity/transform
    (nunca width/height/top/left -- no disparan layout) y quedan neutralizadas
-   por el bloque prefers-reduced-motion al final de este archivo. */
+   por el bloque data-movimiento='reducido' al final de este archivo. */
 
 @keyframes page-enter {
   from {
@@ -295,7 +301,7 @@ textarea,
 @keyframes section-enter {
   from {
     opacity: 0;
-    transform: translateY(var(--motion-shift-sm));
+    transform: translateY(30px) scale(0.94);
   }
   to {
     opacity: 1;
@@ -305,14 +311,15 @@ textarea,
 /* Entrada de un bloque dentro de una página ya montada (panel de
    resultados, panel de errores de auditoría, tarjeta de estado): una sola
    vez al aparecer, nunca repetida por cada fila que contiene. */
-.section-enter {
-  animation: section-enter var(--motion-duration-card) var(--motion-ease-decelerate);
+.section-enter,
+p[role='alert'] {
+  animation: section-enter var(--anima) var(--ease-resorte);
 }
 
 @keyframes modal-enter {
   from {
     opacity: 0;
-    transform: translateY(var(--motion-shift-md)) scale(var(--motion-scale-sm));
+    transform: translateY(60px) scale(0.8);
   }
   to {
     opacity: 1;
@@ -322,7 +329,11 @@ textarea,
 /* Modales y vista previa de ficha técnica (el contenedor "dialog", nunca el
    documento A4 ni sus campos). */
 .modal-enter {
-  animation: modal-enter 420ms var(--ease-resorte);
+  animation: modal-enter 700ms var(--ease-resorte);
+}
+/* La ficha es para leer: su ventana solo aparece. */
+.modal-enter[data-quieto] {
+  animation: overlay-enter var(--motion-duration-modal) var(--motion-ease-standard);
 }
 
 @keyframes overlay-enter {
@@ -342,7 +353,7 @@ textarea,
 @keyframes drawer-enter {
   from {
     opacity: 0;
-    transform: translateX(calc(-1 * var(--motion-shift-md) * 3));
+    transform: translateX(-105%);
   }
   to {
     opacity: 1;
@@ -351,13 +362,13 @@ textarea,
 }
 /* Drawer móvil (AppShell). */
 .drawer-enter {
-  animation: drawer-enter var(--motion-duration-modal) var(--motion-ease-decelerate);
+  animation: drawer-enter var(--anima) cubic-bezier(0.2, 1.1, 0.3, 1);
 }
 
 @keyframes dropdown-enter {
   from {
     opacity: 0;
-    transform: translateY(calc(-1 * var(--motion-shift-sm))) scale(var(--motion-scale-sm));
+    transform: translateY(calc(-1 * var(--motion-shift-sm))) scale(0.8);
   }
   to {
     opacity: 1;
@@ -366,8 +377,34 @@ textarea,
 }
 /* Popovers pequeños (selector de columnas de la grilla, menús). */
 .dropdown-enter {
-  animation: dropdown-enter 380ms var(--ease-resorte);
+  animation: dropdown-enter 560ms var(--ease-resorte);
   transform-origin: top right;
+}
+/* Sus opciones entran en fila. */
+@keyframes opcion-enter {
+  from {
+    opacity: 0;
+    transform: translateX(30px);
+  }
+}
+:is(.dropdown-enter, .chat-adjuntar div) > * {
+  animation: opcion-enter var(--anima) var(--ease-resorte) backwards;
+}
+:is(.dropdown-enter, .chat-adjuntar div) > :nth-child(2) {
+  animation-delay: 60ms;
+}
+:is(.dropdown-enter, .chat-adjuntar div) > :nth-child(3) {
+  animation-delay: 120ms;
+}
+:is(.dropdown-enter, .chat-adjuntar div) > :nth-child(4) {
+  animation-delay: 180ms;
+}
+:is(.dropdown-enter, .chat-adjuntar div) > :nth-child(n + 5) {
+  animation-delay: 240ms;
+}
+.chat-adjuntar div {
+  animation: dropdown-enter 560ms var(--ease-resorte);
+  transform-origin: bottom left;
 }
 
 /* -------------------------------------------------------------------------
@@ -383,7 +420,7 @@ textarea,
   transition:
     box-shadow var(--motion-duration-card) var(--motion-ease-standard),
     border-color var(--motion-duration-card) var(--motion-ease-standard),
-    transform var(--motion-duration-card) var(--motion-ease-standard);
+    transform 760ms var(--ease-resorte);
 }
 
 /* Variante interactiva: la tarjeta ES el control (enlace/botón). Elevación
@@ -394,10 +431,12 @@ textarea,
 .interactive-card:hover,
 .interactive-card:focus-visible {
   box-shadow: var(--card-shadow-hover);
-  transform: translateY(calc(-1 * var(--motion-shift-sm) / 2));
+  transform: translateY(calc(-1 * var(--motion-shift-sm)));
 }
+/* Se hunde rápido y vuelve con el resorte de arriba. */
 .interactive-card:active {
-  transform: translateY(0);
+  transform: scale(0.95);
+  transition-duration: 90ms;
   box-shadow: var(--card-shadow-rest);
 }
 
@@ -588,7 +627,13 @@ textarea,
    recibe un pequeño retraso creciente, puramente vía CSS, sin JS ni claves
    inestables. */
 .stagger-in > * {
-  animation: section-enter var(--motion-duration-card) var(--motion-ease-decelerate) both;
+  animation: entra-en-fila var(--anima) var(--ease-resorte) both;
+}
+@keyframes entra-en-fila {
+  from {
+    opacity: 0;
+    transform: translateY(60px) scale(0.8);
+  }
 }
 .stagger-in > *:nth-child(1) {
   animation-delay: calc(var(--motion-duration-micro) * 0);
@@ -643,7 +688,26 @@ textarea,
 }
 .error-feedback {
   --flash-color: var(--color-danger);
-  animation: state-flash var(--motion-duration-modal) var(--motion-ease-standard);
+  animation: state-flash var(--anima) var(--motion-ease-standard), sacude var(--anima) ease-out;
+}
+/* Un campo con error se sacude una vez para que se vea. */
+@keyframes sacude {
+  20% {
+    transform: translateX(-14px);
+  }
+  40% {
+    transform: translateX(14px);
+  }
+  60% {
+    transform: translateX(-8px);
+  }
+  80% {
+    transform: translateX(8px);
+  }
+}
+:is(input, select, textarea)[aria-invalid='true'],
+.input-field:user-invalid {
+  animation: sacude var(--anima) ease-out;
 }
 
 /* -------------------------------------------------------------------------
@@ -695,6 +759,20 @@ textarea,
   background-color: var(--color-neutral-bg);
   border-radius: 0.375rem;
 }
+/* Un brillo recorre el hueco. Las fotos que cargan siguen latiendo: puede haber cien a la vez. */
+.skeleton-loading:not(img) {
+  animation: brillo 1.4s ease-in-out infinite;
+  background-image: linear-gradient(100deg, transparent 35%, var(--color-surface) 50%, transparent 65%);
+  background-size: 250% 100%;
+}
+@keyframes brillo {
+  from {
+    background-position: 130% 0;
+  }
+  to {
+    background-position: -30% 0;
+  }
+}
 
 /* Foco visible reutilizable para elementos que no son controles nativos
    (p. ej. una tarjeta interactiva o un div con role="button"). Los
@@ -707,7 +785,7 @@ textarea,
 
 /* Rueda de Mahoraga (MahoragaWheel.tsx): aparece una vez cuando el sistema
    "se adapta" (guardado real completado o versión nueva). Decorativa y
-   gira aun con prefers-reduced-motion (excepción en ese bloque, abajo). */
+   gira aun con las animaciones apagadas (excepción en ese bloque, abajo). */
 /* Coreografía pedida por el usuario: entra girando rápido, se frena, pausa y
    da UNA vuelta lenta (la adaptación). La curva va por tramo: cada keyframe
    fija la del tramo que empieza en él. */
@@ -756,25 +834,30 @@ textarea,
   height: 32px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+/* Lo pone utils/movimiento.ts según el ajuste «Animaciones» de cada equipo
+   (siempre, como el sistema o apagadas). */
+:root[data-movimiento='reducido'] {
+  &,
+  & *,
+  & *::before,
+  & *::after {
     animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
   /* Única excepción, pedida por el usuario (2026-09-30): la rueda de Mahoraga
      gira igual. Son 3 s, una sola vez, decorativa y sin bloquear nada. */
-  .mahoraga-wheel {
+  & .mahoraga-wheel {
     animation-duration: var(--mahoraga-duracion) !important;
   }
   /* Los cambios de ESTADO se conservan (regla de accesibilidad): solo se
      quita el movimiento/la duración, nunca el resultado final -- por eso
      ninguna regla de arriba se anula por completo, solo se acorta a ~0. */
-  .interactive-card:hover,
-  .interactive-card:focus-visible {
+  & .interactive-card:hover,
+  & .interactive-card:focus-visible,
+  & :is(.interactive-card, .btn-primary, .btn-secondary, .btn-danger, .camara-obturador):active:not(:disabled) {
     transform: none;
   }
 }
@@ -955,8 +1038,8 @@ select:hover:not(:disabled) {
 /* El preflight de Tailwind pone `margin: 0` a todo y eso anula el `margin:
    auto` con que el navegador centra un <dialog> modal: ConfirmDialog salía
    pegado arriba a la izquierda en todos los temas (visto 2026-10-02). */
-dialog:modal {
-  margin: auto;
+dialog {
+  margin: auto; /* sin `:modal`: mientras se cierra ya no lo es y saltaba a la esquina */
 }
 
 /* ==========================================================================
@@ -1155,20 +1238,150 @@ aside.glass-surface {
     color var(--motion-duration-control) var(--motion-ease-standard),
     box-shadow var(--motion-duration-control) var(--motion-ease-standard),
     opacity var(--motion-duration-control) var(--motion-ease-standard),
-    transform 500ms var(--ease-resorte);
+    transform 760ms var(--ease-resorte);
 }
 :is(.btn-primary, .btn-secondary, .btn-danger):active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.88);
   transition-duration: 90ms;
   transition-timing-function: var(--motion-ease-standard);
 }
 
 /* Las confirmaciones (<dialog>) entran con el mismo resorte. */
 dialog[open] {
-  animation: modal-enter 420ms var(--ease-resorte);
+  animation: modal-enter 700ms var(--ease-resorte);
 }
 dialog[open]::backdrop {
   animation: overlay-enter var(--motion-duration-modal) var(--motion-ease-standard);
+}
+/* Y salen con movimiento, ya cerradas de verdad: no tapan ni esperan nada.
+   `dialog:not([open])` y `[open]`: le gana a la transición de `.card-surface`. */
+:is(dialog[open], dialog:not([open])),
+dialog::backdrop {
+  transition:
+    opacity var(--anima-sale) var(--motion-ease-accelerate),
+    transform var(--anima-sale) var(--motion-ease-accelerate),
+    overlay var(--anima-sale) allow-discrete,
+    display var(--anima-sale) allow-discrete;
+}
+dialog:not([open]) {
+  opacity: 0;
+  transform: translateY(60px) scale(0.8);
+  pointer-events: none;
+}
+dialog:not([open])::backdrop {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Pantalla anterior mientras se va (alIrse): recortada y por debajo de la nueva. */
+.pagina-que-se-va {
+  position: fixed;
+  top: 0;
+  z-index: -1;
+  height: 100vh;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Pestañas: la marca que viaja de una a otra (deslizarPestana). */
+[role='tablist'],
+.chat-chips {
+  position: relative;
+}
+[role='tab'],
+.chat-chips button {
+  position: relative;
+  z-index: 1;
+}
+.pestana-marca {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* ✓ sobre el botón que guardó (celebrar). */
+.visto-bueno {
+  position: fixed;
+  inset: auto;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: var(--color-success);
+  color: var(--color-surface);
+  font-size: 0.875rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+.visto-bueno svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.visto-bueno i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-accent-gold);
+}
+
+/* Avisos: entran de costado, muestran cuánto les queda y se van. */
+.toast-enter {
+  position: relative;
+  overflow: hidden;
+  animation: toast-enter 700ms var(--ease-resorte);
+}
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateX(120%);
+  }
+}
+.toast-sale {
+  animation: toast-sale var(--anima-sale) var(--motion-ease-accelerate) forwards;
+}
+@keyframes toast-sale {
+  to {
+    opacity: 0;
+    transform: translateX(120%);
+  }
+}
+.toast-tiempo {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  background: currentColor;
+  transform-origin: left;
+  animation: toast-tiempo 6s linear forwards;
+}
+@keyframes toast-tiempo {
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* Sol y Luna: el tema nuevo se abre como un círculo (abrirEnCirculo). */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 /* Tema "Cristal": paleta fría propia y títulos sans (Sol, Terra y Luna
@@ -1225,12 +1438,6 @@ dialog[open]::backdrop {
   letter-spacing: -0.02em;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  :is(.btn-primary, .btn-secondary, .btn-danger, .camara-obturador):active:not(:disabled) {
-    transform: none;
-  }
-}
-
 /* Al final y con `:root[data-theme]` para ganarle a cada tema (misma
    especificidad, después en el archivo). */
 @media (prefers-reduced-transparency: reduce) {
@@ -1279,7 +1486,7 @@ dialog[open]::backdrop {
 /* -------------------------------------------------------------------------
    Almacén de repuestos (rediseño 2026-11-25). Solo opacity/transform/clip-path
    con los tiempos y curvas del sistema de movimiento de arriba; el bloque
-   prefers-reduced-motion los acorta a ~0 sin perder el estado final. */
+   data-movimiento='reducido' los acorta a ~0 sin perder el estado final. */
 .alm-foto {
   display: flex;
   align-items: center;

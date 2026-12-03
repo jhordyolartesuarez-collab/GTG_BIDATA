@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../../features/auth/AuthContext'
@@ -13,6 +13,7 @@ import { ROLES_ALMACEN } from '../../features/auth/rutas'
 import { Mascota } from '../mascota/Mascota'
 import { useDraftsSync } from '../../features/search/useDraftsSync'
 import * as statusApi from '../../api/status'
+import { alIrse, anotarRuta, entrarPagina } from '../../utils/movimiento'
 import { sincronizarAvisos } from '../../utils/sincronizarAvisos'
 
 /**
@@ -148,9 +149,21 @@ function MobileDrawer({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** Una pantalla: entra deslizándose hacia donde se va y, al irse, sale al revés. */
+function Pagina({ ruta, children }: { ruta: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current!
+    entrarPagina(el, ruta)
+    return () => alIrse(el, true)
+  }, [ruta])
+  return <div ref={ref} className="page-enter">{children}</div>
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, logout } = useAuth()
   const location = useLocation()
+  anotarRuta(location.pathname)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const esAdministrador = user?.role === 'ADMINISTRADOR'
   const banner = useWriteModeBanner(esAdministrador)
@@ -226,9 +239,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {drawerOpen && <MobileDrawer onClose={() => setDrawerOpen(false)} />}
 
         <main id="contenido" className="min-w-0 flex-1 p-4 sm:p-6">
-          <div key={location.pathname} className="page-enter">
-            {children}
-          </div>
+          <Pagina key={location.pathname} ruta={location.pathname}>{children}</Pagina>
         </main>
       </div>
 

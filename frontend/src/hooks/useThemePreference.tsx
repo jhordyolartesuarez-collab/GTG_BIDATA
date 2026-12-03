@@ -1,3 +1,4 @@
+import { abrirEnCirculo } from '../utils/movimiento'
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 
 export type ThemeName = 'sol' | 'terra' | 'luna' | 'cristal'
@@ -65,7 +66,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [resolved])
 
   const setPreference = useCallback((next: ThemePreference) => {
-    setPreferenceState(next)
+    // El efecto de arriba vuelve a ponerlo; aquí se pone ya para que el círculo lo muestre.
+    const ponerlo = () => { document.documentElement.dataset.theme = resolveTheme(next); setPreferenceState(next) }
+    if (resolveTheme(next) === document.documentElement.dataset.theme) ponerlo()
+    else abrirEnCirculo(ponerlo)
     try {
       localStorage.setItem(THEME_STORAGE_KEY, next)
     } catch {

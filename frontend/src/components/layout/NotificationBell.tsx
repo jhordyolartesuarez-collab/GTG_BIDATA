@@ -9,6 +9,8 @@ import { ApiClientError } from '../../api/client'
 import { describeApiError } from '../feedback/StateViews'
 import { PUSH_SOPORTADO, suscribirPush } from '../../utils/pushSuscripcion'
 import { apiDeAvisos } from '../../utils/sincronizarAvisos'
+import { ListaViva } from '../common/ListaViva'
+import { useSacude } from '../../hooks/useSacude'
 
 function fecha(valor: string): string {
   const d = new Date(valor)
@@ -72,6 +74,8 @@ export function NotificationBell({ enabled = true, esAdministrador = true, esSol
     onSuccess: () => setPushActivo(true),
   })
 
+  const { icono, numero } = useSacude(query.data?.no_leidas)
+
   if (!enabled || query.isLoading || query.isError || !query.data) return null
 
   const datos = query.data
@@ -88,9 +92,9 @@ export function NotificationBell({ enabled = true, esAdministrador = true, esSol
         data-mascota-detalle="Están en la campana de arriba."
         className="relative rounded-md p-2 text-lg hover:bg-[var(--color-neutral-bg)]"
       >
-        🔔
+        <span ref={icono} className="inline-block origin-top">🔔</span>
         {datos.no_leidas > 0 && (
-          <span className="absolute -right-0.5 -top-0.5">
+          <span ref={numero} className="absolute -right-0.5 -top-0.5">
             <StatusBadge label={String(datos.no_leidas)} tone="warning" />
           </span>
         )}
@@ -168,7 +172,7 @@ function NotificationPanel({
       {datos.notificaciones.length === 0 ? (
         <p className="mt-3 text-sm text-[var(--color-text-muted)]">Sin notificaciones.</p>
       ) : (
-        <ul className="mt-2 space-y-1">
+        <ListaViva className="mt-2 space-y-1">
           {datos.notificaciones.map((n: Notification) => (
             <li key={n.id} className="flex items-start gap-1">
               <button
@@ -191,7 +195,7 @@ function NotificationPanel({
               </button>
             </li>
           ))}
-        </ul>
+        </ListaViva>
       )}
     </div>
   )

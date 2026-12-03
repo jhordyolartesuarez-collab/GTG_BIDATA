@@ -1,3 +1,4 @@
+import { movimientoReducido } from '../../utils/movimiento'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../features/auth/AuthContext'
@@ -91,7 +92,7 @@ function MascotaActiva({ username, rol, setOculta, chat, setChat }: {
       { mascota: mascota.current, raiz: raiz.current, sombra: sombra.current, globo: globo.current, insignia: insignia.current },
       {
         personaje: leerPersonaje(username),
-        reducirMovimiento: typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+        reducirMovimiento: movimientoReducido(),
         recolectar: () => recolectarHallazgos(),
         alElegirPersonaje: (id) => {
           try {

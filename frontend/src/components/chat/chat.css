@@ -429,6 +429,7 @@
   font-weight: 700;
 }
 .chat-leido {
+  display: inline-block;
   color: #0a6fb0;
   font-weight: 700;
 }
@@ -787,6 +788,20 @@
 }
 .chat-hoja[open] {
   display: flex;
+}
+@media (max-width: 767.98px) {
+  .chat-hoja[open] {
+    animation: chat-hoja 700ms cubic-bezier(0.2, 1.1, 0.3, 1);
+  }
+  .chat-hoja:not([open]) {
+    opacity: 1;
+    transform: translateY(105%);
+  }
+}
+@keyframes chat-hoja {
+  from {
+    transform: translateY(105%);
+  }
 }
 .chat-hoja::backdrop {
   background: rgb(0 0 0 / 0.5);

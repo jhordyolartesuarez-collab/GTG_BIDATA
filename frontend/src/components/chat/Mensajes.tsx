@@ -9,6 +9,7 @@ import { Burbuja, type MensajeDeChat } from './Burbuja'
 import { IconoChat } from './IconoChat'
 import { MenuMensaje, Reenviar } from './MenuMensaje'
 import { diaTexto, horaTexto } from './tema'
+import { useVidaDelChat } from './useVidaDelChat'
 
 const esEvento = (m: MensajeDeChat) => m.tipo === 'EVENTO'
 
@@ -38,6 +39,7 @@ export function Mensajes({ chat, mensajes, yo, cargando, error, vacio, leidoHast
   const [menuDe, setMenuDe] = useState<number | null>(null)
   const [reenviando, setReenviando] = useState<MensajeDeChat | null>(null)
   const accion = useMutation({ mutationFn: (hacer: () => Promise<unknown>) => hacer(), onSuccess: alCambiar })
+  useVidaDelChat(cajaRef, mensajes, yo, leidos)
   const ultimo = mensajes.at(-1)
   const ultimoId = ultimo?.id ?? 0
 

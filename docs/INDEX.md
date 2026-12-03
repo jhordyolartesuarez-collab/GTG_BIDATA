@@ -90,7 +90,7 @@ el archivo completo.
 - [[FRONTEND_ARCHITECTURE]] -- arquitectura del frontend
 - [[RESPONSIVE_DESIGN]] -- diseno responsive
 - [[GTG_BIDATA_VISUAL_SYSTEM]] -- sistema visual
-- [[GTG_BIDATA_MOTION_SYSTEM]] -- sistema de movimiento
+- [[GTG_BIDATA_MOTION_SYSTEM]] -- sistema de movimiento: las 17 animaciones, el ajuste «Animaciones» y sus reglas
 - [[VISUAL_IDENTITY_PROPOSAL]] -- propuesta de identidad visual
 - [[SEARCH_EDIT_WORKSPACE]] -- workspace de busqueda y edicion
 - [[DASHBOARD_PENDING_FILTERS]] -- filtros de pendientes

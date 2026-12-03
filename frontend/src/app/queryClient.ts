@@ -1,7 +1,22 @@
-import { QueryClient } from '@tanstack/react-query'
+import { MutationCache, QueryClient } from '@tanstack/react-query'
 import { ForbiddenError, NotAuthenticatedError } from '../api/client'
+import { botonRecienTocado, celebrar } from '../utils/movimiento'
+
+/** ✓ en el botón que guardó. Solo donde la operación lo pide con `meta.visto`: `true`, o una función que
+ * mira la respuesta (un 200 puede traer un guardado a medias y eso no se celebra). */
+const botones = new WeakMap<object, ReturnType<typeof botonRecienTocado>>()
+const mutationCache = new MutationCache({
+  onMutate: (_datos, mutacion) => {
+    if (mutacion.meta?.visto) botones.set(mutacion, botonRecienTocado())
+  },
+  onSuccess: (respuesta, _datos, _contexto, mutacion) => {
+    const visto = mutacion.meta?.visto as boolean | ((r: unknown) => boolean) | undefined
+    if (typeof visto === 'function' ? visto(respuesta) : visto) celebrar(botones.get(mutacion) ?? null)
+  },
+})
 
 export const queryClient = new QueryClient({
+  mutationCache,
   defaultOptions: {
     queries: {
       staleTime: 30_000,

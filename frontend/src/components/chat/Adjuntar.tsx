@@ -7,6 +7,7 @@ import { EXTENSIONES, MAX_ADJUNTOS, TIPOS_FOTO, extension, pesoTexto, sobreTodo 
 import { IconoChat } from './IconoChat'
 import { veProductos } from './tema'
 import type { EnvioChat, Pieza } from './useEnvioChat'
+import { ListaViva } from '../common/ListaViva'
 
 const CameraCapture = lazy(async () => ({ default: (await import('../camera/CameraCapture')).CameraCapture }))
 const GRUPOS = [{ valor: 'CHAT' as const, etiqueta: 'Chat' }]
@@ -84,7 +85,7 @@ export function Bandeja({ envio }: { envio: EnvioChat }) {
       {aviso && <p role="alert" className="chat-sobre">{aviso}</p>}
       {avance && <p role="status" className="chat-sobre">{avance}</p>}
       {piezas.length > 0 && (
-        <ul className="chat-bandeja" aria-label="Para enviar">
+        <ListaViva className="chat-bandeja" aria-label="Para enviar">
           {piezas.map((p, i) => (
             <li key={p.id}>
               {p.foto
@@ -95,7 +96,7 @@ export function Bandeja({ envio }: { envio: EnvioChat }) {
               </button>
             </li>
           ))}
-        </ul>
+        </ListaViva>
       )}
     </>
   )

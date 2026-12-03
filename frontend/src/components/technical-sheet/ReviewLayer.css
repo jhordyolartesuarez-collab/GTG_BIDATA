@@ -57,8 +57,8 @@
   outline-offset: 2pt;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ts-espec-row--flash {
+:root[data-movimiento='reducido'] {
+  & .ts-espec-row--flash {
     animation: none;
     outline: 2pt solid #b3261e;
     outline-offset: 2pt;

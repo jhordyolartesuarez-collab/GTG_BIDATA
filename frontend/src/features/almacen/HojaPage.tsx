@@ -163,6 +163,7 @@ export function HojaPage() {
     : conCantidad > 0 && pend.como === 'AJUSTE' && !pend.motivo.trim() ? 'Escribe el motivo del ajuste.' : null
 
   const confirmar = useMutation({
+    meta: { visto: (r: { errores: object; creados: number; movidos: number }) => r.creados + r.movidos > 0 && Object.keys(r.errores).length === 0 },
     mutationFn: async () => {
       const errores: Record<string, string> = {}
       const quedan: Pendiente = { ...pend, cantidades: { ...pend.cantidades }, nuevos: [] }

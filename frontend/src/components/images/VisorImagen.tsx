@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
+import { crecerFoto } from '../../utils/movimiento'
 import {
   escalaReal, limitarDesplazamiento, zoomAlrededorDe, zoomOriginal, type Medidas, type Vista,
 } from './zoomPan'
@@ -42,6 +43,7 @@ export function VisorImagen({ items, inicio = 0, onCerrar }: { items: ItemVisor[
   const [pista, setPista] = useState(true)
   const originalPendiente = useRef(false)
   useFocusTrap(contenedorRef, onCerrar)
+  useLayoutEffect(() => crecerFoto(areaRef.current!, contenedorRef.current!), [])
 
   const usarOriginal = originalDe === indice && Boolean(item?.srcOriginal)
   const objetivo = usarOriginal ? item.srcOriginal! : item?.src
@@ -217,7 +219,7 @@ export function VisorImagen({ items, inicio = 0, onCerrar }: { items: ItemVisor[
 
   return (
     <div
-      ref={contenedorRef} role="dialog" aria-modal="true" aria-label="Vista previa de la foto"
+      ref={contenedorRef} data-quieto="" role="dialog" aria-modal="true" aria-label="Vista previa de la foto"
       className="fixed inset-0 z-50 flex select-none flex-col bg-black text-white"
     >
       <div className="flex items-center justify-end gap-1 p-2">

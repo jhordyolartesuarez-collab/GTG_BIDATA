@@ -12,6 +12,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { normalizar } from '../fotos-fuentes/busquedaCatalogo'
 import { CLAVE_CARRITO, coincide, type ItemCarrito, textoBuscable, ubicacion, usePersistente } from './comun'
 import { BarraStock, Cantidad, FotoRepuesto } from './Piezas'
+import { ListaViva } from '../../components/common/ListaViva'
 
 const POR_PAGINA = 60
 
@@ -82,7 +83,7 @@ export function ConsultaPage() {
             </button>
           </div>
           {excel.isError && <ErrorBanner error={excel.error} />}
-          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+          <ListaViva className="grid grid-cols-1 gap-2 lg:grid-cols-2">
             {filtrados.slice(0, limite).map((r) => {
               const pedido = enCarrito.get(r.codigo)
               return (
@@ -120,7 +121,7 @@ export function ConsultaPage() {
                 </li>
               )
             })}
-          </ul>
+          </ListaViva>
           {filtrados.length > limite && (
             <button type="button" className="btn-secondary self-center text-sm" onClick={() => setLimite((n) => n + POR_PAGINA)}>
               Mostrar más ({filtrados.length - limite} restantes)

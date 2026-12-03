@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as statusApi from '../../api/status'
@@ -9,6 +10,7 @@ import { useAuth } from '../auth/AuthContext'
 import { LoadingBlock, ErrorBanner } from '../../components/feedback/StateViews'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useTheme, type ThemePreference } from '../../hooks/useThemePreference'
+import { leerAnimaciones, ponerAnimaciones, type Animaciones } from '../../utils/movimiento'
 
 /** Cerebro de IA de las fichas TOGroup. Lo empezado sigue con el cerebro de su
  *  conversación; el cambio vale para los modelos que se envíen desde ahora. */
@@ -115,9 +117,16 @@ const THEME_OPTIONS: { id: ThemePreference; label: string }[] = [
   { id: 'auto', label: 'Predeterminado del dispositivo' },
 ]
 
+const ANIMACIONES: { id: Animaciones; label: string }[] = [
+  { id: 'siempre', label: 'Siempre' },
+  { id: 'sistema', label: 'Como el equipo' },
+  { id: 'apagadas', label: 'Apagadas' },
+]
+
 /** También en la página de cuenta: es la única que ven todos los roles. */
 export function ThemeCard() {
   const { preference, setPreference } = useTheme()
+  const [animaciones, setAnimaciones] = useState(leerAnimaciones)
   return (
     <div className="card-surface">
       <h2 className="font-semibold">Preferencias</h2>
@@ -131,6 +140,24 @@ export function ThemeCard() {
             onClick={() => setPreference(opt.id)}
             className={`min-h-11 rounded-md border px-3 text-sm ${
               preference === opt.id
+                ? 'border-[var(--color-info)] bg-[var(--color-info-bg)] font-medium text-[var(--color-info)]'
+                : 'border-[var(--color-border)]'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+      <p className="mt-4 text-sm text-[var(--color-text-muted)]">Animaciones, guardado solo en este dispositivo.</p>
+      <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Animaciones">
+        {ANIMACIONES.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            aria-pressed={animaciones === opt.id}
+            onClick={() => { ponerAnimaciones(opt.id); setAnimaciones(opt.id) }}
+            className={`min-h-11 rounded-md border px-3 text-sm ${
+              animaciones === opt.id
                 ? 'border-[var(--color-info)] bg-[var(--color-info-bg)] font-medium text-[var(--color-info)]'
                 : 'border-[var(--color-border)]'
             }`}

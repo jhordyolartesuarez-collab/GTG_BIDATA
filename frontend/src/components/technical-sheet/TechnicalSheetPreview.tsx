@@ -367,6 +367,7 @@ export function TechnicalSheetPreview({
       aria-modal="true"
       aria-label={`Vista previa de ficha técnica -- ${producto.etiqueta}`}
       ref={dialogRef}
+      data-quieto=""
       className={`modal-enter fixed inset-0 z-40 flex flex-col bg-[var(--color-bg)] ${fullscreen ? '' : 'sm:inset-4 sm:rounded-lg sm:border sm:border-[var(--color-border)] sm:shadow-2xl'}`}
     >
       {dosColumnas ? (

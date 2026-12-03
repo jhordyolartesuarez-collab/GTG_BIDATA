@@ -12,6 +12,7 @@ import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useAuth } from '../auth/AuthContext'
 import { ESTADO_TEXTO, fechaHora, tonoEstado, ubicacion } from './comun'
 import { FotoRepuesto } from './Piezas'
+import { ListaViva } from '../../components/common/ListaViva'
 
 type Vista = 'abiertas' | 'todas' | 'mias'
 
@@ -52,9 +53,9 @@ export function SolicitudesPage() {
       ) : query.data.solicitudes.length === 0 ? (
         <EmptyState title="Sin solicitudes" description={atiende && vista === 'abiertas' ? 'No hay nada por atender.' : 'Cuando pidas un repuesto aparecerá acá.'} />
       ) : (
-        <ul className="grid grid-cols-1 gap-2 xl:grid-cols-2">
+        <ListaViva className="grid grid-cols-1 gap-2 xl:grid-cols-2">
           {query.data.solicitudes.map((s) => <Tarjeta key={s.id} s={s} />)}
-        </ul>
+        </ListaViva>
       )}
     </div>
   )

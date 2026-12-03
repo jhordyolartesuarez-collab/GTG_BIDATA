@@ -9,6 +9,7 @@ import type { Device } from '../../api/devices'
 import { ErrorBanner, LoadingBlock, EmptyState } from '../../components/feedback/StateViews'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { ListaViva } from '../../components/common/ListaViva'
 
 const ESTADO_TONO: Record<Device['estado'], 'success' | 'warning' | 'danger' | 'neutral'> = {
   APROBADO: 'success',
@@ -202,6 +203,7 @@ export function DevicesPage() {
   const refrescar = () => queryClient.invalidateQueries({ queryKey: ['devices'] })
 
   const accion = useMutation({
+    meta: { visto: true },
     mutationFn: ({ tipo, id, nombre }: { tipo: string; id: string; nombre?: string }) => {
       if (tipo === 'aprobar') return devicesApi.aprobarDispositivo(id)
       if (tipo === 'rechazar') return devicesApi.rechazarDispositivo(id)
@@ -278,7 +280,7 @@ export function DevicesPage() {
             <EmptyState title="No hay solicitudes pendientes." />
           </div>
         ) : (
-          <ul className="mt-2 space-y-3">
+          <ListaViva className="mt-2 space-y-3">
             {pendientes.map((d) => (
               <DeviceCard
                 key={d.device_id}
@@ -291,7 +293,7 @@ export function DevicesPage() {
                 onPromoverPrincipal={manejar('promover-principal')}
               />
             ))}
-          </ul>
+          </ListaViva>
         )}
       </section>
 
@@ -304,7 +306,7 @@ export function DevicesPage() {
             <EmptyState title="Todavía no hay ningún dispositivo autorizado." />
           </div>
         ) : (
-          <ul className="mt-2 space-y-3">
+          <ListaViva className="mt-2 space-y-3">
             {resto.map((d) => (
               <DeviceCard
                 key={d.device_id}
@@ -317,7 +319,7 @@ export function DevicesPage() {
                 onPromoverPrincipal={manejar('promover-principal')}
               />
             ))}
-          </ul>
+          </ListaViva>
         )}
       </section>
     </div>

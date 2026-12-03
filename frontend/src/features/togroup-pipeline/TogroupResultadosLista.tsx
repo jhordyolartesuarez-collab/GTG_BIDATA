@@ -7,6 +7,7 @@ import { AuditoriaForm } from './AuditoriaForm'
 import { CorreccionForm } from './CorreccionForm'
 import { Celda, ESTADO_ITEM, TONOS, useNombreIa } from './togroupPipelineShared'
 import type { TogroupBatchItem } from '../../types/api'
+import { ListaViva } from '../../components/common/ListaViva'
 
 interface Mutacion<TVar> {
   mutate: (variables: TVar) => void
@@ -413,7 +414,7 @@ export function TogroupResultadosLista(props: Props) {
             <th className="p-2">Acciones</th>
           </tr>
         </thead>
-        <tbody>
+        <ListaViva como="tbody">
           {filas.map((f) => {
             const info = ESTADO_ITEM[f.it.estado]
             return (
@@ -466,7 +467,7 @@ export function TogroupResultadosLista(props: Props) {
               </Fragment>
             )
           })}
-        </tbody>
+        </ListaViva>
       </table>
     </div>
   )

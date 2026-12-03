@@ -8,6 +8,7 @@ import type { PackingControl } from '../../api/fotosFuentes'
 import { StatusBadge, type BadgeTone } from '../../components/common/StatusBadge'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useAuth } from '../auth/AuthContext'
+import { ListaViva } from '../../components/common/ListaViva'
 
 
 const TONO: Record<string, BadgeTone> = {
@@ -130,7 +131,7 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
               <th scope="col" className="px-3 py-2">Origen</th>
             </tr>
           </thead>
-          <tbody>
+          <ListaViva como="tbody">
             {visibles.map((p) => (
               <tr key={p.packing_id} className="border-t border-[var(--color-border)]">
                 <td className="px-3 py-2">
@@ -165,7 +166,7 @@ export function ControlPackingTablero({ onAbrir }: { onAbrir: (prefijo: string, 
                 <td className="px-3 py-2 text-[var(--color-text-muted)]">{p.origen ?? '—'}</td>
               </tr>
             ))}
-          </tbody>
+          </ListaViva>
         </table>
       </div>
     </section>

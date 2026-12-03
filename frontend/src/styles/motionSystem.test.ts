@@ -9,14 +9,16 @@ import gridCss from '../components/grid/ProductExcelGrid.css?raw'
 import technicalSheetCss from '../components/technical-sheet/TechnicalSheetDocument.css?raw'
 
 describe('sistema de movimiento -- invariantes estáticas del CSS', () => {
-  it('prefers-reduced-motion sigue neutralizando animaciones y transiciones globalmente', () => {
-    expect(indexCss).toMatch(/@media \(prefers-reduced-motion: reduce\)/)
+  it('con el movimiento reducido se neutralizan animaciones y transiciones globalmente', () => {
+    expect(indexCss).toMatch(/:root\[data-movimiento='reducido'\] \{/)
+    // La decisión es una sola (utils/movimiento.ts): una media query suelta volvería a ignorar el ajuste.
+    expect(indexCss).not.toMatch(/@media \(prefers-reduced-motion/)
     expect(indexCss).toMatch(/animation-duration: 0\.001ms !important/)
     expect(indexCss).toMatch(/transition-duration: 0\.001ms !important/)
   })
 
-  it('la rueda de Mahoraga es la única excepción: gira aun con prefers-reduced-motion', () => {
-    const bloque = indexCss.slice(indexCss.indexOf('@media (prefers-reduced-motion: reduce)'))
+  it('la rueda de Mahoraga es la única excepción: gira aun con el movimiento reducido', () => {
+    const bloque = indexCss.slice(indexCss.indexOf(":root[data-movimiento='reducido']"))
     expect(bloque).toMatch(/\.mahoraga-wheel\s*\{\s*animation-duration: var\(--mahoraga-duracion\) !important;/)
   })
 

@@ -1,5 +1,44 @@
 # Sistema de movimiento y fluidez visual (GTG.BIDATA)
 
+## Nivel «Llamativa» (2026-12-03, lo que vale hoy)
+
+Jhordy pidió más animaciones, vio una vista previa con tres niveles y eligió **Llamativa** con las 17. Donde lo de más
+abajo (2026-08-31) diga algo distinto —duraciones de menos de 320 ms, nada que rebote—, manda esta sección.
+
+**Ajuste «Animaciones»** (Cuenta y tema, y Estado técnico; se guarda en el dispositivo): *Siempre* (de fábrica), *Como el
+equipo* y *Apagadas*. De fábrica no mira `prefers-reduced-motion` a propósito: el Windows de la oficina trae las animaciones
+apagadas y el sistema se veía sin ninguna. `ponerAnimaciones()` pone `data-movimiento="completo|reducido"` en `<html>`, y
+todo el CSS mira ese atributo: **no volver a escribir `@media (prefers-reduced-motion)`** (lo revisa `motionSystem.test.ts`).
+
+| # | Animación | Dónde |
+|---|---|---|
+| 1 | Cambio de pantalla: desliza según se avance o se vuelva | `anotarRuta()`, `entrarPagina()`, `alIrse()`; `Pagina` en AppShell |
+| 2, 15 | Listas en cascada; lo quitado sale de costado y lo demás se acomoda | `ListaViva` |
+| 3 | Botones y tarjetas se hunden y rebotan | `index.css` |
+| 4 | Números que cuentan | `Numero`, `useContador()` |
+| 5 | ✓ con chispas sobre el botón que guardó | `celebrar()`, `meta.visto` en `queryClient.ts` |
+| 6, 7, 8 | Ventanas, hojas y menús entran y salen | `useAlIrse()` (lo trae `useFocusTrap()`), `<dialog>` en `index.css` |
+| 9 | La marca viaja de una pestaña a otra | `deslizarPestana()` |
+| 10 | Avisos de costado, con barra de tiempo | `ToastProvider` |
+| 11 | Chat: entra el mensaje, ✓✓ y reacción | `useVidaDelChat()` |
+| 12 | La campana se sacude cuando sube el número | `useSacude()` |
+| 13 | La foto crece desde su miniatura | `crecerFoto()` |
+| 14, 16 | Brillo al cargar; el campo con error se sacude | `index.css` |
+| 17 | El tema se abre en círculo | `abrirEnCirculo()` |
+
+Reglas:
+
+- **Nada espera a una animación.** Lo cerrado ya está cerrado: lo que se ve irse es el nodo que React quitó, vuelto a poner
+  con `inert` y `aria-hidden` hasta que termina. Si no hay Web Animations (las pruebas) o están apagadas, no se pone nada.
+- **El ✓ solo sale con el guardado confirmado.** Se pide en la mutación con `meta: { visto: true }`, o con una función que
+  mira la respuesta (el guardado del Excel exige `status === 'COMPLETED'`: un resultado incierto nunca celebra).
+- **Quietas:** la grilla de productos, Agregar, Híbrido, Alta desde ZK y la ficha (`quieta()`), y en el celular los chats, que
+  tienen partes fijas. Más de 60 filas o un cambio de toda la lista (un filtro) tampoco se animan. `data-quieto` deja
+  fuera un elemento.
+- Las fotos de fuentes no usan `ListaViva`: se ordenan arrastrando y el arrastre mira qué hay bajo el dedo.
+- `ListaViva` es `position: relative`: así mide sus filas desde ella misma aunque lo de afuera se esté moviendo.
+- La rueda de Mahoraga gira siempre, como ya era.
+
 Fase "optimización visual y fluidez general", 2026-08-31. Frontend
 exclusivamente: cero cambios en reglas de negocio, XLSM, ZK, endpoints,
 autenticación, importación, exportación o guardado productivo. Verificado:

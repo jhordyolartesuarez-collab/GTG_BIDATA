@@ -14,6 +14,7 @@ import { ChatSolicitud } from './ChatSolicitud'
 import { FotoRepuesto } from './Piezas'
 import { ReferenciaGarantias } from './ReferenciaGarantias'
 import { ESTADO_TEXTO, fechaHora, tonoEstado, ubicacion } from './comun'
+import { ListaViva } from '../../components/common/ListaViva'
 
 export function SolicitudPage() {
   const id = Number(useParams().id)
@@ -41,7 +42,7 @@ export function SolicitudPage() {
           Enviada {fechaHora(s.creado_at)}{s.atendido_por && ` · atendida por ${s.atendido_por}`}
         </p>
         <ReferenciaGarantias tipo={s.ref_tipo} numero={s.ref_numero} />
-        <ul className="flex flex-col gap-2">
+        <ListaViva className="flex flex-col gap-2">
           {s.lineas.map((l) => (
             <li key={l.codigo} className="card-surface flex gap-3 p-3 text-sm">
               <FotoRepuesto foto_sku={l.foto_sku} foto_modelo={l.foto_modelo} tam={56} alt={`Repuesto ${l.codigo}`} />
@@ -59,7 +60,7 @@ export function SolicitudPage() {
               </div>
             </li>
           ))}
-        </ul>
+        </ListaViva>
         {s.acciones.length > 0 && <Acciones s={s} />}
       </section>
       <section className="h-[min(80dvh,44rem)] min-h-80 overflow-hidden rounded-2xl border border-[var(--color-border)]" aria-label="Chat con el almacén">
@@ -79,6 +80,7 @@ function Acciones({ s }: { s: Solicitud }) {
   const [error, setError] = useState('')
 
   const ejecutar = useMutation({
+    meta: { visto: true },
     mutationFn: ({ accion, datos }: { accion: Accion; datos?: Parameters<typeof api.ejecutarAccion>[2] }) =>
       api.ejecutarAccion(s.id, accion, datos),
     onSuccess: () => {

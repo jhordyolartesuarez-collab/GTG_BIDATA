@@ -101,6 +101,7 @@ function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: Captu
   const [peso, setPeso] = useState(String(t.medidas?.peso_kg ?? previa?.peso_kg ?? ''))
   const [medidas, setMedidas] = useState(t.medidas?.medidas ?? previa?.medidas ?? '')
   const guardar = useMutation({
+    meta: { visto: true },
     mutationFn: () => api.guardarMedidas(params, t.modelo, { peso_kg: peso, medidas }),
     onSuccess: (estado: EstadoCaptura) => {
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) =>
@@ -179,6 +180,7 @@ export function HojaRevision({
   useAvisarRevisando(prefijo, numero, t.modelo, abierta)
 
   const guardar = useMutation({
+    meta: { visto: true },
     mutationFn: (v: Envio) => api.guardarVeredicto(params, t.modelo, v.veredicto, v.chips, v.texto, v.cajas),
     onSuccess: (estado: EstadoCaptura) => {
       // Lo que devuelve el servidor manda: trae el revisor de la SESIÓN y la hora UTC.
