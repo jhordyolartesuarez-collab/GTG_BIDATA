@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { recolectarHallazgos } from './hallazgos'
 import { Mascota } from './Mascota'
+import { crearMotor } from './motor'
 import { useAuth } from '../../features/auth/AuthContext'
 
 vi.mock('../../features/auth/AuthContext', () => ({ useAuth: vi.fn() }))
@@ -39,6 +40,31 @@ describe('recolectarHallazgos', () => {
   })
 })
 
+describe('menú al tocar a Bit', () => {
+  afterEach(() => { vi.restoreAllMocks(); document.body.innerHTML = '' })
+
+  it('ofrece Revisar, Escríbeme y Ocultar, sin Dormir ni Cambiar de personaje', async () => {
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1)
+    Element.prototype.setPointerCapture = vi.fn()
+    document.elementFromPoint = () => null
+    document.body.innerHTML = `<div class="mascota-capa"><div id="m"><svg><ellipse id="s"/><g id="r"/></svg></div><div id="g" hidden></div><div id="i" hidden></div></div>`
+    const el = <T extends Element>(id: string) => document.getElementById(id) as unknown as T
+    const abrirChat = vi.fn()
+    const motor = crearMotor(
+      { mascota: el('m'), raiz: el('r'), sombra: el('s'), globo: el('g'), insignia: el('i') },
+      { reducirMovimiento: () => false, guardando: () => false, recolectar: () => [], alOcultar: vi.fn(), navegar: vi.fn(), abrirChat },
+    )
+    fireEvent.pointerDown(el('m'))
+    fireEvent.pointerUp(el('m'))
+    expect(screen.getAllByRole('button').map((b) => [b.textContent, b.title])).toEqual([
+      ['Revisar', 'Revisar esta pantalla'], ['Escríbeme', 'Escríbeme'], ['Ocultar', 'Ocultar'],
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Escríbeme' }))
+    await vi.waitFor(() => expect(abrirChat).toHaveBeenCalled())
+    motor.destruir()
+  })
+})
+
 describe('Mascota', () => {
   const conUsuario = (permisos: string[]) =>
     vi.mocked(useAuth).mockReturnValue({
@@ -58,6 +84,14 @@ describe('Mascota', () => {
     pintar()
     const mascota = screen.getByRole('img', { name: /Mascota/ })
     expect(mascota.closest('.mascota-capa')).not.toBeNull()
+  })
+
+  it('siempre es Bit, aunque antes hubiera elegido otro personaje', () => {
+    localStorage.setItem('gtg_mascota_personaje_JOLARTE', 'pulpo')
+    conUsuario(['MASCOTA'])
+    const { container } = pintar()
+    expect(container.querySelector('.p-antena')).not.toBeNull()
+    expect(container.querySelector('.p-tentaculo')).toBeNull()
   })
 
   it('la tecla «|» abre y cierra el chat, pero no mientras se escribe en un campo', () => {
