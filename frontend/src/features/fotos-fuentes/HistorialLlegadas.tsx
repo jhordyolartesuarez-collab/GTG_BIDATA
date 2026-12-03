@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { LlegadaHistorial } from '../../api/fotosFuentes'
+import { ListaViva } from '../../components/common/ListaViva'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
@@ -76,7 +77,7 @@ export function HistorialLlegadas({ q, onBuscar, onAbrir }: {
               {llegadas[0].tarjeta.sku && ` · SKU ${llegadas[0].tarjeta.sku}`}
             </span>
           </h2>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <ListaViva como="div" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {llegadas.map((r) => (
               <div key={r.packing_id} className="flex flex-col gap-1">
                 <p className="text-sm font-semibold">
@@ -91,7 +92,7 @@ export function HistorialLlegadas({ q, onBuscar, onAbrir }: {
                 <DetalleLlegada r={r} />
               </div>
             ))}
-          </div>
+          </ListaViva>
         </section>
       ))}
 

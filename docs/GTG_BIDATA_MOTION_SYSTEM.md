@@ -39,6 +39,12 @@ Reglas:
 - `ListaViva` es `position: relative`: así mide sus filas desde ella misma aunque lo de afuera se esté moviendo.
 - La rueda de Mahoraga gira siempre, como ya era.
 
+**Al hacer una pantalla nueva.** Salen solas: entrar y salir, botones, pestañas (`role="tab"`), `<dialog>`, lo que usa
+`useFocusTrap()`, el campo con error y el brillo al cargar. Hay que ponerlas: `ListaViva` en vez de `<ul>`, `Numero`,
+`meta: { visto }` en lo que guarda, `modal-enter` en una ventana propia, y `PantallaInterna` cuando la pantalla cambia sin
+cambiar de dirección (en packing: abrir un packing, un modelo o una pestaña). El visor en ventana propia queda quieto al
+pasar de hoja: es para leer e imprimir.
+
 Fase "optimización visual y fluidez general", 2026-08-31. Frontend
 exclusivamente: cero cambios en reglas de negocio, XLSM, ZK, endpoints,
 autenticación, importación, exportación o guardado productivo. Verificado:

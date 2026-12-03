@@ -42,6 +42,7 @@ import { GRUPOS_CAMARA } from './reglasFotos'
 import { reducirFoto } from './reducirFoto'
 import { grabacionSoportada } from '../../components/camera/useGrabadorVideo'
 import { esRechazoDeLaFoto, siguienteEnCola } from './useSubidaEvidencia'
+import { PantallaInterna } from '../../components/common/PantallaInterna'
 import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 import { useArrastrarParaOrdenar } from '../../hooks/useArrastrarParaOrdenar'
 
@@ -132,7 +133,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
 
   if (!confirmado) {
     return (
-      <>
+      <PantallaInterna key="tablero" ruta="/packing" className="flex flex-col gap-3">
         <section className="card-surface flex flex-col gap-3">
           <PackingPrefijoNumero prefijo={prefijo} numero={numero} onPrefijoChange={setPrefijo} onNumeroChange={setNumero} disabled={false} />
           <button
@@ -144,12 +145,12 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
           </button>
         </section>
         <ControlPackingTablero onAbrir={onConfirmar} />
-      </>
+      </PantallaInterna>
     )
   }
 
   return (
-    <section className="flex flex-col gap-3">
+    <PantallaInterna key="packing" ruta={`/packing/${prefijoConfirmado}-${numeroConfirmado}`} className="flex flex-col gap-3">
       {/* Una sola fila: qué packing es, el filtro y la acción. "Abrir en ventana propia" se ofrece
        * también en el celular: ahí es la hoja por modelo con el chat del packing y los avisos. */}
       <div className="card-surface flex flex-wrap items-center gap-2 p-2">
@@ -175,7 +176,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}
         onAbrir={onAbrir} onVerTodos={elegirTodos} repuestos={repuestos} onRepuestos={elegirRepuestos}
       />
-    </section>
+    </PantallaInterna>
   )
 }
 
@@ -1140,15 +1141,17 @@ export function FotosFuentesPage() {
     : '/fotos-fuentes?modo=independiente'
   const volver = useVolver(fallbackVolver)
 
+  // La misma que usa `SelectorPacking`: con ella se sabe si se entra o se vuelve.
+  const rutaLista = modo !== 'packing' ? `/${modo}` : prefijoUrl && numeroUrl ? `/packing/${prefijoUrl}-${numeroUrl}` : '/packing'
   if (modeloUrl && !soloLectura) {
     const params: CapturaParams = modo === 'packing'
       ? { modo: 'packing', prefijo: prefijoUrl, numero: Number(numeroUrl) }
       : { modo: 'independiente' }
     return (
-      <div className="mx-auto flex max-w-xl flex-col gap-3">
+      <PantallaInterna key="captura" ruta={`${rutaLista}/captura`} className="mx-auto flex max-w-xl flex-col gap-3">
         <h1 className="page-title">Control Packing UL -- {modeloUrl}</h1>
         <CapturaPanel params={params} modelo={modeloUrl} onCerrar={volver} />
-      </div>
+      </PantallaInterna>
     )
   }
 
@@ -1160,7 +1163,7 @@ export function FotosFuentesPage() {
   const grillaAncha = modo === 'packing' || modo === 'historial'
 
   return (
-    <div className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
+    <PantallaInterna key="lista" ruta={rutaLista} className={`mx-auto flex flex-col gap-3 ${grillaAncha ? 'max-w-6xl' : 'max-w-xl'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="page-title">Control Packing UL</h1>
       </div>
@@ -1195,18 +1198,20 @@ export function FotosFuentesPage() {
         </button>
       </div>
       {modo === 'historial' ? (
-        <HistorialLlegadas
-          key={historialQ} q={historialQ} onAbrir={abrirLlegada}
-          onBuscar={(q) => setSearchParams({ modo: 'historial', q }, { replace: true })}
-        />
+        <PantallaInterna key="historial" ruta="/historial">
+          <HistorialLlegadas
+            key={historialQ} q={historialQ} onAbrir={abrirLlegada}
+            onBuscar={(q) => setSearchParams({ modo: 'historial', q }, { replace: true })}
+          />
+        </PantallaInterna>
       ) : modo === 'packing' ? (
         <SelectorPacking
           prefijoConfirmado={prefijoUrl} numeroConfirmado={numeroUrl}
           onConfirmar={confirmarPacking} onCambiar={cambiarPacking} onAbrir={soloLectura ? undefined : abrirModelo}
         />
       ) : (
-        <SelectorIndependiente onAbrir={abrirModelo} />
+        <PantallaInterna key="independiente" ruta="/independiente"><SelectorIndependiente onAbrir={abrirModelo} /></PantallaInterna>
       )}
-    </div>
+    </PantallaInterna>
   )
 }

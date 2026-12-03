@@ -7,6 +7,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
+import { ListaViva } from '../../components/common/ListaViva'
 import { ErrorBanner, ImagenCargando, LoadingBlock } from '../../components/feedback/StateViews'
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { ZonasPaso } from '../../components/images/ZonasPaso'
@@ -410,7 +411,7 @@ export function CatalogoPackingGrid({
             {busqueda ? `Sin resultados para "${busqueda}".` : 'Sin observaciones en este packing.'}
           </p>
         ) : (
-          <div className={gridClassName} style={gridStyle}>
+          <ListaViva como="div" className={gridClassName} style={gridStyle}>
             {tarjetasFiltradas.map((t) => (
               <TarjetaComparacion
                 key={t.modelo} t={t} prefijo={prefijo} numero={numero} mostrarBadgeNew={todos}
@@ -418,7 +419,7 @@ export function CatalogoPackingGrid({
                 onVerGrande={(items, inicio) => setVistaPrevia({ items, inicio })}
               />
             ))}
-          </div>
+          </ListaViva>
         )
       )}
       {vistaPrevia && <VisorImagen items={vistaPrevia.items} inicio={vistaPrevia.inicio} onCerrar={() => setVistaPrevia(null)} />}
