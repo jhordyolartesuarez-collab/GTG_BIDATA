@@ -1,11 +1,14 @@
-// Color, fondo, letra, nombre, fijar y silencio de un chat. Solo lo ve quien lo cambia (docs/CHATS.md).
-import { useState, type CSSProperties } from 'react'
+// Foto, color, fondo, letra, nombre, fijar y silencio de un chat. Solo lo ve quien lo cambia (docs/CHATS.md).
+import { useRef, useState, type CSSProperties } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/misAvisos'
-import type { AjustesChat, ColorChat, FondoChat, LetraChat, Personalizacion } from '../../api/misAvisos'
+import type { AjustesChat, ClaseImagen, ColorChat, LetraChat, Personalizacion } from '../../api/misAvisos'
+import { reducirFoto } from '../../features/fotos-fuentes/reducirFoto'
 import { useRecibirAjustes } from '../../hooks/useAjustesChat'
 import { SilenciarChat } from '../common/SilenciarChat'
 import { describeApiError } from '../feedback/StateViews'
+import { TIPOS_FOTO } from './adjuntos'
+import { AvatarDelChat } from './AvatarDelChat'
 import { IconoChat } from './IconoChat'
 import { COLORES, FONDOS, LETRAS, colorDe, colorDePersona, estiloDelChat, type TipoChat } from './tema'
 
@@ -25,7 +28,23 @@ export function PersonalizarChat({ tipo, chat, titulo, ajustes, onCerrar }: {
     onSuccess: recibir,
     onError: () => void qc.invalidateQueries({ queryKey: ['mis-avisos', 'chat', chat] }),
   })
+  // Sin archivo, la quita.
+  const imagen = useMutation({
+    mutationFn: async ({ clase, archivo }: { clase: ClaseImagen; archivo?: File }) =>
+      archivo ? api.subirImagen(chat, clase, await reducirFoto(archivo)) : api.quitarImagen(chat, clase),
+    onSuccess: recibir,
+  })
+  const archivo = useRef<HTMLInputElement>(null)
+  const [eligiendo, setEligiendo] = useState<ClaseImagen>('FOTO')
+  const elegir = (clase: ClaseImagen) => { setEligiendo(clase); archivo.current?.click() }
+  const deSiempre = () => {
+    setNombre('')
+    if (ajustes.foto) imagen.mutate({ clase: 'FOTO' })
+    if (ajustes.foto_fondo) imagen.mutate({ clase: 'FONDO' })
+    cambiar.mutate(DE_SIEMPRE)
+  }
   const { fondo, variables } = estiloDelChat(tipo, ajustes)
+  const conFotos = ajustes.foto !== undefined // el servidor ya recibe fotos
   const completo = ajustes.fijado !== undefined // el servidor ya guarda la personalización
   const letra = ajustes.letra ?? 'normal'
   const guardarNombre = () => {
@@ -50,6 +69,20 @@ export function PersonalizarChat({ tipo, chat, titulo, ajustes, onCerrar }: {
                 <div className="chat-burbuja yo primera">Ya la reviso<span className="chat-hora">9:31 ✓</span></div>
               </div>
             </div>
+            {conFotos && (
+              <div className="chat-fila">
+                <AvatarDelChat tipo={tipo} ajustes={ajustes} />
+                <span className="flex-1">Foto del chat</span>
+                <button type="button" className="btn-secondary" disabled={imagen.isPending} onClick={() => elegir('FOTO')}>{ajustes.foto ? 'Cambiar' : 'Elegir'}</button>
+                {ajustes.foto && <button type="button" className="btn-secondary" disabled={imagen.isPending} onClick={() => imagen.mutate({ clase: 'FOTO' })}>Quitar</button>}
+              </div>
+            )}
+            <input ref={archivo} type="file" hidden accept={TIPOS_FOTO.join(',')} aria-label="Elegir la foto"
+              onChange={(e) => {
+                const elegida = e.target.files?.[0]
+                e.target.value = ''
+                if (elegida) imagen.mutate({ clase: eligiendo, archivo: elegida })
+              }} />
             <fieldset>
               <legend>Color</legend>
               <div className="chat-opciones" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
@@ -64,12 +97,26 @@ export function PersonalizarChat({ tipo, chat, titulo, ajustes, onCerrar }: {
             <fieldset>
               <legend>Fondo</legend>
               <div className="chat-opciones">
-                {claves<FondoChat>(FONDOS).map((f) => (
+                {claves(FONDOS).map((f) => (
                   <button key={f} type="button" className="chat-fondo" data-fondo={f} aria-pressed={fondo === f} onClick={() => cambiar.mutate({ fondo: f })}>
                     <span>{FONDOS[f]}</span>
                   </button>
                 ))}
+                {conFotos && (
+                  <button type="button" className="chat-fondo" data-fondo={ajustes.foto_fondo ? 'foto' : 'liso'} aria-pressed={fondo === 'foto'}
+                    onClick={() => (ajustes.foto_fondo ? cambiar.mutate({ fondo: 'foto' }) : elegir('FONDO'))}>
+                    {!ajustes.foto_fondo && <i aria-hidden="true">＋</i>}
+                    <span>Mi foto</span>
+                  </button>
+                )}
               </div>
+              {ajustes.foto_fondo && (
+                <div className="mt-2 flex gap-2">
+                  <button type="button" className="btn-secondary" disabled={imagen.isPending} onClick={() => elegir('FONDO')}>Cambiar mi foto de fondo</button>
+                  <button type="button" className="btn-secondary" disabled={imagen.isPending} onClick={() => imagen.mutate({ clase: 'FONDO' })}>Quitar</button>
+                </div>
+              )}
+              {imagen.isPending && <p role="status" className="mt-2 text-sm">Guardando la foto…</p>}
             </fieldset>
             <fieldset>
               <legend>Tamaño de letra</legend>
@@ -100,9 +147,11 @@ export function PersonalizarChat({ tipo, chat, titulo, ajustes, onCerrar }: {
           <SilenciarChat chat={chat} />
         </div>
         {completo && (
-          <button type="button" className="btn-secondary" onClick={() => { setNombre(''); cambiar.mutate(DE_SIEMPRE) }}>Volver a lo de siempre</button>
+          <button type="button" className="btn-secondary" onClick={deSiempre}>Volver a lo de siempre</button>
         )}
-        {cambiar.error && <p role="alert" className="text-sm text-[var(--color-danger)]">{describeApiError(cambiar.error)}</p>}
+        {(cambiar.error ?? imagen.error) && (
+          <p role="alert" className="text-sm text-[var(--color-danger)]">{describeApiError(cambiar.error ?? imagen.error)}</p>
+        )}
       </div>
     </section>
   )

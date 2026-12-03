@@ -3,20 +3,24 @@ from __future__ import annotations
 
 from typing import Literal, Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Path, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import require_usuario
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import rate_limit
 from app.core.response import success_response
-from app.services import chats_service, history_db, mis_avisos_service as avisos, notification_service
+from app.services import chat_adjuntos_service as adj, chats_service, history_db, mis_avisos_service as avisos
+from app.services import notification_service
 
 router = APIRouter(prefix="/api/mis-avisos", tags=["mis-avisos"])
 
 _rate = Depends(rate_limit("mis-avisos", limit=120, window_seconds=60))
 _rate_foto = Depends(rate_limit("mis-avisos-foto", limit=300, window_seconds=60))
+#: Una conversación con muchas fotos las pide de golpe.
+_rate_adjuntos = Depends(rate_limit("mis-avisos-adjuntos", limit=1500, window_seconds=60))
 _rate_prueba = Depends(rate_limit("mis-avisos-prueba", limit=5, window_seconds=60))
 
 
@@ -115,12 +119,18 @@ def foto(usuario: str, _=Depends(require_usuario), settings: Settings = Depends(
 
 @router.post("/foto", dependencies=[_rate])
 async def subir_foto(request: Request, user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    datos = await _cuerpo(request, avisos.MAX_FOTO_BYTES)
+    return success_response({"foto": await run_in_threadpool(_guardar_foto, settings, user["username"], datos)})
+
+
+async def _cuerpo(request: Request, maximo: int) -> bytes:
+    """Corta al pasarse (devuelve algo más del máximo): nunca junta en memoria un archivo enorme."""
     datos = bytearray()
-    async for trozo in request.stream():  # corta al pasarse: nunca junta en memoria un archivo enorme
+    async for trozo in request.stream():
         datos += trozo
-        if len(datos) > avisos.MAX_FOTO_BYTES:
+        if len(datos) > maximo:
             break
-    return success_response({"foto": await run_in_threadpool(_guardar_foto, settings, user["username"], bytes(datos))})
+    return bytes(datos)
 
 
 def _guardar_foto(settings: Settings, usuario: str, datos: bytes) -> str:
@@ -134,3 +144,71 @@ def quitar_foto(user=Depends(require_usuario), settings: Settings = Depends(get_
     with history_db.session(settings.META_DB_PATH) as conn:
         avisos.quitar_foto(conn, user["username"])
     return success_response({"ok": True})
+
+
+# --- fotos y archivos de los chats (docs/CHATS.md) ----------------------------------------
+
+Clase = Literal["FOTO", "FONDO"]
+
+
+def _con_acceso(settings: Settings, user: dict, chat: str) -> str:
+    with history_db.session(settings.META_DB_PATH) as conn:
+        return chats_service.exigir_acceso(conn, user, chat)
+
+
+@router.post("/chats/{chat}/adjuntos", dependencies=[_rate])
+async def subir_adjunto(chat: str, request: Request, nombre: str = Query(max_length=300), foto: bool = False,
+                        user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    """Se sube antes de mandar el mensaje, que después lo nombra por su id."""
+    chat = await run_in_threadpool(_con_acceso, settings, user, chat)
+    datos = await _cuerpo(request, adj.MAX_BYTES)
+    return success_response(
+        await run_in_threadpool(adj.guardar, settings, user["username"], chat, nombre, datos, foto=foto))
+
+
+@router.get("/adjuntos/{adjunto_id}", dependencies=[_rate_adjuntos])
+def ver_adjunto(adjunto_id: str, mini: bool = False, user=Depends(require_usuario),
+                settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = adj.buscar(conn, adjunto_id)
+        chats_service.exigir_acceso(conn, user, fila["chat"])
+        # Sin mandar todavía: solo lo ve quien lo subió.
+        if fila["mensaje_id"] is None and fila["usuario"] != user["username"]:
+            raise adj.AdjuntoNoEncontradoError("Ese archivo no existe.")
+    ruta, tipo = adj.archivo(settings, fila, mini=mini)
+    # El mismo id es siempre el mismo archivo.
+    return FileResponse(ruta, media_type=tipo or "application/octet-stream", filename=fila["nombre"],
+                        content_disposition_type="inline" if tipo else "attachment",
+                        headers={"Cache-Control": "private, max-age=31536000, immutable",
+                                 "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/chats/{chat}/imagen/{clase}", dependencies=[_rate])
+async def subir_imagen(chat: str, clase: Clase, request: Request, user=Depends(require_usuario),
+                       settings: Settings = Depends(get_settings)):
+    """La foto o el fondo que esta persona le pone a un chat; solo los ve ella."""
+    await run_in_threadpool(_con_acceso, settings, user, chat)
+    datos = await _cuerpo(request, avisos.MAX_FOTO_BYTES)
+    return success_response(await run_in_threadpool(_guardar_imagen, settings, user["username"], chat, clase, datos))
+
+
+def _guardar_imagen(settings: Settings, usuario: str, chat: str, clase: str, datos: bytes) -> dict:
+    imagen = avisos.preparar_foto(datos, clase)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        avisos.guardar_imagen(conn, usuario, chat, clase, imagen)
+        return avisos.ajustes_chat(conn, usuario, chat)
+
+
+@router.post("/chats/{chat}/imagen/{clase}/quitar", dependencies=[_rate])
+def quitar_imagen(chat: str, clase: Clase, user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        avisos.quitar_imagen(conn, user["username"], chat, clase)
+        return success_response(avisos.ajustes_chat(conn, user["username"], chat))
+
+
+@router.get("/chats/{chat}/imagen/{clase}", dependencies=[_rate_foto])
+def ver_imagen(chat: str, clase: Clase, user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        imagen = avisos.imagen(conn, user["username"], chat, clase)
+    return Response(imagen, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=31536000, immutable"})

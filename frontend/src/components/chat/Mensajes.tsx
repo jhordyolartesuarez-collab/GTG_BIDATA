@@ -1,7 +1,9 @@
 // Los mensajes de un chat: días, quién habla, lo que falta leer y el salto al último.
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react'
+import type { Adjunto } from '../../api/misAvisos'
 import { Avatar } from '../common/Avatar'
 import { ErrorBanner, Skeleton } from '../feedback/StateViews'
+import { AdjuntosMensaje } from './AdjuntosMensaje'
 import { IconoChat } from './IconoChat'
 import { colorDePersona, diaTexto, horaTexto } from './tema'
 
@@ -13,6 +15,7 @@ export interface MensajeDeChat {
   /** EVENTO: lo que pasó (aprobada, entregada); no es algo que alguien escribió. */
   tipo?: 'MENSAJE' | 'EVENTO'
   modelo?: string | null
+  adjuntos?: Adjunto[]
 }
 
 const esEvento = (m: MensajeDeChat) => m.tipo === 'EVENTO'
@@ -100,7 +103,8 @@ export function Mensajes({ mensajes, yo, cargando, error, vacio, leidoHasta, per
                   {m.modelo && (
                     <button type="button" className="chat-modelo" onClick={() => onModelo?.(m.modelo!)}>{m.modelo}</button>
                   )}
-                  <span className="chat-texto"><Texto texto={m.texto} personas={personas} /></span>
+                  {m.adjuntos && m.adjuntos.length > 0 && <AdjuntosMensaje adjuntos={m.adjuntos} />}
+                  {m.texto && <span className="chat-texto"><Texto texto={m.texto} personas={personas} /></span>}
                   <span className="chat-hora" title={new Date(m.creado_at).toLocaleString('es')}>
                     {horaTexto(m.creado_at)}{soyYo && <span aria-label="enviado"> ✓</span>}
                   </span>

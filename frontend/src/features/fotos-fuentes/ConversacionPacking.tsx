@@ -11,11 +11,11 @@ import { useAuth } from '../auth/AuthContext'
 import { CajaChat } from '../../components/chat/CajaChat'
 import { MarcoChat, type PropsDelMarco } from '../../components/chat/MarcoChat'
 import { Mensajes } from '../../components/chat/Mensajes'
+import { useEnvioChat } from '../../components/chat/useEnvioChat'
 import { describeApiError } from '../../components/feedback/StateViews'
 import { PUSH_SOPORTADO, suscribirPush, suscripcionActual } from '../../utils/pushSuscripcion'
 import { useAjustesChat, useLeerChat } from '../../hooks/useAjustesChat'
 import { useAvisosDelChat } from '../../hooks/useAvisosDelChat'
-import type { RespuestaGuardada } from '../../utils/avisos'
 import { claveVisto, guardar, leer, useMensajesPacking } from './mensajesPacking'
 
 function ActivarAvisos() {
@@ -55,9 +55,6 @@ export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo
   const [texto, setTexto] = useState(() => leer(claveBorrador))
   const [sobreModelo, setSobreModelo] = useState(true)
   const [vistoAqui] = useState(() => Number(leer(visto)) || 0)
-  // Respuesta escrita en el aviso que no salió: vuelve a la caja y, si se envía tal cual, con su mismo número
-  // (el servidor no la duplica si en realidad sí le había llegado).
-  const [recuperada, setRecuperada] = useState<RespuestaGuardada | null>(null)
   const chat = useMensajesPacking(prefijo, numero)
   const mensajes = chat.data?.mensajes ?? []
   const ultimoId = mensajes.at(-1)?.id ?? 0
@@ -66,22 +63,11 @@ export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo
 
   useEffect(() => { guardar(claveBorrador, texto) }, [claveBorrador, texto])
   useEffect(() => { if (ultimoId > 0) guardar(visto, String(ultimoId)) }, [visto, ultimoId])
-  useAvisosDelChat(chatId, {
-    visible: true, ultimoId,
-    alRecuperar: (r) => {
-      setRecuperada(r)
-      setTexto((t) => (t.trim() ? `${t}\n${r.texto}` : r.texto))
-    },
+  const envio = useEnvioChat({
+    chat: chatId, usuario: user?.username, texto, setTexto, alEnviar: () => void chat.refetch(),
+    mandar: (t, clienteId, adjuntos) => api.enviarChat(prefijo, numero, t, sobreModelo ? modeloActual ?? undefined : undefined, clienteId, adjuntos),
   })
-  const enviar = useMutation({
-    mutationFn: (enviado: string) => api.enviarChat(prefijo, numero, enviado, sobreModelo ? modeloActual ?? undefined : undefined,
-      enviado === recuperada?.texto ? recuperada.clienteId : undefined),
-    onSuccess: (_, enviado) => {
-      setTexto((t) => (t === enviado ? '' : t)) // lo que se siguió escribiendo no se pierde
-      setRecuperada(null)
-      void chat.refetch()
-    },
-  })
+  useAvisosDelChat(chatId, { visible: true, ultimoId, alRecuperar: envio.alRecuperar })
   return (
     <MarcoChat tipo="packing" chat={chatId} titulo={`Packing ${prefijo}-${numero}`} detalle="Equipo de calidad" {...marco}>
       <ActivarAvisos />
@@ -91,8 +77,7 @@ export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo
         // Con el servidor viejo vale lo leído en este navegador.
         leidoHasta={ajustes.isLoading ? undefined : Math.max(vistoAqui, leido ?? 0)}
       />
-      <CajaChat texto={texto} onTexto={setTexto} onEnviar={() => enviar.mutate(texto)} enviando={enviar.isPending} error={enviar.error}
-        indicacion="Escribe un mensaje">
+      <CajaChat envio={envio} indicacion="Escribe un mensaje">
         {modeloActual && (
           <label className="chat-sobre">
             <input type="checkbox" checked={sobreModelo} onChange={(e) => setSobreModelo(e.target.checked)} />

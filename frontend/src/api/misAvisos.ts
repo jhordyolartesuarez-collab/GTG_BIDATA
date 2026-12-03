@@ -10,14 +10,24 @@ export type Cuanto = '8H' | '1SEM' | 'SIEMPRE'
 export interface Silenciado { chat: string; nombre: string; enlace: string; hasta: string }
 export interface MisAvisos { preferencias: Preferencias; silenciados: Silenciado[]; foto: string | null }
 export type ColorChat = 'tinta' | 'verde' | 'azul' | 'morado' | 'rosa' | 'naranja' | 'dorado' | 'turquesa'
-export type FondoChat = 'dibujos' | 'cuadros' | 'puntos' | 'liso'
+/** 'foto': la que subió la persona (`foto_fondo`). */
+export type FondoChat = 'dibujos' | 'cuadros' | 'puntos' | 'liso' | 'foto'
 export type LetraChat = 'chica' | 'normal' | 'grande'
 /** Cómo ve esta persona un chat; null = como viene. */
 export interface Personalizacion {
   nombre: string | null; color: ColorChat | null; fondo: FondoChat | null; letra: LetraChat | null; fijado: boolean
 }
 /** `silenciado_hasta`: 'SIEMPRE', una fecha, o null si avisa. La personalización falta en un servidor sin actualizar. */
-export interface AjustesChat extends Partial<Personalizacion> { silenciado_hasta: string | null; leido_hasta: number }
+export interface AjustesChat extends Partial<Personalizacion> {
+  silenciado_hasta: string | null
+  leido_hasta: number
+  /** Direcciones de las imágenes que esta persona le puso al chat. Faltan en un servidor que todavía no recibe archivos. */
+  foto?: string | null
+  foto_fondo?: string | null
+}
+/** Una foto o un archivo de un mensaje; las medidas, solo si es foto. */
+export interface Adjunto { id: string; nombre: string; foto: boolean; bytes: number; ancho: number | null; alto: number | null }
+export type ClaseImagen = 'FOTO' | 'FONDO'
 export type ChatDeLista = AjustesChat & Personalizacion & {
   /** «packing:P2026-88» o «solicitud:39». */
   chat: string
@@ -46,6 +56,18 @@ export const silenciar = (chat: string, cuanto: Cuanto | null) =>
   apiRequest<AjustesChat>(`${RAIZ}/silenciar`, { method: 'POST', body: { chat, cuanto } })
 export const marcarLeido = (chat: string, hasta: number) =>
   apiRequest<AjustesChat>(`${RAIZ}/leido/${id(chat)}/${hasta}`, { method: 'POST' })
+
+/** Con una red lenta y 10 MB; después el error deja reintentar. */
+const TOPE_SUBIDA_MS = 4 * 60_000
+export const subirAdjunto = (chat: string, archivo: File, foto: boolean) =>
+  apiRequest<Adjunto>(`${RAIZ}/chats/${id(chat)}/adjuntos`, {
+    method: 'POST', body: archivo, query: { nombre: archivo.name, foto }, signal: AbortSignal.timeout?.(TOPE_SUBIDA_MS),
+  })
+export const urlAdjunto = (adjunto: string, mini = false) => urlFoto(`${RAIZ}/adjuntos/${adjunto}${mini ? '?mini=1' : ''}`)
+export const subirImagen = (chat: string, clase: ClaseImagen, foto: Blob) =>
+  apiRequest<AjustesChat>(`${RAIZ}/chats/${id(chat)}/imagen/${clase}`, { method: 'POST', body: foto })
+export const quitarImagen = (chat: string, clase: ClaseImagen) =>
+  apiRequest<AjustesChat>(`${RAIZ}/chats/${id(chat)}/imagen/${clase}/quitar`, { method: 'POST' })
 
 /** usuario -> dirección de su foto. */
 export const fotos = (signal?: AbortSignal) => apiRequest<{ fotos: Record<string, string> }>(`${RAIZ}/fotos`, { signal })

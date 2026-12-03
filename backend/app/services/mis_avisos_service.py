@@ -22,7 +22,7 @@ SILENCIOS = {"8H": timedelta(hours=8), "1SEM": timedelta(days=7), "SIEMPRE": Non
 _SIEMPRE = "9999-12-31T00:00:00"
 _CHAT = re.compile(r"packing:(?P<prefijo>[^/:\s]{1,40})-(?P<numero>\d{1,6})|solicitud:(?P<solicitud>\d{1,9})")
 
-_LADO_FOTO = 192
+_LADO_FOTO, _LADO_FONDO = 192, 1600
 MAX_FOTO_BYTES = 5 * 1024 * 1024
 _MAX_PIXELES = 40_000_000
 
@@ -43,7 +43,7 @@ def _ahora() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def _validar_chat(chat: str) -> re.Match[str]:
+def validar_chat(chat: str) -> re.Match[str]:
     m = _CHAT.fullmatch(chat)
     if m is None:
         raise MisAvisosError("Ese chat no existe.")
@@ -107,31 +107,45 @@ def _silencio(valor: Optional[str]) -> Optional[str]:
 #: Lo que cada persona puede cambiar de un chat; solo lo ve ella. El color, el fondo y la letra son nombres que la
 #: pantalla traduce (`frontend/src/components/chat/tema.ts`).
 COLORES = ("tinta", "verde", "azul", "morado", "rosa", "naranja", "dorado", "turquesa")
-FONDOS = ("dibujos", "cuadros", "puntos", "liso")
+FONDOS = ("dibujos", "cuadros", "puntos", "liso", "foto")  # «foto»: la que subió la persona (`chat_imagenes`)
 LETRAS = ("chica", "normal", "grande")
 PERSONALIZABLE = ("nombre", "color", "fondo", "letra", "fijado")
 SIN_AJUSTES: dict[str, Any] = {"silenciado_hasta": None, "leido_hasta": 0, "nombre": None, "color": None, "fondo": None,
-                               "letra": None, "fijado": False}
+                               "letra": None, "fijado": False, "foto": None, "foto_fondo": None}
+#: Imagen que una persona le pone a un chat -> la clave con que viaja su dirección.
+IMAGENES = {"FOTO": "foto", "FONDO": "foto_fondo"}
 
 
 def _ajustes(f: sqlite3.Row) -> dict[str, Any]:
-    return {"silenciado_hasta": _silencio(f["silenciado_hasta"]), "leido_hasta": f["leido_hasta"],
+    return {**SIN_AJUSTES, "silenciado_hasta": _silencio(f["silenciado_hasta"]), "leido_hasta": f["leido_hasta"],
             **{c: f[c] for c in ("nombre", "color", "fondo", "letra")}, "fijado": bool(f["fijado"])}
 
 
+def _imagenes(conn: sqlite3.Connection, usuario: str) -> dict[str, dict[str, str]]:
+    """chat -> direcciones de las imágenes que esa persona le puso."""
+    salida: dict[str, dict[str, str]] = {}
+    for f in conn.execute("SELECT chat, clase, version FROM chat_imagenes WHERE usuario = ?", (usuario,)):
+        salida.setdefault(f["chat"], {})[IMAGENES[f["clase"]]] = (
+            f"/api/mis-avisos/chats/{quote(f['chat'], safe='')}/imagen/{f['clase']}?v={f['version']}")
+    return salida
+
+
 def ajustes_chat(conn: sqlite3.Connection, usuario: str, chat: str) -> dict[str, Any]:
-    _validar_chat(chat)
+    validar_chat(chat)
     f = conn.execute("SELECT * FROM chat_ajustes WHERE usuario = ? AND chat = ?", (usuario, chat)).fetchone()
-    return _ajustes(f) if f else dict(SIN_AJUSTES)
+    return {**(_ajustes(f) if f else SIN_AJUSTES), **_imagenes(conn, usuario).get(chat, {})}
 
 
 def ajustes_de_chats(conn: sqlite3.Connection, usuario: str) -> dict[str, dict[str, Any]]:
-    return {f["chat"]: _ajustes(f) for f in conn.execute("SELECT * FROM chat_ajustes WHERE usuario = ?", (usuario,))}
+    ajustes = {f["chat"]: _ajustes(f) for f in conn.execute("SELECT * FROM chat_ajustes WHERE usuario = ?", (usuario,))}
+    for chat, imagenes in _imagenes(conn, usuario).items():
+        ajustes[chat] = {**ajustes.get(chat, SIN_AJUSTES), **imagenes}
+    return ajustes
 
 
 def personalizar(conn: sqlite3.Connection, usuario: str, chat: str, cambios: dict[str, Any]) -> dict[str, Any]:
     """`cambios`: solo claves de `PERSONALIZABLE` (los valores los valida la ruta); None vuelve a lo de siempre."""
-    _validar_chat(chat)
+    validar_chat(chat)
     cambios = {c: cambios[c] for c in PERSONALIZABLE if c in cambios}
     if "nombre" in cambios:
         cambios["nombre"] = " ".join((cambios["nombre"] or "").split()) or None
@@ -147,7 +161,7 @@ def personalizar(conn: sqlite3.Connection, usuario: str, chat: str, cambios: dic
 
 def silenciar(conn: sqlite3.Connection, usuario: str, chat: str, cuanto: Optional[str]) -> dict[str, Any]:
     """`cuanto`: clave de `SILENCIOS`, o None para volver a recibir."""
-    _validar_chat(chat)
+    validar_chat(chat)
     if cuanto is None:
         hasta = None
     else:
@@ -161,7 +175,7 @@ def silenciar(conn: sqlite3.Connection, usuario: str, chat: str, cuanto: Optiona
 
 def marcar_leido(conn: sqlite3.Connection, usuario: str, chat: str, hasta: int) -> dict[str, Any]:
     """Nunca retrocede: un celular atrasado no vuelve a poner mensajes como no leídos."""
-    _validar_chat(chat)
+    validar_chat(chat)
     conn.execute("INSERT INTO chat_ajustes (usuario, chat, leido_hasta) VALUES (?, ?, ?) "
                  "ON CONFLICT(usuario, chat) DO UPDATE SET leido_hasta = MAX(leido_hasta, excluded.leido_hasta)",
                  (usuario, chat, hasta))
@@ -173,7 +187,7 @@ def silenciados(conn: sqlite3.Connection, usuario: str) -> list[dict[str, Any]]:
                          "ORDER BY chat", (usuario, _ahora())).fetchall()
     salida = []
     for f in filas:
-        m = _validar_chat(f["chat"])
+        m = validar_chat(f["chat"])
         if m["solicitud"]:
             nombre, enlace = f"Solicitud #{m['solicitud']}", f"/almacen/solicitudes/{m['solicitud']}"
         else:
@@ -203,17 +217,30 @@ def fotos(conn: sqlite3.Connection) -> dict[str, str]:
             for f in conn.execute("SELECT usuario, version FROM usuario_fotos")}
 
 
-def preparar_foto(datos: bytes) -> bytes:
-    """Cuadrada, chica y vuelta a codificar: no guarda lo que mandó el celular (ni la ubicación que trae la foto)."""
-    if not datos or len(datos) > MAX_FOTO_BYTES:
-        raise MisAvisosError("La foto no puede pesar más de 5 MB.")
+def abrir_foto(datos: bytes, error: str = "Ese archivo no es una foto JPG, PNG o WEBP.") -> Image.Image:
+    """Derecha y sin transparencia. Quien la usa la vuelve a codificar: nunca se guarda lo que mandó el celular (ni la
+    ubicación que trae la foto)."""
     try:
         with Image.open(io.BytesIO(datos), formats=("JPEG", "PNG", "WEBP")) as original:
             if original.width * original.height > _MAX_PIXELES:
                 raise MisAvisosError("La foto es demasiado grande.")
-            img = ImageOps.fit(ImageOps.exif_transpose(original).convert("RGB"), (_LADO_FOTO, _LADO_FOTO))
+            img = ImageOps.exif_transpose(original).convert("RGBA")
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
-        raise MisAvisosError("Ese archivo no es una foto JPG, PNG o WEBP.") from exc
+        raise MisAvisosError(error) from exc
+    plana = Image.new("RGB", img.size, "white")
+    plana.paste(img, mask=img.getchannel("A"))
+    return plana
+
+
+def preparar_foto(datos: bytes, clase: str = "FOTO") -> bytes:
+    """La de una persona o un chat, cuadrada y chica; la de fondo (`FONDO`), entera."""
+    if not datos or len(datos) > MAX_FOTO_BYTES:
+        raise MisAvisosError("La foto no puede pesar más de 5 MB.")
+    img = abrir_foto(datos)
+    if clase == "FONDO":
+        img.thumbnail((_LADO_FONDO, _LADO_FONDO))
+    else:
+        img = ImageOps.fit(img, (_LADO_FOTO, _LADO_FOTO))
     salida = io.BytesIO()
     img.save(salida, "JPEG", quality=85)
     return salida.getvalue()
@@ -235,4 +262,30 @@ def foto(conn: sqlite3.Connection, usuario: str) -> bytes:
     f = conn.execute("SELECT imagen FROM usuario_fotos WHERE usuario = ?", (usuario,)).fetchone()
     if f is None:
         raise FotoNoEncontradaError("Esa persona no tiene foto.")
+    return f["imagen"]
+
+
+# --- imágenes de un chat: solo las ve quien las puso --------------------------------------
+
+def guardar_imagen(conn: sqlite3.Connection, usuario: str, chat: str, clase: str, imagen: bytes) -> None:
+    validar_chat(chat)
+    conn.execute("INSERT INTO chat_imagenes (usuario, chat, clase, imagen, version) VALUES (?, ?, ?, ?, ?) "
+                 "ON CONFLICT(usuario, chat, clase) DO UPDATE SET imagen = excluded.imagen, version = excluded.version",
+                 (usuario, chat, clase, imagen, hashlib.sha256(imagen).hexdigest()[:12]))
+    if clase == "FONDO":
+        personalizar(conn, usuario, chat, {"fondo": "foto"})
+
+
+def quitar_imagen(conn: sqlite3.Connection, usuario: str, chat: str, clase: str) -> None:
+    conn.execute("DELETE FROM chat_imagenes WHERE usuario = ? AND chat = ? AND clase = ?", (usuario, chat, clase))
+    if clase == "FONDO":
+        conn.execute("UPDATE chat_ajustes SET fondo = NULL WHERE usuario = ? AND chat = ? AND fondo = 'foto'",
+                     (usuario, chat))
+
+
+def imagen(conn: sqlite3.Connection, usuario: str, chat: str, clase: str) -> bytes:
+    f = conn.execute("SELECT imagen FROM chat_imagenes WHERE usuario = ? AND chat = ? AND clase = ?",
+                     (usuario, chat, clase)).fetchone()
+    if f is None:
+        raise FotoNoEncontradaError("Ese chat no tiene esa imagen.")
     return f["imagen"]

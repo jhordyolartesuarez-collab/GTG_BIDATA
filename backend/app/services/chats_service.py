@@ -1,6 +1,6 @@
 """Lista de chats (2026-12-02, docs/CHATS.md): los de los packings y los de las solicitudes de repuestos, juntos, con el
-último mensaje, lo que falta leer y cómo los personalizó cada quien. Solo lectura; quién ve qué chat es la regla de
-siempre: packings, los roles que escriben en ellos; solicitudes, `almacen_repuestos_service.condicion_visibles`."""
+último mensaje, lo que falta leer y cómo los personalizó cada quien. Solo lectura; quién ve qué chat
+(`exigir_acceso`, también para sus fotos y archivos) es la regla de siempre: packings, los roles que escriben en ellos; solicitudes, `almacen_repuestos_service.condicion_visibles`."""
 from __future__ import annotations
 
 import sqlite3
@@ -8,7 +8,10 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.core.config import Settings
-from app.services import almacen_repuestos_service, history_db, mis_avisos_service
+from app.core.exceptions import AuthorizationError
+from app.services import (
+    almacen_repuestos_service, chat_adjuntos_service, foto_fuentes_service, history_db, mis_avisos_service,
+)
 
 ROLES_CHAT_PACKING = ("ADMINISTRADOR", "CONTROL_CALIDAD")
 _MAX_CHATS = 200
@@ -21,6 +24,28 @@ _SIN_LEER = (
     "WHERE m.usuario <> :yo AND m.id > COALESCE(a.leido_hasta, 0) "
     "AND (COALESCE(a.leido_hasta, 0) > 0 OR m.creado_at > :corte) {extra} GROUP BY m.{clave}"
 )
+
+
+def exigir_acceso(conn: sqlite3.Connection, user: dict, chat: str) -> str:
+    """El id del chat tal como se guarda, o un error si esa persona no conversa en él."""
+    m = mis_avisos_service.validar_chat(chat)
+    if m["solicitud"]:
+        return f"solicitud:{almacen_repuestos_service._solicitud(conn, user, int(m['solicitud']))['id']}"
+    if user["role"] not in ROLES_CHAT_PACKING:
+        raise AuthorizationError("Tu usuario no conversa en los packings.")
+    return f"packing:{foto_fuentes_service._packing_carpeta_id(m['prefijo'], int(m['numero']))}"
+
+
+def _contar_adjuntos(conn: sqlite3.Connection, chats: list[dict]) -> None:
+    """El último mensaje en una línea, también si es solo una foto."""
+    ids = [c["ultimo"]["id"] for c in chats]
+    adjuntos: dict[tuple[str, int], list[dict]] = {}
+    for f in conn.execute("SELECT chat, mensaje_id, foto, nombre FROM chat_adjuntos "
+                          f"WHERE mensaje_id IN ({', '.join('?' * len(ids))}) ORDER BY orden", ids):
+        adjuntos.setdefault((f["chat"], f["mensaje_id"]), []).append(dict(f))
+    for c in chats:
+        u = c["ultimo"]
+        u["texto"] = chat_adjuntos_service.resumen(adjuntos.get((c["chat"], u["id"]), []), u["texto"])
 
 
 def _instante(creado_at: str) -> datetime:
@@ -71,6 +96,7 @@ def listar(settings: Settings, user: dict) -> list[dict]:
     """Los fijados primero y, dentro de cada grupo, el que tuvo movimiento más reciente."""
     with history_db.session(settings.META_DB_PATH) as conn:
         chats = _packings(conn, user) + _solicitudes(conn, user)
+        _contar_adjuntos(conn, chats)
         ajustes = mis_avisos_service.ajustes_de_chats(conn, user["username"])
     for c in chats:
         c.update(ajustes.get(c["chat"]) or mis_avisos_service.SIN_AJUSTES)

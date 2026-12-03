@@ -41,7 +41,7 @@ describe('ChatPacking', () => {
     // Solo el mensaje de otro cuenta como sin leer.
     await user.click(await screen.findByRole('button', { name: 'Chat del packing, 1 sin leer' }))
     await user.type(screen.getByLabelText('Mensaje'), 'Foto subida{Enter}')
-    await waitFor(() => expect(api.enviarChat).toHaveBeenCalledWith('P2026', 88, 'Foto subida', 'TIDLI16665', undefined))
+    await waitFor(() => expect(api.enviarChat).toHaveBeenCalledWith('P2026', 88, 'Foto subida', 'TIDLI16665', expect.any(String), []))
     await waitFor(() => expect(screen.getByLabelText('Mensaje')).toHaveValue(''))
 
     await user.click(screen.getByRole('button', { name: 'TIDLI16665' }))
@@ -136,7 +136,7 @@ describe('ChatPacking', () => {
     await user.click(await screen.findByRole('button', { name: 'Chat del packing' })) // nada sin leer
     await waitFor(() => expect(screen.getByLabelText('Mensaje')).toHaveValue('Ya voy'))
     await user.click(screen.getByRole('button', { name: 'Enviar' }))
-    await waitFor(() => expect(api.enviarChat).toHaveBeenLastCalledWith('P2026', 88, 'Ya voy', 'TIDLI16665', 'num-1'))
+    await waitFor(() => expect(api.enviarChat).toHaveBeenLastCalledWith('P2026', 88, 'Ya voy', 'TIDLI16665', 'num-1', []))
     await waitFor(() => expect([...datos.keys()].some((k) => k.includes('respuesta'))).toBe(false))
     vi.unstubAllGlobals()
   })

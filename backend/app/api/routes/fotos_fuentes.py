@@ -25,7 +25,7 @@ from app.services import descarga_contenedores_service as descarga_contenedores
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
-from app.services import history_db, notification_service
+from app.services import chat_adjuntos_service, history_db, notification_service
 from app.services import packing_chat_service as packing_chat
 from app.services import trabajos_en_segundo_plano as trabajos
 from app.services.foto_fuentes_service import MODOS, FotoFuenteError, FotoFuenteNoEncontradaError, Repuestos
@@ -339,6 +339,7 @@ async def enviar_chat_packing(prefijo: str, numero: int, request: Request, tarea
         packing_chat.enviar, settings, prefijo, numero, usuario=user["username"],
         texto=str(body.get("texto") or ""), modelo=str(body.get("modelo") or "") or None,
         cliente_id=str(body.get("cliente_id") or "")[:64] or None,
+        adjuntos=chat_adjuntos_service.validar_ids(body.get("adjuntos")),
     )
     # El push sale después de responder: quien escribe no espera a los celulares.
     if nuevo:
