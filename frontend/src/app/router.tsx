@@ -27,7 +27,7 @@ import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { LoadingBlock } from '../components/feedback/StateViews'
 import { guardarRuta, volverALaUltimaRuta } from './ultimaRuta'
-import { ROLES_ALMACEN, ROLES_CUENTA, ROLES_PACKING } from '../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_PACKING, ROLES_PRODUCTOS } from '../features/auth/rutas'
 
 // Cargadas de forma diferida (React.lazy): son las 3 únicas páginas que
 // importan AG Grid Community (~460 KB gzip) -- así el bundle principal
@@ -80,7 +80,7 @@ const router = createBrowserRouter([
     // rol -- ver ese archivo).
     path: '/buscar',
     element: (
-      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
+      <ProtectedRoute roles={ROLES_PRODUCTOS}>
         <SearchPage />
       </ProtectedRoute>
     ),
@@ -148,7 +148,7 @@ const router = createBrowserRouter([
     // rol puede ver.
     path: '/ficha',
     element: (
-      <ProtectedRoute roles={['ADMINISTRADOR', 'CONTROL_CALIDAD']}>
+      <ProtectedRoute roles={ROLES_PRODUCTOS}>
         <TechnicalSheetPage />
       </ProtectedRoute>
     ),
@@ -319,12 +319,12 @@ const router = createBrowserRouter([
     ['/almacen/io', <IOPage />],
     ['/almacen/hoja', <HojaPage />],
     ['/almacen/guia', <GuiaPage />],
-    ['/chats', <ChatsPage />],
-    ['/mis-avisos', <MisAvisosPage />], // los mismos roles: todos menos MARKETING, que no recibe avisos
-  ] as const).map(([path, pagina]) => ({
+    ['/chats', <ChatsPage />, ROLES_CHATS],
+    ['/mis-avisos', <MisAvisosPage />, ROLES_CHATS], // todos menos MARKETING, que no recibe avisos
+  ] as const).map(([path, pagina, roles = ROLES_ALMACEN]) => ({
     path,
     element: (
-      <ProtectedRoute roles={ROLES_ALMACEN}>
+      <ProtectedRoute roles={roles}>
         <LazyPage>{pagina}</LazyPage>
       </ProtectedRoute>
     ),

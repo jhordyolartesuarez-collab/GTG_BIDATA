@@ -5,7 +5,7 @@ import type { Tarjeta } from '../../api/misAvisos'
 import { useAuth } from '../../features/auth/AuthContext'
 import { EXTENSIONES, MAX_ADJUNTOS, TIPOS_FOTO, extension, pesoTexto, sobreTodo } from './adjuntos'
 import { IconoChat } from './IconoChat'
-import { veProductos } from './tema'
+import { veAlmacen, veProductos } from './tema'
 import type { EnvioChat, Pieza } from './useEnvioChat'
 import { ListaViva } from '../common/ListaViva'
 
@@ -39,7 +39,9 @@ export function Adjuntar({ envio, onTarjeta }: { envio: EnvioChat; onTarjeta: (t
           <button type="button" onClick={() => galeria.current?.click()}><span aria-hidden="true">🖼️</span>Galería</button>
           <button type="button" onClick={() => setCamara(true)}><span aria-hidden="true">📷</span>Cámara</button>
           <button type="button" onClick={() => documento.current?.click()}><span aria-hidden="true">📄</span>Documento</button>
-          {envio.completo && <button type="button" onClick={() => onTarjeta('repuesto')}><span aria-hidden="true">🔩</span>Repuesto</button>}
+          {envio.completo && veAlmacen(user?.role) && (
+            <button type="button" onClick={() => onTarjeta('repuesto')}><span aria-hidden="true">🔩</span>Repuesto</button>
+          )}
           {envio.completo && veProductos(user?.role) && (
             <button type="button" onClick={() => onTarjeta('modelo')}><span aria-hidden="true">📦</span>Modelo</button>
           )}

@@ -15,7 +15,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api.deps import require_admin, require_calidad_o_admin, require_usuario, require_ver_packing
+from app.api.deps import (
+    require_admin, require_almacen, require_calidad_o_admin, require_usuario, require_ver_packing, require_ver_productos,
+)
 from app.api.routes import (
     actualizar_data, almacen_repuestos, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, mis_avisos, ot_packing, usuarios, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
@@ -249,12 +251,12 @@ app.include_router(mis_avisos.router)
 app.include_router(health.public_router)
 app.include_router(health.router, dependencies=[Depends(require_admin)])
 app.include_router(metadata.router, dependencies=[Depends(require_admin)])
-# require_calidad_o_admin (el más permisivo de los dos) a nivel de router:
+# require_ver_productos (el más permisivo; fuera de calidad y administración solo GET) a nivel de router:
 # falla CERRADO -- una ruta nueva que se agregue a products.py sin su propio
 # Depends admin-only queda protegida igual, nunca pública por descuido. Cada
 # ruta admin-only (la mayoría) declara `require_admin` explícito para
 # ENDURECER esa base, nunca para abrirla -- ver app/api/routes/products.py.
-app.include_router(products.router, dependencies=[Depends(require_calidad_o_admin)])
+app.include_router(products.router, dependencies=[Depends(require_ver_productos)])
 app.include_router(validation_routes.router, dependencies=[Depends(require_admin)])
 app.include_router(dashboard.router, dependencies=[Depends(require_admin)])
 app.include_router(audit.router, dependencies=[Depends(require_admin)])
@@ -299,7 +301,7 @@ app.include_router(fotos_fuentes.router, dependencies=[Depends(require_ver_packi
 app.include_router(ot_packing.router, dependencies=[Depends(require_calidad_o_admin)])
 # Almacén de repuestos (2026-10-22): todos consultan y piden; registrar exige el permiso
 # ALMACEN_REPUESTOS, que revalida el servicio en cada acción.
-app.include_router(almacen_repuestos.router, dependencies=[Depends(require_usuario)])
+app.include_router(almacen_repuestos.router, dependencies=[Depends(require_almacen)])
 # Cerebro Gemini de la mascota (fase 5, docs/MASCOTA.md): cualquier rol con el permiso MASCOTA (lo exige
 # cada ruta); solo piensa y lee código con MASCOTA_ARCHIVOS, nunca escribe.
 app.include_router(mascota.router, dependencies=[Depends(require_usuario)])

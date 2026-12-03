@@ -8,7 +8,7 @@ import type { ChatDeLista } from '../../api/misAvisos'
 import { ApiClientError } from '../../api/client'
 import { AvatarDelChat } from '../../components/chat/AvatarDelChat'
 import { IconoChat } from '../../components/chat/IconoChat'
-import { colorDe, cuandoTexto, veProductos } from '../../components/chat/tema'
+import { colorDe, cuandoTexto, veAlmacen, veProductos } from '../../components/chat/tema'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { itemsVisibles } from '../../components/layout/navItems'
 import { useChats } from '../../hooks/useAjustesChat'
@@ -119,6 +119,7 @@ export function ChatsPage() {
   const chats = query.data?.chats ?? []
   const menu = itemsVisibles(user?.role)
   const puedePacking = veProductos(user?.role)
+  const puedeRepuestos = veAlmacen(user?.role)
   const visibles = chats.filter((c) => filtro !== 'destacados' && FILTROS[filtro].pasa(c) && (!buscado
     || normalizar([c.nombre, c.titulo, estado(c.detalle), c.ultimo.usuario, c.ultimo.texto].filter(Boolean).join(' ')).includes(buscado)))
   const sinLeer = chats.filter(FILTROS.sinLeer.pasa).length
@@ -134,7 +135,7 @@ export function ChatsPage() {
             <input type="search" aria-label="Buscar un chat" placeholder="Buscar un chat" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
           </label>
           <div className="chat-chips" role="group" aria-label="Mostrar">
-            {(Object.keys(FILTROS) as (keyof typeof FILTROS)[]).filter((f) => puedePacking || (f !== 'packing' && f !== 'solicitud')).map((f) => (
+            {(Object.keys(FILTROS) as (keyof typeof FILTROS)[]).filter((f) => (puedePacking && puedeRepuestos) || (f !== 'packing' && f !== 'solicitud')).map((f) => (
               <button key={f} type="button" aria-pressed={filtro === f} onClick={() => setFiltro(f)}>
                 {FILTROS[f].texto}{f === 'sinLeer' && sinLeer > 0 && ` ${sinLeer}`}
               </button>
@@ -160,7 +161,7 @@ export function ChatsPage() {
             <details className="chat-mas">
               <summary aria-label="Empezar un chat"><IconoChat nombre="mas" /></summary>
               <div>
-                <Link to="/almacen/solicitudes/nueva">🔧 Pedir un repuesto</Link>
+                {puedeRepuestos && <Link to="/almacen/solicitudes/nueva">🔧 Pedir un repuesto</Link>}
                 {puedePacking && <Link to="/fotos-fuentes?modo=packing">📦 Elegir un packing</Link>}
               </div>
             </details>

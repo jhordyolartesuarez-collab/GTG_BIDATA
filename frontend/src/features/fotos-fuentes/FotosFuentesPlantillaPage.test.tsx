@@ -507,6 +507,17 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     }
   })
 
+  it('IMPORTACIONES mira las hojas sin botones de revisión, pero sí conversa en el chat', async () => {
+    sesion.role = 'IMPORTACIONES'
+    try {
+      await abrir({})
+      expect(screen.queryByRole('button', { name: /Conforme/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Chat del packing/ })).toBeInTheDocument()
+    } finally {
+      sesion.role = 'CONTROL_CALIDAD'
+    }
+  })
+
   it('muestra lo que dice importaciones y propone la medida tomada en otro packing', async () => {
     vi.mocked(api.catalogoPacking).mockResolvedValue({ tarjetas: tarjetas().map((t, i) => (i ? t : {
       ...t, medidas: {},

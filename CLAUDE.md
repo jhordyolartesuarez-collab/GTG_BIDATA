@@ -188,7 +188,8 @@ y en el documento que cada línea nombra.
   Nunca disfrazar la automatización. Texto visible con la IA elegida (`useNombreIa()`, `_nombre_modelo_ia()`); graphify
   no ve cadenas: al agregar una opción, buscar también los textos. docs/AISTUDIO_CEREBRO.md.
 - **Roles MARKETING y GARANTIAS**: solo ven packings; `deps.require_ver_packing` rechaza toda escritura salvo los dos POST
-  del informe de marketing, que no guardan nada.
+  del informe de marketing, que no guardan nada. IMPORTACIONES (2026-12-03) además conversa en el chat del packing y
+  busca productos (solo GET); sin almacén.
 - **Excel DESCARGA CONTENEDORES**: se importa desde la web; el Excel de importaciones nunca se escribe.
   docs/DESCARGA_CONTENEDORES.md.
 - **Usuarios** (`/usuarios`): rol, acceso y permisos desde la web; reglas solo en `usuarios_service`, registro en

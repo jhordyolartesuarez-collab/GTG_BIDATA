@@ -7,6 +7,7 @@ import * as api from '../../api/misAvisos'
 import type { MisAvisos, Preferencias } from '../../api/misAvisos'
 import { ApiClientError } from '../../api/client'
 import { useAuth } from '../auth/AuthContext'
+import { veAlmacen, veProductos } from '../../components/chat/tema'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { Avatar } from '../../components/common/Avatar'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
@@ -144,7 +145,7 @@ export function MisAvisosPage() {
       <EsteCelular role={user?.role} />
 
       <Seccion titulo="Qué quiero recibir">
-        {(esAdmin || user?.role === 'CONTROL_CALIDAD') && (
+        {veProductos(user?.role) && (
           <label className="block">
             <span className="block font-medium">Chats de los packings</span>
             <select className="input-field mt-1" value={p.packing} disabled={guardar.isPending}
@@ -155,8 +156,10 @@ export function MisAvisosPage() {
             </select>
           </label>
         )}
-        <Casilla texto="Solicitudes de repuestos" detalle="Mensajes y cambios de tus solicitudes del almacén."
-          marcado={p.almacen} disabled={guardar.isPending} onChange={(almacen) => cambiar({ almacen })} />
+        {veAlmacen(user?.role) && (
+          <Casilla texto="Solicitudes de repuestos" detalle="Mensajes y cambios de tus solicitudes del almacén."
+            marcado={p.almacen} disabled={guardar.isPending} onChange={(almacen) => cambiar({ almacen })} />
+        )}
         {esAdmin && (
           <Casilla texto="Administración" detalle="Fichas, copias y otros avisos del sistema. Un guardado incierto siempre avisa."
             marcado={p.administracion} disabled={guardar.isPending} onChange={(administracion) => cambiar({ administracion })} />
