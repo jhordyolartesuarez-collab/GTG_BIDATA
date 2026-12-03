@@ -142,6 +142,14 @@ def require_calidad_o_admin(user=Depends(require_authenticated_user)):
     return user
 
 
+def require_ver_productos(request: Request, user=Depends(require_authenticated_user)):
+    """Router de productos: calidad y administración como siempre; IMPORTACIONES (2026-12-03)
+    busca y abre la ficha, solo con GET (lo que ya es de administrador sigue siéndolo)."""
+    if user["role"] == "IMPORTACIONES" and request.method in ("GET", "HEAD"):
+        return user
+    return require_calidad_o_admin(user)
+
+
 #: MARKETING (2026-11-24): solo VE los packings de fotos-fuentes, nunca escribe.
 #: Pasa con GET y con los dos POST del informe de marketing, que arman el PDF
 #: con los textos editados sin guardar nada (ver `informe_marketing_service`).
@@ -153,17 +161,23 @@ _POST_DE_MARKETING = (
 
 #: Roles que solo VEN los packings. GARANTIAS (2026-11-27): igual que MARKETING
 #: en los packings y, además, pide repuestos en el almacén (ver ROLES_TODOS).
-_ROLES_SOLO_VER_PACKING = ("MARKETING", "GARANTIAS")
+#: IMPORTACIONES (2026-12-03): además conversa en el chat y recibe sus avisos.
+_ROLES_SOLO_VER_PACKING = ("MARKETING", "GARANTIAS", "IMPORTACIONES")
+_POST_DE_IMPORTACIONES = (
+    "/api/fotos-fuentes/packing/{prefijo}/{numero}/chat",
+    "/api/fotos-fuentes/push/suscripcion",
+)
 
 
 def require_ver_packing(request: Request, user=Depends(require_authenticated_user)):
     """Router de fotos-fuentes: calidad y administración como siempre; MARKETING
-    y GARANTIAS solo lectura. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
+    y GARANTIAS solo lectura; IMPORTACIONES, lectura y el chat. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
     cruda (`/{modo}/{modelo}/{tipo}` calzaría con cualquier texto)."""
     if user["role"] not in _ROLES_SOLO_VER_PACKING:
         return require_calidad_o_admin(user)
     plantilla = getattr(request.scope.get("route"), "path", "")
-    if request.method in ("GET", "HEAD") or (request.method == "POST" and plantilla in _POST_DE_MARKETING):
+    escribe = _POST_DE_MARKETING + (_POST_DE_IMPORTACIONES if user["role"] == "IMPORTACIONES" else ())
+    if request.method in ("GET", "HEAD") or (request.method == "POST" and plantilla in escribe):
         return user
     raise AuthorizationError("Tu usuario solo puede ver los packings.")
 
@@ -171,11 +185,19 @@ def require_ver_packing(request: Request, user=Depends(require_authenticated_use
 #: SOLICITANTE (2026-10-22): técnicos y personal de otras áreas. Solo alcanza el
 #: almacén de repuestos (consultar y pedir) y su campana -- ningún otro router.
 #: GARANTIAS: lo mismo que SOLICITANTE, más ver los packings (require_ver_packing).
-ROLES_TODOS = almacen_repuestos_service.ROLES_CON_ALMACEN
+#: IMPORTACIONES: sin almacén (`require_almacen`), pero con chats y avisos propios.
+ROLES_TODOS = (*almacen_repuestos_service.ROLES_CON_ALMACEN, "IMPORTACIONES")
+
+
+def require_almacen(user=Depends(require_authenticated_user)):
+    """Router del almacén de repuestos."""
+    if user["role"] not in almacen_repuestos_service.ROLES_CON_ALMACEN:
+        raise AuthorizationError("Tu usuario no entra al almacén de repuestos.")
+    return user
 
 
 def require_usuario(user=Depends(require_authenticated_user)):
-    """Cualquier rol del sistema: almacén de repuestos y notificaciones propias."""
+    """Cualquier rol menos MARKETING: chats, notificaciones propias y mascota."""
     if user["role"] not in ROLES_TODOS:
         raise AuthorizationError("Tu usuario no tiene un rol válido para este recurso.")
     return user

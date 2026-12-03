@@ -47,7 +47,12 @@ ROLES: dict[str, str] = {
     "MARKETING": "Solo ve los packings de Control Packing UL.",
     # 2026-11-27
     "GARANTIAS": "Ve los packings y pide repuestos del almacén.",
+    # 2026-12-03
+    "IMPORTACIONES": "Ve los contenedores y los packings, busca productos, ficha en lectura y conversa en los packings.",
 }
+
+#: Quiénes conversan en los packings (y reciben sus avisos). IMPORTACIONES, desde el 2026-12-03.
+ROLES_CHAT_PACKING = ("ADMINISTRADOR", "CONTROL_CALIDAD", "IMPORTACIONES")
 
 
 class AuthError(RuntimeError):

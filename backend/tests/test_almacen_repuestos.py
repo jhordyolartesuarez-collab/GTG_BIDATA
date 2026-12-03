@@ -340,10 +340,11 @@ def test_el_chat_del_packing_nunca_avisa_a_un_solicitante(s, monkeypatch):
     enviados = []
     monkeypatch.setattr(notification_service, "_push", lambda _s, _c, subs, _p: enviados.extend(x["usuario"] for x in subs))
     with history_db.session(s.META_DB_PATH) as conn:
-        for usuario, rol in (("TECNICO1", "SOLICITANTE"), ("MLUIS", "CONTROL_CALIDAD"), ("JOLARTE", "ADMINISTRADOR")):
+        for usuario, rol in (("TECNICO1", "SOLICITANTE"), ("MKT", "MARKETING"), ("IMPORTA", "IMPORTACIONES"),
+                             ("MLUIS", "CONTROL_CALIDAD"), ("JOLARTE", "ADMINISTRADOR")):
             notification_service.guardar_suscripcion(conn, f"https://push/{usuario}", "p", "a", usuario, rol)
         notification_service.push_equipo(s, conn, "Packing", "hola", "/x", excluir_usuario="JOLARTE")
-    assert enviados == ["MLUIS"]
+    assert sorted(enviados) == ["IMPORTA", "MLUIS"]
 
 
 def test_linea_mal_formada_es_400_no_500(s):

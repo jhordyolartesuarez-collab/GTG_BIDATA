@@ -9,7 +9,7 @@ import { BotonChats } from './BotonChats'
 import { NotificationBell } from './NotificationBell'
 import { ReconciliationBanner } from './ReconciliationBanner'
 import { Logo } from '../brand/Logo'
-import { ROLES_ALMACEN } from '../../features/auth/rutas'
+import { ROLES_CHATS } from '../../features/auth/rutas'
 import { Mascota } from '../mascota/Mascota'
 import { useDraftsSync } from '../../features/search/useDraftsSync'
 import * as statusApi from '../../api/status'
@@ -202,7 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <div className="flex items-center gap-1 sm:gap-3">
-          <BotonChats enabled={ROLES_ALMACEN.includes(role ?? '')} />
+          <BotonChats enabled={ROLES_CHATS.includes(role ?? '')} />
           <NotificationBell enabled={Boolean(user) && user?.role !== 'MARKETING'} esAdministrador={esAdministrador} esSolicitante={user?.role === 'SOLICITANTE' || user?.role === 'GARANTIAS'} />
           <InstallPwaButton />
           {user && (

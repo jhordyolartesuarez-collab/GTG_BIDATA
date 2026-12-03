@@ -5,7 +5,7 @@ dorado) entre tres vistas previas. Los avisos del celular son otro tema: [[NOTIF
 
 ## Qué chats hay
 
-- **Packing** (`packing:P2026-88`): lo escriben ADMINISTRADOR y CONTROL_CALIDAD. MARKETING y GARANTIAS no lo ven.
+- **Packing** (`packing:P2026-88`): lo escriben ADMINISTRADOR, CONTROL_CALIDAD e IMPORTACIONES (`ROLES_CHAT_PACKING`). MARKETING y GARANTIAS no lo ven.
 - **Solicitud de repuestos** (`solicitud:39`): quien la pidió, los mencionados, el almacén y los administradores. Ver
   [[ALMACEN_REPUESTOS]].
 
