@@ -1,14 +1,18 @@
 // El clip (galería, cámara o documento) y la bandeja con lo elegido y todavía sin mandar.
 import { Suspense, lazy, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { createPortal } from 'react-dom'
+import type { Tarjeta } from '../../api/misAvisos'
+import { useAuth } from '../../features/auth/AuthContext'
 import { EXTENSIONES, MAX_ADJUNTOS, TIPOS_FOTO, extension, pesoTexto, sobreTodo } from './adjuntos'
 import { IconoChat } from './IconoChat'
+import { veProductos } from './tema'
 import type { EnvioChat, Pieza } from './useEnvioChat'
 
 const CameraCapture = lazy(async () => ({ default: (await import('../camera/CameraCapture')).CameraCapture }))
 const GRUPOS = [{ valor: 'CHAT' as const, etiqueta: 'Chat' }]
 
-export function Adjuntar({ envio }: { envio: EnvioChat }) {
+export function Adjuntar({ envio, onTarjeta }: { envio: EnvioChat; onTarjeta: (tipo: Tarjeta['tipo']) => void }) {
+  const { user } = useAuth()
   const menu = useRef<HTMLDetailsElement>(null)
   const galeria = useRef<HTMLInputElement>(null)
   const documento = useRef<HTMLInputElement>(null)
@@ -34,6 +38,10 @@ export function Adjuntar({ envio }: { envio: EnvioChat }) {
           <button type="button" onClick={() => galeria.current?.click()}><span aria-hidden="true">🖼️</span>Galería</button>
           <button type="button" onClick={() => setCamara(true)}><span aria-hidden="true">📷</span>Cámara</button>
           <button type="button" onClick={() => documento.current?.click()}><span aria-hidden="true">📄</span>Documento</button>
+          {envio.completo && <button type="button" onClick={() => onTarjeta('repuesto')}><span aria-hidden="true">🔩</span>Repuesto</button>}
+          {envio.completo && veProductos(user?.role) && (
+            <button type="button" onClick={() => onTarjeta('modelo')}><span aria-hidden="true">📦</span>Modelo</button>
+          )}
         </div>
       </details>
       <input ref={galeria} type="file" hidden multiple accept={TIPOS_FOTO.join(',')} aria-label="Elegir fotos" onChange={elegidos(false)} />

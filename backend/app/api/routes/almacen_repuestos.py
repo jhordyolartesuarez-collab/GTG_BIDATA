@@ -21,7 +21,8 @@ from app.core.rate_limit import rate_limit
 from app.core.response import success_response
 from app.models.notification import PushSubscriptionRequest
 from app.services import almacen_repuestos_service as almacen
-from app.services import chat_adjuntos_service, garantias_service, history_db, notification_service
+from app.services import chat_adjuntos_service, chat_tarjetas_service, chats_service, garantias_service, history_db
+from app.services import notification_service
 
 router = APIRouter(prefix="/api/almacen", tags=["almacen"])
 
@@ -32,6 +33,8 @@ class TextoRequest(BaseModel):
     texto: str = Field(default="", max_length=1000)  # puede ir vacío si lleva adjuntos (lo revisa el servicio)
     cliente_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
     adjuntos: list[str] = []
+    responde_a: Optional[int] = None
+    tarjeta: Optional[dict[str, str]] = None
 
 
 class AnularRequest(BaseModel):
@@ -142,14 +145,16 @@ def accion(solicitud_id: int, accion: str, body: AccionRequest, background: Back
 @router.get("/solicitudes/{solicitud_id}/mensajes", dependencies=[_rate])
 def mensajes(solicitud_id: int, desde: int = 0, user=Depends(require_usuario),
              settings: Settings = Depends(get_settings)):
-    return success_response({"mensajes": almacen.mensajes(settings, user, solicitud_id, desde)})
+    return success_response({"mensajes": almacen.mensajes(settings, user, solicitud_id, desde),
+                             "leidos": chats_service.leidos(settings, f"solicitud:{solicitud_id}")})
 
 
 @router.post("/solicitudes/{solicitud_id}/mensajes", dependencies=[_rate])
 def enviar_mensaje(solicitud_id: int, body: TextoRequest, background: BackgroundTasks,
                    user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
     mensaje, avisos = almacen.enviar_mensaje(settings, user, solicitud_id, body.texto, body.cliente_id,
-                                             chat_adjuntos_service.validar_ids(body.adjuntos))
+                                             chat_adjuntos_service.validar_ids(body.adjuntos), body.responde_a,
+                                             chat_tarjetas_service.resolver(settings, user, body.tarjeta))
     background.add_task(avisos.enviar_push, settings)
     return success_response({"mensaje": mensaje})
 

@@ -3,7 +3,7 @@
 // cada pedido: la interfaz solo muestra eso.
 import { apiRequest } from './client'
 import { descargarBinario } from './fotosFuentes'
-import type { Adjunto } from './misAvisos'
+import type { ConElMensaje, ExtrasMensaje, Leidos } from './misAvisos'
 
 export interface Repuesto {
   codigo: string
@@ -115,14 +115,13 @@ export interface Solicitud extends Omit<SolicitudResumen, 'n_lineas' | 'unidades
   lineas: LineaSolicitud[]
 }
 
-export interface Mensaje {
+export interface Mensaje extends ExtrasMensaje {
   id: number
   solicitud_id: number
   tipo: 'MENSAJE' | 'EVENTO'
   usuario: string
   texto: string
   creado_at: string
-  adjuntos?: Adjunto[]
 }
 
 export interface NuevaSolicitud {
@@ -174,9 +173,9 @@ export const ejecutarAccion = (
   id: number, accion: Accion, datos: { comentario?: string; cantidades?: Record<string, number>; codigo?: string; cantidad?: number } = {},
 ) => post<{ solicitud: Solicitud }>(`/api/almacen/solicitudes/${id}/acciones/${accion.toLowerCase()}`, datos)
 export const listarMensajes = (id: number, desde: number, signal?: AbortSignal) =>
-  apiRequest<{ mensajes: Mensaje[] }>(`/api/almacen/solicitudes/${id}/mensajes`, { query: { desde }, signal })
-export const enviarMensaje = (id: number, texto: string, clienteId: string, adjuntos: string[]) =>
-  post<{ mensaje: Mensaje }>(`/api/almacen/solicitudes/${id}/mensajes`, { texto, cliente_id: clienteId, adjuntos })
+  apiRequest<{ mensajes: Mensaje[]; leidos?: Leidos }>(`/api/almacen/solicitudes/${id}/mensajes`, { query: { desde }, signal })
+export const enviarMensaje = (id: number, texto: string, clienteId: string, con: ConElMensaje) =>
+  post<{ mensaje: Mensaje }>(`/api/almacen/solicitudes/${id}/mensajes`, { texto, cliente_id: clienteId, ...con })
 
 export const obtenerClavePush = () => apiRequest<{ public_key: string }>('/api/almacen/push/clave')
 export const registrarPush = (subscription: PushSubscriptionJSON) =>

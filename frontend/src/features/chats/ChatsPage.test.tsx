@@ -90,4 +90,29 @@ describe('página de chats', () => {
     pintar()
     expect(await screen.findByText(/estará lista cuando se actualice el servidor/)).toBeInTheDocument()
   })
+
+  it('los destacados se listan, se buscan y llevan a su mensaje', async () => {
+    const user = userEvent.setup()
+    const ir = vi.fn()
+    Element.prototype.scrollIntoView = ir
+    vi.mocked(misAvisos.listarDestacados).mockResolvedValue({
+      destacados: [{ chat: 'packing:P2026-88', titulo: 'Packing P2026-88', id: 5, usuario: 'JSERNA', texto: 'Falta la etiqueta', creado_at: ahora }],
+    })
+    pintar()
+    await user.click(await screen.findByRole('button', { name: '⭐ Destacados' }))
+    expect(within(lista()).queryByText('Taladro eléctrico')).not.toBeInTheDocument()
+    await user.type(screen.getByLabelText('Buscar un chat'), 'no existe')
+    expect(await within(lista()).findByText('Ningún mensaje coincide.')).toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Buscar un chat'))
+    await user.click(await within(lista()).findByRole('button', { name: /Falta la etiqueta/ }))
+    expect(await screen.findByRole('log')).toBeInTheDocument()
+    await vi.waitFor(() => expect(ir.mock.contexts.at(-1)).toBe(document.querySelector('[data-id="5"]')))
+  })
+
+  it('con el servidor sin actualizar, los destacados lo dicen', async () => {
+    vi.mocked(misAvisos.listarDestacados).mockRejectedValue(new ApiClientError(404, 'NO_EXISTE', 'Not Found'))
+    pintar()
+    await userEvent.click(await screen.findByRole('button', { name: '⭐ Destacados' }))
+    expect(await screen.findByText(/cuando se actualice el servidor/)).toBeInTheDocument()
+  })
 })

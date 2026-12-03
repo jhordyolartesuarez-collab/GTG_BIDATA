@@ -27,6 +27,31 @@ export interface AjustesChat extends Partial<Personalizacion> {
 }
 /** Una foto o un archivo de un mensaje; las medidas, solo si es foto. */
 export interface Adjunto { id: string; nombre: string; foto: boolean; bytes: number; ancho: number | null; alto: number | null }
+/** Un repuesto del almacén o un modelo dentro de un mensaje; lo arma el servidor y queda como estaba al mandarlo. */
+export interface Tarjeta {
+  tipo: 'repuesto' | 'modelo'
+  clave: string
+  titulo: string
+  detalle: string
+  foto_sku: string | null
+  foto_modelo: string | null
+}
+export interface Cita { id: number; usuario: string; texto: string }
+export interface Reaccion { emoji: string; usuarios: string[] }
+/** Lo que un mensaje trae además del texto; un servidor sin actualizar no lo manda. */
+export interface ExtrasMensaje {
+  adjuntos?: Adjunto[]
+  reacciones?: Reaccion[]
+  destacado?: boolean
+  cita?: Cita | null
+  tarjeta?: Tarjeta | null
+  reenviado?: boolean
+}
+/** usuario -> hasta qué mensaje leyó. */
+export type Leidos = Record<string, number>
+/** Con qué se manda un mensaje, además del texto. */
+export interface ConElMensaje { adjuntos: string[]; responde_a?: number; tarjeta?: Pick<Tarjeta, 'tipo' | 'clave'> }
+export interface Destacado { chat: string; titulo: string; id: number; usuario: string; texto: string; creado_at: string }
 export type ClaseImagen = 'FOTO' | 'FONDO'
 export type ChatDeLista = AjustesChat & Personalizacion & {
   /** «packing:P2026-88» o «solicitud:39». */
@@ -68,6 +93,18 @@ export const subirImagen = (chat: string, clase: ClaseImagen, foto: Blob) =>
   apiRequest<AjustesChat>(`${RAIZ}/chats/${id(chat)}/imagen/${clase}`, { method: 'POST', body: foto })
 export const quitarImagen = (chat: string, clase: ClaseImagen) =>
   apiRequest<AjustesChat>(`${RAIZ}/chats/${id(chat)}/imagen/${clase}/quitar`, { method: 'POST' })
+
+export const reaccionar = (chat: string, mensaje: number, emoji: string | null) =>
+  apiRequest<{ reacciones: Reaccion[] }>(`${RAIZ}/chats/${id(chat)}/mensajes/${mensaje}/reaccion`, { method: 'POST', body: { emoji } })
+export const destacar = (chat: string, mensaje: number, destacado: boolean) =>
+  apiRequest<{ ok: boolean }>(`${RAIZ}/chats/${id(chat)}/mensajes/${mensaje}/destacar`, { method: 'POST', body: { destacado } })
+export const listarDestacados = (signal?: AbortSignal) => apiRequest<{ destacados: Destacado[] }>(`${RAIZ}/destacados`, { signal })
+export const reenviar = (origen: string, mensaje: number, destino: string, clienteId: string) =>
+  apiRequest<{ ok: boolean }>(`${RAIZ}/chats/${id(destino)}/reenviar`, {
+    method: 'POST', body: { origen, mensaje_id: mensaje, cliente_id: clienteId },
+  })
+export const buscarTarjetas = (tipo: Tarjeta['tipo'], q: string, signal?: AbortSignal) =>
+  apiRequest<{ tarjetas: Tarjeta[] }>(`${RAIZ}/tarjetas`, { query: { tipo, q }, signal })
 
 /** usuario -> dirección de su foto. */
 export const fotos = (signal?: AbortSignal) => apiRequest<{ fotos: Record<string, string> }>(`${RAIZ}/fotos`, { signal })

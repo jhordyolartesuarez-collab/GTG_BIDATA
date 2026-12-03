@@ -6,9 +6,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import * as api from '../../api/misAvisos'
-import type { Adjunto } from '../../api/misAvisos'
+import type { Adjunto, Cita, ConElMensaje, Tarjeta } from '../../api/misAvisos'
 import { ApiClientError } from '../../api/client'
 import { borrarOffline, guardarOffline, listarOffline } from '../../features/fotos-fuentes/colaOffline'
+import { guardar, leer } from '../../features/fotos-fuentes/mensajesPacking'
 import { reducirFoto } from '../../features/fotos-fuentes/reducirFoto'
 import type { RespuestaGuardada } from '../../utils/avisos'
 import { useAjustesChat } from '../../hooks/useAjustesChat'
@@ -25,17 +26,35 @@ export interface Pieza {
   creado: number
 }
 
+/** Lo que va con el mensaje además de los archivos: a qué responde y la tarjeta. */
+interface Aparte { cita?: Cita; tarjeta?: Tarjeta }
+function aparteGuardado(clave: string): Aparte {
+  try {
+    return JSON.parse(leer(clave) || '{}') as Aparte
+  } catch {
+    return {}
+  }
+}
+
 export type EnvioChat = ReturnType<typeof useEnvioChat>
 
-export function useEnvioChat({ chat, usuario, texto, setTexto, mandar, alEnviar }: {
+export function useEnvioChat({ chat, usuario, texto, setTexto, mandar, alEnviar, completo }: {
   chat: string
   usuario: string | undefined
   texto: string
   setTexto: (cambio: (t: string) => string) => void
-  mandar: (texto: string, clienteId: string, adjuntos: string[]) => Promise<unknown>
+  mandar: (texto: string, clienteId: string, con: ConElMensaje) => Promise<unknown>
   alEnviar: () => void
+  /** El servidor ya sabe de respuestas, reacciones y tarjetas. */
+  completo: boolean
 }) {
   const clave = `${usuario} ${chat}`
+  // También sobrevive a recargar, como lo tipeado.
+  const claveAparte = `chat.aparte.${clave}`
+  const [aparte, setAparte] = useState(() => aparteGuardado(claveAparte))
+  useEffect(() => guardar(claveAparte, aparte.cita || aparte.tarjeta ? JSON.stringify(aparte) : ''), [claveAparte, aparte])
+  /** Sube cada vez que se toca «Responder»: la caja toma el foco. */
+  const [foco, setFoco] = useState(0)
   const [piezas, setPiezas] = useState<Pieza[]>([])
   const [aviso, setAviso] = useState('')
   const [avance, setAvance] = useState('')
@@ -104,17 +123,20 @@ export function useEnvioChat({ chat, usuario, texto, setTexto, mandar, alEnviar 
   }
 
   const enviar = useMutation({
-    mutationFn: async ({ texto: escrito, piezas: lista }: { texto: string; piezas: Pieza[] }) => {
+    mutationFn: async ({ texto: escrito, piezas: lista, aparte: { cita, tarjeta } }: { texto: string; piezas: Pieza[]; aparte: Aparte }) => {
       const ids = await subir(lista)
-      const que = JSON.stringify([escrito, ids])
+      const que = JSON.stringify([escrito, ids, cita?.id, tarjeta?.tipo, tarjeta?.clave])
       if (intento.current.que !== que) {
-        const deAviso = lista.length === 0 && escrito === recuperada?.texto
+        const deAviso = lista.length === 0 && !cita && !tarjeta && escrito === recuperada?.texto
         intento.current = { que, clienteId: deAviso ? recuperada.clienteId : nuevoId() }
       }
-      await mandar(escrito, intento.current.clienteId, ids)
+      await mandar(escrito, intento.current.clienteId, {
+        adjuntos: ids, responde_a: cita?.id, tarjeta: tarjeta && { tipo: tarjeta.tipo, clave: tarjeta.clave },
+      })
     },
     onSuccess: (_, enviado) => {
       setTexto((t) => (t === enviado.texto ? '' : t)) // lo que se siguió escribiendo no se pierde
+      setAparte((a) => (a === enviado.aparte ? {} : a))
       setRecuperada(null)
       intento.current = { que: '', clienteId: '' }
       quitar(enviado.piezas.map((p) => p.id))
@@ -124,13 +146,16 @@ export function useEnvioChat({ chat, usuario, texto, setTexto, mandar, alEnviar 
     onError: (e) => { if (e instanceof ApiClientError && e.codigo === 'ADJUNTO_INVALIDO') subidas.current.clear() },
     onSettled: () => setAvance(''),
   })
-  const puede = (texto.trim().length > 0 || piezas.length > 0) && !enviar.isPending
+  const puede = (texto.trim().length > 0 || piezas.length > 0 || aparte.tarjeta !== undefined) && !enviar.isPending
   return {
-    texto, setTexto, piezas, aviso, avance, disponible, puede, agregar, quitar,
+    texto, setTexto, piezas, aviso, avance, disponible, completo, puede, agregar, quitar, foco, ...aparte,
+    responder: (cita: Cita) => { setAparte((a) => ({ ...a, cita })); setFoco((f) => f + 1) },
+    quitarCita: () => setAparte(({ tarjeta }) => ({ tarjeta })),
+    ponerTarjeta: (tarjeta?: Tarjeta) => setAparte(({ cita }) => ({ cita, tarjeta })),
     enviando: enviar.isPending,
     error: enviar.error,
     /** Si hay más del máximo (la cámara dispara rápido), el resto queda en la bandeja para el siguiente. */
-    enviar: () => { if (puede) enviar.mutate({ texto, piezas: piezas.slice(0, MAX_ADJUNTOS) }) },
+    enviar: () => { if (puede) enviar.mutate({ texto, piezas: piezas.slice(0, MAX_ADJUNTOS), aparte }) },
     /** Para `useAvisosDelChat`. */
     alRecuperar: (r: RespuestaGuardada) => {
       setRecuperada(r)

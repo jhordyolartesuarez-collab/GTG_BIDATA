@@ -10,8 +10,10 @@ import { useAvisosDelChat } from '../../hooks/useAvisosDelChat'
 import { useAuth } from '../auth/AuthContext'
 import { usePersistente } from './comun'
 
-export function ChatSolicitud({ solicitudId, titulo, ...marco }: {
+export function ChatSolicitud({ solicitudId, titulo, irA, ...marco }: {
   solicitudId: number; titulo: string
+  /** Mensaje al que se llega desde los destacados. */
+  irA?: number
 } & Pick<PropsDelMarco, 'detalle' | 'onVolver' | 'volver' | 'enlace'>) {
   const { user } = useAuth()
   const qc = useQueryClient()
@@ -26,21 +28,22 @@ export function ChatSolicitud({ solicitudId, titulo, ...marco }: {
     queryFn: ({ signal }) => api.listarMensajes(solicitudId, 0, signal),
     refetchInterval: 5_000,
   })
-  const mensajes = chat.data?.mensajes ?? []
+  const { mensajes = [], leidos } = chat.data ?? {}
   const ultimoId = mensajes.at(-1)?.id ?? 0
   const leido = useLeerChat(chatId, true, ultimoId)
   const ajustes = useAjustesChat(chatId)
   const envio = useEnvioChat({
     chat: chatId, usuario: user?.username, texto, setTexto,
     alEnviar: () => void qc.invalidateQueries({ queryKey: ['almacen', 'mensajes', solicitudId] }),
-    mandar: (t, clienteId, adjuntos) => api.enviarMensaje(solicitudId, t.trim(), clienteId, adjuntos),
+    mandar: (t, clienteId, con) => api.enviarMensaje(solicitudId, t.trim(), clienteId, con), completo: leidos !== undefined,
   })
   useAvisosDelChat(chatId, { visible: true, ultimoId, alRecuperar: envio.alRecuperar })
   return (
     <MarcoChat tipo="solicitud" chat={chatId} titulo={titulo} {...marco}>
       <Mensajes
-        mensajes={mensajes} yo={user?.username} cargando={chat.isLoading} error={chat.error} vacio="Todavía no hay mensajes."
+        chat={chatId} mensajes={mensajes} yo={user?.username} cargando={chat.isLoading} error={chat.error} vacio="Todavía no hay mensajes."
         personas={personas} leidoHasta={ajustes.isLoading ? undefined : leido ?? 0}
+        leidos={leidos} irA={irA} onResponder={envio.responder} alCambiar={() => void chat.refetch()}
       />
       <CajaChat envio={envio} indicacion="Escribe un mensaje (menciona con @)" personas={personas.filter((n) => n !== user?.username)} />
     </MarcoChat>
