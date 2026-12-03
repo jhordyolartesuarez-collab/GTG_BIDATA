@@ -10,29 +10,13 @@
   pointer-events: none;
   overflow: hidden;
 
-  /* Colores de los personajes: son personajes, no interfaz, así que no
-     cambian con el tema (sí la sombra, el globo y los colores de estado). */
-  --mascota-ojo: #fffdf7;
-  --mascota-pupila: #231f1a;
-  --mascota-mejilla: #e79a83;
-  --mascota-pico: #e3a23b;
+  /* Colores de Bit: es un personaje, no interfaz, así que no cambian con el
+     tema (sí la sombra, el globo y los colores de estado). */
   --mascota-brillo: #5ee3cb;
-  --mascota-hoja: #5bb36b;
-  --mascota-pulpo-1: #d06f98;
-  --mascota-pulpo-2: #8a3560;
-  --mascota-pulpo-3: #f7cfe0;
-  --mascota-bit-1: #c4ccd3;
-  --mascota-bit-2: #56636e;
-  --mascota-bit-3: #1f2a33;
-  --mascota-lupa-1: #9a7b5c;
-  --mascota-lupa-2: #4e3a28;
-  --mascota-lupa-3: #efe2c9;
-  --mascota-miso-1: #e8a65a;
-  --mascota-miso-2: #8f5a22;
-  --mascota-miso-3: #fbe6c8;
-  --mascota-gota-1: #86d0ab;
-  --mascota-gota-2: #3b8a63;
-  --mascota-gota-3: #d4f3e2;
+  --mascota-mejilla: #e79a83;
+  --m1: #c4ccd3;
+  --m2: #56636e;
+  --m3: #1f2a33;
 }
 
 .mascota {
@@ -63,6 +47,7 @@
   height: 70px;
   overflow: visible;
   display: block;
+  pointer-events: none; /* solo su caja recibe toques: las partes sueltas los dejan pasar */
 }
 .mascota-sombra {
   fill: color-mix(in srgb, var(--color-text) 18%, transparent);
@@ -86,6 +71,52 @@
 .mascota-globo.pregunta {
   pointer-events: auto;
   border: 1.5px solid var(--mascota-gravedad, var(--color-border));
+}
+/* Menú al tocarla: tres botones en fila. */
+.mascota-globo.mascota-menu {
+  padding: 4px;
+  border-color: var(--color-border);
+}
+.mascota-menu .mascota-botones {
+  flex-wrap: nowrap;
+  gap: 0;
+  margin: 0;
+}
+.mascota-menu button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 58px;
+  min-height: 46px;
+  padding: 2px 6px;
+  border-radius: 9px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.mascota-menu button:first-child {
+  color: var(--color-info);
+  font-weight: 650;
+}
+.mascota-menu button:hover {
+  background: var(--color-neutral-bg);
+}
+.mascota-menu svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (pointer: coarse) {
+  .mascota-menu button {
+    min-width: 64px;
+    min-height: 48px;
+  }
 }
 .mascota-globo strong {
   display: block;
@@ -141,10 +172,16 @@
   font-size: 17px;
   animation: mascota-sube 1s ease-out forwards;
 }
-.mascota-fx.zeta {
-  color: var(--color-text-muted);
-  font: 600 14px var(--font-serif);
-  animation: mascota-zeta 2s ease-out forwards;
+/* Partículas de los números (emotes.ts): color, tamaño y destino los pone el motor. */
+.mascota-fx.vuela {
+  line-height: 1;
+  animation: mascota-vuela var(--ms) cubic-bezier(0, 0, 0.3, 1) forwards;
+}
+.mascota-fx.bolita {
+  width: 1em;
+  height: 1em;
+  border-radius: 50%;
+  background: currentColor;
 }
 .mascota-fx.chispa {
   color: var(--color-accent-gold);
@@ -153,7 +190,11 @@
 }
 @keyframes mascota-polvo { to { transform: translate(var(--dx), var(--dy)) scale(0.2); opacity: 0; } }
 @keyframes mascota-sube { to { transform: translateY(-40px) scale(1.4); opacity: 0; } }
-@keyframes mascota-zeta { to { transform: translate(18px, -38px) scale(1.5); opacity: 0; } }
+@keyframes mascota-vuela {
+  from { transform: translate(-50%, -50%) scale(0.5); }
+  60% { opacity: 1; }
+  to { transform: translate(-50%, -50%) translate(var(--dx), var(--dy)) scale(var(--fin)) rotate(var(--giro)); opacity: 0; }
+}
 @keyframes mascota-chispa {
   from { transform: scale(0.4); }
   to { transform: translate(var(--dx), var(--dy)) scale(1.2) rotate(90deg); opacity: 0; }

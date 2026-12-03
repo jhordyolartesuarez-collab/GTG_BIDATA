@@ -10,14 +10,14 @@ código del repo).
   todos los usuarios activos**: `OTORGAR_PERMISO_MASCOTA.cmd` (`permisos_usuario.py --todos --otorgar MASCOTA`); un
   usuario nuevo no la recibe solo, se vuelve a correr. Quitársela a uno = `permisos_usuario.py USUARIO --revocar
   MASCOTA`. `MASCOTA_ARCHIVOS` (leer el código) sigue solo para JOLARTE. Antes fue piloto solo de JOLARTE.
-- Cada usuario elige su personaje (Pulpo, Bit, Lupa, Miso, Gota) tocando la mascota; se recuerda por usuario en
-  `localStorage` (`gtg_mascota_personaje_<usuario>`, por dispositivo). Por defecto, Bit. Jhordy usa el Pulpo.
+- Desde el 2026-12-03 (pedido de Jhordy) **la mascota es solo Bit**: se quitaron los otros personajes, «Cambiar de
+  personaje» y «Dormir». La elección vieja guardada en un navegador (`gtg_mascota_personaje_<usuario>`) se ignora.
 - La revisión arranca sola en cada pantalla que se abre.
 
 ## Fase 1 (esta rama): ver, señalar, explicar
 
 `frontend/src/components/mascota/`: `Mascota.tsx` (montaje, permiso, rutas, errores de API), `motor.ts` (física
-y comportamiento), `personajes.ts` (SVG), `hallazgos.ts` (qué señala), `Mascota.css`.
+y comportamiento), `bit.ts` (SVG), `emotes.ts` (números cómicos), `hallazgos.ts` (qué señala), `Mascota.css`.
 
 **Qué señala.** Nunca decide por su cuenta qué es un error: junta lo que la interfaz ya marca, así cada rol ve
 lo suyo y ninguna regla de negocio (AVANCE, VIGENTE, FT.WEB, pendientes) se repite en otro lugar.
@@ -39,12 +39,27 @@ Para que una pantalla nueva aparezca en la revisión basta con un `role="alert"`
 - Se esconde ante `dialog[open]`, `[aria-modal="true"]`, `.visor-marco`, `.visor-oscuro` (diálogos, cámara,
   visores, menú móvil). Si pasas el mouse apurado junto a ella, se aparta de un salto.
 - No desplaza la página por su cuenta: si un error está fuera de la vista, pregunta "Mostrármelo".
-- Se pausa con la pestaña oculta; se duerme a los 2 minutos sin actividad.
-- Con "reducir movimiento" no camina ni salta: aparece directo donde señala.
+- Se pausa con la pestaña oculta; a los 2 minutos sin actividad deja de pasear (los números cómicos siguen).
+- Quieta mientras alguien escribe en un campo o se guarda algo.
+- Con "Animaciones: Apagadas" (o reducidas) no camina, no salta ni actúa: aparece directo donde señala.
 - Cualquier excepción del motor la apaga en silencio (`console.warn`), nunca rompe la app.
 
-**Interacción.** Tocarla: corazones y menú (revisar esta pantalla, cambiar de personaje, dormir, ocultar hasta
+**Interacción.** Tocarla: corazones y un menú chico en fila: Revisar (esta pantalla), Escríbeme y Ocultar (hasta
 recargar). Arrastrarla: se balancea; soltarla con impulso: rebota y puede quedar sobre una tarjeta.
+
+**Números cómicos (2026-12-03).** Bit hace solo 45 números: 12 bailes, 16 gestos y 17 en los que se le separan las
+piezas. Jhordy los aprobó en una vista previa: https://claude.ai/artifact/YVe3Kj8vVnF3Ea8HB7QrAH. Para no interrumpir:
+- Empieza tras 20 s sin que nadie toque nada (`puedeShow`); después descansa de 1 a 2 minutos, el doble en celular. Pasa
+  los 45 antes de repetir.
+- Actúa solo con espacio vacío: `zonaLibre(x, pies, true)` revisa `ZONA_SHOW` (todo lo que ocupa un número) y no
+  acepta texto, campos ni botones. Sin sitio, no actúa; si la página cambia debajo de él, se corta.
+- Una tecla, un toque, el desplazamiento, un guardado o el mouse encima lo cortan en un cuarto de segundo
+  (`cortarShow`). El mouse que pasa lejos no. Un diálogo lo esconde al instante.
+- Las piezas sueltas no reciben toques (`.mascota svg { pointer-events: none }`), no suena nada y nunca pide el foco.
+- «Guardando» = `queryClient.isMutating()` o un `aria-busy="true"` dentro de `#contenido`.
+
+Un número nuevo: un elemento más en `EMOTES` (`emotes.ts`), una función de segundos a pose, sin DOM ni reloj. Debe
+caber en `ZONA_SHOW`; si lleva `ya`, tiene que empezar y terminar armado. Lo revisa `emotes.test.ts` (subir el 45).
 
 Despliegue: reconstruir el frontend (por `ACTUALIZAR_DESDE_GITHUB.cmd`), reiniciar el backend (el permiso nuevo
 vive en el catálogo del backend) y correr `OTORGAR_PERMISO_MASCOTA.cmd`.

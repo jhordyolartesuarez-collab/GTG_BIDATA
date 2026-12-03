@@ -5,10 +5,13 @@
  * - La capa entera tiene `pointer-events: none`; solo el cuerpo y el globo
  *   reciben toques. Si pasas apurado junto a ella, se aparta.
  * - Ante un diálogo, la cámara, un visor o el menú móvil, se esconde.
+ * - Sus números (emotes.ts) solo salen cuando nadie toca nada, con sitio libre alrededor, y se cortan al primer toque.
+ * - Mientras se escribe o se guarda, quieta.
  * - Cualquier excepción interna la apaga en silencio: nunca rompe la app.
  * Se mueve con DOM directo (no con estado de React) para no re-renderizar la
  * app 60 veces por segundo. */
-import { PERSONAJES, TENTACULOS, trazoBoca, type Expresion, type Personaje, type PersonajeId } from './personajes'
+import { BIT_SVG, BOCAS, OJO_ARRIBA, type Expresion } from './bit'
+import { CARAS, CENTRO, EMOTES, PIVOTE, ZONA_SHOW, type Efecto, type Emote, type Parte, type ParteId, type Pose } from './emotes'
 import type { Gravedad, Hallazgo } from './hallazgos'
 import type { AccionMascota } from './comandos'
 import { buscarElemento } from './pantalla'
@@ -22,10 +25,11 @@ export interface ElementosMascota {
 }
 
 export interface OpcionesMascota {
-  personaje: PersonajeId
-  reducirMovimiento: boolean
+  /** Se pregunta cada vez: el ajuste «Animaciones» puede cambiar con la mascota en pantalla. */
+  reducirMovimiento: () => boolean
+  /** ¿Se está guardando algo? */
+  guardando: () => boolean
   recolectar: () => Hallazgo[]
-  alElegirPersonaje: (id: PersonajeId) => void
   alOcultar: () => void
   /** Navega dentro de la app; solo se llama cuando el usuario toca "Llévame a corregirlo". */
   navegar: (ruta: string) => void
@@ -41,34 +45,53 @@ export interface Motor {
   destruir: () => void
 }
 
-type Boton = [etiqueta: string, valor: string, primario?: boolean]
+type Boton = [etiqueta: string, valor: string, primario?: boolean, menu?: { icono: string; largo: string }]
 interface Meta { x: number; el: Element | null; rapido: boolean; listo: () => void; saltos: number }
 interface Pt { x: number; y: number }
 
 const U = 66 / 80 // px por unidad del SVG
 const GRAVEDAD = 2400 // px/s²
-const DORMIR_TRAS_MS = 120_000
+const ELASTICIDAD = .7
+const QUIETA_TRAS_MS = 120_000 // sin nadie: deja de pasear
+const ESCRIBE_MS = 4000 // tras una tecla en un campo
+const SHOW_TRAS_MS = 20_000 // sin que nadie toque nada
+const CORTE_S = .25 // lo que tarda en armarse si la interrumpen
+const CAMPOS = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]'
 const MAX_POR_RONDA = 5 // una pantalla con 50 filas con error no es una ronda de 50 globos
 const MODALES = 'dialog[open], [aria-modal="true"], .visor-marco, .visor-oscuro'
 const PERCHAS = 'h1, h2, .card-surface, .table-shell, table, form, fieldset, details, [role="alert"], [data-mascota-aviso], .btn-primary, .btn-secondary'
 const ANIMO: Record<Expresion, string> = {
   neutral: 'var(--color-success)', feliz: 'var(--color-accent-gold)', curiosa: 'var(--color-info)',
-  alerta: 'var(--color-danger)', preocupada: 'var(--color-warning)', dormida: 'var(--color-text-muted)',
+  alerta: 'var(--color-danger)', preocupada: 'var(--color-warning)',
 }
+/** Iconos del menú: SVG fijo propio. */
+const ICONOS = {
+  revisar: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/>',
+  chat: '<path d="M4 5h16v11H10l-5 4v-4H4z"/>',
+  ocultar: '<path d="M3 12c3-5 6-7 9-7s6 2 9 7c-3 5-6 7-9 7s-6-2-9-7z"/><circle cx="12" cy="12" r="2.6"/><path d="M4 20 20 4"/>',
+}
+const PARTES: Record<string, string> = { C: 'cuerpo', H: 'cabeza', A: 'antena', I: 'brazoI', D: 'brazoD', i: 'pieI', d: 'pieD' }
 const COLOR_GRAVEDAD: Record<Gravedad, string> = { alta: 'var(--color-danger)', media: 'var(--color-warning)', baja: 'var(--color-info)' }
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
 const azar = (a: number, b: number) => a + Math.random() * (b - a)
 const uno = <T,>(arr: T[]): T | undefined => arr[Math.floor(Math.random() * arr.length)]
+/** El mismo giro, por el camino corto: al mezclar una vuelta entera no se desenrolla. */
+const corto = (r: number) => ((r + 180) % 360 + 360) % 360 - 180
 
 export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   const { mascota, raiz, sombra, globo, insignia } = dom
   const reducir = op.reducirMovimiento
+  const celular = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
   const temporizadores = new Set<number>()
   const descartados = new Set<string>()
-  let M: Personaje = PERSONAJES[op.personaje]
-  let partes: Record<string, SVGElement | null> = {}
-  let tentaculos: SVGPathElement[][] = []
+  const partes: Record<string, SVGElement | null> = {}
+  let ranuras: Record<string, SVGElement> = {}
+  /** El número en curso. `resto`: lo cortaron, segundos que le quedan para armarse. */
+  let show: { e: Emote; s: number; fx: [number, Efecto][]; resto: number | null; cara: string; boca: string; animo: string } | null = null
+  let bolsa: Emote[] = [] // todos los números una vez antes de repetir
+  let proximoShow = 0
+  let tecleoEn = -Infinity
   let vivo = true
   let raf = 0
   let turno = 0 // cada acción nueva cancela la anterior
@@ -81,12 +104,12 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   const P = {
     x: 80, y: 0, vx: 0, vy: 0, surf: null as number | null, enSuelo: false, percha: null as Element | null,
     meta: null as Meta | null, agachada: 0, mira: 1, giro: 1, giroV: 0, sqy: 1, sqyV: 0, inclina: 0, inclinaV: 0,
-    fase: 0, t: 0, vuelta: 0, expr: 'neutral' as Expresion, ladeo: 0, ladeoV: 0, oreja: 0, orejaV: 0, cola: 0, colaV: 0,
+    fase: 0, t: 0, vuelta: 0, expr: 'neutral' as Expresion, ladeo: 0, ladeoV: 0, antena: 0, antenaV: 0,
     brazoI: 0, brazoIV: 0, brazoD: 0, brazoDV: 0, brazos: 'quieta' as 'quieta' | 'senala' | 'arriba' | 'saluda' | 'rasca',
     senala: null as Pt | null, miraA: null as number | null, mirar: null as Pt | null, mirarHasta: 0,
-    pupX: 0, pupY: 0, parpado: 0, parpadeoEn: 2, parpadeoT: -1, temblor: 0, meneo: 10, pose: null as null | 'estira' | 'sienta',
-    objetivo: null as Element | null, arrastrando: false, arrVX: 0, arrVY: 0, dormida: false, ocupada: false, oculta: false,
-    puntero: null as Pt | null, punteroEn: 0, punteroVel: 0, actividad: performance.now(), zEn: 0, tic: 3,
+    pupX: 0, pupY: 0, parpado: 0, parpadeoEn: 2, parpadeoT: -1, temblor: 0, pose: null as null | 'estira' | 'sienta',
+    objetivo: null as Element | null, arrastrando: false, arrVX: 0, arrVY: 0, ocupada: false, oculta: false,
+    puntero: null as Pt | null, punteroEn: 0, punteroVel: 0, actividad: performance.now(), tic: 3,
   }
 
   /* ---------- geometría de la pantalla ---------- */
@@ -119,15 +142,17 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   /* ---------- no estorbar: nunca quedarse encima de texto o de algo que se pueda tocar ---------- */
   const INTERACTIVO = 'a, button, input, select, textarea, label, summary, [role="button"], [role="alert"], [tabindex], [contenteditable]'
   const textoPropio = (el: Element) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && Boolean(n.textContent?.trim()))
-  /** ¿Lo que quedaría debajo de su cuerpo (parada en `pies`) es solo fondo? */
-  function zonaLibre(x: number, pies: number): boolean {
+  /** ¿Lo que quedaría debajo de su cuerpo (parada en `pies`) es solo fondo? Con `show`, todo lo que ocupa un número. */
+  function zonaLibre(x: number, pies: number, deShow = false): boolean {
+    const [lado, alto, desde] = deShow ? [ZONA_SHOW.lado * U, ZONA_SHOW.alto * U, -11] : [22, 58, 10]
+    const pasos = deShow ? [0, 1 / 6, 1 / 3, .5, 2 / 3, 5 / 6, 1] : [0, .5, 1]
     const s = escala()
     const antes = mascota.style.pointerEvents
     mascota.style.pointerEvents = 'none' // para "ver" lo que hay debajo de ella misma
     try {
-      for (const dx of [-22, 0, 22]) {
-        for (const dy of [10, 34, 58]) {
-          const el = document.elementFromPoint(x + dx * s, pies - dy * s)
+      for (const fx of pasos) {
+        for (const fy of pasos) {
+          const el = document.elementFromPoint(x + (fx * 2 - 1) * lado * s, pies - (desde + fy * (alto - desde)) * s)
           if (el?.closest('.mascota-chat')) return false // detrás del chat quedaría escondida
           if (!el || el.closest('.mascota-capa')) continue
           if (el.closest(INTERACTIVO) || textoPropio(el)) return false
@@ -139,18 +164,18 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     }
   }
   /** Un x libre sobre `el` (o el suelo), empezando por el preferido; null si no hay. */
-  function sitioLibre(el: Element | null, preferido?: number): number | null {
+  function sitioLibre(el: Element | null, preferido?: number, deShow = false): number | null {
     const r = el ? rect(el) : null
     const lo = r ? r.left + 14 : minX()
     const hi = r ? r.right - 14 : maxX()
     if (hi <= lo) return null
     const pies = r ? r.top : suelo()
     const xs = [preferido ?? azar(lo, hi), ...Array.from({ length: 6 }, () => azar(lo, hi))]
-    return xs.map((x) => clamp(x, lo, hi)).find((x) => zonaLibre(x, pies)) ?? null
+    return xs.map((x) => clamp(x, lo, hi)).find((x) => zonaLibre(x, pies, deShow)) ?? null
   }
 
   /* ---------- utilidades ---------- */
-  const resorte = (k: 'giro' | 'sqy' | 'inclina' | 'ladeo' | 'oreja' | 'cola' | 'brazoI' | 'brazoD', meta: number, kk: number, d: number, dt: number) => {
+  const resorte = (k: 'giro' | 'sqy' | 'inclina' | 'ladeo' | 'antena' | 'brazoI' | 'brazoD', meta: number, kk: number, d: number, dt: number) => {
     const kv = `${k}V` as const
     P[kv] += (kk * (meta - P[k]) - d * P[kv]) * dt
     P[k] += P[kv] * dt
@@ -163,7 +188,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     new Promise<void>((ok, no) => despues(s * 1000, () => (id === turno ? ok() : no(new Error('cancelada')))))
 
   function efecto(clase: string, x: number, y: number, texto = '', vars: Record<string, string> = {}) {
-    if (reducir) return
+    if (reducir()) return
     const e = document.createElement('span')
     e.className = `mascota-fx ${clase}`
     e.textContent = texto
@@ -176,14 +201,36 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   const polvo = () => { for (let i = 0; i < 7; i++) efecto('polvo', P.x - 3, P.y - 5, '', { '--dx': `${azar(-30, 30)}px`, '--dy': `${azar(-14, -2)}px` }) }
   const chispas = () => { for (let i = 0; i < 8; i++) efecto('chispa', P.x - 6, P.y - 40, '✦', { '--dx': `${azar(-45, 45)}px`, '--dy': `${azar(-50, 10)}px` }) }
   const corazones = () => { for (let i = 0; i < 4; i++) despues(i * 110, () => efecto('corazon', P.x + azar(-18, 10), P.y - 70, '♥')) }
-  const golpe = (a: number) => { P.sqyV -= a * 18 * M.elasticidad }
-  const saltar = (vy: number, vx = 0) => { if (reducir) return; P.vy = vy; P.vx = vx; P.surf = null; P.enSuelo = false; P.percha = null; golpe(-.3) }
+  const golpe = (a: number) => { P.sqyV -= a * 18 * ELASTICIDAD }
+  const saltar = (vy: number, vx = 0) => { if (reducir()) return; P.vy = vy; P.vx = vx; P.surf = null; P.enSuelo = false; P.percha = null; golpe(-.3) }
 
   function expresion(e: Expresion) {
     P.expr = e
-    partes.boca?.setAttribute('d', trazoBoca(e, M.boca))
+    partes.boca?.setAttribute('d', BOCAS[e])
     mascota.style.setProperty('--mascota-animo', ANIMO[e])
-    P.meneo = e === 'feliz' ? 28 : e === 'alerta' ? 3 : e === 'dormida' ? 0 : 10
+  }
+
+  /** Una partícula que sale de un punto del dibujo (unidades de Bit) y se va volando. */
+  function vuela(texto: string, color: string, tam: number, [x, y]: [number, number], [dx, dy]: [number, number], ms: number, fin = 1, giro = 0) {
+    const k = U * escala()
+    efecto(texto ? 'vuela' : 'vuela bolita', P.x + x * k, P.y + y * k, texto, {
+      color, 'font-size': `${tam * k}px`, '--dx': `${dx * k}px`, '--dy': `${dy * k}px`, '--fin': String(fin), '--giro': `${giro}deg`, '--ms': `${ms}ms`,
+    })
+  }
+  const veces = (n: number, fn: () => void, cadaMs = 0) => { for (let i = 0; i < n; i++) if (cadaMs) despues(i * cadaMs, fn); else fn() }
+  const AGUA = '#6db8ea'
+  const HUMO = 'color-mix(in srgb, var(--color-text-muted) 45%, transparent)'
+  const EFECTOS: Record<Efecto, () => void> = {
+    chispas, polvo, corazones,
+    nota: () => vuela(Math.random() < .5 ? '♪' : '♫', 'var(--color-accent-gold)', 13, [Math.random() < .5 ? 24 : -24, -54], [azar(-10, 10), -30], 1300, 1, azar(-25, 25)),
+    polvito: () => veces(3, () => vuela('', 'var(--color-border)', 5, [azar(-16, 16), -2], [azar(-14, 14), azar(-8, -2)], 450, .2)),
+    tuercas: () => veces(4, () => vuela('⬢', '#b9812a', 8, [0, -42], [azar(18, 50), azar(-8, 40)], 900, 1, 360)),
+    humo: () => veces(4, () => vuela('', HUMO, 8, [azar(-4, 12), -42], [azar(6, 26), azar(-26, -8)], 800, 1.8), 60),
+    humito: () => vuela('', HUMO, 7, [azar(-14, 14), -46], [azar(-20, 20), azar(-4, 18)], 600, 1.6),
+    gota: () => vuela('', AGUA, 4, [Math.random() < .5 ? -20 : 20, -54], [azar(-8, 8), -14], 600, .6),
+    gotas: () => veces(5, () => vuela('', AGUA, 4, [azar(-20, 20), -60], [azar(-26, 26), azar(-20, 6)], 650, .6)),
+    lagrima: () => { for (const l of [-1, 1]) vuela('', AGUA, 4.5, [l * 9, -50], [l * azar(10, 24), 48], 620, .8) },
+    pop: () => veces(9, () => vuela('', '#ff7d9c', 5, [0, -42], [azar(-36, 36), azar(-30, 26)], 550, .4)),
   }
 
   /* ---------- globo ---------- */
@@ -202,11 +249,17 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     if (texto) { const p = document.createElement('span'); p.textContent = texto; globo.appendChild(p) }
     const fila = document.createElement('div')
     fila.className = 'mascota-botones'
-    for (const [etiqueta, valor, primario] of botones) {
+    for (const [etiqueta, valor, primario, enMenu] of botones) {
       const b = document.createElement('button')
       b.type = 'button'
-      b.className = primario ? 'btn-primary' : 'btn-secondary'
-      b.textContent = etiqueta
+      if (enMenu) {
+        b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${enMenu.icono}</svg>` // SVG fijo propio
+        b.title = enMenu.largo
+        b.append(etiqueta)
+      } else {
+        b.className = primario ? 'btn-primary' : 'btn-secondary'
+        b.textContent = etiqueta
+      }
       b.addEventListener('click', () => resolverEleccion?.(valor))
       fila.appendChild(b)
     }
@@ -224,26 +277,94 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
 
   function insigniaCon(n: number) { insignia.textContent = String(n); insignia.hidden = n === 0 }
 
-  /* ---------- personaje ---------- */
-  function cargarPersonaje(id: PersonajeId) {
-    M = PERSONAJES[id]
-    // SVG estático propio (personajes.ts), nunca texto del usuario
-    raiz.innerHTML = M.svg
-    partes = {}
-    for (const n of ['cola', 'pieI', 'pieD', 'cuerpo', 'brazoI', 'brazoD', 'cabeza', 'orejaI', 'orejaD', 'pupilas', 'parpados', 'boca']) {
+  /* ---------- el dibujo ---------- */
+  function cargarDibujo() {
+    raiz.innerHTML = `<g class="p-todo"><g class="p-atras"></g>${BIT_SVG}<g class="p-delante"></g></g>` // SVG estático propio, nunca texto del usuario
+    for (const n of ['todo', 'pieI', 'pieD', 'cuerpo', 'brazoI', 'brazoD', 'cabeza', 'antena', 'pupilas', 'parpados', 'boca', 'atras', 'delante']) {
       partes[n] = raiz.querySelector<SVGElement>(`.p-${n}`)
     }
-    tentaculos = [...raiz.querySelectorAll('.p-tentaculo')].map((g) => [...g.querySelectorAll('path')])
-    for (const i of ['1', '2', '3']) mascota.style.setProperty(`--m${i}`, `var(--mascota-${M.paleta}-${i})`)
-    partes.boca?.setAttribute('stroke', M.bocaColor)
+    const grupo = (padre: SVGElement | null, antes: SVGElement | null = null) => {
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+      padre?.insertBefore(g, antes)
+      return g
+    }
+    partes.cara = grupo(partes.cabeza)
+    ranuras = { B: partes.atras!, F: partes.delante!, C: grupo(partes.cuerpo, partes.cabeza), H: grupo(partes.cabeza), D: grupo(partes.brazoD) }
+    partes.boca?.setAttribute('stroke', 'var(--mascota-brillo)')
     expresion(P.expr)
+  }
+
+  /* ---------- números cómicos (emotes.ts) ---------- */
+  function empezarShow(e: Emote) {
+    terminarShow()
+    show = { e, s: 0, fx: [...(e.fx ?? [])].sort((a, b) => a[0] - b[0]), resto: null, cara: '', boca: '', animo: '' }
+    for (const [k, svg] of Object.entries(e.x ?? {})) ranuras[k].innerHTML = svg
+    if (e.al) partes.cuerpo?.append(partes.brazoI!, partes.brazoD!)
+    P.mira = 1 // de frente: las caras tienen derecha e izquierda
+  }
+  /** Lo interrumpieron: se arma en un cuarto de segundo, desde donde esté. */
+  function cortarShow() { if (show && show.resto === null) show.resto = CORTE_S }
+  function terminarShow() {
+    if (!show) return
+    show = null
+    for (const r of Object.values(ranuras)) r.replaceChildren()
+    for (const b of [partes.brazoI, partes.brazoD]) if (b) partes.cuerpo?.insertBefore(b, ranuras.C)
+    partes.cara?.replaceChildren()
+    for (const n of ['pupilas', 'parpados', 'boca']) partes[n]!.style.display = ''
+    expresion(P.expr)
+  }
+  /** Avanza el número y devuelve su pose con su peso (1 = manda él, 0 = la postura normal). */
+  function avanzarShow(dt: number): { pose: Pose; w: number } {
+    if (!show) return { pose: {}, w: 0 }
+    if (show.resto !== null) {
+      show.resto -= dt
+      if (show.resto <= 0) { terminarShow(); return { pose: {}, w: 0 } }
+      return { pose: show.e.p(show.s), w: show.resto / CORTE_S }
+    }
+    show.s += dt
+    const { e, s } = show
+    if (s >= e.t) { terminarShow(); return { pose: {}, w: 0 } }
+    while (show.fx.length && show.fx[0][0] <= s) EFECTOS[show.fx.shift()![1]]()
+    return { pose: e.p(s), w: e.ya ? 1 : Math.min(1, s / CORTE_S, (e.t - s) / CORTE_S) }
+  }
+  /** Lo que la pose suma a una parte. Los brazos van aparte: su giro reemplaza al normal. */
+  function mueve(k: ParteId, p: Parte | undefined, w: number, r = p?.r ?? 0): string {
+    if (!p || w <= 0) return ''
+    const [px, py] = (p.c ? CENTRO : PIVOTE)[k]
+    const giro = w < 1 ? corto(r) * w : r
+    return ` translate(${(p.x ?? 0) * w} ${(p.y ?? 0) * w}) rotate(${giro} ${px} ${py}) translate(${px} ${py}) scale(${1 + ((p.sx ?? 1) - 1) * w} ${1 + ((p.sy ?? 1) - 1) * w}) translate(${-px} ${-py})`
+  }
+  function dibujarShow(pose: Pose, w: number) {
+    if (!show) return
+    const { e } = show
+    for (const n of ['x1', 'x2', 'x3'] as const) {
+      const p = pose[n] ?? {}
+      const el = raiz.querySelector<SVGElement>(`.${n}`)
+      if (!el) continue
+      const { px = 0, py = 0, op: opaco = 1 } = p
+      el.setAttribute('transform', `translate(${p.x ?? 0} ${p.y ?? 0}) rotate(${p.r ?? 0} ${px} ${py}) translate(${px} ${py}) scale(${p.sx ?? 1} ${p.sy ?? 1}) translate(${-px} ${-py})`)
+      el.style.opacity = String(opaco * (show.resto === null ? 1 : w))
+      el.style.display = opaco > .01 ? '' : 'none'
+    }
+    const manda = w > .5
+    const cara = (manda && pose.cara) || ''
+    if (cara !== show.cara) {
+      show.cara = cara
+      partes.cara!.innerHTML = CARAS[cara] ?? ''
+      for (const n of ['pupilas', 'parpados', 'boca']) partes[n]!.style.display = cara ? 'none' : ''
+    }
+    const gesto = e.boca ?? e.expr ?? 'neutral'
+    const boca = manda ? (pose.boca ?? gesto) : P.expr
+    if (boca !== show.boca) { show.boca = boca; partes.boca?.setAttribute('d', BOCAS[boca]) }
+    const animo = manda ? pose.an ?? e.an ?? ANIMO[e.expr ?? (gesto === 'plana' ? 'neutral' : gesto)] : ANIMO[P.expr]
+    if (animo !== show.animo) { show.animo = animo; mascota.style.setProperty('--mascota-animo', animo) }
   }
 
   /* ---------- física ---------- */
   function irA(x: number, el: Element | null, id: number, rapido = false): Promise<void> {
     const destino = el && perchaValida(el) ? el : null
     x = clamp(x, minX(), maxX())
-    if (reducir) {
+    if (reducir()) {
       P.x = x; P.percha = destino; P.enSuelo = !destino; P.surf = yDe(destino); P.y = P.surf
       return Promise.resolve()
     }
@@ -337,7 +458,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     const aire = P.surf === null && !P.arrastrando
     const vel = aire ? 0 : Math.abs(P.vx)
     const mv = Math.min(1, vel / 60)
-    P.fase += vel * dt * (M.andar === 'saltos' ? .06 : .09)
+    P.fase += vel * dt * .09
     if (!P.arrastrando) {
       if (Math.abs(P.vx) > 25) P.mira = Math.sign(P.vx)
       else if (P.miraA !== null) P.mira = Math.sign(P.miraA - P.x) || P.mira
@@ -347,29 +468,25 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     let sq = 1
     if (P.agachada > 0) sq = .72
     else if (aire) sq = 1 + clamp(Math.abs(P.vy) / 4500, 0, .16)
-    else if (P.dormida) sq = .92 + .03 * Math.sin(P.t * 1.6)
     else if (P.pose === 'estira') sq = 1.14
     else if (P.pose === 'sienta') sq = .88
-    let saltoY = 0
-    if (M.andar === 'saltos' && mv > 0) { const h = Math.abs(Math.sin(P.fase)); saltoY = -h * 11 * mv; sq *= 1 + (h - .45) * .3 * mv }
-    resorte('sqy', 1 + (sq - 1) * M.elasticidad, 320, 11, dt)
+    resorte('sqy', 1 + (sq - 1) * ELASTICIDAD, 320, 11, dt)
     const sqy = P.sqy
     const sqx = 1 + (1 - sqy) * .9
 
     const inclinaMeta = P.arrastrando ? clamp(-P.arrVX / 22, -40, 40) : aire ? clamp(P.vx / 35, -18, 18) : clamp(P.vx / 24, -10, 10)
     resorte('inclina', inclinaMeta, P.arrastrando ? 70 : 150, P.arrastrando ? 4 : 10, dt)
-    const ladeoMeta = P.expr === 'curiosa' ? 14 : P.expr === 'preocupada' ? -9 : P.expr === 'feliz' ? Math.sin(P.t * 7) * 6 : P.dormida ? 8 : 0
+    const ladeoMeta = P.expr === 'curiosa' ? 14 : P.expr === 'preocupada' ? -9 : P.expr === 'feliz' ? Math.sin(P.t * 7) * 6 : 0
     resorte('ladeo', ladeoMeta, 150, 10, dt)
     P.tic -= dt
-    if (P.tic <= 0) { P.orejaV += azar(-350, 350); P.tic = azar(2.5, 6) }
-    resorte('oreja', -P.inclina * 1.4 - (aire ? P.vy * .012 : 0), 170, 6, dt)
-    resorte('cola', P.meneo * Math.sin(P.t * (P.expr === 'feliz' ? 15 : 5)) - P.vx * .07, 120, 8, dt)
+    if (P.tic <= 0) { P.antenaV += azar(-350, 350); P.tic = azar(2.5, 6) }
+    resorte('antena', -P.inclina * 1.4 - (aire ? P.vy * .012 : 0), 170, 6, dt)
 
     let bI = 8
     let bD = -8
     if (P.brazos === 'senala' && P.senala) {
       const lado = Math.sign(P.giro) || 1
-      const [sx, sy] = M.pivotes.brazoD
+      const [sx, sy] = PIVOTE.D
       const lx = ((P.senala.x - P.x) / (U * escala())) * lado - sx
       const ly = (P.senala.y - P.y) / (U * escala()) - sy
       bD = (Math.atan2(-lx, ly) * 180) / Math.PI
@@ -402,46 +519,42 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
       parpado = Math.max(parpado, Math.sin(Math.min(1, P.parpadeoT / .17) * Math.PI))
       if (P.parpadeoT > .17) P.parpadeoT = -1
     }
-    if (P.dormida) parpado = 1
     P.parpado += (parpado - P.parpado) * Math.min(1, dt * 30)
     const temblorX = P.temblor > 0 ? Math.sin(P.t * 70) * 2.2 * P.temblor : 0
     P.temblor = Math.max(0, P.temblor - dt * 1.4)
 
-    /* --- dibujar --- */
+    /* --- dibujar: la postura normal y, encima, el número en curso --- */
+    const { pose, w } = avanzarShow(dt)
     const s = escala()
     const piso = P.surf ?? (P.meta ? yDe(P.meta.el) : suelo())
-    const alto = Math.max(0, piso - P.y - saltoY)
+    const alto = Math.max(0, piso - P.y - (pose.R?.y ?? 0) * w * U)
     const ks = clamp(1 - alto / 260, .35, 1)
-    sombra.setAttribute('transform', `translate(0 ${(piso - P.y) / (U * s)}) scale(${ks * sqx} ${ks})`)
+    sombra.setAttribute('transform', `translate(${(pose.R?.x ?? 0) * w} ${(piso - P.y) / (U * s)}) scale(${ks * sqx} ${ks})`)
     const pivote = P.arrastrando ? -46 : P.vuelta ? -28 : 0
-    raiz.setAttribute('transform', `translate(${temblorX} ${saltoY / U}) rotate(${P.inclina + P.vuelta * (Math.sign(P.giro) || 1)} 0 ${pivote}) scale(${P.giro * sqx} ${sqy})`)
-    const respira = 1 + .022 * Math.sin(P.t * (P.dormida ? 1.6 : 2.6))
+    raiz.setAttribute('transform', `translate(${temblorX} 0) rotate(${P.inclina + P.vuelta * (Math.sign(P.giro) || 1)} 0 ${pivote}) scale(${P.giro * sqx} ${sqy})`)
+    const respira = 1 + .022 * Math.sin(P.t * 2.6)
     const fA = Math.sin(P.fase)
     const fB = Math.sin(P.fase + Math.PI)
-    const bamboleo = M.andar === 'patas' ? -Math.abs(fA) * 2.4 * mv : 0
-    const rot = (n: string, a: number, [px, py]: [number, number]) => partes[n]?.setAttribute('transform', `rotate(${a} ${px} ${py})`)
-    partes.cuerpo?.setAttribute('transform', `translate(0 ${bamboleo}) scale(1 ${respira})`)
-    rot('cabeza', P.ladeo, M.pivotes.cabeza)
-    rot('orejaI', P.oreja, M.pivotes.orejaI)
-    rot('orejaD', P.oreja * .8, M.pivotes.orejaD)
-    rot('cola', P.cola, M.pivotes.cola)
-    rot('brazoI', P.brazoI, M.pivotes.brazoI)
-    rot('brazoD', P.brazoD, M.pivotes.brazoD)
+    const bamboleo = -Math.abs(fA) * 2.4 * mv
+    const poner = (k: ParteId, base: string) => partes[k === 'R' ? 'todo' : PARTES[k]]?.setAttribute('transform', base + mueve(k, pose[k], w))
+    const brazo = (k: 'I' | 'D', a: number) => {
+      const p = pose[k]
+      const r = p?.r ?? a
+      partes[PARTES[k]]?.setAttribute('transform', p && w > 0 ? mueve(k, p, 1, w < 1 ? a + corto(r - a) * w : r) : `rotate(${a} ${PIVOTE[k].join(' ')})`)
+    }
+    poner('R', '')
+    poner('C', `translate(0 ${bamboleo}) scale(1 ${respira})`)
+    poner('H', `rotate(${P.ladeo} ${PIVOTE.H.join(' ')})`)
+    poner('A', `rotate(${P.antena} ${PIVOTE.A.join(' ')})`)
+    brazo('I', P.brazoI)
+    brazo('D', P.brazoD)
     const pieY = (a: number) => (aire ? -2 : -Math.max(0, a) * 5 * mv)
-    partes.pieI?.setAttribute('transform', `translate(${aire ? -2 : Math.cos(P.fase) * 3 * mv} ${pieY(fA)})`)
-    partes.pieD?.setAttribute('transform', `translate(${aire ? 2 : Math.cos(P.fase + Math.PI) * 3 * mv} ${pieY(fB)})`)
-    tentaculos.forEach(([grueso, ventosas], i) => {
-      const { raiz: [rx, ry], punta: [tx0, ty0] } = TENTACULOS[i]
-      const onda = Math.sin(P.t * (2.2 + mv * 6) + i * 1.3)
-      const tx = tx0 + onda * (1.5 + mv * 3) - P.vx * .02 + (aire ? (tx0 - rx) * .5 : 0)
-      const ty = aire ? ty0 + 4 : ty0 - Math.max(0, Math.sin(P.fase + i * Math.PI / 2)) * 5 * mv
-      const cx = (rx + tx) / 2 + onda * 4 - P.vx * .03
-      const d = `M${rx},${ry} Q${cx},${(ry + ty) / 2 + 2} ${tx},${ty}`
-      grueso.setAttribute('d', d)
-      ventosas.setAttribute('d', d)
-    })
-    partes.pupilas?.setAttribute('transform', `translate(${P.pupX} ${P.pupY})`)
-    partes.parpados?.setAttribute('transform', `translate(0 ${M.ojoArriba}) scale(1 ${Math.max(.001, P.parpado)}) translate(0 ${-M.ojoArriba})`)
+    poner('i', `translate(${aire ? -2 : Math.cos(P.fase) * 3 * mv} ${pieY(fA)})`)
+    poner('d', `translate(${aire ? 2 : Math.cos(P.fase + Math.PI) * 3 * mv} ${pieY(fB)})`)
+    const mezcla = (normal: number, deShow: number | undefined) => normal + ((deShow ?? normal) - normal) * w
+    partes.pupilas?.setAttribute('transform', `translate(${mezcla(P.pupX, pose.o && (pose.o.x ?? 0))} ${mezcla(P.pupY, pose.o && (pose.o.y ?? 0))})`)
+    partes.parpados?.setAttribute('transform', `translate(0 ${OJO_ARRIBA}) scale(1 ${Math.max(.001, P.parpado, (pose.par ?? 0) * w)}) translate(0 ${-OJO_ARRIBA})`)
+    dibujarShow(pose, w)
     mascota.style.transform = `translate(${P.x - 33 * s}px, ${P.y - 66 * s}px) scale(${s})`
 
     if (!globo.hidden) {
@@ -449,7 +562,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
       else {
         const gw = globo.offsetWidth
         const gh = globo.offsetHeight
-        let gy = P.y - 74 * s * sqy - gh + saltoY
+        let gy = P.y - 74 * s * sqy - gh
         if (gy < techo() - 66 * s + 4) {
           // sin lugar arriba: debajo de lo que señala, nunca encima de ello
           const o = P.objetivo ? rect(P.objetivo) : null
@@ -459,14 +572,14 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
         globo.style.top = `${clamp(gy, 8, window.innerHeight - gh - 8)}px`
       }
     }
-    insignia.style.transform = `translate(${P.x + 14 * s}px, ${P.y - 74 * s + saltoY}px)`
-    insignia.style.visibility = globo.hidden && !P.dormida ? 'visible' : 'hidden'
-    if (P.dormida && ahora > P.zEn) { efecto('zeta', P.x + 10, P.y - 66 * s, 'z'); P.zEn = ahora + 1100 }
+    insignia.style.transform = `translate(${P.x + 14 * s}px, ${P.y - 74 * s}px)`
+    insignia.style.visibility = globo.hidden && !show ? 'visible' : 'hidden'
   }
 
   /* ---------- comportamiento ---------- */
   function actuar(fn: (id: number) => Promise<unknown>) {
     const id = ++turno
+    cortarShow()
     P.meta = null; P.brazos = 'quieta'; P.senala = null; P.pose = null; P.miraA = null; P.objetivo = null
     if (globo.classList.contains('pregunta')) callar()
     fn(id).catch((err: unknown) => {
@@ -476,12 +589,37 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   }
   const enReposo = () => actuar(vida)
 
+  /** La persona escribe en un campo o se está guardando algo: ni pasea ni actúa. */
+  const quieta = () => performance.now() - tecleoEn < ESCRIBE_MS || op.guardando()
+  const puedeShow = () => !quieta() && performance.now() - P.actividad > SHOW_TRAS_MS && !document.hidden && !P.oculta
+
+  async function actuacion(id: number) {
+    proximoShow = performance.now() + SHOW_TRAS_MS // si no hay sitio, se vuelve a mirar más tarde
+    if (!zonaLibre(P.x, P.y, true)) {
+      const lugares: (Element | null)[] = [P.percha, null, ...perchas().slice(0, 8)]
+      const el = lugares.find((l) => sitioLibre(l, undefined, true) !== null)
+      const x = el === undefined ? null : sitioLibre(el, P.x, true)
+      if (el === undefined || x === null) return
+      await irA(x, el, id)
+      await esperar(.6, id) // que se quede quieta del todo
+      if (!puedeShow() || !zonaLibre(P.x, P.y, true)) return
+    }
+    if (!bolsa.length) bolsa = [...EMOTES].sort(() => Math.random() - .5)
+    const e = bolsa.pop()!
+    empezarShow(e)
+    await esperar(e.t, id)
+    proximoShow = performance.now() + azar(60_000, 120_000) * (celular ? 2 : 1)
+  }
+
   async function vida(id: number) {
     P.ocupada = false
     if (P.expr !== 'neutral') expresion('neutral')
     for (;;) {
       await esperar(azar(1, 2.6), id)
-      if (reducir) continue
+      if (reducir() || quieta()) continue
+      const ahora = performance.now()
+      if (ahora > proximoShow && puedeShow()) { await actuacion(id); continue }
+      if (show || ahora - P.actividad > QUIETA_TRAS_MS) continue
       const r = Math.random()
       if (r < .4) {
         const el = uno(perchas())
@@ -528,7 +666,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
       const v = await elegir(id, 14)
       callar()
       if (v !== 'mostrar') return 'parar'
-      h.elemento.scrollIntoView({ block: 'center', behavior: reducir ? 'auto' : 'smooth' })
+      h.elemento.scrollIntoView({ block: 'center', behavior: reducir() ? 'auto' : 'smooth' })
       await esperar(.7, id)
     }
     const b = rect(h.elemento)
@@ -556,7 +694,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     // Las dos acciones nacen de un toque del usuario en el globo: la mascota sola nunca navega ni enfoca.
     if (v === 'ir' && h.ir) { op.navegar(h.ir); return 'parar' }
     if (v === 'enfocar') {
-      h.elemento.scrollIntoView({ block: 'center', behavior: reducir ? 'auto' : 'smooth' })
+      h.elemento.scrollIntoView({ block: 'center', behavior: reducir() ? 'auto' : 'smooth' })
       h.elemento.focus({ preventScroll: true })
       return 'parar'
     }
@@ -571,7 +709,6 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
 
   async function ronda(id: number, automatica: boolean) {
     P.ocupada = true
-    if (P.dormida) despertar(false)
     // espera a que la pantalla termine de cargar (esqueletos de carga), como mucho 6 s
     for (let i = 0; i < 15 && document.querySelector('#contenido .skeleton-loading'); i++) await esperar(.4, id)
     await esperar(automatica ? .8 : .1, id)
@@ -623,7 +760,7 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
           continue
         }
         if (fueraDeVista(el)) {
-          el.scrollIntoView({ block: 'center', behavior: reducir ? 'auto' : 'smooth' })
+          el.scrollIntoView({ block: 'center', behavior: reducir() ? 'auto' : 'smooth' })
           await esperar(.7, id)
         }
         const b = rect(el)
@@ -651,7 +788,6 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
 
   async function avisoDeError(id: number, titulo: string, texto: string) {
     P.ocupada = true
-    if (P.dormida) despertar(false)
     expresion('alerta'); P.temblor = 1.2; golpe(.35)
     const activo = document.activeElement
     const boton = activo instanceof HTMLElement && activo.closest('#contenido') ? activo : null
@@ -683,49 +819,31 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     enReposo()
   }
 
-  async function dormir(id: number) {
-    P.ocupada = false; P.dormida = true; P.pose = 'sienta'
-    expresion('dormida'); callar()
-    for (;;) await esperar(5, id)
-  }
-  function despertar(conVida = true) {
-    P.dormida = false; P.pose = null
-    expresion('neutral'); decir('*bosteza*', 1.2); saltar(-350)
-    if (conVida) enReposo()
-  }
-
   async function menu(id: number) {
     P.ocupada = true
     const n = insignia.hidden ? 0 : Number(insignia.textContent)
-    preguntar(`Hola, soy ${M.nombre}`, '', null, [
-      [n ? `Revisar esta pantalla (${n})` : 'Revisar esta pantalla', 'revisar', true],
-      ['Escríbeme', 'chat'],
-      ['Cambiar de personaje', 'personaje'], ['Dormir', 'dormir'], ['Ocultar', 'ocultar'],
-    ])
+    const opciones: [keyof typeof ICONOS, string, string][] = [
+      ['revisar', n ? `Revisar (${n})` : 'Revisar', 'Revisar esta pantalla'], ['chat', 'Escríbeme', 'Escríbeme'], ['ocultar', 'Ocultar', 'Ocultar'],
+    ]
+    preguntar('', '', null, opciones.map(([valor, corto, largo]): Boton => [corto, valor, false, { icono: ICONOS[valor], largo }]))
+    globo.classList.add('mascota-menu')
     const v = await elegir(id, 12)
     callar()
     if (v === 'chat') { op.abrirChat(); return enReposo() }
     if (v === 'revisar') return actuar((i) => ronda(i, false))
-    if (v === 'dormir') return actuar(dormir)
     if (v === 'ocultar') { op.alOcultar(); return }
-    if (v === 'personaje') {
-      preguntar('¿Quién te acompaña?', '', null, Object.entries(PERSONAJES).map(([k, p]): Boton => [p.nombre.toLowerCase() === p.especie ? p.nombre : `${p.nombre} · ${p.especie}`, k, p === M]))
-      const elegido = await elegir(id, 15)
-      callar()
-      if (elegido in PERSONAJES) {
-        cargarPersonaje(elegido as PersonajeId)
-        op.alElegirPersonaje(elegido as PersonajeId)
-        chispas(); golpe(.4); saltar(-500)
-        decir(`¡Hola! Soy ${M.nombre}`, 1.6)
-      }
-    }
     enReposo()
   }
 
   /* ---------- lo que hace el usuario (solo se escucha, nunca se bloquea) ---------- */
-  function actividad() {
-    P.actividad = performance.now()
-    if (P.dormida) despertar()
+  function actividad() { P.actividad = performance.now() }
+  /** Un toque, una tecla o la página que se mueve: el número se corta. El mouse que solo pasa lejos, no. */
+  function interrumpe() { actividad(); cortarShow() }
+  function alTeclear(e: KeyboardEvent) {
+    interrumpe()
+    if (!(e.target instanceof Element) || !e.target.closest(CAMPOS)) return
+    tecleoEn = performance.now()
+    if (P.meta && !P.ocupada) enReposo() // iba de paseo: se queda donde está
   }
   function alMoverPuntero(e: PointerEvent) {
     const p = { x: e.clientX, y: e.clientY }
@@ -734,7 +852,8 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     P.puntero = p; P.punteroEn = ahora
     actividad()
     const cerca = Math.hypot(p.x - P.x, p.y - (P.y - 30)) < 62
-    if (e.pointerType === 'mouse' && cerca && P.punteroVel > 1100 && !P.ocupada && !P.arrastrando && P.surf !== null && !reducir) {
+    if (cerca) cortarShow()
+    if (e.pointerType === 'mouse' && cerca && P.punteroVel > 1100 && !P.ocupada && !P.arrastrando && P.surf !== null && !reducir()) {
       const lejos = P.x >= p.x ? 1 : -1
       actuar(async (id) => {
         saltar(-480, lejos * 340); expresion('alerta'); decir('¡perdón!', 1)
@@ -745,14 +864,14 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   }
   function alHacerClic(e: MouseEvent) {
     if (!(e.target instanceof Element) || e.target.closest('.mascota-capa')) return
-    actividad()
+    interrumpe()
     P.mirar = { x: e.clientX, y: e.clientY }
     P.mirarHasta = performance.now() + 1500
   }
 
   let toque: { x: number; y: number; lx: number; ly: number; lt: number; arrastre: boolean } | null = null
   function alBajar(e: PointerEvent) {
-    actividad()
+    interrumpe()
     mascota.setPointerCapture(e.pointerId)
     toque = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, lt: performance.now(), arrastre: false }
   }
@@ -782,11 +901,9 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     if (fueArrastre) {
       P.arrastrando = false
       P.vx = clamp(P.arrVX, -1500, 1500); P.vy = clamp(P.arrVY, -1500, 900); P.arrVX = 0; P.arrVY = 0
-      if (reducir) { P.vx = 0; P.vy = 0 }
+      if (reducir()) { P.vx = 0; P.vy = 0 }
       decir(Math.abs(P.vx) + Math.abs(P.vy) > 700 ? '¡wiiiii!' : '¡uf!', 1.2)
       actuar(async (id) => { await esperar(1.6, id); enReposo() })
-    } else if (P.dormida) {
-      despertar()
     } else {
       corazones(); expresion('feliz'); golpe(.3); saltar(-330)
       actuar(menu)
@@ -805,18 +922,19 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
       if (oculta !== P.oculta) {
         P.oculta = oculta
         mascota.classList.toggle('oculta', oculta)
-        if (oculta) { callar(); insignia.style.visibility = 'hidden' }
+        if (oculta) { callar(); terminarShow(); insignia.style.visibility = 'hidden' }
       }
       if (!document.hidden && !oculta) {
         fisica(dt)
         animar(dt, ahora)
-        if (!P.ocupada && !P.dormida && !P.arrastrando && ahora - P.actividad > DORMIR_TRAS_MS) actuar(dormir)
+        if (show && (op.guardando() || reducir())) cortarShow()
         // cada segundo, quieta: ¿tapa algo? (la página pudo moverse debajo de ella)
         if (ahora > revisarSitioEn && !P.arrastrando && !P.meta && P.surf !== null && Math.abs(P.vx) < 5) {
           revisarSitioEn = ahora + 1000
+          if (show && !zonaLibre(P.x, P.y, true)) cortarShow()
           const libre = zonaLibre(P.x, P.y)
           if (libre) mascota.classList.remove('transparente')
-          else if (!P.ocupada && !P.dormida) actuar(reubicar)
+          else if (!P.ocupada) actuar(reubicar)
           else mascota.classList.add('transparente')
         }
       }
@@ -835,7 +953,9 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
     temporizadores.clear()
     window.removeEventListener('pointermove', alMoverPuntero)
     window.removeEventListener('click', alHacerClic, true)
-    window.removeEventListener('keydown', actividad)
+    window.removeEventListener('pointerdown', interrumpe, true)
+    window.removeEventListener('scroll', interrumpe, true)
+    window.removeEventListener('keydown', alTeclear)
     mascota.removeEventListener('pointerdown', alBajar)
     mascota.removeEventListener('pointermove', alArrastrar)
     mascota.removeEventListener('pointerup', alSoltar)
@@ -847,14 +967,16 @@ export function crearMotor(dom: ElementosMascota, op: OpcionesMascota): Motor {
   }
 
   /* ---------- arranque ---------- */
-  cargarPersonaje(op.personaje)
+  cargarDibujo()
   P.x = Math.min(window.innerWidth - 60, 120)
   P.y = suelo()
   P.surf = suelo()
   P.enSuelo = true
   window.addEventListener('pointermove', alMoverPuntero, { passive: true })
   window.addEventListener('click', alHacerClic, { capture: true, passive: true })
-  window.addEventListener('keydown', actividad, { passive: true })
+  window.addEventListener('pointerdown', interrumpe, { capture: true, passive: true })
+  window.addEventListener('scroll', interrumpe, { capture: true, passive: true })
+  window.addEventListener('keydown', alTeclear, { passive: true })
   mascota.addEventListener('pointerdown', alBajar)
   mascota.addEventListener('pointermove', alArrastrar)
   mascota.addEventListener('pointerup', alSoltar)

@@ -1,3 +1,4 @@
+import { queryClient } from '../../app/queryClient'
 import { movimientoReducido } from '../../utils/movimiento'
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -7,7 +8,6 @@ import type { ApiClientError } from '../../api/client'
 import { describeApiError } from '../feedback/StateViews'
 import { recolectarHallazgos } from './hallazgos'
 import { crearMotor, type Motor } from './motor'
-import { esPersonaje, PERSONAJE_POR_DEFECTO, type PersonajeId } from './personajes'
 import { ChatMascota } from './ChatMascota'
 import type { AccionMascota } from './comandos'
 import './Mascota.css'
@@ -16,17 +16,8 @@ import './Mascota.css'
  * `OTORGAR_PERMISO_MASCOTA.cmd`; sin él, este componente no monta nada. */
 export const PERMISO_MASCOTA = 'MASCOTA'
 
-const clavePersonaje = (username: string) => `gtg_mascota_personaje_${username}`
-
-function leerPersonaje(username: string): PersonajeId {
-  try {
-    const v = localStorage.getItem(clavePersonaje(username))
-    if (esPersonaje(v)) return v
-  } catch {
-    // localStorage puede fallar (modo privado): personaje por defecto
-  }
-  return PERSONAJE_POR_DEFECTO
-}
+/** Algo se está guardando o enviando: Bit se queda quieto (docs/MASCOTA.md). */
+const guardando = () => queryClient.isMutating() > 0 || document.querySelector('#contenido [aria-busy="true"]') !== null
 
 /** Lo que amerita que la mascota explique: algo que el usuario intentó hacer
  * (todo lo que no es GET) o el servidor caído. Su propia IA apagada o sin cuota
@@ -59,12 +50,11 @@ export function Mascota() {
   }, [permitida])
   if (!user || !permitida || oculta) return null
   return (
-    <MascotaActiva username={user.username} rol={user.role} setOculta={setOculta} chat={chat} setChat={setChat} />
+    <MascotaActiva key={user.username} rol={user.role} setOculta={setOculta} chat={chat} setChat={setChat} />
   )
 }
 
-function MascotaActiva({ username, rol, setOculta, chat, setChat }: {
-  username: string
+function MascotaActiva({ rol, setOculta, chat, setChat }: {
   rol: string | undefined
   setOculta: Dispatch<SetStateAction<boolean>>
   chat: boolean
@@ -91,16 +81,9 @@ function MascotaActiva({ username, rol, setOculta, chat, setChat }: {
     const m = crearMotor(
       { mascota: mascota.current, raiz: raiz.current, sombra: sombra.current, globo: globo.current, insignia: insignia.current },
       {
-        personaje: leerPersonaje(username),
-        reducirMovimiento: movimientoReducido(),
+        reducirMovimiento: movimientoReducido,
+        guardando,
         recolectar: () => recolectarHallazgos(),
-        alElegirPersonaje: (id) => {
-          try {
-            localStorage.setItem(clavePersonaje(username), id)
-          } catch {
-            // sin almacenamiento: dura hasta recargar
-          }
-        },
         alOcultar: () => setOculta(true),
         navegar: (ruta) => navegar.current(ruta),
         abrirChat: () => setChat(true),
@@ -121,7 +104,7 @@ function MascotaActiva({ username, rol, setOculta, chat, setChat }: {
       m.destruir()
       motor.current = null
     }
-  }, [username, setOculta, setChat])
+  }, [setOculta, setChat])
 
   // Cada pantalla que se abre, se revisa sola (también otro producto en el mismo editor).
   useEffect(() => {
