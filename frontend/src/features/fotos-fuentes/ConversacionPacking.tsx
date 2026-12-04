@@ -59,6 +59,8 @@ export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo
   const [vistoAqui] = useState(() => Number(leer(visto)) || 0)
   const chat = useMensajesPacking(prefijo, numero)
   const { mensajes = [], leidos } = chat.data ?? {}
+  // Quienes están en el chat del packing: los mismos a los que el servidor les acepta un @.
+  const personas = Object.keys(leidos ?? {})
   const ultimoId = mensajes.at(-1)?.id ?? 0
   const leido = useLeerChat(chatId, true, ultimoId)
   const ajustes = useAjustesChat(chatId)
@@ -76,11 +78,11 @@ export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo
       <Mensajes
         chat={chatId} mensajes={mensajes} yo={user?.username} cargando={chat.isLoading} error={chat.error}
         vacio="Todavía no hay mensajes en este packing." onModelo={onIrAModelo}
-        leidos={leidos} irA={irA} onResponder={envio.responder} alCambiar={() => void chat.refetch()}
+        leidos={leidos} irA={irA} onResponder={envio.responder} alCambiar={() => void chat.refetch()} personas={personas}
         // Con el servidor viejo vale lo leído en este navegador.
         leidoHasta={ajustes.isLoading ? undefined : Math.max(vistoAqui, leido ?? 0)}
       />
-      <CajaChat envio={envio} indicacion="Escribe un mensaje">
+      <CajaChat envio={envio} indicacion="Escribe un mensaje (menciona con @)" personas={personas.filter((n) => n !== user?.username)}>
         {modeloActual && (
           <label className="chat-sobre">
             <input type="checkbox" checked={sobreModelo} onChange={(e) => setSobreModelo(e.target.checked)} />

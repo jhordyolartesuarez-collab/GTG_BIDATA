@@ -82,3 +82,30 @@ def test_una_base_anterior_gana_la_columna_sin_perder_mensajes(tmp_path):
     with history_db.session(db) as conn:
         fila = conn.execute("SELECT texto, cliente_id FROM packing_mensajes").fetchone()
     assert (fila["texto"], fila["cliente_id"]) == ("hola", None)
+
+
+def test_una_mencion_deja_aviso_en_la_campana_y_llega_aunque_el_chat_este_silenciado(cfg, monkeypatch):  # noqa: F811
+    from app.services import auth_service
+
+    envios: list[dict] = []
+    monkeypatch.setattr(notification_service, "webpush", lambda **k: envios.append(k))
+    with history_db.session(cfg.META_DB_PATH) as conn:
+        for nombre, rol in (("JSERNA", "CONTROL_CALIDAD"), ("MLUIS", "CONTROL_CALIDAD"), ("PEDRO", "SOLICITANTE")):
+            auth_service.create_user(conn, username=nombre, password="Clave-Larga-1", role=rol)
+        _suscribir(conn, "cel-mluis", "MLUIS", "CONTROL_CALIDAD")
+        conn.execute("INSERT INTO chat_ajustes (usuario, chat, silenciado_hasta) VALUES ('MLUIS', 'packing:P2026-88', '9999')")
+
+    # @pedro no conversa en los packings: queda como texto. @jserna es quien escribe: no se avisa a sí mismo.
+    mensaje, _ = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="@mluis mira esto @pedro @jserna")
+    packing_chat_service.avisar(cfg, "P2026", 88, mensaje)
+    with history_db.session(cfg.META_DB_PATH) as conn:
+        avisos = [dict(f) for f in conn.execute("SELECT destinatario, tipo, mensaje, enlace FROM notifications")]
+    assert [(a["destinatario"], a["tipo"]) for a in avisos] == [("MLUIS", "MENCION_CHAT")]
+    assert "JSERNA te mencionó en el packing 2026-88" in avisos[0]["mensaje"] and "chat=1" in avisos[0]["enlace"]
+    # Silenciado el chat, el aviso del equipo no le llega, pero la mención sí (una sola vez).
+    assert [json.loads(e["data"])["titulo"] for e in envios] == ["💬 JSERNA te mencionó"]
+
+    envios.clear()
+    reenviado, _ = packing_chat_service.enviar(cfg, "P2026", 88, usuario="JSERNA", texto="@mluis otra", reenviado=True)
+    packing_chat_service.avisar(cfg, "P2026", 88, reenviado)
+    assert envios == []  # un @ reenviado no avisa

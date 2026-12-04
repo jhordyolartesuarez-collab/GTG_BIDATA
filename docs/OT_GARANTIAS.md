@@ -78,6 +78,21 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
 - Para activarlo: generar la clave una vez (comando en `.env.example`), ponerla en `GARANTIAS_CLAVE_CIFRADO` del
   `.env`, desplegar y reiniciar el backend. Vacía = apagado. Si se cambia la clave, todos vuelven a guardar su usuario.
 
+## Control y menciones (2026-12-04)
+
+- **Pantalla «OT en Garantías»** (`/ot-garantias`, `OTGarantiasPage`): todas las OT pedidas desde GTG (las últimas 300),
+  con quién la pidió (usuario de GTG y de Garantías), cuándo, packing, modelo, código, número y a quién avisó. Filtro
+  «Mías y donde me mencionaron» y buscador. **Solo lectura** (`ot_packing_service.listar`, `GET /api/ot-packing/pedidos`):
+  la ven todos los que ven los packings (router `control` con `require_ver_packing`), para que un mencionado de
+  GARANTIAS o IMPORTACIONES pueda abrirla.
+- **Mencionar al crear:** en el formulario, «Mencionar a» con botones @USUARIO (hasta 10). Se puede mencionar a usuarios
+  activos de ADMINISTRADOR, CONTROL_CALIDAD, GARANTIAS e IMPORTACIONES (`ROLES_MENCIONABLES`; MARKETING no recibe
+  avisos). Un nombre que no vale se **rechaza**, no se ignora. Se guardan en `ot_packing.mencionados_json`.
+- **Aviso:** `_avisar_mencionados` corre al terminar `ejecutar`: campana (`OT_GARANTIAS`, referencia `ot:<id>`) y celular,
+  solo si la OT quedó **CREADA** («MLUIS creó la OT3121 y te mencionó · Packing 2026-86 · M00001») o **INCIERTA**. Una
+  FALLIDA no creó nada y no avisa. Mejor esfuerzo: un aviso caído no cambia la OT. El push va con `categoria=None`
+  (como una mención de WhatsApp: no se apaga desde «Mis avisos»).
+
 ## Siguiente
 
 1. Seguimiento de OT con el estado leído de las páginas de detalle (nunca de los listados de Garantías).

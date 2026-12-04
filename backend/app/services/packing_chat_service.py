@@ -4,7 +4,8 @@ modelo. En la base auxiliar (`packing_mensajes`; las fotos y los archivos,
 en `chat_adjuntos_service`). El cliente lo
 sondea con `desde` (último id que ya tiene), igual que los borradores.
 
-Cada mensaje avisa por push al celular del resto del equipo (`avisar`).
+Cada mensaje avisa por push al celular del resto del equipo (`avisar`). Un @USUARIO (2026-12-04, como WhatsApp)
+además le deja el aviso en la campana y le llega al celular aunque haya silenciado el chat.
 ponytail: con la ventana abierta, sondeo corto en vez de SSE/WebSocket."""
 from __future__ import annotations
 
@@ -16,13 +17,29 @@ from urllib.parse import quote, urlencode
 from app.core.config import Settings
 from app.services import foto_fuentes_service as ff
 from app.services import chat_adjuntos_service as adj, chat_mensajes_service as cm, history_db, mis_avisos_service
-from app.services import notification_service
+from app.services import auth_service, notification_service
+from app.services.almacen_repuestos_service import _MENCION  # el mismo @ que las solicitudes
 
 logger = logging.getLogger(__name__)
 
 _MAX_TEXTO = 1000
 _MAX_LISTA = 500
 _COLUMNAS = "id, modelo, usuario, texto, creado_at, responde_a, reenviado, tarjeta"
+
+
+def _mencionados(conn, texto: str, autor: str) -> list[str]:
+    """@USUARIO sin distinguir mayúsculas: solo quienes conversan en los packings y siguen activos. Otro @ es texto."""
+    pedidos = {t.lower() for t in _MENCION.findall(texto or "")}
+    if not pedidos:
+        return []
+    roles = auth_service.ROLES_CHAT_PACKING
+    return [f["username"] for f in conn.execute(
+        f"SELECT username FROM users WHERE active = 1 AND role IN ({', '.join('?' * len(roles))}) ORDER BY username", roles)
+        if f["username"].lower() in pedidos and f["username"] != autor]
+
+
+def _enlace(prefijo: str, numero: int) -> str:
+    return "/fotos-fuentes/plantilla?" + urlencode({"prefijo": prefijo, "numero": numero, "chat": 1})
 
 
 def listar(settings: Settings, prefijo: str, numero: int, desde: int = 0, usuario: Optional[str] = None) -> list[dict]:
@@ -66,8 +83,17 @@ def enviar(
         else:
             donde, valores = "id = ?", (cur.lastrowid,)
             adj.enlazar(conn, usuario, chat, cur.lastrowid, adjuntos)
+            # En la misma transacción que el mensaje: la campana nunca queda sin el aviso. Un @ reenviado no avisa.
+            for nombre in [] if reenviado else _mencionados(conn, texto, usuario):
+                notification_service.notificar_usuario(
+                    conn, nombre, "MENCION_CHAT", f"{usuario} te mencionó en el packing {packing_id[1:]}: {_corto(texto)}",
+                    _enlace(prefijo, numero), referencia=f"mencion:{chat}")
         mensaje = dict(conn.execute(f"SELECT {_COLUMNAS} FROM packing_mensajes WHERE {donde}", valores).fetchone())
         return cm.completar(conn, usuario, chat, [mensaje])[0], cur.rowcount > 0
+
+
+def _corto(texto: str, tope: int = 120) -> str:
+    return texto if len(texto) <= tope else texto[:tope - 1] + "…"
 
 
 def avisar(settings: Settings, prefijo: str, numero: int, mensaje: dict) -> None:
@@ -77,9 +103,7 @@ def avisar(settings: Settings, prefijo: str, numero: int, mensaje: dict) -> None
     try:
         packing_id = ff._packing_carpeta_id(prefijo, numero)
         sobre = f" · {mensaje['modelo']}" if mensaje.get("modelo") else ""
-        texto = cm.resumen(mensaje)
-        texto = texto if len(texto) <= 140 else texto[:139] + "…"
-        consulta = {"prefijo": prefijo, "numero": numero, "chat": 1}
+        texto = _corto(cm.resumen(mensaje), 140)
         chat_id = f"packing:{prefijo}-{numero}"
         chat = {
             "id": chat_id, "nombre": f"Packing {packing_id}",
@@ -91,10 +115,16 @@ def avisar(settings: Settings, prefijo: str, numero: int, mensaje: dict) -> None
             chat["foto"] = mis_avisos_service.url_foto(conn, mensaje["usuario"])
             participan = [f["usuario"] for f in conn.execute(
                 "SELECT DISTINCT usuario FROM packing_mensajes WHERE packing_id = ?", (packing_id,))]
+            mencionados = [] if mensaje.get("reenviado") else _mencionados(conn, mensaje["texto"], mensaje["usuario"])
             notification_service.push_equipo(
                 settings, conn, f"💬 Packing {packing_id}", f"{mensaje['usuario']}{sobre}: {texto}",
-                "/fotos-fuentes/plantilla?" + urlencode(consulta), excluir_usuario=mensaje["usuario"], chat=chat,
-                participan=participan,
+                _enlace(prefijo, numero), excluir_usuario=mensaje["usuario"], chat=chat,
+                participan=participan, tambien_excluir=mencionados,
             )
+        # Al mencionado le llega aparte y sin `chat`: así pasa aunque haya silenciado el packing o sus avisos.
+        for nombre in mencionados:
+            notification_service.push_a_usuario(
+                settings, nombre, f"💬 {mensaje['usuario']} te mencionó", f"Packing {packing_id}{sobre}: {texto}",
+                _enlace(prefijo, numero), categoria=None)
     except Exception as exc:  # noqa: BLE001 -- mejor esfuerzo, ver docstring
         logger.warning("No se pudo avisar el mensaje del chat de %s-%s: %s", prefijo, numero, exc)

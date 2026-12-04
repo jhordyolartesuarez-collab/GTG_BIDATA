@@ -16,6 +16,9 @@ from app.core.response import success_response
 from app.services import ot_packing_service as svc
 
 router = APIRouter(prefix="/api/ot-packing", tags=["ot-packing"])
+#: Solo lectura, para todos los que ven los packings (main.py le pone `require_ver_packing`): un mencionado de
+#: GARANTIAS o IMPORTACIONES tiene que poder ver la OT por la que le avisaron.
+control = APIRouter(prefix="/api/ot-packing", tags=["ot-packing"])
 
 _rate = Depends(rate_limit("ot-packing", limit=240, window_seconds=60))
 _rate_usuario = Depends(rate_limit("ot-packing-usuario", limit=10, window_seconds=60))  # cada intento entra a Garantías
@@ -33,6 +36,7 @@ class CrearOTRequest(BaseModel):
     codigo: str = Field(min_length=1, max_length=30)
     cantidad: int = Field(ge=1, le=99999)
     problema: str = Field(min_length=1, max_length=1500)
+    mencionados: list[str] = Field(default_factory=list, max_length=svc.MAX_MENCIONADOS)
 
 
 @router.get("/mi-usuario", dependencies=[_rate])
@@ -67,10 +71,17 @@ def collage(prefijo: str, numero: int, modelo: str, settings: Settings = Depends
 def crear(body: CrearOTRequest, background: BackgroundTasks, user=Depends(require_calidad_o_admin),
           settings: Settings = Depends(get_settings)):
     pedido, nuevo = svc.crear(settings, user, body.prefijo, body.numero, body.modelo,
-                              codigo=body.codigo, cantidad=body.cantidad, problema=body.problema)
+                              codigo=body.codigo, cantidad=body.cantidad, problema=body.problema,
+                              mencionados=body.mencionados)
     if nuevo:
         background.add_task(svc.ejecutar, settings, pedido["id"])
     return success_response({"pedido": pedido, "nuevo": nuevo})
+
+
+@control.get("/pedidos", dependencies=[_rate])
+def listar(settings: Settings = Depends(get_settings)):
+    """Control de las OT pedidas desde GTG: quién, cuándo, de qué packing y a quién mencionó. Solo lectura."""
+    return success_response(svc.listar(settings))
 
 
 @router.get("/pedidos/{pedido_id}", dependencies=[_rate])

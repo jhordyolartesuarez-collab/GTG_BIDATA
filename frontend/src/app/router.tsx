@@ -53,6 +53,7 @@ const SolicitudPage = lazy(() => import('../features/almacen/SolicitudPage').the
 const KardexPage = lazy(() => import('../features/almacen/KardexPage').then((m) => ({ default: m.KardexPage })))
 const IOPage = lazy(() => import('../features/almacen/IOPage').then((m) => ({ default: m.IOPage })))
 const HojaPage = lazy(() => import('../features/almacen/HojaPage').then((m) => ({ default: m.HojaPage })))
+const OTGarantiasPage = lazy(() => import('../features/ot-garantias/OTGarantiasPage').then((m) => ({ default: m.OTGarantiasPage })))
 const GuiaPage = lazy(() => import('../features/almacen/GuiaPage').then((m) => ({ default: m.GuiaPage })))
 const ChatsPage = lazy(() => import('../features/chats/ChatsPage').then((m) => ({ default: m.ChatsPage })))
 const MisAvisosPage = lazy(() => import('../features/mis-avisos/MisAvisosPage').then((m) => ({ default: m.MisAvisosPage })))
@@ -320,6 +321,7 @@ const router = createBrowserRouter([
     ['/almacen/hoja', <HojaPage />],
     ['/almacen/guia', <GuiaPage />],
     ['/chats', <ChatsPage />, ROLES_CHATS],
+    ['/ot-garantias', <OTGarantiasPage />, ROLES_PACKING], // solo lectura; crearla sigue en la hoja del packing
     ['/mis-avisos', <MisAvisosPage />, ROLES_CHATS], // todos menos MARKETING, que no recibe avisos
   ] as const).map(([path, pagina, roles = ROLES_ALMACEN]) => ({
     path,

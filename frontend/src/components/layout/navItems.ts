@@ -27,6 +27,8 @@ export type Grupo = (typeof GRUPOS)[number]
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: '📊' },
   { to: '/chats', label: 'Chats', icon: '💬', roles: ROLES_CHATS },
+  // Suelto: en un grupo plegaría «Control Packing UL», la pantalla principal de calidad.
+  { to: '/ot-garantias', label: 'OT en Garantías', icon: '🛠️', roles: ROLES_PACKING },
   { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_PRODUCTOS, grupo: 'Productos' },
   { to: '/productos', label: 'Lista de productos', icon: '✏️', grupo: 'Productos' },
   { to: '/productos-grilla', label: 'Editar en grilla', icon: '🗂️', grupo: 'Productos' },

@@ -299,6 +299,7 @@ app.include_router(fotos_fuentes.router, dependencies=[Depends(require_ver_packi
 # OT de Garantías desde una observación (2026-12-01; docs/OT_GARANTIAS.md). Reemplaza a los casos de
 # Fotos de fuentes, que se quitaron ese mismo día (sus tablas siguen en la base, con su historial).
 app.include_router(ot_packing.router, dependencies=[Depends(require_calidad_o_admin)])
+app.include_router(ot_packing.control, dependencies=[Depends(require_ver_packing)])
 # Almacén de repuestos (2026-10-22): todos consultan y piden; registrar exige el permiso
 # ALMACEN_REPUESTOS, que revalida el servicio en cada acción.
 app.include_router(almacen_repuestos.router, dependencies=[Depends(require_almacen)])
