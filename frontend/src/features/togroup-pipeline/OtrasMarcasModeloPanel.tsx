@@ -8,14 +8,15 @@ import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen
 import { buildCreateFromZkUrl } from '../../utils/productRoutes'
 import { AuditoriaForm } from './AuditoriaForm'
 import {
-  capturaDe, CLASE_FOTOS, escogidas, GRUPOS, guardarBorrador, leerBorrador, loQueFalta, PDF, vacio, type Textos,
+  capturaDe, CLASE_FOTOS, CLAVE_GUARDAR, claveBorrador, escogidas, GRUPOS, guardarBorrador, leerBorrador, loQueFalta, PDF,
+  textoEnIa, vacio, type Textos,
 } from './otrasMarcas'
 import { Miniatura, PackingAnterior, VistaPrevia } from './OtrasMarcasVentanas'
 import { mapearTogroupItemAGrilla } from './togroupToGrid'
 import { Celda, TONOS, useNombreIa } from './togroupPipelineShared'
 import { useEnviarAGrilla } from './useEnviarAGrilla'
 import type {
-  OtrasMarcasCambios, OtrasMarcasDetalle, OtrasMarcasFoto, OtrasMarcasGrupo, OtrasMarcasModelo, OtrasMarcasPacking,
+  CopilotStatus, OtrasMarcasCambios, OtrasMarcasDetalle, OtrasMarcasFoto, OtrasMarcasGrupo, OtrasMarcasModelo, OtrasMarcasPacking,
   OtrasMarcasTraer, TogroupBatchItem,
 } from '../../types/api'
 
@@ -25,9 +26,10 @@ const itemVisor = (modelo: string, tipo: OtrasMarcasGrupo, f: OtrasMarcasFoto): 
 })
 
 /** Un modelo: nota, fotos, peso y medida; o la ficha que devolvió la IA. */
-export function OtrasMarcasModeloPanel({ packing, info, onVolver }: {
+export function OtrasMarcasModeloPanel({ packing, info, estadoIa, onVolver }: {
   packing: OtrasMarcasPacking
   info: OtrasMarcasModelo
+  estadoIa: CopilotStatus | undefined
   /** Solo en el celular, donde la lista y el detalle se ven por separado. */
   onVolver?: () => void
 }) {
@@ -35,7 +37,7 @@ export function OtrasMarcasModeloPanel({ packing, info, onVolver }: {
   const ia = useNombreIa()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const clave = `otras-marcas:${packing.packing_id}:${modelo}`
+  const clave = claveBorrador(packing.packing_id, modelo)
   const detalleKey = ['otras-marcas', 'detalle', packing.packing_id, modelo]
   const listaKey = ['otras-marcas', 'lista', packing.packing_id]
 
@@ -53,6 +55,7 @@ export function OtrasMarcasModeloPanel({ packing, info, onVolver }: {
   // Un guardado a la vez por modelo (`scope`): dos toques seguidos nunca llegan al revés.
   const guardar = useMutation({
     scope: { id: clave },
+    mutationKey: CLAVE_GUARDAR,
     mutationFn: (c: OtrasMarcasCambios) => api.otrasMarcasGuardar(packing, modelo, c),
     onSuccess: (_r, { nota, peso, medida }) => {
       const textos = Object.fromEntries(Object.entries({ nota, peso, medida }).filter(([, v]) => v !== undefined)) as Textos
@@ -144,7 +147,8 @@ export function OtrasMarcasModeloPanel({ packing, info, onVolver }: {
           <section className="card-surface space-y-3 text-sm">
             <h3 className="font-semibold">Decide tú</h3>
             <p className="text-[var(--color-text-muted)]">
-              {ia} encontró datos que no coinciden y espera tu respuesta para seguir. Mientras tanto no hace otras fichas.
+              {ia} encontró datos que no coinciden y espera tu respuesta para seguir con esta ficha.
+              {estadoIa?.reservado_para_codigo && ' Mientras tanto no hace otras.'}
             </p>
             <table className="w-full"><tbody><AuditoriaForm batchId={info.batch_id!} item={item} /></tbody></table>
           </section>
@@ -323,8 +327,8 @@ export function OtrasMarcasModeloPanel({ packing, info, onVolver }: {
           ) : `${total} ${total === 1 ? 'foto escogida' : 'fotos escogidas'}`}
         </span>
         {estado === 'EN_IA' ? (
-          <span role="status" className={`rounded-full border px-2 py-0.5 text-sm font-medium ${TONOS.info}`}>
-            {ia} está separando los datos…
+          <span role="status" className={`rounded-2xl border px-2 py-0.5 text-sm font-medium ${TONOS.info}`}>
+            {textoEnIa(info, ia, estadoIa)}
           </span>
         ) : (
           <span className="flex flex-wrap gap-2">

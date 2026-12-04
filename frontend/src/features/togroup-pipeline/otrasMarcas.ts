@@ -1,4 +1,4 @@
-import type { OtrasMarcasDetalle, OtrasMarcasGrupo } from '../../types/api'
+import type { CopilotStatus, OtrasMarcasDetalle, OtrasMarcasGrupo, OtrasMarcasModelo } from '../../types/api'
 
 /** Los tres textos que se escriben; presente = escrito y todavía sin guardar. */
 export type Textos = { nota?: string; peso?: string; medida?: string }
@@ -30,6 +30,23 @@ export function loQueFalta(nota: string, d: OtrasMarcasDetalle): string[] {
   if (!nota.trim() && escogidas(d, 'ESPEC').length === 0) faltan.push('nota o foto de especificaciones')
   if (escogidas(d, 'ALLI').length === 0) faltan.push('foto de producto')
   return faltan
+}
+
+/** El guardado de la nota y las fotos: el envío de varios espera a que termine. */
+export const CLAVE_GUARDAR = ['otras-marcas', 'guardar']
+
+export const claveBorrador = (packingId: string, modelo: string) => `otras-marcas:${packingId}:${modelo}`
+
+/** Qué está pasando con un modelo ya enviado. */
+export function textoEnIa(m: OtrasMarcasModelo, ia: string, s: CopilotStatus | undefined): string {
+  if (m.en_cola) {
+    if (s && !s.coordinador_corriendo) return `En cola, en pausa. ${s.ultimo_error ?? ''} Reanúdala arriba, en el cuadro de ${ia}.`
+    if (s?.reservado_para_codigo) return `En cola: ${ia} espera tu respuesta en ${s.reservado_para_codigo}`
+    return s?.modelo_activo ? `En cola: ${ia} va en ${s.modelo_activo}` : 'En cola'
+  }
+  const suyo = s?.batch_id_activo === m.batch_id && s?.modelo_activo === m.modelo.replaceAll('∕', '/')
+  if (!suyo || !s?.paso) return `${ia} está separando los datos…`
+  return s.paso_segundos == null ? s.paso : `${s.paso} · ${s.paso_segundos} s`
 }
 
 // Lo escrito que todavía no llegó al servidor sobrevive a una recarga o a un corte.

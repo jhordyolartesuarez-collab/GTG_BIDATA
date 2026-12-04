@@ -32,6 +32,9 @@ de AI Studio (`GEMINI_API_KEY`, ya en el `.env`), con `GeminiApiDriver` (sin nav
   se rechazan antes de enviar y la auditoría vuelve a la persona.
 - **429 o 503 que persisten** tras ~2,5 min de reintentos pausan la cola igual que el límite de Copilot (el item
   queda para "Reintentar manualmente").
+- **Conexión colgada** (2026-12-03): abrir la conexión espera 15 s (`_ESPERA_CONEXION_S`), no los 480 s de una respuesta,
+  y se reintenta porque todavía no salió nada. Si no vuelve, pausa la cola. Caso real: `JX-232008-L` quedó de 17:45:55 a
+  17:53:55 en `ConnectTimeout` y frenó otras 4 fichas. Una respuesta que no llega (`ReadTimeout`) sigue sin reintentarse.
 
 ## Por navegador (no sirve: Google lo bloquea)
 

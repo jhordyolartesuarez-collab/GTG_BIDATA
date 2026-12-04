@@ -79,6 +79,46 @@ describe('Otras marcas', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  it('encola de una vez todos los listos, de a pocos, y cuenta lo que quedó afuera', async () => {
+    const listos = [1, 2, 3, 4, 5, 6].map((n): OtrasMarcasModelo => ({
+      ...MODELO, modelo: `OK-${n}`, faltan: [], estado: n === 6 ? 'ERROR' : 'LISTO_PARA_ENVIAR',
+    }))
+    vi.mocked(api.otrasMarcasLista).mockResolvedValue({
+      ...LISTA, modelos: [...listos, { ...MODELO, modelo: 'YA-1', faltan: [], estado: 'EN_IA', en_cola: true }, MODELO],
+    })
+    vi.mocked(api.otrasMarcasEnviar)
+      .mockResolvedValueOnce({ batch_id: 'b1', enviados: 3, omitidos: [{ modelo: 'OK-4', motivo: 'Ya está en la IA.' }] })
+      .mockRejectedValueOnce(new ApiClientError(422, 'X', 'OK-6: Falta foto de producto.'))
+    localStorage.setItem('otras-marcas:P2026-91:OK-2', JSON.stringify({ nota: 'sin guardar' }))
+    const user = userEvent.setup()
+    abrir()
+    await user.click(await screen.findByRole('checkbox', { name: 'Elegir todos los listos (6)' }))
+    expect(screen.getByText('En cola')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enviar 6 a la cola de Gemini' }))
+    // OK-2 tiene la nota sin guardar: nunca sale con la nota vieja.
+    await waitFor(() => expect(api.otrasMarcasEnviar).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.otrasMarcasEnviar).mock.calls.map((c) => c[1])).toEqual([['OK-1', 'OK-3', 'OK-4', 'OK-5'], ['OK-6']])
+    expect(await screen.findByText('3 en la cola de Gemini.')).toBeInTheDocument()
+    expect(screen.getByText('OK-4: Ya está en la IA.')).toBeInTheDocument()
+    expect(screen.getByText('OK-6: Falta foto de producto.')).toBeInTheDocument()
+    expect(screen.getByText(/^OK-2: Tiene cambios sin guardar/)).toBeInTheDocument()
+  })
+
+  it('un modelo en cola dice por quién va la IA, y el que va dice en qué paso está', async () => {
+    const enIa: OtrasMarcasModelo = { ...MODELO, faltan: [], estado: 'EN_IA', batch_id: 'b2', en_cola: true }
+    vi.mocked(api.otrasMarcasLista).mockResolvedValue({
+      ...LISTA, modelos: [enIa, { ...enIa, modelo: 'EJ∕2', batch_id: 'b1', en_cola: false }],
+    })
+    vi.mocked(api.copilotEstado).mockResolvedValue({
+      coordinador_corriendo: true, modelo_activo: 'EJ/2', batch_id_activo: 'b1', paso: 'Esperando a Gemini', paso_segundos: 7,
+    } as never)
+    const user = userEvent.setup()
+    abrir()
+    expect(await screen.findByText('En cola: Gemini va en EJ/2')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /EJ∕2/ }))
+    expect(await screen.findByText('Esperando a Gemini · 7 s')).toBeInTheDocument()
+  })
+
   it('lo escrito sobrevive si el servidor no guarda', async () => {
     vi.mocked(api.otrasMarcasGuardar).mockRejectedValue(new ApiClientError(503, 'X', 'caído'))
     const { unmount } = abrir()

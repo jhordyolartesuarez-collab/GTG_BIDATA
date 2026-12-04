@@ -82,6 +82,52 @@ def test_cuota_agotada_pausa_la_cola_sin_filtrar_la_clave(tmp_path, monkeypatch)
         assert d.paso == "Esperando la respuesta de Gemini (intento 4 de 4)"
 
 
+def test_conexion_colgada_reintenta_y_si_no_vuelve_pausa_la_cola(tmp_path, monkeypatch):
+    from app.core.exceptions import TogroupCopilotLimiteDiarioError
+
+    _api(monkeypatch)
+    responde, tiempos = gemini_api_driver.httpx.post, []
+
+    def post(fallos):
+        def _post(url, headers, json, timeout):
+            tiempos.append(timeout)
+            if len(tiempos) <= fallos:
+                raise httpx.ConnectTimeout("handshake")
+            return responde(url, headers, json, timeout)
+        tiempos.clear()
+        monkeypatch.setattr(gemini_api_driver.httpx, "post", _post)
+
+    d = GeminiApiDriver(_settings(tmp_path))
+    d.nuevo_chat()
+    d.enviar_prompt("x")
+    post(fallos=1)
+    assert d.esperar_respuesta() == "FICHA" and len(tiempos) == 2
+    # Abrir la conexión nunca espera lo que una respuesta: eso paraba toda la cola.
+    assert tiempos[0].connect == 15 and tiempos[0].read > 100
+
+    d.enviar_prompt("x")
+    post(fallos=99)
+    with pytest.raises(TogroupCopilotLimiteDiarioError, match="No se pudo conectar"):
+        d.esperar_respuesta()
+    assert len(tiempos) == 4
+
+
+def test_respuesta_que_no_llega_no_se_reintenta_sola(tmp_path, monkeypatch):
+    intentos = []
+
+    def post(**_k):
+        intentos.append(1)
+        raise httpx.ReadTimeout("lenta")
+
+    monkeypatch.setattr(gemini_api_driver.httpx, "post", lambda url, **k: post(**k))
+    d = GeminiApiDriver(_settings(tmp_path))
+    d.nuevo_chat()
+    d.enviar_prompt("x")
+    with pytest.raises(RuntimeError, match="ReadTimeout"):
+        d.esperar_respuesta()
+    assert len(intentos) == 1  # ya pudo haber salido
+
+
 def test_pdf_grande_se_achica_en_memoria_sin_tocar_el_archivo(tmp_path, monkeypatch):
     import io
     import random

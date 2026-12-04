@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ApiClientError } from '../../api/client'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import { OtrasMarcasModeloPanel } from './OtrasMarcasModeloPanel'
 import { PlantillaPersonalizadaCard } from './PlantillaPersonalizadaCard'
-import { TONOS } from './togroupPipelineShared'
-import type { OtrasMarcasModelo } from '../../types/api'
+import { CLAVE_GUARDAR, claveBorrador, leerBorrador, vacio } from './otrasMarcas'
+import { TONOS, useNombreIa } from './togroupPipelineShared'
+import type { OtrasMarcasEnvio, OtrasMarcasModelo } from '../../types/api'
 
 export interface DestinoOtrasMarcas { packing_id: string; modelo: string | null }
 
@@ -25,8 +26,14 @@ const MOTIVO: Record<OtrasMarcasModelo['motivo'], string> = {
   SIN_ESPECIFICACIONES: 'Está en la base, sin especificaciones',
 }
 
+/** De a pocos por pedido: preparar las fotos de uno toma 1-2 s y el proxy corta a los 26. */
+const POR_PEDIDO = 4
+
+const sePuedeEnviar = (m: OtrasMarcasModelo) =>
+  m.faltan.length === 0 && (m.estado === 'LISTO_PARA_ENVIAR' || m.estado === 'ERROR')
+
 function PildoraEstado({ m }: { m: OtrasMarcasModelo }) {
-  const e = ESTADO[m.estado]
+  const e = m.estado === 'EN_IA' && m.en_cola ? { texto: 'En cola', tono: 'warning' } : ESTADO[m.estado]
   return (
     <span className={`inline-block rounded-2xl border px-2 py-0.5 text-xs font-medium ${TONOS[e.tono]}`}>
       {m.estado === 'FALTA' ? `Falta ${m.faltan.join(' y ')}` : e.texto}
@@ -42,7 +49,12 @@ export function OtrasMarcasTab({ destino, onDestino }: {
   onDestino: (d: DestinoOtrasMarcas) => void
 }) {
   const angosta = usePantallaAngosta(1024)
+  const ia = useNombreIa()
+  const qc = useQueryClient()
+  const panel = useRef<HTMLDivElement>(null)
   const [verPlantilla, setVerPlantilla] = useState(false)
+  const [marcados, setMarcados] = useState<string[]>([])
+  const [avance, setAvance] = useState('')
   const packings = useQuery({
     queryKey: ['otras-marcas', 'packings'],
     queryFn: ({ signal }) => api.otrasMarcasPackings(signal),
@@ -56,10 +68,56 @@ export function OtrasMarcasTab({ destino, onDestino }: {
     refetchInterval: (q) => q.state.data?.modelos.some((m) => m.estado === 'EN_IA' || m.estado === 'DECIDE') ? 5000 : false,
     refetchIntervalInBackground: true,
   })
+  // La misma consulta de CopilotCard (misma clave): no agrega pedidos.
+  const estadoIa = useQuery({
+    queryKey: ['copilot-status'], queryFn: ({ signal }) => api.copilotEstado(signal), refetchInterval: 5000,
+  }).data
   const modelos = lista.data?.modelos ?? []
   // En el celular primero la lista; en la PC se abre de una vez el primero.
   const elegido = modelos.find((m) => m.modelo === destino?.modelo) ?? (angosta ? undefined : modelos[0])
   const abrir = (modelo: string | null) => packing && onDestino({ packing_id: packing.packing_id, modelo })
+  const enviables = modelos.filter(sePuedeEnviar)
+  const elegidos = enviables.filter((m) => marcados.includes(m.modelo))
+  const todos = enviables.length > 0 && elegidos.length === enviables.length
+
+  const encolar = useMutation({
+    mutationFn: async ({ destinoPacking, pedidos }: { destinoPacking: NonNullable<typeof packing>; pedidos: string[] }) => {
+      // Nunca sale con la nota o las fotos de antes: espera a lo que se esté guardando.
+      for (let i = 0; i < 100 && qc.isMutating({ mutationKey: CLAVE_GUARDAR }) > 0; i += 1) {
+        await new Promise((listo) => setTimeout(listo, 100))
+      }
+      const total: Pick<OtrasMarcasEnvio, 'enviados' | 'omitidos'> = { enviados: 0, omitidos: [] }
+      const sinGuardar = (modelo: string) => !vacio(leerBorrador(claveBorrador(destinoPacking.packing_id, modelo)))
+      total.omitidos.push(...pedidos.filter(sinGuardar).map((modelo) => ({
+        modelo, motivo: 'Tiene cambios sin guardar: ábrelo y espera «Guardado ✓».',
+      })))
+      const listos = pedidos.filter((m) => !sinGuardar(m))
+      for (let i = 0; i < listos.length; i += POR_PEDIDO) {
+        const tanda = listos.slice(i, i + POR_PEDIDO)
+        setAvance(`Preparando ${Math.min(i + POR_PEDIDO, listos.length)} de ${listos.length}…`)
+        try {
+          const r = await api.otrasMarcasEnviar(destinoPacking, tanda)
+          total.enviados += r.enviados
+          total.omitidos.push(...r.omitidos)
+        } catch (e) {
+          const motivo = e instanceof Error ? e.message : 'No se pudo enviar.'
+          // 422: ninguno de esta tanda se pudo; el mensaje ya dice cuál y por qué.
+          if (e instanceof ApiClientError && e.status === 422) {
+            total.omitidos.push({ modelo: '', motivo })
+            continue
+          }
+          total.omitidos.push({ modelo: listos.slice(i).join(', '), motivo: `${motivo} Mira en la lista cuáles quedaron en cola.` })
+          break
+        }
+      }
+      return total
+    },
+    onSettled: async () => {
+      setAvance('')
+      setMarcados([])
+      await qc.invalidateQueries({ queryKey: ['otras-marcas', 'lista'] })
+    },
+  })
 
   // Al abrir o cerrar un modelo en el celular, la pantalla arranca arriba.
   useEffect(() => {
@@ -83,7 +141,12 @@ export function OtrasMarcasTab({ destino, onDestino }: {
           Packing revisado
           <select
             className="input-field w-auto max-w-full" value={packing.packing_id}
-            onChange={(e) => onDestino({ packing_id: e.target.value, modelo: null })}
+            disabled={encolar.isPending}
+            onChange={(e) => {
+              setMarcados([])
+              encolar.reset()
+              onDestino({ packing_id: e.target.value, modelo: null })
+            }}
           >
             {packings.data!.map((p) => (
               <option key={p.packing_id} value={p.packing_id}>
@@ -104,7 +167,10 @@ export function OtrasMarcasTab({ destino, onDestino }: {
       {lista.data && (
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[19rem_minmax(0,1fr)]">
           {!(angosta && elegido) && (
-            <section className="card-surface" aria-label="Modelos sin ficha">
+            <section
+              aria-label="Modelos sin ficha"
+              className="card-surface lg:sticky lg:top-[calc(4.5rem+env(safe-area-inset-top,0px))] lg:flex lg:max-h-[calc(100dvh-5.5rem-env(safe-area-inset-top,0px))] lg:flex-col"
+            >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-semibold">Sin ficha</h2>
                 <span className="text-sm text-[var(--color-text-muted)]">{modelos.length} modelos</span>
@@ -114,13 +180,51 @@ export function OtrasMarcasTab({ destino, onDestino }: {
                   Ningún modelo de otras marcas con fotos está sin ficha.
                 </p>
               )}
-              <ul className="mt-2 space-y-1">
+              {(enviables.length > 0 || encolar.isPending) && (
+                <div className="mt-2 space-y-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox" className="h-5 w-5" checked={todos} disabled={encolar.isPending}
+                      onChange={() => setMarcados(todos ? [] : enviables.map((m) => m.modelo))}
+                    />
+                    Elegir todos los listos ({enviables.length})
+                  </label>
+                  <button
+                    type="button" className="btn-primary w-full" aria-busy={encolar.isPending}
+                    disabled={encolar.isPending || elegidos.length === 0}
+                    onClick={() => encolar.mutate({ destinoPacking: packing, pedidos: elegidos.map((m) => m.modelo) })}
+                  >
+                    {encolar.isPending ? avance || 'Guardando…' : `Enviar ${elegidos.length || ''} a la cola de ${ia}`.replace('  ', ' ')}
+                  </button>
+                </div>
+              )}
+              <div role="status" className="text-sm">
+                {encolar.data && encolar.data.enviados > 0 && (
+                  <p className="mt-2 text-[var(--color-success)]">{encolar.data.enviados} en la cola de {ia}.</p>
+                )}
+                {encolar.data && encolar.data.omitidos.length > 0 && (
+                  <ul className={`mt-2 max-h-32 overflow-y-auto rounded-md border p-2 ${TONOS.warning}`}>
+                    {encolar.data.omitidos.map((o, i) => <li key={i}>{[o.modelo, o.motivo].filter(Boolean).join(': ')}</li>)}
+                  </ul>
+                )}
+              </div>
+              <ul className="mt-2 space-y-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:overscroll-contain" aria-label="Modelos">
                 {modelos.map((m) => (
-                  <li key={m.modelo}>
+                  <li key={m.modelo} className="flex items-start gap-2">
+                    <input
+                      type="checkbox" aria-label={`Elegir ${m.modelo}`} disabled={encolar.isPending || !sePuedeEnviar(m)}
+                      className={`mt-3.5 h-5 w-5 shrink-0 ${sePuedeEnviar(m) ? '' : 'invisible'}`}
+                      checked={sePuedeEnviar(m) && marcados.includes(m.modelo)}
+                      onChange={() => setMarcados((xs) => xs.includes(m.modelo) ? xs.filter((x) => x !== m.modelo) : [...xs, m.modelo])}
+                    />
                     <button
                       type="button" aria-current={m.modelo === elegido?.modelo ? 'true' : undefined}
-                      onClick={() => abrir(m.modelo)}
-                      className={`w-full rounded-md border p-3 text-left text-sm ${m.modelo === elegido?.modelo
+                      onClick={() => {
+                        abrir(m.modelo)
+                        // En la PC la nota del elegido queda siempre a la vista.
+                        if (!angosta) panel.current?.scrollIntoView?.({ block: 'start' })
+                      }}
+                      className={`min-w-0 flex-1 rounded-md border p-3 text-left text-sm ${m.modelo === elegido?.modelo
                         ? 'border-[var(--color-info)] bg-[var(--color-info-bg)]'
                         : 'border-transparent hover:bg-[var(--color-neutral-bg)]'}`}
                     >
@@ -148,10 +252,12 @@ export function OtrasMarcasTab({ destino, onDestino }: {
             </section>
           )}
           {elegido && (
-            <OtrasMarcasModeloPanel
-              key={`${packing.packing_id}:${elegido.modelo}`} packing={packing} info={elegido}
-              onVolver={angosta ? () => abrir(null) : undefined}
-            />
+            <div ref={panel} className="scroll-mt-[calc(4.5rem+env(safe-area-inset-top,0px))] lg:min-h-[calc(100dvh-5.5rem)]">
+              <OtrasMarcasModeloPanel
+                key={`${packing.packing_id}:${elegido.modelo}`} packing={packing} info={elegido} estadoIa={estadoIa}
+                onVolver={angosta ? () => abrir(null) : undefined}
+              />
+            </div>
           )}
         </div>
       )}

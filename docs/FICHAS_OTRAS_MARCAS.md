@@ -12,6 +12,9 @@ Pedido de Jhordy, 2026-12-03. En Fichas TOGroup hay dos pestañas: **TOTAL y JAD
    se cuentan aparte.
 3. Por modelo: una **nota** de texto libre (se guarda sola) y las **fotos escogidas** de tres grupos: Producto (ALLI),
    Manual (MAN) y Especificaciones (ESPEC). Nada viene escogido. Peso y medida se llenan con lo que midió CCA.
+   **Varios de una vez** (2026-12-03): se marcan en la lista «Sin ficha» (o «Elegir todos los listos») y «Enviar a la
+   cola». Van de a 4 por pedido (`POR_PEDIDO`) porque preparar las fotos de uno toma 1-2 s y el proxy corta a los 26. Uno
+   con la nota sin guardar no sale: lo dice.
 4. **Vista previa** de lo que recibe la IA y envío. Mínimo: una foto de Producto **y** (nota o una foto de
    Especificaciones). Sin peso o medida solo se avisa.
 5. La ficha se revisa y va a la grilla (`useEnviarAGrilla`) o al alta desde ZK si no está en la base. Nunca guarda sola.
@@ -28,8 +31,11 @@ Pedido de Jhordy, 2026-12-03. En Fichas TOGroup hay dos pestañas: **TOTAL y JAD
 - **Peso y medida nunca se inventan**: vacíos, la IA los separa de la nota (`peso_y_medida_de_la_ia` solo llena lo vacío).
 - **Contradicciones**: mandan las fotos; si sigue la duda, «Decide tú» (la auditoría de siempre). No se responde sola:
   `_debe_responder_auditoria_por_fotos` devuelve False para estas fichas.
-- **En «Decide tú» no se puede reenviar**: la IA queda reservada para esa pregunta (`reservado_para`) y no toma nada más,
-  así que un reenvío se quedaría en la cola. Primero se responde; con la ficha lista sí se cambia la nota y se reenvía.
+- **En «Decide tú» no se puede reenviar**: primero se responde; con la ficha lista sí se cambia la nota y se reenvía.
+- **Una pregunta no para la cola con Gemini** (2026-12-03): cada conversación es un archivo aparte, así que
+  `_aplicar_respuesta` no reserva la IA (`reservado_para`) si la conversación es `gemini://`. Con Copilot sí la reserva.
+- **«En la IA» y «En cola» son distintos**: `lista` manda `en_cola`, y `textoEnIa` dice por cuál modelo va la IA, en qué
+  paso está, o por qué está en pausa.
 
 ## Cómo está hecho
 
