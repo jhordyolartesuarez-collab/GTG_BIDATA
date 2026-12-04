@@ -32,7 +32,7 @@ export const ITEMS_CALIDAD: HelpItem[] = [
   },
   {
     question: '¿Qué significan CCA, BIDATA e ID?',
-    answer: 'Son las áreas a las que va cada observación: CCA (producto roto o golpeado, caja rota, observación de caja como doble cinta o caja chancada, accesorio faltante), BIDATA (cambio de descripción) e ID (diferencia de diseño, o algo del producto que la web no muestra: "Agregar a la web"). Solo BIDATA e ID llegan a la ficha TOGroup; lo de CCA es del envío y queda en los informes. Los informes las ponen en la nota de cada hoja, y en el botón de descarga (⬇) se baja el de ID (marketing) o el de CCA y BIDATA por separado.',
+    answer: 'Son las áreas a las que va cada observación: CCA (producto roto o golpeado, calidad del producto, caja rota, observación de caja como doble cinta o caja chancada, accesorio faltante), BIDATA (cambio de descripción) e ID (diferencia de diseño, o algo del producto que la web no muestra: "Agregar a la web"). Solo BIDATA e ID llegan a la ficha TOGroup; lo de CCA es del envío y queda en los informes. Los informes las ponen en la nota de cada hoja, y en el botón de descarga (⬇) se baja el de ID (marketing) o el de CCA y BIDATA por separado.',
   },
   {
     question: 'Las imágenes tardan en aparecer, ¿qué hago?',

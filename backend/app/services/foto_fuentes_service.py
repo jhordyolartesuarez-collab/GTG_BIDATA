@@ -57,7 +57,7 @@ CATEGORIAS_ESPEC = (
 #: solo la nota de texto corto acompaña con detalle.
 OBSERVACIONES_CHIPS = (
     "Accesorio faltante (CCA)", "Caja Rota (CCA)", "Observación de caja (CCA)", "Cambio de descripción (BIDATA)", "Diferencia de Diseño (ID)",
-    "Agregar a la web (ID)", "Producto roto (CCA)", "Producto golpeado (CCA)",
+    "Agregar a la web (ID)", "Producto roto (CCA)", "Producto golpeado (CCA)", "Calidad Producto (CCA)",
 )
 #: 2026-09-29: los `observaciones.json` ya guardados en BIGDATA traen los
 #: nombres anteriores. Se traducen al LEER (nunca se reescribe el archivo);
@@ -802,10 +802,14 @@ def guardar_observaciones(
         )
     nuevo = {"chips": list(chips), "texto": (texto or "").strip()[:500]}
     # Este guardado (el formulario de CapturaPanel) edita chips y nota, nunca
-    # el veredicto: lo conserva junto con quién y cuándo lo dio.
-    for campo in ("veredicto", "revisado_por", "revisado_at"):
+    # el veredicto: lo conserva junto con quién y cuándo lo dio, las cajas y el
+    # detalle de cada motivo que sigue marcado (2026-12-04: antes se perdían).
+    for campo in ("veredicto", "revisado_por", "revisado_at", "cajas_revisadas", "cajas_con_observacion"):
         if campo in previo:
             nuevo[campo] = previo[campo]
+    detalles = {c: v for c, v in (previo.get("detalles") or {}).items() if c in chips}
+    if detalles:
+        nuevo["detalles"] = detalles
     _guardar_observaciones_archivo(root, nuevo)
     return _estado_capturas(root)
 
