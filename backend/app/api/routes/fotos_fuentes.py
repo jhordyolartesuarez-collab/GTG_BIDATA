@@ -27,6 +27,7 @@ from app.services import informe_calidad_service as informe
 from app.services import informe_marketing_service as informe_marketing
 from app.services import chat_adjuntos_service, chat_tarjetas_service, chats_service, history_db, notification_service
 from app.services import packing_chat_service as packing_chat
+from app.services import search_service
 from app.services import trabajos_en_segundo_plano as trabajos
 from app.services.foto_fuentes_service import MODOS, FotoFuenteError, FotoFuenteNoEncontradaError, Repuestos
 
@@ -128,6 +129,14 @@ def historial_llegadas(q: str = "", _=Depends(require_ver_packing), settings: Se
     """Cómo llegó un modelo (por modelo, SKU o descripción): cada packing en que se fotografió,
     con su tarjeta de catálogo y su detalle. Solo lee."""
     return success_response(fotos.historial_llegadas(settings, q[:100]))
+
+
+@router.get("/ficha", dependencies=[_rate])
+def ficha_packing(modelo: str = Query(..., min_length=1, max_length=100), _=Depends(require_ver_packing),
+                  settings: Settings = Depends(get_settings)):
+    """Ficha técnica de un modelo, en solo lectura, para quien revisa packings (también
+    MARKETING y GARANTIAS, que no entran a productos). Misma búsqueda que /api/products/by-model."""
+    return success_response(search_service.buscar_por_modelo(settings, modelo))
 
 
 # `max-age=60` corto: no depende de índice (no se corre al borrar nada), pero

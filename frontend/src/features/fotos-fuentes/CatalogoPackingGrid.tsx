@@ -15,6 +15,7 @@ import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline
 import { ApiClientError } from '../../api/client'
 import { coincideBusqueda, tieneObservacion } from './busquedaCatalogo'
 import { usePackingEnVivo } from './usePackingEnVivo'
+import { MiniaturaFicha } from './FichaPacking'
 
 // Fase 5: color de borde por `estado`, reusa los 3 modificadores de
 // `.card-surface` (mismos tokens que el resto de la app).
@@ -191,8 +192,8 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
   return (
     <div className={`card-surface tarjeta-fuente flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
       <p className={`tarjeta-fuente__franja ${franja.clase}`}>{franja.texto}</p>
-      {/* Sin foto de referencia solo se muestra "Llegó", a todo el ancho. */}
-      <div className={`grid gap-2 ${totalReferencia > 0 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+      {/* Sin foto de referencia: "Llegó" y la ficha, nada más. */}
+      <div className={`grid gap-2 ${totalReferencia > 0 ? 'grid-cols-3' : 'grid-cols-2'}`}>
         {totalReferencia > 0 && (
           <Pasarela
             titulo="Referencia" total={totalReferencia} urlChica={referenciaChica}
@@ -205,6 +206,7 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
           altoImagen={altoImagen} cargaInmediata={cargaInmediata}
           onAbrir={(i) => onVerGrande(items, totalReferencia + i)}
         />
+        <MiniaturaFicha modelo={t.modelo} esNew={t.es_new} altoImagen={altoImagen} />
       </div>
       {revisando.length > 0 && (
         <p className="rounded bg-[var(--color-info-bg)] px-2 py-1 text-xs font-medium text-[var(--color-info)]" role="status">

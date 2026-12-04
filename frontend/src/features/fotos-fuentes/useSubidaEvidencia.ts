@@ -251,7 +251,25 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
     return tarea
   }
 
-  return { cola, encolar, encolarVideo, adjuntarCorregida, reintentar, descartar, estadoPorId, reordenar }
+  // Borra una foto ya subida desde la cámara (soltada en la papelera). En la misma fila que
+  // `reordenar`: las de después en su grupo bajan un lugar. Mismo límite de índices que arriba.
+  const borrar = (id: string) => {
+    const tarea = reordenando.current.then(async () => {
+      const foto = indices.current.get(id)
+      if (!foto) return
+      await api.eliminarFoto(params, foto.modelo, foto.tipo, foto.indice)
+      indices.current.delete(id)
+      indices.current.forEach((f) => {
+        if (f.modelo === foto.modelo && f.tipo === foto.tipo && f.indice > foto.indice) f.indice -= 1
+      })
+      void qc.invalidateQueries({ queryKey: ['fotos-fuentes-catalogo-packing'] })
+      void qc.invalidateQueries({ queryKey: ['fotos-fuentes-estado'] })
+    })
+    reordenando.current = tarea.catch(() => undefined)
+    return tarea
+  }
+
+  return { cola, encolar, encolarVideo, adjuntarCorregida, reintentar, descartar, estadoPorId, reordenar, borrar }
 }
 
 export type SubidaEvidencia = ReturnType<typeof useSubidaEvidencia>

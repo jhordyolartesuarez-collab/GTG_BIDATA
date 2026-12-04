@@ -118,6 +118,46 @@ describe('CameraCapture -- orientación', () => {
     expect(screen.queryByRole('img', { name: 'Foto de referencia' })).not.toBeInTheDocument()
   })
 
+  it('con ficha: botón «Ficha» arriba y pestañas Foto | Ficha técnica en el mismo panel', async () => {
+    render(<CameraCapture {...props} referencias={['/ref.jpg']} ficha={<p>Voltaje 20 V</p>} />)
+    await userEvent.click(await screen.findByRole('button', { name: /Ficha/ }))
+    expect(screen.getByText('Voltaje 20 V')).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Foto de referencia' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('tab', { name: 'Foto' }))
+    expect(screen.getByRole('img', { name: 'Foto de referencia' })).toBeInTheDocument()
+    expect(screen.queryByText('Voltaje 20 V')).not.toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('button', { name: 'Ocultar foto de referencia' }).at(-1)!)
+    expect(screen.queryByRole('tab', { name: 'Foto' })).not.toBeInTheDocument()
+  })
+
+  it('mantener presionada una foto subida y soltarla en la papelera la borra', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoWidth', { configurable: true, get: () => 1080 })
+    Object.defineProperty(HTMLVideoElement.prototype, 'videoHeight', { configurable: true, get: () => 1920 })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn(), clearRect: vi.fn() } as never)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(new Blob(['x'], { type: 'image/jpeg' })))
+    URL.createObjectURL = vi.fn(() => 'blob:foto')
+    const onBorrar = vi.fn()
+    const onCaptura = vi.fn()
+    render(<CameraCapture {...props} onCaptura={onCaptura} onBorrar={onBorrar} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Tomar foto' }))
+    const miniatura = await screen.findByRole('button', { name: 'Ver foto 1' })
+    const id = onCaptura.mock.calls[0][0].id
+
+    fireEvent.pointerDown(miniatura, { clientX: 10, clientY: 10, pointerId: 1 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(500) })
+    const papelera = screen.getByText('Arrastra aquí para borrar')
+    document.elementFromPoint = vi.fn(() => papelera)
+    fireEvent.pointerMove(miniatura, { clientX: 10, clientY: -80, pointerId: 1 })
+    expect(screen.getByText('Suelta para borrar')).toBeInTheDocument()
+    fireEvent.pointerUp(miniatura, { pointerId: 1 })
+
+    expect(onBorrar).toHaveBeenCalledWith(id)
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Ver foto 1' })).not.toBeInTheDocument())
+    expect(screen.queryByText(/para borrar/)).not.toBeInTheDocument()
+    vi.useRealTimers()
+  })
+
   it('las fotos sin subir se ven siempre con la cámara abierta, y en rojo si la cola se detuvo', async () => {
     const { rerender } = render(<CameraCapture {...props} sinSubir={{ total: 3, conError: false }} />)
     expect(await screen.findByText(/3 sin subir/)).toBeInTheDocument()

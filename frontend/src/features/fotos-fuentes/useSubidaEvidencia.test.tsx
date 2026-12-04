@@ -45,4 +45,19 @@ describe('useSubidaEvidencia: subida segura', () => {
     await waitFor(() => expect(result.current.cola[0]?.estado).toBe('error'))
     expect(api.agregarFoto).toHaveBeenCalledTimes(1)
   })
+
+  it('borrar desde la cámara quita la foto en su lugar y la siguiente baja uno', async () => {
+    vi.mocked(api.agregarFoto)
+      .mockResolvedValueOnce({ indice_agregado: 4 } as typeof exito)
+      .mockResolvedValueOnce({ indice_agregado: 5 } as typeof exito)
+    const { result } = renderHook(() => useSubidaEvidencia(params), { wrapper: envoltorio })
+    act(() => result.current.encolar('MOD-1', 'a', foto()))
+    await waitFor(() => expect(result.current.cola).toHaveLength(0))
+    act(() => result.current.encolar('MOD-1', 'b', foto()))
+    await waitFor(() => expect(result.current.cola).toHaveLength(0))
+
+    await act(() => result.current.borrar('a'))
+    await act(() => result.current.borrar('b'))
+    expect(vi.mocked(api.eliminarFoto).mock.calls.map((c) => c[3])).toEqual([4, 4])
+  })
 })

@@ -496,3 +496,27 @@ dibujadas. Medio y bajo solo se listan si pesan menos que la original (y bajo me
   `cajas_revisadas`/`cajas_con_observacion`. Ahora los conserva (el detalle, solo de los motivos que
   siguen marcados).
 - Requiere REINICIAR el backend: sin reinicio, guardar con «Calidad Producto» da error.
+
+## Fase 12 (2026-12-04): ficha técnica en la revisión y papelera en la cámara
+
+Pedido de Jhordy, con vista previa aprobada.
+
+- **Ficha en la tarjeta**: `TarjetaComparacion` muestra Referencia | Llegó | Ficha (`MiniaturaFicha`,
+  `FichaPacking.tsx`). Tocarla abre la MISMA ficha de `/ficha` (`TechnicalSheetPreview` sin `edicion`,
+  solo lectura). Para todos los productos y todos los que revisan packings (también MARKETING y
+  GARANTIAS, que no entran a productos): `GET /api/fotos-fuentes/ficha` (`ficha_packing`, solo GET,
+  misma búsqueda que `/api/products/by-model`). Sin lista de categorías: Jhordy la descartó.
+- **Ficha en la cámara**: `CameraCapture` recibe `ficha`; botón «Ficha» arriba y pestañas Foto | Ficha
+  técnica en el mismo panel dorado de la referencia (`FichaCamara`: especificaciones y características
+  con valor). La usan `HojaRevision` y `FotosFuentesPage`.
+- **Modelo NEW (sin ficha)**: en vez de un hueco, la rueda de Mahoraga (`RuedaMahoraga`, el dibujo de
+  `MahoragaWheel`) gira con cada toque y cambia de frase (`SinFicha`). Easter egg pedido por Jhordy.
+- **Arrastrar y borrar en la cámara, sin botones nuevos**: mantener presionada una miniatura ya subida
+  la levanta; al moverla las demás se deslizan a su lugar (FLIP con `animar`, respeta el ajuste
+  «Animaciones»). Mientras se arrastra aparece una papelera encima de la tira; soltar ahí la borra:
+  la miniatura sube girando y desaparece, y `useSubidaEvidencia.borrar` la quita del servidor
+  (`eliminarFoto`) en la misma fila que `reordenar`, bajando un lugar las de después. Solo fotos ya
+  subidas (las que están subiendo y los videos no se arrastran), igual que el reordenar de antes.
+- Con el backend viejo (antes de reiniciar) la ficha no carga y la cámara dice «No se pudo cargar la
+  ficha»; el resto funciona.
+- Requiere reiniciar el backend (ruta nueva). Sin cambios en la base.
