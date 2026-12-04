@@ -19,7 +19,9 @@ interface CapacidadesExtra {
   focusMode?: string[]
 }
 
-const RESTRICCIONES_VIDEO = { width: { ideal: 1920 }, height: { ideal: 1080 } }
+// 30 fps explícitos (2026-12-04): los videos medidos salían a 6-8 cuadros por segundo. `ideal`, no `min`:
+// una cámara que no llega igual abre.
+const RESTRICCIONES_VIDEO = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }
 
 /** Con las restricciones más completas posibles y, si el navegador las rechaza, sin ellas. */
 async function pedirFlujo(deviceId: string | undefined): Promise<MediaStream> {

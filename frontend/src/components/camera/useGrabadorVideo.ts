@@ -69,7 +69,12 @@ export function useGrabadorVideo(obtenerFlujo: () => MediaStream | null) {
     let pistas: MediaStreamTrack[] = flujo.getVideoTracks()
     let sinMic = false
     try {
-      const mic = await navigator.mediaDevices.getUserMedia({ audio: true })
+      // Sin los filtros de voz del navegador (2026-12-04): la supresión de ruido apagaba el fondo entre
+      // palabras (~50 dB, hasta 240 ms medidos) y se oía entrecortado; además borraba el ruido del producto,
+      // que es justo lo que el video tiene que mostrar.
+      const mic = await navigator.mediaDevices.getUserMedia({
+        audio: { noiseSuppression: false, echoCancellation: false, autoGainControl: false },
+      })
       audioRef.current = mic
       const sonido = mic.getAudioTracks()
       pistas = [...pistas, ...sonido]
