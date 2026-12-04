@@ -1406,7 +1406,10 @@ def _aplicar_respuesta(
                 normalizacion_reasoning_aplicada=int(razonamiento_aplicado),
                 normalizacion_etiquetas_aplicada=int(etiquetas_aplicado),
             )
-            _estado(worker_id).reservado_para = (batch_id, codigo_ingresado)
+            # Con Gemini cada conversación es un archivo aparte (`abrir_chat` la lee entera):
+            # no hay sesión que cuidar y una pregunta no tiene por qué parar la cola.
+            if not (chat_url or "").startswith("gemini://"):
+                _estado(worker_id).reservado_para = (batch_id, codigo_ingresado)
             if _debe_responder_auditoria_por_fotos(settings, conn, batch_id, codigo_ingresado, modelo):
                 # Sin notificación: nadie tiene que intervenir. La reserva se
                 # mantiene -- el coordinador reanuda ESTE item en el próximo tick.

@@ -54,6 +54,9 @@ MODELOS_GEMINI = {
 _LIMITE_ADJUNTOS_BYTES = 14 * 1024 * 1024
 # Cuota gratuita: 429/5xx son normales. Esperas entre reintentos, en segundos.
 _ESPERAS_REINTENTO_S = (15, 45, 90)
+# Abrir la conexión tarda menos de 1 s. El 2026-12-03 una se colgó los 480 s de
+# `GEMINI_TIMEOUT_SECONDS` sin haber mandado nada y dejó parada toda la cola.
+_ESPERA_CONEXION_S = 15.0
 _ID_RE = re.compile(r"^[0-9a-f]{32}$")
 # Un PDF más pesado se achica EN MEMORIA antes de mandarlo (pedido 2026-11-24);
 # el archivo en disco nunca se toca.
@@ -261,8 +264,18 @@ class GeminiApiDriver:
             try:
                 r = httpx.post(
                     url, headers={"x-goog-api-key": clave}, json={"contents": contenido},
-                    timeout=self._settings.GEMINI_TIMEOUT_SECONDS,
+                    timeout=httpx.Timeout(self._settings.GEMINI_TIMEOUT_SECONDS, connect=_ESPERA_CONEXION_S),
                 )
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                # Sin conexión no salió nada: reintentar no duplica ni gasta cuota. Si no
+                # vuelve, pausa la cola (como el 503) en vez de mandar cada modelo a revisión.
+                if espera is None:
+                    raise TogroupCopilotLimiteDiarioError(
+                        f"No se pudo conectar con Gemini ({type(exc).__name__}): revisa el internet del servidor"
+                    ) from None
+                self._paso(f"Sin conexión con Gemini: reintento en {espera} s")
+                time.sleep(espera)
+                continue
             except httpx.HTTPError as exc:
                 raise RuntimeError(f"No se pudo contactar a Gemini ({type(exc).__name__}).") from None
             if r.status_code in (429, 500, 503) and espera is not None:

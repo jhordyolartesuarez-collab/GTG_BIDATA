@@ -1264,6 +1264,8 @@ export interface OtrasMarcasModelo {
   estado: 'FALTA' | 'LISTO_PARA_ENVIAR' | 'EN_IA' | 'DECIDE' | 'LISTA' | 'ERROR'
   batch_id: string | null
   error: string | null
+  /** Con `EN_IA`: ya se envió, pero todavía espera su turno. */
+  en_cola?: boolean
 }
 
 export interface OtrasMarcasLista {
@@ -1334,6 +1336,8 @@ export interface CopilotStatus {
   /** Paso actual del envío (solo Gemini por API: no hay navegador que mirar) y segundos en él. */
   paso?: string | null
   paso_segundos?: number | null
+  /** La IA no toma otro modelo hasta que se responda lo que preguntó de este. */
+  reservado_para_codigo?: string | null
   /** Fase 2B.1 -- visibilidad del coordinador, nunca rutas ni tokens. */
   coordinador_habilitado: boolean
   coordinador_corriendo: boolean

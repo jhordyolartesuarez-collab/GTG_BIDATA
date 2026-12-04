@@ -140,7 +140,11 @@ def test_enviar_manda_solo_lo_escogido_y_lo_pone_en_la_cola(s):
     assert pipeline.obtener_fuentes(s, r["batch_id"], "ZX-9001")["fuentes"]["imagen"]["ruta_relativa"] \
         == fuentes["imagen"]["ruta_relativa"]
     # Ya está en la IA: no se arma dos veces.
-    assert otras.lista(s, "P2026", 98)["modelos"][0]["estado"] == "EN_IA"
+    assert otras.lista(s, "P2026", 98)["modelos"][0] | {"estado": "EN_IA", "en_cola": True}         == otras.lista(s, "P2026", 98)["modelos"][0]
+    with history_db.session(s.META_DB_PATH) as conn:
+        history_db.update_togroup_batch_item(conn, r["batch_id"], "ZX-9001", estado="PROCESANDO_COPILOT")
+    m = otras.lista(s, "P2026", 98)["modelos"][0]
+    assert (m["estado"], m["en_cola"]) == ("EN_IA", False)
     with pytest.raises(otras.FichaOtrasMarcasError, match="Ya está en la IA"):
         otras.enviar(s, "P2026", 98, ["ZX-9001"], usuario="J")
 
@@ -161,6 +165,18 @@ def test_respuesta_llena_lo_vacio_y_respeta_lo_confirmado(s):
     assert (item["estado"], item["peso"], item["medida"], item["empaque"]) == (
         "LISTO", "9 kg", "10x10x10 cm", "Caja de color")
     assert otras.lista(s, "P2026", 98)["modelos"][0]["estado"] == "LISTA"
+
+
+@pytest.mark.parametrize("url,reserva", [("gemini://" + "a" * 32, False), ("https://m365.cloud.microsoft/chat/x", True)])
+def test_una_pregunta_solo_para_la_cola_si_hay_una_sesion_que_cuidar(s, monkeypatch, url, reserva):
+    monkeypatch.setattr(bridge, "_workers", {})
+    _foto(s, "ZX-9001", "ALLI")
+    _escoger(s, "ZX-9001", ALLI=[0])
+    otras.guardar(s, "P2026", 98, "ZX-9001", usuario="J", nota="220v")
+    batch = otras.enviar(s, "P2026", 98, ["ZX-9001"], usuario="J")["batch_id"]
+    bridge._aplicar_respuesta(s, batch, "ZX-9001", "ZX-9001", "AUDITORIA:\n¿110 o 220 V?", 0, url)
+    assert otras.lista(s, "P2026", 98)["modelos"][0]["estado"] == "DECIDE"
+    assert (bridge._estado(0).reservado_para is not None) is reserva
 
 
 def test_medida_y_peso_solo_son_etiquetas_en_otras_marcas():

@@ -163,6 +163,8 @@ def lista(settings: Settings, prefijo: str, numero: int) -> dict[str, Any]:
             "modelo": modelo, "marca": marca or None, "sku": campos["sku"].valor,
             "descripcion": campos["descripcion"].valor, "motivo": motivo, "faltan": faltan,
             "estado": _estado(item, faltan), "batch_id": fila["batch_id"] if fila else None,
+            # EN_IA es «ya enviado»: en la cola todavía espera su turno.
+            "en_cola": item is not None and item["estado"] in ("ESPERANDO_COPILOT", "LISTA_PARA_REANUDAR"),
             "error": (item["copilot_error"] or item["observacion_resolucion"]) if item is not None else None,
         })
     return {"packing_id": packing_id, "prefijo": prefijo, "numero": numero, "modelos": modelos,
