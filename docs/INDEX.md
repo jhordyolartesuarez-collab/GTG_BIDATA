@@ -68,7 +68,7 @@ el archivo completo.
 - [[CAPTURA_FUENTES_EQUIPO]] -- fotos del equipo (MAN/ESPEC/ALLI) por packing o independiente, spec 2026-09-22
 - [[DESCARGA_CONTENEDORES]] -- importar el Excel de importaciones desde la web, datos por packing, GNRL corregido
 - [[CASOS_FOTOS_FUENTES]] -- QUITADOS 2026-12-01 (reemplazados por [[OT_GARANTIAS]]; historia): casos desde una observacion: estados, quien decide (EVENTURA/JSERNA), OT opcional, auditoria, menciones, tiempo real (SSE), ventana propia
-- [[OT_GARANTIAS]] -- OT real en Garantias desde una observacion de packing: como guarda Garantias, decisiones (Calidad, SF/IE, collage), OT de prueba
+- [[OT_GARANTIAS]] -- OT real en Garantias desde una observacion de packing: como guarda Garantias, decisiones (Calidad, SF/IE, collage), OT de prueba; menciones al crearla, control /ot-garantias y estado leido de Garantias (avisos, anulada = otra OT)
 - [[PLAN_PACKING88_DESCRIPCIONES_OBSERVACIONES_20260929]] -- imagen de nuevos por scrapeo, descripciones a WhatsApp, chips de observacion + sugerencias de camara
 - [[COPILOT_BRIDGE_2B2]] -- bridge de Copilot
 - [[COPILOT_PROCESS_LOCK_2C]] -- candado interproceso
@@ -76,7 +76,7 @@ el archivo completo.
 - [[FICHAS_OTRAS_MARCAS]] -- fichas de marcas que no son TOTAL ni JADEVER: nota por packing + fotos escogidas, sin scraping
 - [[REPUESTOS_TOTAL_FICHA]] -- ficha de repuestos TOTAL (AMS + togroup) en FICHAS TOGROUP
 - [[NOTIFICATIONS]] -- notificaciones in-app + push
-- [[CHATS]] -- chats con aspecto de WhatsApp: lista, fotos y archivos, personalización por chat, reacciones, citas, reenviar, destacar, leído por y tarjetas
+- [[CHATS]] -- chats con aspecto de WhatsApp: lista, fotos y archivos, personalización por chat, reacciones, citas, reenviar, destacar, leído por, tarjetas y menciones con @
 - [[APP_ANDROID]] -- APK con el logo, firma y cómo repartirlo
 
 ## Autenticacion y dispositivos

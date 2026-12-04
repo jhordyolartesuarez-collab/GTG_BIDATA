@@ -183,7 +183,9 @@ y en el documento que cada línea nombra.
 - **Guía de repuestos** (`/almacen/guia`): solo `ALMACEN_REPUESTOS`; RUC, razón social y técnico de Garantías, única
   excepción a «nunca datos del cliente». docs/ALMACEN_REPUESTOS.md.
 - **OT en Garantías**: reemplaza a los Casos (quitados; sus tablas siguen). Nunca reintenta: una OT INCIERTA se revisa en
-  Garantías, no en GTG. `GARANTIAS_CLAVE_CIFRADO` vacía = apagado. docs/OT_GARANTIAS.md.
+  Garantías, no en GTG. `GARANTIAS_CLAVE_CIFRADO` vacía = apagado. Control `/ot-garantias` (2026-12-04, comprobado por
+  Jhordy): menciones al crearla y estado LEÍDO de Garantías cada `OT_ESTADO_CADA_MIN` (solo lee la página de detalle;
+  Terminado avisa a Importaciones; Anulado deja pedir otra OT). docs/OT_GARANTIAS.md.
 - **Cerebro de IA de Fichas TOGroup**: se elige en Estado técnico; una conversación se reanuda con el cerebro de su URL.
   Nunca disfrazar la automatización. Texto visible con la IA elegida (`useNombreIa()`, `_nombre_modelo_ia()`); graphify
   no ve cadenas: al agregar una opción, buscar también los textos. docs/AISTUDIO_CEREBRO.md.
