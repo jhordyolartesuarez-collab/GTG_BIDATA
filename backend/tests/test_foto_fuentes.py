@@ -1156,6 +1156,19 @@ def test_archivos_viejos_sin_veredicto_son_pendientes_y_el_formulario_viejo_cons
     assert _obs(s, "AB-72")["chips"] == ["Caja Rota (CCA)", "Accesorio faltante (CCA)"]
 
 
+def test_el_formulario_del_producto_conserva_detalles_y_cajas_de_la_hoja(cfg):
+    """2026-12-04: guardar desde CapturaPanel borraba lo escrito en la hoja (detalle por motivo y cajas)."""
+    s, q = cfg, {"prefijo": "2026", "numero": 1}
+    calidad, caja = "Calidad Producto (CCA)", "Caja Rota (CCA)"
+    ff.guardar_veredicto(s, "PACKING", "AB-73", veredicto="OBSERVACION", chips=[calidad, caja], texto="", usuario="MLUIS",
+                         detalles={calidad: "Pintura descascarada", caja: "Esquina rota"}, cajas_revisadas=3,
+                         cajas_con_observacion=1, **q)
+    ff.guardar_observaciones(s, "PACKING", "AB-73", chips=[calidad], texto="nota", **q)
+    obs = _obs(s, "AB-73")
+    assert obs["detalles"] == {calidad: "Pintura descascarada"}  # el motivo desmarcado se lleva su detalle
+    assert (obs["cajas_revisadas"], obs["cajas_con_observacion"], obs["texto"]) == (3, 1, "nota")
+
+
 def test_veredicto_por_api_toma_el_revisor_de_la_sesion_no_del_cuerpo(client, cfg):
     from app.api.deps import get_current_device_id
     from app.core.config import get_settings

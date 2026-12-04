@@ -233,6 +233,21 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
     return pagina
   }
 
+  it('al abrir el producto se lee lo escrito en la hoja: el detalle de cada motivo y las cajas (2026-12-04)', async () => {
+    const user = userEvent.setup()
+    const real = await vi.importActual<typeof api>('../../api/fotosFuentes')
+    vi.mocked(api.textoCajas).mockImplementation(real.textoCajas)
+    await abrirCaptura(user, {
+      ...estadoVacio(),
+      observaciones: {
+        chips: ['Calidad Producto (CCA)'], texto: '', veredicto: 'OBSERVACION',
+        detalles: { 'Calidad Producto (CCA)': 'Pintura descascarada' }, cajas_revisadas: 3, cajas_con_observacion: 1,
+      },
+    })
+    expect(await screen.findByText('Pintura descascarada')).toBeInTheDocument()
+    expect(screen.getByText('En 1 de 3 cajas revisadas')).toBeInTheDocument()
+  })
+
   it('un navegador que no puede grabar dentro del sistema ofrece elegir un video (sin la cámara nativa) y lo reintenta si falla', async () => {
     const user = userEvent.setup()
     vi.mocked(api.agregarVideo)

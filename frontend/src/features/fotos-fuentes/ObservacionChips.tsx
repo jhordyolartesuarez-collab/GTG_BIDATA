@@ -7,7 +7,7 @@
 import { OBSERVACIONES_CHIPS, type ChipObservacion } from '../../api/fotosFuentes'
 
 const AREAS = [
-  ['CCA', 'daños y faltantes del envío'],
+  ['CCA', 'calidad, daños y faltantes del envío'],
   ['BIDATA', 'descripción'],
   ['ID', 'diseño y web'],
 ] as const
