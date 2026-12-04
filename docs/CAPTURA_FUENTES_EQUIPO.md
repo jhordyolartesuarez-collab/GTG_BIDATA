@@ -482,3 +482,17 @@ dibujadas. Medio y bajo solo se listan si pesan menos que la original (y bajo me
   (por eso las flechas del visor no respondian; reproducido en el navegador). Con la foto ampliada
   las zonas se esconden para poder arrastrar.
 - Requiere reconstruir el frontend y REINICIAR el backend (`evidencia` en el catalogo).
+
+## 2026-12-04: motivo «Calidad Producto» y el texto de la hoja al abrir el producto
+
+- **«Calidad Producto (CCA)»** en `OBSERVACIONES_CHIPS` (backend y `fotosFuentes.ts`): va en CCA porque
+  es calidad, no descripcion (BIDATA) ni diseno/web (ID). Como todo CCA, no llega a la ficha TOGroup
+  (`_texto_observaciones_calidad` descarta los `(CCA)`); si a los informes y a la OT.
+- **El panel del producto muestra lo escrito en la hoja**: `ObservacionesForm` (CapturaPanel) solo
+  mostraba `texto`, pero desde 2026-10-02 la hoja escribe en `detalles` (181 de 211 observaciones
+  reales tenian `texto` vacio). Ahora muestra el detalle de cada motivo marcado y las cajas (solo
+  lectura; se edita en la hoja).
+- **Bug corregido**: `guardar_observaciones` reescribia el archivo sin `detalles` ni
+  `cajas_revisadas`/`cajas_con_observacion`. Ahora los conserva (el detalle, solo de los motivos que
+  siguen marcados).
+- Requiere REINICIAR el backend: sin reinicio, guardar con «Calidad Producto» da error.

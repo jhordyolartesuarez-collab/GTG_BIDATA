@@ -395,8 +395,17 @@ function ObservacionesForm({ params, modelo, observaciones, onGuardado }: {
   const alternar = (chip: ChipObservacion) => {
     setChips((prev) => (prev.includes(chip) ? prev.filter((c) => c !== chip) : [...prev, chip]))
   }
+  // Lo que escribió quien revisó en la hoja (una línea por motivo): se lee aquí; se edita en la hoja.
+  const conDetalle = chips.filter((c) => observaciones.detalles?.[c])
+  const cajas = api.textoCajas(observaciones)
   return (
     <div className="flex flex-col gap-2">
+      {(conDetalle.length > 0 || cajas) && (
+        <div className="break-words rounded border border-[var(--color-warning)] bg-[var(--color-warning-bg)] p-2 text-sm text-[var(--color-text)]">
+          {conDetalle.map((c) => <p key={c}><span className="font-medium">{c}:</span> {observaciones.detalles?.[c]}</p>)}
+          {cajas && <p className="text-xs">En {cajas}</p>}
+        </div>
+      )}
       <ObservacionChips chips={chips} onAlternar={alternar} />
       <textarea
         ref={textoRef} defaultValue={observaciones.texto} maxLength={500}
