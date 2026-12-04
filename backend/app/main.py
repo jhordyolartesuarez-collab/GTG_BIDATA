@@ -28,7 +28,9 @@ from app.core.config import ConfigurationError, get_settings
 from app.core.exceptions import DomainError
 from app.core.logging import configure_logging, get_logger
 from app.core.request_timing import RequestTimingMiddleware
-from app.services import copilot_bridge_service, supabase_buzon, togroup_copilot_coordinator, togroup_pipeline_service
+from app.services import (
+    copilot_bridge_service, ot_packing_service, supabase_buzon, togroup_copilot_coordinator, togroup_pipeline_service,
+)
 from app.core.response import error_response
 from app.core.respuesta_en_segundo_plano import RespuestaEnSegundoPlanoMiddleware
 from app.core.security_headers import install_security_headers
@@ -111,7 +113,10 @@ async def lifespan(app: FastAPI):
         copilot_bridge_service.reanudar_respondidas_sin_coordinador(settings)
     if supabase_buzon.iniciar(settings):
         logger.info("Buzon de Supabase: revisando veredictos enviados con la PC apagada cada %d s.", supabase_buzon.INTERVALO)
+    if ot_packing_service.iniciar(settings):
+        logger.info("OT en Garantías: leyendo su estado cada %d min.", settings.OT_ESTADO_CADA_MIN)
     yield
+    ot_packing_service.detener()
     supabase_buzon.detener()
     if togroup_copilot_coordinator.esta_corriendo():
         togroup_copilot_coordinator.detener()

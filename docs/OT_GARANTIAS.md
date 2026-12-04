@@ -93,9 +93,40 @@ Leída después, solo lectura, desde `OrdenTrabajoV.php`, `impri-imgOT.php` y el
   FALLIDA no creó nada y no avisa. Mejor esfuerzo: un aviso caído no cambia la OT. El push va con `categoria=None`
   (como una mención de WhatsApp: no se apaga desde «Mis avisos»).
 
+## Estado leído de Garantías (2026-12-04)
+
+Pedido de Jhordy; vista previa aprobada: artefacto «Estado de la OT leído de Garantías» (4 vistas).
+
+| En Garantías | Qué significa | ¿Otra OT? | Aviso |
+|---|---|---|---|
+| Abierto | Recién mandada desde GTG (así la crea GTG) | No | Ninguno |
+| Proceso | Se le está haciendo seguimiento | No | Ninguno |
+| Terminado | Ya se envió el correo e informó al área | No | Importaciones (todos los activos), quien la pidió y los mencionados; una sola vez |
+| Cerrado | Final, como Terminado (supuesto, a confirmar) | No | Ninguno |
+| Anulado | En GTG queda ANULADA | **Sí** | Quien la pidió y los mencionados |
+
+- **Cómo se lee:** `ot_packing_service.leer_estados` usa `garantias_service.consultar` (usuario lector del `.env`,
+  página de detalle `OrdenTrabajoV.php`, nunca los listados). Solo las OT CREADA con número que no están Cerradas ni
+  Anuladas. Hilo propio cada `OT_ESTADO_CADA_MIN` (10; 0 = apagado; la primera al minuto de arrancar) y «Leer ahora»
+  (`GET /api/ot-packing/pedidos?leer=1`, en segundo plano, como mucho cada 20 s). Garantías caído: se detiene, queda lo
+  último leído con su hora y no avisa. Un número que no existe o un estado que no es de los cinco: se deja como estaba.
+- **Dónde se guarda:** `ot_packing.estado_garantias` / `estado_leido_at` y cada cambio en `ot_packing_estados` (con
+  cuándo lo vio GTG, no cuándo pasó allá). El UPDATE va condicionado al estado anterior: cada cambio se anota y avisa
+  una sola vez. Al crearse la OT queda Abierto.
+- **Anulada:** no es otro valor de `estado` (su CHECK no se toca): `_pedido_dict` muestra ANULADA cuando una CREADA
+  tiene `estado_garantias = 'Anulado'`. El índice único pasó a `ux_ot_packing_vigente2`, que deja fuera FALLIDA y
+  anuladas. Anulado y Cerrado ya no se vuelven a leer.
+- **OT de antes de esta función** (sin estado guardado): la primera lectura anota el estado **sin avisar** (sería
+  noticia vieja).
+- **Pantalla:** el control tiene pestañas por estado (en el celular se deslizan de costado), barra de pasos con la
+  fecha de cada uno, «Leer ahora» y la hora de la última lectura. La hoja del modelo muestra la OT vigente con su
+  estado y, si quedó anulada, «Crear otra OT en Garantías». Movimiento con `utils/movimiento.ts` (también con las
+  animaciones de Windows apagadas): cascada al cambiar de pestaña, cada tramo crece, y una OT que cambia de estado
+  destella y su insignia rebota.
+
 ## Siguiente
 
-1. Seguimiento de OT con el estado leído de las páginas de detalle (nunca de los listados de Garantías).
+1. ~~Seguimiento de OT con el estado leído de las páginas de detalle~~: hecho el 2026-12-04 (arriba).
 2. Resolver una INCIERTA desde GTG («ya la revisé en Garantías»), con motivo.
 3. ~~Decidir si se quita «Abrir caso»~~: **casos quitados el 2026-12-01** (rama `claude/quitar-casos`). **El chat interno
    del equipo se conserva** (pedido de Jhordy, 2026-12-01):
