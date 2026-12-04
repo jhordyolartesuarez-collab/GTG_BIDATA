@@ -35,20 +35,24 @@ it('crea la OT con lo que llena la persona, tras confirmar, y muestra su número
     packing: '2026-86', modelo: 'TWLC1256', empresa: 'SF', ruc: '20505172419', razon_social: 'SAFARI IMPORT S.A.C',
     codigo: '31876', descripcion: 'TALADRO', problema: 'Caja rota', fotos: 0, videos: 1, pedido: null,
     mi_usuario: { activo: true, configurado: true, usuario_garantias: 'mluis', estado: 'CONECTADO' },
+    mencionables: ['GARANT1', 'JSERNA'],
   })
   vi.mocked(api.crearOT).mockResolvedValue({ pedido: pedido('ENVIANDO'), nuevo: true })
-  vi.mocked(api.pedido).mockResolvedValue(pedido('CREADA', { ot: '0000003121', detalle: { videos_enviados: 1 } }))
+  vi.mocked(api.pedido).mockResolvedValue(pedido('CREADA', { ot: '0000003121', detalle: { videos_enviados: 1 }, mencionados: ['JSERNA'] }))
   render(conClientes(<BotonOTObservacion t={tarjeta} prefijo="P2026" numero={86} />))
   await user.click(await screen.findByRole('button', { name: 'Crear OT en Garantías' }))
   await user.type(await screen.findByLabelText('Cantidad'), '2')
+  await user.click(screen.getByRole('button', { name: '@JSERNA' }))
   await user.click(screen.getByRole('button', { name: 'Crear OT' }))
   expect(api.crearOT).not.toHaveBeenCalled()
+  expect(await screen.findByText(/Les llegará un aviso a JSERNA/)).toBeInTheDocument()
   await user.click(await screen.findByRole('button', { name: 'Sí, crear OT' }))
   expect(await screen.findByText('OT3121')).toBeInTheDocument()
   expect(screen.getByText(/Creada en Garantías a nombre de/)).toBeInTheDocument()
   expect(api.crearOT).toHaveBeenCalledWith({
-    prefijo: 'P2026', numero: 86, modelo: 'TWLC1256', codigo: '31876', cantidad: 2, problema: 'Caja rota',
+    prefijo: 'P2026', numero: 86, modelo: 'TWLC1256', codigo: '31876', cantidad: 2, problema: 'Caja rota', mencionados: ['JSERNA'],
   })
+  expect(screen.getByText('Avisamos a @JSERNA.')).toBeInTheDocument()
 })
 
 describe('no muestra el botón', () => {

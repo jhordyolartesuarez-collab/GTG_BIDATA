@@ -235,7 +235,8 @@ def enviar(settings: Settings, conn: sqlite3.Connection, tipo: str, mensaje: str
 
 
 def push_equipo(settings: Settings, conn: sqlite3.Connection, titulo: str, mensaje: str, enlace: str,
-                *, excluir_usuario: str, chat: Optional[dict] = None, participan: Iterable[str] = ()) -> None:
+                *, excluir_usuario: str, chat: Optional[dict] = None, participan: Iterable[str] = (),
+                tambien_excluir: Iterable[str] = ()) -> None:
     """Push a TODOS los dispositivos suscritos de quienes conversan en los packings
     (`ROLES_CHAT_PACKING`) menos los de `excluir_usuario`. Nunca a un SOLICITANTE
     (técnicos de otras áreas, solo almacén de repuestos). Sin notificación
@@ -245,6 +246,8 @@ def push_equipo(settings: Settings, conn: sqlite3.Connection, titulo: str, mensa
         f"AND (rol IS NULL OR rol IN ({', '.join('?' * len(auth_service.ROLES_CHAT_PACKING))}))",
         (excluir_usuario, *auth_service.ROLES_CHAT_PACKING),
     ).fetchall()
+    fuera = set(tambien_excluir)  # los mencionados: a ellos les llega su propio aviso
+    subs = [s for s in subs if s["usuario"] not in fuera]
     _empujar(settings, conn, subs, "packing", titulo, mensaje, enlace, chat, participan)
 
 

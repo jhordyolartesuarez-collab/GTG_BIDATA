@@ -8,6 +8,8 @@ cada pedido en `ot_packing`. Lo que va a Garantías lo manda `garantias_ot_servi
 - Nunca se reintenta solo. Un pedido ENVIANDO de más de 10 min (backend reiniciado a mitad) se
   muestra INCIERTA: hay que mirar en Garantías antes de pedir otra.
 - La contraseña nunca sale del servidor ni va a un log.
+- Control (2026-12-04): `listar` muestra todas las OT pedidas desde GTG y quién las pidió. Al pedirla se puede
+  mencionar a otras personas; les llega el aviso cuando la OT queda creada (o incierta), para no perderla de vista.
 """
 from __future__ import annotations
 
@@ -25,12 +27,17 @@ from app.core.exceptions import DomainError
 from app.services import descarga_contenedores_service as dc
 from app.services import foto_fuentes_service as ff
 from app.services import garantias_ot_service as gar
-from app.services import history_db
+from app.services import history_db, notification_service
 
 logger = logging.getLogger(__name__)
 
+ENLACE_CONTROL = "/ot-garantias"
 RAZON_SOCIAL = {"SF": "SAFARI IMPORT S.A.C", "IE": "IMPORT EXPORT SAFARI S.A.C."}
 _INCIERTA_TRAS = timedelta(minutes=10)
+#: Quienes reciben avisos y ven los packings (MARKETING no recibe avisos).
+ROLES_MENCIONABLES = ("ADMINISTRADOR", "CONTROL_CALIDAD", "GARANTIAS", "IMPORTACIONES")
+MAX_MENCIONADOS = 10
+_MAX_LISTA = 300
 
 
 class OTPackingError(DomainError):
@@ -156,9 +163,11 @@ def _problema_sugerido(obs: dict) -> str:
 
 
 def _pedido_dict(fila: sqlite3.Row) -> dict:
-    p = {k: fila[k] for k in ("id", "estado", "ot", "codigo", "cantidad", "problema", "creado_por",
+    p = {k: fila[k] for k in ("id", "modelo", "empresa", "estado", "ot", "codigo", "cantidad", "problema", "creado_por",
                               "usuario_garantias", "creado_at", "terminado_at")}
+    p["packing"] = fila["packing_id"][1:]
     p["detalle"] = json.loads(fila["detalle_json"]) if fila["detalle_json"] else {}
+    p["mencionados"] = json.loads(fila["mencionados_json"]) if fila["mencionados_json"] else []
     if p["estado"] == "ENVIANDO" and datetime.now(timezone.utc) - datetime.fromisoformat(fila["creado_at"]) > _INCIERTA_TRAS:
         p["estado"] = "INCIERTA"
         p["detalle"] = {"error": "Se cortó a mitad de camino: revisa en Garantías si la OT se creó antes de pedir otra."}
@@ -190,13 +199,31 @@ def _identidad_zk(settings: Settings, modelo: str) -> tuple[Optional[str], Optio
     return (str(sku).strip() if sku is not None else None, str(nombre).strip() if nombre is not None else None)
 
 
+def mencionables(conn: sqlite3.Connection) -> list[str]:
+    return [f["username"] for f in conn.execute(
+        f"SELECT username FROM users WHERE active = 1 AND role IN ({', '.join('?' * len(ROLES_MENCIONABLES))}) "
+        "ORDER BY username", ROLES_MENCIONABLES)]
+
+
+def _validar_mencionados(conn: sqlite3.Connection, pedidos: list[str], autor: str) -> list[str]:
+    """Los nombres tal como están en `users`; uno que no existe o no recibe avisos se rechaza (no se ignora)."""
+    por_clave = {n.lower(): n for n in mencionables(conn)}
+    nombres = list(dict.fromkeys(por_clave.get(str(n).strip().lstrip("@").lower(), "") for n in pedidos))
+    if "" in nombres:
+        raise OTPackingError("Solo se puede mencionar a usuarios activos que reciben avisos de los packings.")
+    if len(nombres) > MAX_MENCIONADOS:
+        raise OTPackingError(f"Puedes mencionar hasta {MAX_MENCIONADOS} personas.")
+    return [n for n in nombres if n != autor]
+
+
 def preparar(settings: Settings, user, prefijo: str, numero: int, modelo: str) -> dict:
     packing_id, modelo, root, obs = _observacion(settings, prefijo, numero, modelo)
     empresa = _empresa(settings, packing_id)
     sku, descripcion = _identidad_zk(settings, modelo)
     with history_db.session(settings.META_DB_PATH) as conn:
         pedido = _ultimo_pedido(conn, packing_id, modelo)
-    return {
+        personas = [n for n in mencionables(conn) if n != user["username"]]
+    return {"mencionables": personas, 
         "packing": packing_id[1:], "modelo": modelo, "empresa": empresa, "ruc": gar.RUC_POR_EMPRESA.get(empresa or ""),
         "razon_social": RAZON_SOCIAL.get(empresa or ""), "codigo": sku, "descripcion": descripcion,
         "problema": _problema_sugerido(obs), "fotos": len(ff.fotos_evidencia(root)),
@@ -219,7 +246,7 @@ def collage(settings: Settings, prefijo: str, numero: int, modelo: str) -> bytes
 # --- Crear -----------------------------------------------------------------------
 
 def crear(settings: Settings, user, prefijo: str, numero: int, modelo: str, *, codigo: str, cantidad: int,
-          problema: str) -> tuple[dict, bool]:
+          problema: str, mencionados: Optional[list[str]] = None) -> tuple[dict, bool]:
     """Registra el pedido (ENVIANDO) y devuelve (pedido, nuevo). Si `nuevo`, quien llama corre
     `ejecutar` en segundo plano. Si ya hay uno vigente para el modelo, devuelve ese: nunca dos."""
     _fernet(settings)
@@ -240,15 +267,16 @@ def crear(settings: Settings, user, prefijo: str, numero: int, modelo: str, *, c
                             (user["username"],)).fetchone()
         if cred is None or cred["estado"] != "CONECTADO":
             raise OTSinUsuarioError("Primero guarda tu usuario de Garantías: la OT queda a tu nombre.")
+        nombres = _validar_mencionados(conn, mencionados or [], user["username"])
         vigente = _ultimo_pedido(conn, packing_id, modelo)
         if vigente and vigente["estado"] != "FALLIDA":
             return vigente, False
         try:
             cur = conn.execute(
                 "INSERT INTO ot_packing (packing_id, modelo, empresa, codigo, cantidad, problema, estado, "
-                "creado_por, usuario_garantias, creado_at) VALUES (?, ?, ?, ?, ?, ?, 'ENVIANDO', ?, ?, ?)",
+                "creado_por, usuario_garantias, creado_at, mencionados_json) VALUES (?, ?, ?, ?, ?, ?, 'ENVIANDO', ?, ?, ?, ?)",
                 (packing_id, modelo, empresa, datos.codigo, cantidad, problema.strip(), user["username"],
-                 cred["usuario_garantias"], _ahora()))
+                 cred["usuario_garantias"], _ahora(), json.dumps(nombres) if nombres else None))
         except sqlite3.IntegrityError:  # otra persona lo pidió un instante antes
             return _ultimo_pedido(conn, packing_id, modelo), False
         fila = conn.execute("SELECT * FROM ot_packing WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -261,7 +289,35 @@ def _terminar(settings: Settings, pedido_id: int, estado: str, *, ot: Optional[s
                      (estado, ot, json.dumps(detalle, ensure_ascii=False), _ahora(), pedido_id))
 
 
+def _avisar_mencionados(settings: Settings, pedido_id: int) -> None:
+    """Campana + celular a los mencionados cuando la OT existe o puede existir (CREADA o INCIERTA). Una FALLIDA
+    no creó nada: la ve quien la pidió en su pantalla. Mejor esfuerzo: un aviso caído no cambia la OT."""
+    try:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            p = _pedido_dict(conn.execute("SELECT * FROM ot_packing WHERE id = ?", (pedido_id,)).fetchone())
+            if p["estado"] == "CREADA":
+                titulo, texto = f"🛠️ OT{int(p['ot'])} en Garantías", f"{p['creado_por']} creó la OT{int(p['ot'])} y te mencionó"
+            elif p["estado"] == "INCIERTA":
+                titulo, texto = "🛠️ OT incierta", f"{p['creado_por']} te mencionó en una OT que hay que revisar en Garantías"
+            else:
+                return
+            texto += f" · Packing {p['packing']} · {p['modelo']}"
+            for nombre in p["mencionados"]:
+                notification_service.notificar_usuario(conn, nombre, "OT_GARANTIAS", texto, ENLACE_CONTROL,
+                                                       referencia=f"ot:{pedido_id}")
+        for nombre in p["mencionados"]:
+            notification_service.push_a_usuario(settings, nombre, titulo, texto, ENLACE_CONTROL, categoria=None)
+    except Exception:  # noqa: BLE001 -- ver docstring
+        logger.warning("Pedido de OT %s: no se pudo avisar a los mencionados", pedido_id, exc_info=True)
+
+
 def ejecutar(settings: Settings, pedido_id: int) -> None:
+    """Manda la OT y después avisa a los mencionados (`_avisar_mencionados`)."""
+    _ejecutar(settings, pedido_id)
+    _avisar_mencionados(settings, pedido_id)
+
+
+def _ejecutar(settings: Settings, pedido_id: int) -> None:
     """Manda la OT a Garantías con el usuario de quien la pidió. Segundo plano, sin reintentos."""
     try:
         with history_db.session(settings.META_DB_PATH) as conn:
@@ -305,3 +361,10 @@ def pedido(settings: Settings, pedido_id: int) -> dict:
     if fila is None:
         raise OTNoEncontradaError("Ese pedido de OT no existe.")
     return _pedido_dict(fila)
+
+
+def listar(settings: Settings) -> dict:
+    """Todas las OT pedidas desde GTG, la más reciente primero (las últimas `_MAX_LISTA`). Solo lectura."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        filas = conn.execute("SELECT * FROM ot_packing ORDER BY id DESC LIMIT ?", (_MAX_LISTA,)).fetchall()
+    return {"pedidos": [_pedido_dict(f) for f in filas], "tope": _MAX_LISTA}

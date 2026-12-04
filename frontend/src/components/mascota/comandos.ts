@@ -63,6 +63,7 @@ const SINONIMOS: Record<string, string[]> = {
   '/usuarios': ['usuarios', 'roles', 'permisos', 'quitar acceso'],
   '/estado': ['estado tecnico'],
   '/chats': ['chats', 'mensajes', 'conversaciones'],
+  '/ot-garantias': ['ot en garantias', 'ordenes de trabajo', 'ot creadas', 'control de ot'],
   '/mis-avisos': ['mis avisos', 'avisos', 'notificaciones', 'silenciar', 'mi foto'],
   '/cuenta/contrasena': ['contrasena', 'cuenta', 'tema', 'modo oscuro'],
   '/ayuda': ['ayuda'],

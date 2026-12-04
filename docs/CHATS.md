@@ -69,6 +69,15 @@ hay que poder entrar al chat (`exigir_acceso`). Los `EVENTO` de una solicitud no
   queda como estaba al mandarla, **sin stock** (cambia: se ve en el almacén). Modelo: solo para quien entra a los
   productos; si tiene varias filas en el ZK, muestra lo que es igual en todas. Solo lee.
 
+## Menciones con @ (2026-12-04)
+
+- En la caja de escribir, «@» sugiere a quién mencionar (`CajaChat`, `personas`); en el mensaje se resalta.
+- **Packing:** se puede mencionar a quienes conversan en los packings (los mismos de `leidos`). Al mencionado le queda el
+  aviso en la campana (`MENCION_CHAT`, en la misma transacción que el mensaje) y le llega al celular **aunque haya
+  silenciado el chat**; no recibe además el aviso general del equipo (`push_equipo(tambien_excluir=…)`). Un @ reenviado
+  no avisa. Un @ que no es de alguien del chat queda como texto.
+- **Solicitud:** como antes (`almacen_repuestos_service._mencionar`): el mencionado además pasa a ver la solicitud.
+
 ## Pantalla
 
 `MarcoChat` (cabecera y colores), `Mensajes`, `CajaChat`, `Adjuntar` y `PersonalizarChat` en `components/chat/`. Los usan

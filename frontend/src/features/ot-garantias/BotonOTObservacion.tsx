@@ -133,9 +133,10 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
   const [codigo, setCodigo] = useState(p.codigo ?? '')
   const [cantidad, setCantidad] = useState('')
   const [problema, setProblema] = useState(p.problema)
+  const [avisar, setAvisar] = useState<string[]>([])
   const confirm = useConfirm()
   const crear = useMutation({
-    mutationFn: () => api.crearOT({ ...u, codigo: codigo.trim(), cantidad: Number(cantidad), problema }),
+    mutationFn: () => api.crearOT({ ...u, codigo: codigo.trim(), cantidad: Number(cantidad), problema, mencionados: avisar }),
     onSuccess: ({ pedido }) => onCreado(pedido.id),
   })
 
@@ -143,7 +144,8 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
     e.preventDefault()
     const ok = await confirm(
       `¿Crear la OT en Garantías? Se crea UNA OT real a tu nombre (${p.mi_usuario.usuario_garantias}) para ${p.razon_social}: `
-      + `código ${codigo.trim()}, cantidad ${cantidad}, collage de ${p.fotos} fotos y ${p.videos} videos.`,
+      + `código ${codigo.trim()}, cantidad ${cantidad}, collage de ${p.fotos} fotos y ${p.videos} videos.`
+      + (avisar.length ? ` Les llegará un aviso a ${avisar.join(', ')}.` : ''),
       { textoConfirmar: 'Sí, crear OT', textoCancelar: 'Revisar' },
     )
     if (ok) crear.mutate()
@@ -189,6 +191,9 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
             <textarea className={`${EDITABLE} min-h-28 resize-y leading-relaxed`} required maxLength={1450}
               value={problema} onChange={(e) => setProblema(e.target.value)} />
           </label>
+          {p.mencionables && p.mencionables.length > 0 && (
+            <Mencionar personas={p.mencionables} elegidas={avisar} onCambiar={setAvisar} />
+          )}
         </div>
         <Seccion titulo="Evidencia">
           <figure className="flex flex-col gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5">
@@ -227,6 +232,28 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
   )
 }
 
+/** Como el @ de WhatsApp: a quien se marca le llega un aviso (campana y celular) cuando la OT queda creada. */
+function Mencionar({ personas, elegidas, onCambiar }: { personas: string[]; elegidas: string[]; onCambiar: (p: string[]) => void }) {
+  const alternar = (n: string) => onCambiar(elegidas.includes(n) ? elegidas.filter((e) => e !== n) : [...elegidas, n])
+  return (
+    <fieldset className="flex flex-col gap-1.5">
+      <legend className="text-[13px] font-medium text-[var(--color-text-muted)]">Mencionar a</legend>
+      <span className="text-xs text-[var(--color-text-muted)]">Les llega un aviso cuando la OT quede creada, para no perderla de vista.</span>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {personas.map((n) => {
+          const marcada = elegidas.includes(n)
+          return (
+            <button key={n} type="button" aria-pressed={marcada} disabled={!marcada && elegidas.length >= 10}
+              className={`${marcada ? 'btn-primary' : 'btn-secondary'} px-3 py-1 text-sm`} onClick={() => alternar(n)}>
+              @{n}
+            </button>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
+}
+
 function EstadoPedido({ id, onReintentar, onCerrar }: { id: number; onReintentar: () => void; onCerrar: () => void }) {
   const q = useQuery({
     queryKey: ['ot-packing-pedido', id], queryFn: () => api.pedido(id),
@@ -256,6 +283,9 @@ function EstadoPedido({ id, onReintentar, onCerrar }: { id: number; onReintentar
             Creada en Garantías a nombre de <b>{p.usuario_garantias}</b>.{' '}
             {p.detalle.collage_subido ? 'Collage' : 'Sin collage'} y {p.detalle.videos_enviados ?? 0} videos subidos.
           </p>
+          {p.mencionados && p.mencionados.length > 0 && (
+            <p className="text-sm text-[var(--color-text-muted)]">Avisamos a {p.mencionados.map((n) => `@${n}`).join(', ')}.</p>
+          )}
           {avisos.map((a) => <p key={a} role="alert" className="max-w-md text-sm text-[var(--color-danger)]">{a}</p>)}
           {volver}
         </Cuerpo>

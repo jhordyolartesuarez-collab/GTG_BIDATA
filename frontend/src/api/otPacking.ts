@@ -14,6 +14,12 @@ export type EstadoPedidoOT = 'ENVIANDO' | 'CREADA' | 'FALLIDA' | 'INCIERTA'
 
 export interface PedidoOT {
   id: number
+  /** «2026-86» (la carpeta es P2026-86). Lo traen los servidores desde el 2026-12-04. */
+  packing?: string
+  modelo?: string
+  empresa?: string
+  /** A quiénes avisó quien la pidió (2026-12-04). */
+  mencionados?: string[]
   estado: EstadoPedidoOT
   ot: string | null
   codigo: string
@@ -39,6 +45,8 @@ export interface PreparacionOT {
   videos: number
   pedido: PedidoOT | null
   mi_usuario: MiUsuarioGarantias
+  /** A quiénes se puede avisar (2026-12-04); sin él, el servidor todavía no se reinició. */
+  mencionables?: string[]
 }
 
 const P = '/api/ot-packing'
@@ -57,7 +65,11 @@ export const urlCollage = (prefijo: string, numero: number, modelo: string) => {
   return url.toString()
 }
 
-export const crearOT = (body: { prefijo: string; numero: number; modelo: string; codigo: string; cantidad: number; problema: string }) =>
+export const crearOT = (body: {
+  prefijo: string; numero: number; modelo: string; codigo: string; cantidad: number; problema: string; mencionados?: string[]
+}) =>
   apiRequest<{ pedido: PedidoOT; nuevo: boolean }>(P, { method: 'POST', body })
 
 export const pedido = (id: number) => apiRequest<PedidoOT>(`${P}/pedidos/${id}`)
+export const listarPedidos = (signal?: AbortSignal) =>
+  apiRequest<{ pedidos: PedidoOT[]; tope: number }>(`${P}/pedidos`, { signal })

@@ -1332,6 +1332,10 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
     if "archivo" not in {fila["name"] for fila in conn.execute("PRAGMA table_info(chat_adjuntos)")}:
         conn.execute("ALTER TABLE chat_adjuntos ADD COLUMN archivo TEXT")
 
+    # 2026-12-04 (docs/OT_GARANTIAS.md): a quiénes mencionó quien pidió la OT (JSON), para avisarles.
+    if "mencionados_json" not in {fila["name"] for fila in conn.execute("PRAGMA table_info(ot_packing)")}:
+        conn.execute("ALTER TABLE ot_packing ADD COLUMN mencionados_json TEXT")
+
     # 2026-12-02 (chat nuevo, docs/CHATS.md): cómo ve cada persona cada chat. NULL = como viene.
     existentes_chat = {fila["name"] for fila in conn.execute("PRAGMA table_info(chat_ajustes)")}
     for nombre, definicion in (("nombre", "TEXT"), ("color", "TEXT"), ("fondo", "TEXT"), ("letra", "TEXT"),

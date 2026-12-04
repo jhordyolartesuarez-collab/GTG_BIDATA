@@ -157,3 +157,50 @@ def test_credencial_para_leer_con_su_usuario_y_rechazada_se_pide_de_nuevo(s):
     svc.marcar_rechazada(s, "MLUIS")
     with pytest.raises(svc.OTSinUsuarioError):
         svc.credencial(s, "MLUIS")
+
+
+def test_los_mencionados_quedan_en_la_ot_y_les_avisa_cuando_se_crea(s, monkeypatch):
+    from app.services import auth_service, notification_service
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        for nombre, rol in (("MLUIS", "CONTROL_CALIDAD"), ("JSERNA", "CONTROL_CALIDAD"), ("GARANT1", "GARANTIAS"),
+                            ("MKT", "MARKETING")):
+            auth_service.create_user(conn, username=nombre, password="Clave-Larga-1", role=rol)
+    empujados = []
+    monkeypatch.setattr(notification_service, "push_a_usuario", lambda st, n, t, m, e, **k: empujados.append((n, t)))
+    monkeypatch.setattr(gar, "crear_ot", lambda *a, **k: gar.ResultadoOT(
+        ot="0000003121", producto={}, collage_subido=True, videos_enviados=1))
+    svc.guardar_mi_usuario(s, MLUIS, "mluis", "secreta-1")
+    assert svc.preparar(s, MLUIS, *PACKING, "M00001")["mencionables"] == ["GARANT1", "JSERNA"]  # sin MARKETING ni sí mismo
+
+    with pytest.raises(svc.OTPackingError):
+        _crear(s, mencionados=["MKT"])  # MARKETING no recibe avisos: se rechaza, no se ignora
+    pedido, _ = _crear(s, mencionados=["@jserna", "garant1", "MLUIS", "JSERNA"])
+    assert pedido["mencionados"] == ["JSERNA", "GARANT1"]
+    svc.ejecutar(s, pedido["id"])
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        avisos = {f["destinatario"]: f["mensaje"] for f in conn.execute("SELECT * FROM notifications")}
+    assert set(avisos) == {"JSERNA", "GARANT1"}
+    assert avisos["JSERNA"] == "MLUIS creó la OT3121 y te mencionó · Packing 2026-86 · M00001"
+    assert sorted(empujados) == [("GARANT1", "🛠️ OT3121 en Garantías"), ("JSERNA", "🛠️ OT3121 en Garantías")]
+    fila = svc.listar(s)["pedidos"][0]
+    assert (fila["creado_por"], fila["ot"], fila["packing"], fila["modelo"], fila["mencionados"]) == (
+        "MLUIS", "0000003121", "2026-86", "M00001", ["JSERNA", "GARANT1"])
+
+
+def test_una_ot_fallida_no_avisa_a_los_mencionados(s, monkeypatch):
+    from app.services import auth_service
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        auth_service.create_user(conn, username="JSERNA", password="Clave-Larga-1", role="CONTROL_CALIDAD")
+
+    def falla(*a, **k):
+        raise gar.OTError("Garantías no conoce ese código.")
+    monkeypatch.setattr(gar, "crear_ot", falla)
+    svc.guardar_mi_usuario(s, MLUIS, "mluis", "secreta-1")
+    pedido, _ = _crear(s, mencionados=["JSERNA"])
+    svc.ejecutar(s, pedido["id"])
+    assert svc.pedido(s, pedido["id"])["estado"] == "FALLIDA"
+    with history_db.session(s.META_DB_PATH) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM notifications").fetchone()[0] == 0
