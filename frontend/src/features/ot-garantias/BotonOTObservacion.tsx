@@ -3,18 +3,22 @@
 // La OT sale con SU usuario de Garantías. Nunca se reintenta sola: una OT incierta se revisa en Garantías.
 // Diseño elegido por Jhordy (2026-12-01): «A · Formulario de Garantías» -- ventana centrada sobre la hoja
 // (pantalla completa en el celular), datos fijos en gris, lo que se llena con borde azul, evidencia a la derecha.
+// Estado en Garantías (2026-12-04): la hoja muestra la OT vigente con su estado; si Garantías la anuló, deja pedir otra.
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/otPacking'
 import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 import { ApiClientError } from '../../api/client'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { describeApiError } from '../../components/feedback/StateViews'
+import { StatusBadge } from '../../components/common/StatusBadge'
 import { alIrse } from '../../utils/movimiento'
+import { PasosOT } from './PasosOT'
+import { etiqueta, numeroOT } from './estadoOT'
 
 type Ubicacion = { prefijo: string; numero: number; modelo: string }
 
-const numeroOT = (ot: string | null) => `OT${Number(ot)}`
 // El servidor explica con sus palabras por qué no (400): eso se muestra tal cual.
 const mensajeError = (err: unknown) =>
   err instanceof ApiClientError && err.status === 400 && err.message ? err.message : describeApiError(err)
@@ -22,15 +26,28 @@ const EDITABLE = 'input-field w-full border-2! border-[var(--color-info)]! text-
 
 export function BotonOTObservacion({ t, prefijo, numero }: { t: TarjetaCatalogo; prefijo: string; numero: number }) {
   const [abierta, setAbierta] = useState(false)
+  const qc = useQueryClient()
   // Solo aparece si el servidor ya tiene la función y la clave puesta: el frontend se publica antes que el reinicio.
   const activo = useQuery({ queryKey: ['ot-packing-activo'], queryFn: api.miUsuario, staleTime: 5 * 60_000, retry: false }).data?.activo
-  if (t.observaciones.veredicto !== 'OBSERVACION' || !activo) return null
-  const cerrar = () => setAbierta(false)
+  const conObservacion = t.observaciones.veredicto === 'OBSERVACION'
+  // La misma lista del control de OT (una sola petición para todas las hojas del packing).
+  const lista = useQuery({
+    queryKey: api.CLAVE_PEDIDOS, queryFn: ({ signal }) => api.listarPedidos(false, signal),
+    enabled: Boolean(activo) && conObservacion, staleTime: 60_000, retry: false,
+  })
+  if (!conObservacion || !activo) return null
+  const packing = `${prefijo.replace(/^P/i, '')}-${numero}`
+  const ultimo = lista.data?.pedidos.find((p) => p.packing === packing && p.modelo === t.modelo)
+  const cerrar = () => { setAbierta(false); void qc.invalidateQueries({ queryKey: api.CLAVE_PEDIDOS }) }
   return (
     <>
-      <button type="button" className="btn-secondary visor-no-imprimir self-start text-sm" onClick={() => setAbierta(true)}>
-        Crear OT en Garantías
-      </button>
+      {ultimo && ultimo.estado !== 'FALLIDA' ? (
+        <ResumenOT p={ultimo} onAbrir={() => setAbierta(true)} />
+      ) : (
+        <button type="button" className="btn-secondary visor-no-imprimir self-start text-sm" onClick={() => setAbierta(true)}>
+          Crear OT en Garantías
+        </button>
+      )}
       {abierta && (
         <dialog
           ref={(el) => { if (!el) return; if (!el.open) el.showModal(); return () => alIrse(el) }} onClose={cerrar} aria-labelledby="ot-titulo"
@@ -40,6 +57,34 @@ export function BotonOTObservacion({ t, prefijo, numero }: { t: TarjetaCatalogo;
         </dialog>
       )}
     </>
+  )
+}
+
+/** En la hoja: la OT del modelo con su estado en Garantías. Anulada: tachada, y se puede pedir otra. */
+function ResumenOT({ p, onAbrir }: { p: api.PedidoOT; onAbrir: () => void }) {
+  const { texto, tono } = etiqueta(p)
+  const anulada = p.estado === 'ANULADA'
+  return (
+    <div className="section-enter visor-no-imprimir flex flex-col gap-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+      <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-col">
+          <span className={`font-serif text-lg font-semibold ${anulada ? 'text-[var(--color-text-muted)] line-through' : 'text-[var(--color-info)]'}`}>
+            {p.ot ? numeroOT(p.ot) : 'OT en camino'}
+          </span>
+          <span className="text-xs text-[var(--color-text-muted)]">
+            {anulada ? 'Anulada en Garantías: se puede pedir otra.' : `Pedida por ${p.creado_por}`}
+          </span>
+        </div>
+        <span className="ml-auto flex-none"><StatusBadge label={texto} tone={tono} /></span>
+      </div>
+      {!anulada && <PasosOT p={p} />}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={`${anulada ? 'btn-primary' : 'btn-secondary'} min-h-11 text-sm`} onClick={onAbrir}>
+          {anulada ? 'Crear otra OT en Garantías' : 'Ver OT'}
+        </button>
+        <Link to="/ot-garantias" className="min-h-11 content-center px-1 text-sm underline-offset-2 hover:underline">Ver en el control de OT →</Link>
+      </div>
+    </div>
   )
 }
 
@@ -57,7 +102,7 @@ function NuevaOT({ u, revisor, onCerrar }: { u: Ubicacion; revisor?: string | nu
   else if (prep.isError) contenido = <Cuerpo><p role="alert" className="text-[var(--color-danger)]">{mensajeError(prep.error)}</p></Cuerpo>
   else {
     const p = prep.data
-    const vigente = pedidoId ?? (p.pedido && p.pedido.estado !== 'FALLIDA' ? p.pedido.id : null)
+    const vigente = pedidoId ?? (p.pedido && p.pedido.estado !== 'FALLIDA' && p.pedido.estado !== 'ANULADA' ? p.pedido.id : null)
     contenido = !p.mi_usuario.activo ? <Cuerpo><p role="alert">Crear OT en Garantías no está activado en este servidor.</p></Cuerpo>
       : vigente !== null ? <EstadoPedido id={vigente} onReintentar={recargar} onCerrar={onCerrar} />
         : cambiarUsuario || p.mi_usuario.estado !== 'CONECTADO'
@@ -135,9 +180,10 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
   const [problema, setProblema] = useState(p.problema)
   const [avisar, setAvisar] = useState<string[]>([])
   const confirm = useConfirm()
+  const qc = useQueryClient()
   const crear = useMutation({
     mutationFn: () => api.crearOT({ ...u, codigo: codigo.trim(), cantidad: Number(cantidad), problema, mencionados: avisar }),
-    onSuccess: ({ pedido }) => onCreado(pedido.id),
+    onSuccess: ({ pedido }) => { onCreado(pedido.id); void qc.invalidateQueries({ queryKey: api.CLAVE_PEDIDOS }) },
   })
 
   const enviar = async (e: FormEvent) => {
@@ -155,6 +201,11 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
     <form className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => void enviar(e)}>
       <div className="grid min-h-0 flex-1 gap-7 overflow-y-auto px-6 py-5 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] max-sm:px-4">
         <div className="flex min-w-0 flex-col gap-5">
+          {p.pedido?.estado === 'ANULADA' && (
+            <p className="rounded-md bg-[var(--color-info-bg)] px-3 py-2.5 text-sm">
+              La {numeroOT(p.pedido.ot)} quedó anulada en Garantías: esta será una OT nueva.
+            </p>
+          )}
           {p.pedido?.estado === 'FALLIDA' && (
             <p role="alert" className="rounded-md bg-[var(--color-warning-bg)] px-3 py-2.5 text-sm">
               La vez anterior no se creó ninguna OT: {p.pedido.detalle.error}
@@ -286,6 +337,9 @@ function EstadoPedido({ id, onReintentar, onCerrar }: { id: number; onReintentar
           {p.mencionados && p.mencionados.length > 0 && (
             <p className="text-sm text-[var(--color-text-muted)]">Avisamos a {p.mencionados.map((n) => `@${n}`).join(', ')}.</p>
           )}
+          {p.estado_garantias && (
+            <div className="w-full max-w-sm text-left"><PasosOT p={p} /></div>
+          )}
           {avisos.map((a) => <p key={a} role="alert" className="max-w-md text-sm text-[var(--color-danger)]">{a}</p>)}
           {volver}
         </Cuerpo>
@@ -295,6 +349,13 @@ function EstadoPedido({ id, onReintentar, onCerrar }: { id: number; onReintentar
         <Cuerpo centrado>
           <p role="alert" className="max-w-md">No se creó ninguna OT: {p.detalle.error}</p>
           <button type="button" className="btn-primary" onClick={onReintentar}>Corregir y volver a intentar</button>
+        </Cuerpo>
+      )
+    case 'ANULADA':
+      return (
+        <Cuerpo centrado>
+          <p role="status" className="max-w-md">La {numeroOT(p.ot)} quedó anulada en Garantías. Se puede pedir otra para este modelo.</p>
+          <button type="button" className="btn-primary" onClick={onReintentar}>Crear otra OT</button>
         </Cuerpo>
       )
     case 'INCIERTA':

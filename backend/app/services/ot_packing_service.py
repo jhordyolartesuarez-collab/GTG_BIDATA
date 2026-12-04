@@ -10,12 +10,16 @@ cada pedido en `ot_packing`. Lo que va a Garantías lo manda `garantias_ot_servi
 - La contraseña nunca sale del servidor ni va a un log.
 - Control (2026-12-04): `listar` muestra todas las OT pedidas desde GTG y quién las pidió. Al pedirla se puede
   mencionar a otras personas; les llega el aviso cuando la OT queda creada (o incierta), para no perderla de vista.
+- Estado en Garantías (2026-12-04): `leer_estados` abre, con el usuario lector del servidor, la página de detalle de
+  cada OT que no está Cerrada ni Anulada (cada `OT_ESTADO_CADA_MIN` y con «Leer ahora»). Solo lee: nunca cambia nada
+  en Garantías. Terminado avisa a Importaciones; Anulado deja pedir otra OT para ese modelo.
 """
 from __future__ import annotations
 
 import json
 import logging
 import sqlite3
+import threading
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -27,7 +31,7 @@ from app.core.exceptions import DomainError
 from app.services import descarga_contenedores_service as dc
 from app.services import foto_fuentes_service as ff
 from app.services import garantias_ot_service as gar
-from app.services import history_db, notification_service
+from app.services import garantias_service, history_db, notification_service
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +42,10 @@ _INCIERTA_TRAS = timedelta(minutes=10)
 ROLES_MENCIONABLES = ("ADMINISTRADOR", "CONTROL_CALIDAD", "GARANTIAS", "IMPORTACIONES")
 MAX_MENCIONADOS = 10
 _MAX_LISTA = 300
+#: Los estados de una OT en Garantías, en su orden. Cerrado y Anulado ya no cambian: no se vuelven a leer.
+ESTADOS_GARANTIAS = ("Abierto", "Proceso", "Terminado", "Cerrado", "Anulado")
+_FINALES = ("Cerrado", "Anulado")
+_LEER_AHORA_CADA = timedelta(seconds=20)  # «Leer ahora» seguido no vuelve a abrir todas las páginas
 
 
 class OTPackingError(DomainError):
@@ -162,9 +170,13 @@ def _problema_sugerido(obs: dict) -> str:
                      + ([obs["texto"]] if obs.get("texto") else []))
 
 
-def _pedido_dict(fila: sqlite3.Row) -> dict:
+def _pedido_dict(fila: sqlite3.Row, historial: Optional[list[dict]] = None) -> dict:
+    """ANULADA no se guarda: es una CREADA que Garantías anuló (`estado_garantias`). Ya no cuenta como vigente."""
     p = {k: fila[k] for k in ("id", "modelo", "empresa", "estado", "ot", "codigo", "cantidad", "problema", "creado_por",
-                              "usuario_garantias", "creado_at", "terminado_at")}
+                              "usuario_garantias", "creado_at", "terminado_at", "estado_garantias", "estado_leido_at")}
+    if p["estado"] == "CREADA" and p["estado_garantias"] == "Anulado":
+        p["estado"] = "ANULADA"
+    p["historial"] = historial or []
     p["packing"] = fila["packing_id"][1:]
     p["detalle"] = json.loads(fila["detalle_json"]) if fila["detalle_json"] else {}
     p["mencionados"] = json.loads(fila["mencionados_json"]) if fila["mencionados_json"] else []
@@ -175,11 +187,22 @@ def _pedido_dict(fila: sqlite3.Row) -> dict:
 
 
 def _ultimo_pedido(conn, packing_id: str, modelo: str) -> Optional[dict]:
-    """El vigente (no FALLIDA) y, si no hay, el último fallido para mostrar por qué falló."""
+    """El vigente y, si no hay, el último que no cuenta (FALLIDA o anulada en Garantías) para mostrar qué pasó."""
     fila = conn.execute(
-        "SELECT * FROM ot_packing WHERE packing_id = ? AND modelo = ? ORDER BY estado = 'FALLIDA', id DESC LIMIT 1",
+        "SELECT * FROM ot_packing WHERE packing_id = ? AND modelo = ? "
+        "ORDER BY (estado = 'FALLIDA' OR COALESCE(estado_garantias, '') = 'Anulado'), id DESC LIMIT 1",
         (packing_id, modelo)).fetchone()
-    return _pedido_dict(fila) if fila else None
+    return _pedido_dict(fila, _historial(conn, [fila["id"]]).get(fila["id"])) if fila else None
+
+
+def _historial(conn: sqlite3.Connection, ids: list[int]) -> dict[int, list[dict]]:
+    por_pedido: dict[int, list[dict]] = {}
+    for i in range(0, len(ids), 500):  # tope de variables de SQLite
+        trozo = ids[i:i + 500]
+        for f in conn.execute(f"SELECT pedido_id, estado, visto_at FROM ot_packing_estados WHERE pedido_id IN "
+                              f"({','.join('?' * len(trozo))}) ORDER BY id", trozo):
+            por_pedido.setdefault(f["pedido_id"], []).append({"estado": f["estado"], "visto_at": f["visto_at"]})
+    return por_pedido
 
 
 def _identidad_zk(settings: Settings, modelo: str) -> tuple[Optional[str], Optional[str]]:
@@ -269,7 +292,7 @@ def crear(settings: Settings, user, prefijo: str, numero: int, modelo: str, *, c
             raise OTSinUsuarioError("Primero guarda tu usuario de Garantías: la OT queda a tu nombre.")
         nombres = _validar_mencionados(conn, mencionados or [], user["username"])
         vigente = _ultimo_pedido(conn, packing_id, modelo)
-        if vigente and vigente["estado"] != "FALLIDA":
+        if vigente and vigente["estado"] not in ("FALLIDA", "ANULADA"):
             return vigente, False
         try:
             cur = conn.execute(
@@ -284,9 +307,15 @@ def crear(settings: Settings, user, prefijo: str, numero: int, modelo: str, *, c
 
 
 def _terminar(settings: Settings, pedido_id: int, estado: str, *, ot: Optional[str] = None, **detalle) -> None:
+    ahora = _ahora()
     with history_db.session(settings.META_DB_PATH) as conn:
         conn.execute("UPDATE ot_packing SET estado = ?, ot = ?, detalle_json = ?, terminado_at = ? WHERE id = ?",
-                     (estado, ot, json.dumps(detalle, ensure_ascii=False), _ahora(), pedido_id))
+                     (estado, ot, json.dumps(detalle, ensure_ascii=False), ahora, pedido_id))
+        if estado == "CREADA":  # GTG la crea con estado Abierto (1): ese es su primer paso
+            conn.execute("UPDATE ot_packing SET estado_garantias = 'Abierto', estado_leido_at = ? WHERE id = ?",
+                         (ahora, pedido_id))
+            conn.execute("INSERT INTO ot_packing_estados (pedido_id, estado, visto_at) VALUES (?, 'Abierto', ?)",
+                         (pedido_id, ahora))
 
 
 def _avisar_mencionados(settings: Settings, pedido_id: int) -> None:
@@ -358,13 +387,141 @@ def _ejecutar(settings: Settings, pedido_id: int) -> None:
 def pedido(settings: Settings, pedido_id: int) -> dict:
     with history_db.session(settings.META_DB_PATH) as conn:
         fila = conn.execute("SELECT * FROM ot_packing WHERE id = ?", (pedido_id,)).fetchone()
-    if fila is None:
-        raise OTNoEncontradaError("Ese pedido de OT no existe.")
-    return _pedido_dict(fila)
+        if fila is None:
+            raise OTNoEncontradaError("Ese pedido de OT no existe.")
+        return _pedido_dict(fila, _historial(conn, [pedido_id]).get(pedido_id))
 
 
-def listar(settings: Settings) -> dict:
-    """Todas las OT pedidas desde GTG, la más reciente primero (las últimas `_MAX_LISTA`). Solo lectura."""
+def listar(settings: Settings, *, leyendo: bool = False) -> dict:
+    """Todas las OT pedidas desde GTG, la más reciente primero (las últimas `_MAX_LISTA`), con su estado en
+    Garantías y cuándo se leyó. `leyendo`: se acaba de pedir «Leer ahora»."""
     with history_db.session(settings.META_DB_PATH) as conn:
         filas = conn.execute("SELECT * FROM ot_packing ORDER BY id DESC LIMIT ?", (_MAX_LISTA,)).fetchall()
-    return {"pedidos": [_pedido_dict(f) for f in filas], "tope": _MAX_LISTA}
+        historial = _historial(conn, [f["id"] for f in filas])
+    return {"pedidos": [_pedido_dict(f, historial.get(f["id"])) for f in filas], "tope": _MAX_LISTA,
+            "leido_at": _lectura["leido_at"], "error": _lectura["error"],
+            "leyendo": leyendo or _leyendo.locked()}
+
+
+# --- Estado en Garantías -----------------------------------------------------------
+
+_leyendo = threading.Lock()
+_lectura: dict[str, Optional[str]] = {"leido_at": None, "error": None, "pedida_at": None}
+_parar = threading.Event()
+
+
+def _normalizar(texto: Optional[str]) -> Optional[str]:
+    """«Proceso», «EN PROCESO», «Anulado »… -> el nombre de `ESTADOS_GARANTIAS`. Otro texto: None (no se adivina)."""
+    limpio = " ".join((texto or "").split()).lower().removeprefix("en ")
+    return next((e for e in ESTADOS_GARANTIAS if e.lower() == limpio), None)
+
+
+def pedir_lectura() -> bool:
+    """¿Toca leer ahora? Falso si ya hay una lectura en curso o la anterior se pidió hace menos de 20 s."""
+    ahora = datetime.now(timezone.utc)
+    pedida = _lectura["pedida_at"]
+    if _leyendo.locked() or (pedida and ahora - datetime.fromisoformat(pedida) < _LEER_AHORA_CADA):
+        return False
+    _lectura["pedida_at"] = ahora.isoformat(timespec="seconds")
+    return True
+
+
+def leer_estados(settings: Settings) -> int:
+    """Lee en Garantías el estado de cada OT creada que todavía puede cambiar y guarda los cambios. Devuelve
+    cuántas cambiaron. Garantías caído: se detiene, deja el último estado leído y no avisa nada. Un número que
+    Garantías no encuentra, o un estado que no es de los cinco, se deja como estaba."""
+    if not _leyendo.acquire(blocking=False):
+        return 0  # otra lectura en curso
+    try:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            filas = conn.execute(
+                "SELECT id, ot FROM ot_packing WHERE estado = 'CREADA' AND ot IS NOT NULL "
+                f"AND COALESCE(estado_garantias, '') NOT IN ({','.join('?' * len(_FINALES))}) ORDER BY id",
+                _FINALES).fetchall()
+        cambios = 0
+        for f in filas:  # fuera de toda transacción: cada página puede tardar
+            try:
+                datos = garantias_service.consultar(settings, "OT", f["ot"])
+            except garantias_service.GarantiasNoDisponible as exc:
+                _lectura["error"] = str(exc)
+                logger.warning("Estado de las OT: Garantías no responde; se deja lo último leído")
+                return cambios
+            estado = _normalizar(datos.get("estado") if datos else None)
+            if estado is None:
+                logger.warning("Estado de la OT %s: %s", f["ot"], "no existe en Garantías" if datos is None
+                               else "estado desconocido, se deja como estaba")
+                continue
+            cambios += _cambiar_estado(settings, f["id"], estado)
+        _lectura.update(leido_at=_ahora(), error=None)
+        return cambios
+    finally:
+        _leyendo.release()
+
+
+def _cambiar_estado(settings: Settings, pedido_id: int, estado: str) -> bool:
+    """Guarda el estado leído. Solo si cambió: lo anota en el historial y avisa. El UPDATE condicionado hace que
+    cada cambio se anote y se avise una sola vez, aunque dos lecturas lo vean a la vez."""
+    ahora = _ahora()
+    with history_db.session(settings.META_DB_PATH) as conn:
+        # Sin estado anterior = OT de antes del 2026-12-04: lo leído se anota sin avisar (sería noticia vieja).
+        antes = conn.execute("SELECT estado_garantias FROM ot_packing WHERE id = ?", (pedido_id,)).fetchone()[0]
+        cur = conn.execute(
+            "UPDATE ot_packing SET estado_garantias = ?, estado_leido_at = ? WHERE id = ? "
+            "AND COALESCE(estado_garantias, '') != ?", (estado, ahora, pedido_id, estado))
+        if cur.rowcount == 0:
+            conn.execute("UPDATE ot_packing SET estado_leido_at = ? WHERE id = ?", (ahora, pedido_id))
+            return False
+        ya_terminada = conn.execute("SELECT 1 FROM ot_packing_estados WHERE pedido_id = ? AND estado = 'Terminado'",
+                                    (pedido_id,)).fetchone() is not None
+        conn.execute("INSERT INTO ot_packing_estados (pedido_id, estado, visto_at) VALUES (?, ?, ?)",
+                     (pedido_id, estado, ahora))
+        p = _pedido_dict(conn.execute("SELECT * FROM ot_packing WHERE id = ?", (pedido_id,)).fetchone())
+        aviso = _aviso_de_estado(conn, p, estado, ya_terminada) if antes else None
+        if aviso:
+            destinatarios, titulo, texto = aviso
+            for nombre in destinatarios:
+                notification_service.notificar_usuario(conn, nombre, "OT_GARANTIAS", texto, ENLACE_CONTROL,
+                                                       referencia=f"ot:{pedido_id}:{estado}")
+    for nombre in aviso[0] if aviso else []:  # el push, ya confirmada la base
+        notification_service.push_a_usuario(settings, nombre, titulo, texto, ENLACE_CONTROL, categoria=None)
+    return True
+
+
+def _aviso_de_estado(conn: sqlite3.Connection, p: dict, estado: str,
+                     ya_terminada: bool) -> Optional[tuple[list[str], str, str]]:
+    """Terminado (la primera vez): Importaciones, quien la pidió y los mencionados. Anulado: quien la pidió y los
+    mencionados. Abierto, Proceso y Cerrado no avisan: se ven en la pantalla."""
+    numero, donde = f"OT{int(p['ot'])}", f"Packing {p['packing']} · {p['modelo']}"
+    personas = [p["creado_por"], *p["mencionados"]]
+    if estado == "Terminado" and not ya_terminada:
+        importaciones = [f["username"] for f in conn.execute(
+            "SELECT username FROM users WHERE active = 1 AND role = 'IMPORTACIONES' ORDER BY username")]
+        return (list(dict.fromkeys([*importaciones, *personas])), f"✅ {numero} terminada",
+                f"{numero} terminada en Garantías · {donde}")
+    if estado == "Anulado":
+        return (list(dict.fromkeys(personas)), f"🛠️ {numero} anulada",
+                f"{numero} anulada en Garantías: ya se puede crear otra · {donde}")
+    return None
+
+
+def _bucle(settings: Settings) -> None:
+    espera = 60  # la primera, al minuto de arrancar
+    while not _parar.wait(espera):
+        try:
+            leer_estados(settings)
+        except Exception:  # noqa: BLE001 -- la siguiente vuelta lo intenta de nuevo
+            logger.exception("Estado de las OT: la lectura falló")
+        espera = settings.OT_ESTADO_CADA_MIN * 60
+
+
+def iniciar(settings: Settings) -> bool:
+    """Lectura periódica en un hilo propio. Apagada sin usuario lector o con OT_ESTADO_CADA_MIN = 0."""
+    if settings.OT_ESTADO_CADA_MIN <= 0 or not (settings.GARANTIAS_URL.strip() and settings.GARANTIAS_USUARIO.strip()):
+        return False
+    _parar.clear()
+    threading.Thread(target=_bucle, args=(settings,), name="ot-estado-garantias", daemon=True).start()
+    return True
+
+
+def detener() -> None:
+    _parar.set()

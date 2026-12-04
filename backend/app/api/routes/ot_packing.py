@@ -79,9 +79,14 @@ def crear(body: CrearOTRequest, background: BackgroundTasks, user=Depends(requir
 
 
 @control.get("/pedidos", dependencies=[_rate])
-def listar(settings: Settings = Depends(get_settings)):
-    """Control de las OT pedidas desde GTG: quién, cuándo, de qué packing y a quién mencionó. Solo lectura."""
-    return success_response(svc.listar(settings))
+def listar(background: BackgroundTasks, leer: bool = False, settings: Settings = Depends(get_settings)):
+    """Control de las OT pedidas desde GTG: quién, cuándo, de qué packing, a quién mencionó y su estado en
+    Garantías. `leer=1` («Leer ahora») lee el estado en segundo plano: la pantalla consulta hasta que termina.
+    Es GET porque solo lee Garantías; lo único que guarda es lo leído, en la base auxiliar."""
+    leyendo = leer and svc.pedir_lectura()
+    if leyendo:
+        background.add_task(svc.leer_estados, settings)
+    return success_response(svc.listar(settings, leyendo=leyendo))
 
 
 @router.get("/pedidos/{pedido_id}", dependencies=[_rate])

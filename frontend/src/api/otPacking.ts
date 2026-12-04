@@ -10,7 +10,10 @@ export interface MiUsuarioGarantias {
   probado_at?: string
 }
 
-export type EstadoPedidoOT = 'ENVIANDO' | 'CREADA' | 'FALLIDA' | 'INCIERTA'
+/** ANULADA: una CREADA que Garantías anuló (2026-12-04); ya no cuenta como vigente. */
+export type EstadoPedidoOT = 'ENVIANDO' | 'CREADA' | 'FALLIDA' | 'INCIERTA' | 'ANULADA'
+/** El estado que tiene la OT en Garantías, leído de su página (GTG nunca lo cambia). */
+export type EstadoGarantias = 'Abierto' | 'Proceso' | 'Terminado' | 'Cerrado' | 'Anulado'
 
 export interface PedidoOT {
   id: number
@@ -20,6 +23,11 @@ export interface PedidoOT {
   empresa?: string
   /** A quiénes avisó quien la pidió (2026-12-04). */
   mencionados?: string[]
+  /** Estado en Garantías y cuándo se leyó (2026-12-04); null si todavía no se leyó. */
+  estado_garantias?: EstadoGarantias | null
+  estado_leido_at?: string | null
+  /** Cada cambio de estado, con cuándo lo vio GTG. */
+  historial?: { estado: EstadoGarantias; visto_at: string }[]
   estado: EstadoPedidoOT
   ot: string | null
   codigo: string
@@ -71,5 +79,16 @@ export const crearOT = (body: {
   apiRequest<{ pedido: PedidoOT; nuevo: boolean }>(P, { method: 'POST', body })
 
 export const pedido = (id: number) => apiRequest<PedidoOT>(`${P}/pedidos/${id}`)
-export const listarPedidos = (signal?: AbortSignal) =>
-  apiRequest<{ pedidos: PedidoOT[]; tope: number }>(`${P}/pedidos`, { signal })
+export interface ListaPedidos {
+  pedidos: PedidoOT[]
+  tope: number
+  /** Cuándo terminó la última lectura de estados en Garantías (sin la clave: servidor anterior). */
+  leido_at?: string | null
+  /** Por qué no se pudo leer la última vez (Garantías caído); null si salió bien. */
+  error?: string | null
+  leyendo?: boolean
+}
+export const CLAVE_PEDIDOS = ['ot-packing', 'pedidos']
+/** `leer`: «Leer ahora» -- el servidor lee el estado en Garantías en segundo plano (`leyendo`). */
+export const listarPedidos = (leer = false, signal?: AbortSignal) =>
+  apiRequest<ListaPedidos>(`${P}/pedidos`, { signal, query: leer ? { leer: 1 } : undefined })

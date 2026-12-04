@@ -204,3 +204,103 @@ def test_una_ot_fallida_no_avisa_a_los_mencionados(s, monkeypatch):
     assert svc.pedido(s, pedido["id"])["estado"] == "FALLIDA"
     with history_db.session(s.META_DB_PATH) as conn:
         assert conn.execute("SELECT COUNT(*) FROM notifications").fetchone()[0] == 0
+
+
+def _ot_creada(s, monkeypatch, ot="0000003121", **cambios):
+    monkeypatch.setattr(gar, "crear_ot", lambda *a, **k: gar.ResultadoOT(
+        ot=ot, producto={}, collage_subido=True, videos_enviados=1))
+    svc.guardar_mi_usuario(s, MLUIS, "mluis", "secreta-1")
+    pedido, _ = _crear(s, **cambios)
+    svc.ejecutar(s, pedido["id"])
+    return pedido["id"]
+
+
+def test_el_estado_de_garantias_se_lee_anota_y_avisa_a_importaciones_una_vez(s, monkeypatch):
+    from app.services import auth_service, garantias_service, notification_service
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        for nombre, rol in (("MLUIS", "CONTROL_CALIDAD"), ("JSERNA", "CONTROL_CALIDAD"), ("IMP1", "IMPORTACIONES"),
+                            ("IMP2", "IMPORTACIONES")):
+            auth_service.create_user(conn, username=nombre, password="Clave-Larga-1", role=rol)
+    empujados = []
+    monkeypatch.setattr(notification_service, "push_a_usuario", lambda st, n, t, m, e, **k: empujados.append((n, t)))
+    pid = _ot_creada(s, monkeypatch, mencionados=["JSERNA"])
+    creada = svc.pedido(s, pid)
+    assert creada["estado_garantias"] == "Abierto" and [h["estado"] for h in creada["historial"]] == ["Abierto"]
+    empujados.clear()
+
+    en_garantias = {"estado": "Proceso"}
+    leidas = []
+
+    def consultar(st, tipo, numero):
+        leidas.append(numero)
+        return {"sku": "31876", **en_garantias}
+    monkeypatch.setattr(garantias_service, "consultar", consultar)
+    assert svc.leer_estados(s) == 1 and empujados == []  # En proceso no avisa
+    en_garantias["estado"] = "  TERMINADO "
+    assert svc.leer_estados(s) == 1
+    assert sorted(empujados) == [("IMP1", "✅ OT3121 terminada"), ("IMP2", "✅ OT3121 terminada"),
+                                 ("JSERNA", "✅ OT3121 terminada"), ("MLUIS", "✅ OT3121 terminada")]
+    assert svc.leer_estados(s) == 0 and len(empujados) == 4  # sin cambio: ni historial ni aviso
+    with history_db.session(s.META_DB_PATH) as conn:
+        assert conn.execute("SELECT mensaje FROM notifications WHERE destinatario = 'IMP1'").fetchone()[0] == (
+            "OT3121 terminada en Garantías · Packing 2026-86 · M00001")
+
+    en_garantias["estado"] = "Cerrado"
+    svc.leer_estados(s)
+    final = svc.listar(s)
+    fila = final["pedidos"][0]
+    assert [h["estado"] for h in fila["historial"]] == ["Abierto", "Proceso", "Terminado", "Cerrado"]
+    assert fila["estado"] == "CREADA" and final["leido_at"] and final["error"] is None
+    leidas.clear()
+    svc.leer_estados(s)
+    assert leidas == []  # Cerrada ya no se vuelve a leer
+
+
+def test_una_ot_anulada_en_garantias_deja_pedir_otra_y_avisa_a_quien_la_pidio(s, monkeypatch):
+    from app.services import auth_service, garantias_service, notification_service
+
+    with history_db.session(s.META_DB_PATH) as conn:
+        auth_service.create_user(conn, username="IMP1", password="Clave-Larga-1", role="IMPORTACIONES")
+    empujados = []
+    monkeypatch.setattr(notification_service, "push_a_usuario", lambda st, n, t, m, e, **k: empujados.append((n, m)))
+    pid = _ot_creada(s, monkeypatch)
+    assert _crear(s)[1] is False  # vigente: no se pide otra
+    monkeypatch.setattr(garantias_service, "consultar", lambda st, t, n: {"sku": "31876", "estado": "Anulado"})
+    svc.leer_estados(s)
+    assert empujados == [("MLUIS", "OT3121 anulada en Garantías: ya se puede crear otra · Packing 2026-86 · M00001")]
+    assert svc.preparar(s, MLUIS, *PACKING, "M00001")["pedido"]["estado"] == "ANULADA"
+
+    nuevo, es_nuevo = _crear(s)
+    assert es_nuevo and nuevo["id"] != pid
+    assert svc.preparar(s, MLUIS, *PACKING, "M00001")["pedido"]["id"] == nuevo["id"]  # la vigente gana a la anulada
+
+
+def test_con_garantias_caido_queda_lo_ultimo_leido_sin_avisar(s, monkeypatch):
+    from app.services import garantias_service
+
+    pid = _ot_creada(s, monkeypatch)
+
+    def caido(*a):
+        raise garantias_service.GarantiasNoDisponible("El sistema de Garantías no responde ahora.")
+    monkeypatch.setattr(garantias_service, "consultar", caido)
+    assert svc.leer_estados(s) == 0
+    assert svc.pedido(s, pid)["estado_garantias"] == "Abierto"
+    assert svc.listar(s)["error"] == "El sistema de Garantías no responde ahora."
+    monkeypatch.setattr(garantias_service, "consultar", lambda st, t, n: {"sku": "1", "estado": "Otra cosa"})
+    svc.leer_estados(s)  # un estado que no es de los cinco no se adivina
+    assert svc.pedido(s, pid)["estado_garantias"] == "Abierto"
+
+
+def test_una_ot_de_antes_sin_estado_se_anota_sin_avisar(s, monkeypatch):
+    from app.services import garantias_service, notification_service
+
+    empujados = []
+    monkeypatch.setattr(notification_service, "push_a_usuario", lambda *a, **k: empujados.append(a))
+    pid = _ot_creada(s, monkeypatch)
+    with history_db.session(s.META_DB_PATH) as conn:  # como quedaron las OT creadas antes de leer el estado
+        conn.execute("UPDATE ot_packing SET estado_garantias = NULL WHERE id = ?", (pid,))
+        conn.execute("DELETE FROM ot_packing_estados")
+    monkeypatch.setattr(garantias_service, "consultar", lambda st, t, n: {"sku": "1", "estado": "Anulado"})
+    assert svc.leer_estados(s) == 1
+    assert svc.pedido(s, pid)["estado"] == "ANULADA" and empujados == []

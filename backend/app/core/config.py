@@ -424,6 +424,9 @@ class Settings(BaseSettings):
     # se cifra el usuario de Garantías de cada persona. Vacía (default) = crear OT apagado.
     # Se genera una vez y nunca se cambia (si se pierde, cada persona vuelve a guardar su usuario).
     GARANTIAS_CLAVE_CIFRADO: SecretStr = SecretStr("")
+    # Cada cuántos minutos se lee en Garantías el estado de las OT pedidas desde GTG (2026-12-04), con el
+    # usuario lector de arriba. 0 = no se lee solo (queda «Leer ahora» en la pantalla).
+    OT_ESTADO_CADA_MIN: int = 10
 
     # --- Procesamiento de fondo de imágenes (fase 2026-08-29) --------------
     # Carpeta PROPIA para los derivados (fondo procesado) -- nunca dentro de

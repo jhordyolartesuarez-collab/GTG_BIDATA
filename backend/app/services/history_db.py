@@ -1038,7 +1038,15 @@ CREATE TABLE IF NOT EXISTS ot_packing (
     creado_at TEXT NOT NULL,
     terminado_at TEXT
 );
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ot_packing_vigente ON ot_packing(packing_id, modelo) WHERE estado != 'FALLIDA';
+-- El índice único de la OT vigente se arma en `_ensure_togroup_recovery_columns`: usa columnas agregadas después.
+-- Estados de la OT leídos de Garantías (2026-12-04): cada cambio, con cuándo lo vio GTG (no cuándo pasó allá).
+CREATE TABLE IF NOT EXISTS ot_packing_estados (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    pedido_id INTEGER NOT NULL REFERENCES ot_packing(id),
+    estado TEXT NOT NULL,
+    visto_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_ot_packing_estados ON ot_packing_estados(pedido_id, id);
 """
 
 
@@ -1333,8 +1341,16 @@ def _ensure_togroup_recovery_columns(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE chat_adjuntos ADD COLUMN archivo TEXT")
 
     # 2026-12-04 (docs/OT_GARANTIAS.md): a quiénes mencionó quien pidió la OT (JSON), para avisarles.
-    if "mencionados_json" not in {fila["name"] for fila in conn.execute("PRAGMA table_info(ot_packing)")}:
-        conn.execute("ALTER TABLE ot_packing ADD COLUMN mencionados_json TEXT")
+    # 2026-12-04: el estado que tiene en Garantías (Abierto, Proceso, Terminado, Cerrado, Anulado) y cuándo se leyó.
+    existentes_ot = {fila["name"] for fila in conn.execute("PRAGMA table_info(ot_packing)")}
+    for nombre in ("mencionados_json", "estado_garantias", "estado_leido_at"):
+        if nombre not in existentes_ot:
+            conn.execute(f"ALTER TABLE ot_packing ADD COLUMN {nombre} TEXT")
+    # Una OT por modelo y packing, salvo las que no se crearon (FALLIDA) o que Garantías anuló: tras una
+    # anulada se puede pedir otra. Reemplaza al índice anterior, que solo dejaba fuera las FALLIDA.
+    conn.execute("DROP INDEX IF EXISTS ux_ot_packing_vigente")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_ot_packing_vigente2 ON ot_packing(packing_id, modelo) "
+                 "WHERE estado != 'FALLIDA' AND COALESCE(estado_garantias, '') != 'Anulado'")
 
     # 2026-12-02 (chat nuevo, docs/CHATS.md): cómo ve cada persona cada chat. NULL = como viene.
     existentes_chat = {fila["name"] for fila in conn.execute("PRAGMA table_info(chat_ajustes)")}

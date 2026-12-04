@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import type React from 'react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -14,11 +15,14 @@ vi.mock('../../api/otPacking', async (original) => ({
   preparar: vi.fn(),
   crearOT: vi.fn(),
   pedido: vi.fn(),
+  listarPedidos: vi.fn(),
 }))
+
+beforeEach(() => { vi.mocked(api.listarPedidos).mockResolvedValue({ pedidos: [], tope: 300 }) })
 
 const conClientes = (hijo: React.ReactNode) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <ConfirmProvider>{hijo}</ConfirmProvider>
+    <MemoryRouter><ConfirmProvider>{hijo}</ConfirmProvider></MemoryRouter>
   </QueryClientProvider>
 )
 
@@ -68,5 +72,38 @@ describe('no muestra el botón', () => {
     render(conClientes(<BotonOTObservacion t={tarjeta} prefijo="P2026" numero={86} />))
     await waitFor(() => expect(api.miUsuario).toHaveBeenCalled())
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+})
+
+describe('en la hoja se ve la OT del modelo con su estado en Garantías', () => {
+  const lista = (extra: Partial<api.PedidoOT>) => ({
+    pedidos: [pedido('CREADA', { ot: '0000003124', packing: '2026-86', modelo: 'TWLC1256', estado_garantias: 'Proceso',
+      historial: [{ estado: 'Abierto', visto_at: '2026-12-04T10:00:00Z' }, { estado: 'Proceso', visto_at: '2026-12-05T10:00:00Z' }], ...extra })],
+    tope: 300, leido_at: '2026-12-05T10:00:00Z',
+  })
+
+  it('vigente: su número, el estado y sin «Crear OT»', async () => {
+    vi.mocked(api.miUsuario).mockResolvedValue({ activo: true, configurado: true })
+    vi.mocked(api.listarPedidos).mockResolvedValue(lista({}))
+    render(conClientes(<BotonOTObservacion t={tarjeta} prefijo="P2026" numero={86} />))
+    expect(await screen.findByText('OT3124')).toBeInTheDocument()
+    expect(screen.getAllByText('En proceso').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Ver OT' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Crear OT en Garantías' })).not.toBeInTheDocument()
+  })
+
+  it('anulada en Garantías: se puede crear otra', async () => {
+    vi.mocked(api.miUsuario).mockResolvedValue({ activo: true, configurado: true })
+    vi.mocked(api.listarPedidos).mockResolvedValue(lista({ estado: 'ANULADA', estado_garantias: 'Anulado' }))
+    render(conClientes(<BotonOTObservacion t={tarjeta} prefijo="P2026" numero={86} />))
+    expect(await screen.findByRole('button', { name: 'Crear otra OT en Garantías' })).toBeInTheDocument()
+    expect(screen.getByText(/Anulada en Garantías: se puede pedir otra/)).toBeInTheDocument()
+  })
+
+  it('otra OT de otro modelo no cuenta', async () => {
+    vi.mocked(api.miUsuario).mockResolvedValue({ activo: true, configurado: true })
+    vi.mocked(api.listarPedidos).mockResolvedValue(lista({ modelo: 'OTRO' }))
+    render(conClientes(<BotonOTObservacion t={tarjeta} prefijo="P2026" numero={86} />))
+    expect(await screen.findByRole('button', { name: 'Crear OT en Garantías' })).toBeInTheDocument()
   })
 })
