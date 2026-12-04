@@ -2,6 +2,7 @@ import { ApiClientError, apiRequest, BASE_URL, fetchConEspera, ForbiddenError, N
 import { emitUnauthenticated } from './authEvents'
 import type { ConElMensaje, ExtrasMensaje, Leidos } from './misAvisos'
 import { descargar } from './exports'
+import type { SingleSearchResult } from '../types/api'
 
 /** OBS: evidencia de la observación de calidad (carpeta propia). No es una
  * fuente TOGroup: no tiene PDF ni va a Copilot. */
@@ -233,6 +234,10 @@ export const historialLlegadas = (q: string) =>
   apiRequest<{ q: string; resultados: LlegadaHistorial[]; modelos: number; recortado: boolean }>(
     '/api/fotos-fuentes/historial', { query: { q } },
   )
+
+/** Ficha técnica de un modelo en solo lectura, para todos los que revisan packings. */
+export const fichaPacking = (modelo: string, signal?: AbortSignal) =>
+  apiRequest<SingleSearchResult>('/api/fotos-fuentes/ficha', { query: { modelo }, signal })
 
 export const catalogoPacking = (prefijo: string, numero: number, todos = false) =>
   apiRequest<{ tarjetas: TarjetaCatalogo[] }>(`/api/fotos-fuentes/packing/${encodeURIComponent(prefijo)}/${numero}/catalogo`, {

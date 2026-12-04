@@ -47,7 +47,7 @@ def api(tmp_path):
 @SOLO_VEN
 def test_marketing_mira_los_packings(api, quien):
     for ruta in ("/api/fotos-fuentes/control", f"{PACKING}/catalogo", f"{PACKING}/informe-marketing",
-                 "/api/fotos-fuentes/packing/TX1234"):
+                 "/api/fotos-fuentes/packing/TX1234", "/api/fotos-fuentes/ficha?modelo=TX1234"):
         assert api(quien).get(ruta).status_code != 403, ruta
     # Arma el informe de marketing con sus textos: POST, pero no guarda nada.
     for ruta in (f"{PACKING}/informe-marketing", f"{PACKING}/informe-marketing/vista-previa"):

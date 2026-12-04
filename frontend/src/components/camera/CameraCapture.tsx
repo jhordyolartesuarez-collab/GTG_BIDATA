@@ -39,7 +39,7 @@
 //  - La cámara del celular se aprovecha sin salir de la app: zoom (también con pellizco),
 //    linterna y cambio de lente (`useCamara`), donde el celular lo permita.
 import { dentroDePantalla } from '../../hooks/dentroDePantalla'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useVentanaApaisadaBaja } from '../technical-sheet/useVentanaApaisadaBaja'
 import { escalarPuntosDeteccion, type Punto } from './documentScanner'
@@ -49,6 +49,7 @@ import {
 } from './scannerWorkerSingleton'
 import { useCamara } from './useCamara'
 import { useGrabadorVideo } from './useGrabadorVideo'
+import { animar, SALE } from '../../utils/movimiento'
 
 // Tipos del protocolo del worker, duplicados a propósito (no importados de
 // scannerWorker.ts): ese archivo vive en su propio tsconfig (lib WebWorker,
@@ -136,6 +137,10 @@ interface CameraCaptureProps<T extends string> {
   onReordenar?: (id: string, pasos: number) => void
   /** Modelo que se está fotografiando: siempre a la vista, arriba, para no confundirse de caja. */
   modelo?: string
+  /** Ficha técnica del modelo (solo lectura): botón «Ficha» arriba y pestaña en el panel de referencia. */
+  ficha?: ReactNode
+  /** Arrastrar una miniatura ya subida a la papelera la borra. Omitido: sin papelera. */
+  onBorrar?: (id: string) => void
 }
 
 const nuevoId = () => Math.random().toString(36).slice(2)
@@ -158,18 +163,28 @@ const ESPERA_ANTES_DE_LIBRE_MS = 8000
 //: Cada cuánto se aplica el zoom mientras se pellizca (cada aplicación es una llamada al celular).
 const ZOOM_PELLIZCO_CADA_MS = 80
 
+/** Identidad fija: React la llama solo al aparecer la papelera, no en cada pintado. */
+const entrarPapelera = (el: HTMLElement | null) => {
+  if (el) animar(el, [{ opacity: 0, transform: 'translate(-50%, 24px) scale(0.6)' }, {}], 320)
+}
+
 const formatoTiempo = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 export function CameraCapture<T extends string>({
   grupos, grupoInicial, escaneable = [], onCaptura, onCorregida, onVideo, empezarEnVideo = false, estadoPorId, onCerrar, onNoSoportado,
-  referencias = [], descripcion, sinSubir, onReordenar, modelo,
+  referencias = [], descripcion, sinSubir, onReordenar, modelo, ficha, onBorrar,
 }: CameraCaptureProps<T>) {
   const [vistaPrevia, setVistaPrevia] = useState<{ url: string; video: boolean } | null>(null)
   const [arrastrando, setArrastrando] = useState<string | null>(null)
+  const [sobrePapelera, setSobrePapelera] = useState(false)
+  const sobrePapeleraRef = useRef(false)
   const arrastreRef = useRef<{ id: string; grupo: string; inicial: number } | null>(null)
   const presionRef = useRef<{ x: number; y: number; timer: number } | null>(null)
   const recienArrastroRef = useRef(false)
-  const [referenciaGrande, setReferenciaGrande] = useState(false)
+  // Panel sobre el video: la foto de referencia o la ficha técnica (una a la vez).
+  const [panel, setPanel] = useState<'referencia' | 'ficha' | null>(null)
+  const referenciaGrande = panel === 'referencia'
+  const alternarPanel = (cual: 'referencia' | 'ficha') => setPanel((p) => (p === cual ? null : cual))
   const [referenciasFallidas, setReferenciasFallidas] = useState<string[]>([])
   const [referenciaActual, setReferenciaActual] = useState(0)
   const visibles = referencias.filter((u) => !referenciasFallidas.includes(u))
@@ -255,6 +270,22 @@ export function CameraCapture<T extends string>({
     el?.addEventListener('touchmove', bloquear, { passive: false })
     return () => el?.removeEventListener('touchmove', bloquear)
   }, [])
+
+  // Las miniaturas se deslizan a su lugar nuevo al reordenar (y la recién tomada entra creciendo):
+  // se compara la posición de cada una con la del pintado anterior.
+  const tiraRef = useRef<HTMLDivElement>(null)
+  const posicionesRef = useRef(new Map<string, number>())
+  useLayoutEffect(() => {
+    const ahora = new Map<string, number>()
+    tiraRef.current?.querySelectorAll<HTMLElement>('[data-toma]').forEach((el) => {
+      const id = el.dataset.toma ?? ''
+      const previa = posicionesRef.current.get(id)
+      ahora.set(id, el.offsetLeft)
+      if (previa === undefined) animar(el, [{ opacity: 0, transform: 'scale(0.4)' }, {}], 320)
+      else if (previa !== el.offsetLeft) animar(el, [{ transform: `translateX(${previa - el.offsetLeft}px)` }, {}], 320)
+    })
+    posicionesRef.current = ahora
+  }, [tomas])
 
   const dibujarOverlay = () => {
     const overlay = overlayRef.current
@@ -555,12 +586,20 @@ export function CameraCapture<T extends string>({
         {conPanel && (
           <button
             type="button" aria-label={referenciaGrande ? 'Ocultar foto de referencia' : 'Ver foto de referencia'}
-            aria-pressed={referenciaGrande} onClick={() => setReferenciaGrande((v) => !v)}
+            aria-pressed={referenciaGrande} onClick={() => alternarPanel('referencia')}
             className={`h-11 w-11 shrink-0 overflow-hidden rounded border-2 ${referenciaGrande ? 'border-[var(--color-accent-gold)]' : 'border-white/60'}`}
           >
             {conReferencia
               ? <img src={visibles[0]} alt="" className="h-full w-full bg-white object-contain" />
               : <span aria-hidden="true" className="text-lg">ℹ️</span>}
+          </button>
+        )}
+        {ficha && (
+          <button
+            type="button" aria-pressed={panel === 'ficha'} onClick={() => alternarPanel('ficha')}
+            className={`btn-secondary min-h-11 ${panel === 'ficha' ? 'bg-[var(--color-accent-gold)] text-black' : ''}`}
+          >
+            <span aria-hidden="true">📄</span> Ficha
           </button>
         )}
         {delMenu.length > 0 && (
@@ -720,18 +759,31 @@ export function CameraCapture<T extends string>({
           {sinSubir.conError ? `⚠ ${sinSubir.total} sin subir: toca Listo` : `⏳ ${sinSubir.total} sin subir`}
         </span>
       )}
-      {conPanel && referenciaGrande && (
+      {((conPanel && referenciaGrande) || (ficha && panel === 'ficha')) && (
         // Arriba a la derecha. Las fotos se recorren deslizando de lado (scroll-snap nativo, sin flechas).
         <div className="absolute right-2 top-12 flex max-h-[75%] w-[min(92%,26rem)] flex-col overflow-hidden rounded border-2 border-[var(--color-accent-gold)] bg-white text-black shadow-lg">
           <div className="flex items-start justify-between bg-white">
-            {visibles.length > 1 && (
+            {referenciaGrande && visibles.length > 1 && (
               <span className="px-2 py-1 text-xs text-black/70" aria-live="polite">
                 Foto {Math.min(referenciaActual + 1, visibles.length)} de {visibles.length} · desliza
               </span>
             )}
-            <button type="button" aria-label="Ocultar foto de referencia" onClick={() => setReferenciaGrande(false)} className="ml-auto px-3 py-1 text-lg leading-none">✕</button>
+            {conPanel && ficha && (
+              <div role="tablist" aria-label="Qué ver" className="flex gap-1 p-1">
+                {(['referencia', 'ficha'] as const).map((cual) => (
+                  <button
+                    key={cual} type="button" role="tab" aria-selected={panel === cual} onClick={() => setPanel(cual)}
+                    className={`min-h-9 rounded px-3 text-sm font-semibold ${panel === cual ? 'bg-[#fde68a]' : 'bg-black/5'}`}
+                  >
+                    {cual === 'referencia' ? 'Foto' : 'Ficha técnica'}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button type="button" aria-label={panel === 'ficha' ? 'Ocultar ficha' : 'Ocultar foto de referencia'} onClick={() => setPanel(null)} className="ml-auto px-3 py-1 text-lg leading-none">✕</button>
           </div>
-          {conReferencia && (
+          {panel === 'ficha' && <div className="overflow-y-auto">{ficha}</div>}
+          {referenciaGrande && conReferencia && (
             <div
               className="flex snap-x snap-mandatory overflow-x-auto"
               style={{ touchAction: 'pan-x', scrollbarWidth: 'none' }}
@@ -746,7 +798,7 @@ export function CameraCapture<T extends string>({
               ))}
             </div>
           )}
-          {descripcion && (
+          {referenciaGrande && descripcion && (
             <p className="max-h-[25vh] overflow-y-auto whitespace-pre-line break-words border-t border-black/10 p-2 text-sm">{descripcion}</p>
           )}
         </div>
@@ -797,13 +849,28 @@ export function CameraCapture<T extends string>({
   // Solo se reordena entre fotos YA subidas del mismo grupo: las demás todavía no tienen lugar en el servidor.
   const subidasDelGrupo = (grupo: string) => tomas.filter((t) => t.grupo === grupo && !t.video && !estadoPorId[t.id]).map((t) => t.id)
 
+  // Se va hacia arriba girando y achicándose; el borrado en el servidor sale en el acto.
+  const borrarToma = (id: string) => {
+    onBorrar?.(id)
+    navigator.vibrate?.([10, 40, 10])
+    const el = [...(tiraRef.current?.querySelectorAll<HTMLElement>('[data-toma]') ?? [])].find((x) => x.dataset.toma === id)
+    const quitar = () => setTomas((prev) => prev.filter((t) => t.id !== id))
+    const salida = el && animar(el, [{}, { opacity: 0, transform: 'translateY(-56px) scale(0.2) rotate(-25deg)' }], SALE,
+      { easing: 'cubic-bezier(0.3, 0, 1, 1)', fill: 'forwards' })
+    if (salida) { salida.onfinish = quitar; salida.oncancel = quitar } else quitar()
+  }
+
   const soltar = () => {
     if (presionRef.current) window.clearTimeout(presionRef.current.timer)
     presionRef.current = null
     const a = arrastreRef.current
     arrastreRef.current = null
     setArrastrando(null)
+    const aLaPapelera = sobrePapeleraRef.current
+    sobrePapeleraRef.current = false
+    setSobrePapelera(false)
     if (!a) return
+    if (aLaPapelera) { borrarToma(a.id); return }
     const pasos = subidasDelGrupo(a.grupo).indexOf(a.id) - a.inicial
     if (pasos !== 0) onReordenar?.(a.id, pasos)
   }
@@ -811,8 +878,15 @@ export function CameraCapture<T extends string>({
   const moverSobre = (x: number, y: number) => {
     const a = arrastreRef.current
     if (!a) return
-    const sobre = (document.elementFromPoint(x, y)?.closest('[data-toma]') as HTMLElement | null)?.dataset.toma
-    if (!sobre || sobre === a.id || !subidasDelGrupo(a.grupo).includes(sobre)) return
+    const bajo = document.elementFromPoint(x, y)
+    const enPapelera = Boolean(onBorrar && bajo?.closest('[data-papelera]'))
+    if (enPapelera !== sobrePapeleraRef.current) {
+      sobrePapeleraRef.current = enPapelera
+      setSobrePapelera(enPapelera)
+      if (enPapelera) navigator.vibrate?.(15)
+    }
+    const sobre = (bajo?.closest('[data-toma]') as HTMLElement | null)?.dataset.toma
+    if (!onReordenar || enPapelera || !sobre || sobre === a.id || !subidasDelGrupo(a.grupo).includes(sobre)) return
     setTomas((prev) => {
       const copia = [...prev]
       const [movida] = copia.splice(copia.findIndex((t) => t.id === a.id), 1)
@@ -821,9 +895,19 @@ export function CameraCapture<T extends string>({
     })
   }
 
-  // Tocar una miniatura la abre en grande; mantenerla presionada y arrastrar la cambia de lugar.
+  // Tocar una miniatura la abre en grande; mantenerla presionada y arrastrar la cambia de lugar
+  // o, soltada en la papelera que aparece encima, la borra. Sin botones extra.
   const tiraTomas = tomas.length > 0 && (
-    <div className="flex gap-2 overflow-x-auto px-2 pb-1">
+    <div className="relative">
+    {arrastrando && onBorrar && (
+      <div
+        ref={entrarPapelera} data-papelera="" role="status"
+        className={`camara-vidrio absolute bottom-full left-1/2 z-10 mb-3 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full px-5 py-3 text-sm font-semibold text-white transition-transform ${sobrePapelera ? 'scale-125 bg-[var(--color-danger)]' : ''}`}
+      >
+        <span aria-hidden="true">🗑</span>{sobrePapelera ? 'Suelta para borrar' : 'Arrastra aquí para borrar'}
+      </div>
+    )}
+    <div ref={tiraRef} className="flex gap-2 overflow-x-auto px-2 pb-1">
       {tomas.map((t, i) => {
         const estado = estadoPorId[t.id]
         return (
@@ -837,8 +921,12 @@ export function CameraCapture<T extends string>({
             }}
             onPointerDown={(e) => {
               recienArrastroRef.current = false
-              if (!onReordenar || estado || t.video) return
+              if ((!onReordenar && !onBorrar) || estado || t.video) return
+              const boton = e.currentTarget
+              const puntero = e.pointerId
               const timer = window.setTimeout(() => {
+                // El dedo puede salir de la tira (hacia la papelera): los eventos siguen llegando a esta miniatura.
+                try { boton.setPointerCapture(puntero) } catch { /* el puntero ya se soltó */ }
                 arrastreRef.current = { id: t.id, grupo: t.grupo, inicial: subidasDelGrupo(t.grupo).indexOf(t.id) }
                 recienArrastroRef.current = true
                 setArrastrando(t.id)
@@ -870,6 +958,7 @@ export function CameraCapture<T extends string>({
           </button>
         )
       })}
+    </div>
     </div>
   )
 

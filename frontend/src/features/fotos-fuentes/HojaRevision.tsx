@@ -20,6 +20,7 @@ import { GRUPOS_CAMARA, GRUPOS_CON_ESCANER, RECOMENDACION_ETIQUETAS } from './re
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { girarMahoraga } from '../../components/feedback/mahoraga'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
+import { FichaCamara } from './FichaPacking'
 import type { ItemVisor } from '../../components/images/VisorImagen'
 import { ObservacionChips } from './ObservacionChips'
 import type { SubidaEvidencia } from './useSubidaEvidencia'
@@ -473,6 +474,8 @@ export function HojaRevision({
           onVideo={({ id, blob, grupo }) => subida.encolarVideo(t.modelo, id, blob, grupo)}
           estadoPorId={subida.estadoPorId(t.modelo)}
           onReordenar={(id, pasos) => { subida.reordenar(id, pasos).catch((e) => onError(t.modelo, e)) }}
+          onBorrar={(id) => { subida.borrar(id).catch((e) => onError(t.modelo, e)) }}
+          ficha={<FichaCamara modelo={t.modelo} esNew={t.es_new} />}
           referencias={fotosReferencia}
           modelo={t.modelo}
           descripcion={t.descripcion}

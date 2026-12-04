@@ -9,6 +9,7 @@
 // El servidor es la bandeja (como WhatsApp): cada foto se sube EN EL
 // MOMENTO al grupo activo -- ya no hay "Subir" ni bloqueo de "fotos sin
 // grupo".
+import { FichaCamara } from './FichaPacking'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -1066,6 +1067,7 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
           estadoPorId={Object.fromEntries(cola.map((it) => [it.id, it.estado]))}
           referencias={[api.fotoReferenciaUrl(modelo, true)]}
           modelo={modelo}
+          ficha={<FichaCamara modelo={modelo} esNew={!estado.existe_en_bd} />}
         />
       )}
 

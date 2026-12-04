@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { EVENTO_MAHORAGA, MARCA_VERSION_NUEVA } from './mahoraga'
 
 function tomarMarcaVersionNueva() {
@@ -37,17 +37,25 @@ export function MahoragaWheel() {
       className={discreta ? 'mahoraga-wheel mahoraga-wheel--discreta' : 'mahoraga-wheel'}
       onAnimationEnd={() => setGiro(0)}
     >
-      <svg viewBox="-50 -50 100 100" width="96" height="96" fill="none" stroke="currentColor" strokeLinecap="round">
-        {RAYOS.map((a) => (
-          <g key={a} transform={`rotate(${a})`}>
-            <line x1="0" y1="-9" x2="0" y2="-44" strokeWidth="4" />
-            <circle cx="0" cy="-45" r="4" fill="currentColor" />
-          </g>
-        ))}
-        <circle r="30" strokeWidth="5" />
-        <circle r="9" strokeWidth="4" />
-        <circle r="3" fill="currentColor" />
-      </svg>
+      <RuedaMahoraga tamano={96} />
     </div>
+  )
+}
+
+/** El dibujo de la rueda, solo. También es el easter egg de la ficha de un modelo NEW (FichaPacking.tsx). */
+export function RuedaMahoraga({ tamano, className, style }: { tamano: number; className?: string; style?: CSSProperties }) {
+  return (
+    <svg viewBox="-50 -50 100 100" width={tamano} height={tamano} fill="none" stroke="currentColor" strokeLinecap="round"
+      aria-hidden="true" className={className} style={style}>
+      {RAYOS.map((a) => (
+        <g key={a} transform={`rotate(${a})`}>
+          <line x1="0" y1="-9" x2="0" y2="-44" strokeWidth="4" />
+          <circle cx="0" cy="-45" r="4" fill="currentColor" />
+        </g>
+      ))}
+      <circle r="30" strokeWidth="5" />
+      <circle r="9" strokeWidth="4" />
+      <circle r="3" fill="currentColor" />
+    </svg>
   )
 }
