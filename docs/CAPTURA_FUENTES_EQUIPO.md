@@ -377,6 +377,12 @@ Pedido del usuario (Jhordy), cuatro frentes + interfaz mas compacta:
   `<input capture>` (camara nativa). "Elegir video" (galeria, sin `capture`) esta siempre junto a "Grabar video"
   para adjuntar uno ya hecho (2026-12-01; antes solo aparecia si el navegador no podia grabar). La hoja del visor y la captura del modelo suben el video por su cola (mismo orden y mismo
   Reintentar/Descartar que las fotos).
+  **Calidad medida (2026-12-04):** 8 videos reales salian H.264 1080x1920 a **6-8 fps** (545-1194 kbps aunque se
+  piden 1,5 Mbps) y con audio AAC 48 kHz sin huecos, pero con el fondo apagado entre palabras (supresion de ruido).
+  Desde entonces el microfono del video va sin filtros de voz (`noiseSuppression`/`echoCancellation`/
+  `autoGainControl` en false: tambien borraban el ruido del producto) y la camara pide `frameRate: { ideal: 30 }`.
+  La causa de los 7 fps no esta probada (codificador del navegador o camara con poca luz); si un video de prueba
+  sigue en ~7 fps, el paso siguiente es grabar en 720p.
 - **Camara del celular sin salir de la app** (`useCamara.ts`): zoom (slider y pellizco), linterna y cambio de
   lente, **solo donde el celular los ofrezca** (`getCapabilities`; en iPhone casi nunca hay zoom ni linterna).
   Enfoque continuo si el celular lo permite.
