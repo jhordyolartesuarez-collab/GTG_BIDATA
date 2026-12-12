@@ -5,7 +5,7 @@ import { usePantallaAngosta } from '../../hooks/usePantallaAngosta'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { AuditoriaForm } from './AuditoriaForm'
 import { CorreccionForm } from './CorreccionForm'
-import { Celda, ESTADO_ITEM, TONOS, useNombreIa } from './togroupPipelineShared'
+import { Celda, ESTADO_ITEM, nombreModeloIa, TONOS, useNombreIa } from './togroupPipelineShared'
 import type { TogroupBatchItem } from '../../types/api'
 import { ListaViva } from '../../components/common/ListaViva'
 
@@ -80,6 +80,8 @@ function calcularFila(
   //: real de Copilot, solo mal formada (ver CorreccionForm).
   const puedeCorregir = it.estado === 'ERROR' && Boolean(it.copilot_chat_url)
   const puedeEnviarAGrilla = it.estado === 'LISTO'
+  //: Con Gemini puede no ser el modelo elegido sino el de respaldo. Solo si ya respondió: antes es una intención.
+  const escritaPor = it.respuesta_cruda_copilot && it.perfil_copilot ? nombreModeloIa(it.perfil_copilot) : null
   const preparandoEsteItem = prepararConVersion.isPending && prepararConVersion.variables === it.codigo_ingresado
   const enviandoEsteItem = enviarACopilot.isPending && enviarACopilot.variables === it.codigo_ingresado
   const enviandoEsteAGrilla =
@@ -88,7 +90,7 @@ function calcularFila(
   const reintentandoEsteItem = reintentarManual.isPending && reintentarManual.variables === it.codigo_ingresado
   return {
     it, puedeVerFuentes, puedeEnviar, puedePreparar, tieneError, puedeReprocesar, puedeReintentar, puedeCorregir,
-    puedeEnviarAGrilla, preparandoEsteItem, enviandoEsteItem, enviandoEsteAGrilla, reintentandoEsteItem,
+    puedeEnviarAGrilla, escritaPor, preparandoEsteItem, enviandoEsteItem, enviandoEsteAGrilla, reintentandoEsteItem,
   }
 }
 
@@ -360,6 +362,12 @@ export function TogroupResultadosLista(props: Props) {
                 <dd><Celda texto={f.it.medida} /></dd>
                 <dt className="text-[var(--color-text-muted)]">Peso</dt>
                 <dd><Celda texto={f.it.peso} /></dd>
+                {f.escritaPor && (
+                  <>
+                    <dt className="text-[var(--color-text-muted)]">Escrita por</dt>
+                    <dd>{f.escritaPor}</dd>
+                  </>
+                )}
                 <dt className="text-[var(--color-text-muted)]">Auditoría pendiente</dt>
                 <dd>
                   {f.it.estado === 'ESPERANDO_AUDITORIA' || f.it.pregunta_auditoria ? (
@@ -442,6 +450,11 @@ export function TogroupResultadosLista(props: Props) {
                     >
                       {info.icono} {f.it.estado_copilot}
                     </span>
+                    {f.escritaPor && (
+                      <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
+                        Escrita por {f.escritaPor}
+                      </span>
+                    )}
                   </td>
                   <td className="p-2">{fuentesBotones(f)}</td>
                   <td className="p-2"><Celda texto={f.it.especificaciones} /></td>

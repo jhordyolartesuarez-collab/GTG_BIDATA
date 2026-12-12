@@ -43,7 +43,7 @@ export function CopilotCard() {
   const abrirWorker = useMutation({
     mutationFn: (workerId: number) => api.copilotAbrirPerfil(workerId), onSuccess: invalidar,
   })
-  const advertencia = advertenciaWorkers(nWorkers)
+  const advertencia = advertenciaWorkers(nWorkers, porApi)
   // Ningún envío se puede "pausar" a mitad de camino (punto de no retorno,
   // ver copilot_bridge_service.py) -- lo único seguro es dejar de tomar
   // items nuevos (coordinator/stop) y esperar a que el que ya está en curso

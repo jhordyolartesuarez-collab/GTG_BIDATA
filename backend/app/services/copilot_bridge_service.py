@@ -640,12 +640,17 @@ def cerrar_perfil(settings: Settings, worker_id: int = 0) -> None:
         st.driver_lock.release()
 
 
-def estado_bridge(settings: Settings, worker_id: int = 0) -> dict[str, Any]:
+def estado_bridge(settings: Settings, worker_id: int = 0, solo_propio: bool = False) -> dict[str, Any]:
     """Nunca expone rutas del servidor, hashes, tokens ni texto de excepción
-    -- solo banderas y el resumen ya armado en `ultimo_error`."""
+    -- solo banderas y el resumen ya armado en `ultimo_error`. El item activo es
+    el de ESTE worker; si no tiene, el de cualquiera (salvo `solo_propio`)."""
     st = _estado(worker_id)
+    propio = dict(st.en_curso)  # copia: el hilo del worker la vacía al terminar
     with history_db.session(settings.META_DB_PATH) as conn:
-        activo = history_db.get_togroup_item_copilot_activo(conn)
+        if propio:
+            activo = history_db.get_togroup_batch_item(conn, propio["batch_id"], propio["codigo_ingresado"])
+        else:
+            activo = None if solo_propio else history_db.get_togroup_item_copilot_activo(conn)
 
     navegador_abierto = st.driver is not None
     sesion: Optional[bool] = None
@@ -676,10 +681,10 @@ def estado_bridge(settings: Settings, worker_id: int = 0) -> dict[str, Any]:
         "estado_item_activo": activo["estado"] if activo is not None else None,
         "ultimo_error": st.ultimo_error,
         # Solo el driver de Gemini lo tiene (sin navegador, es lo único que muestra que avanza).
-        "paso": getattr(st.driver, "paso", None) if activo is not None else None,
+        # Y solo si el item activo es el de este worker: el paso de otro no describe lo que hace este.
+        "paso": getattr(st.driver, "paso", None) if propio else None,
         "paso_segundos": (
-            int(time.time() - st.driver.paso_desde)
-            if activo is not None and getattr(st.driver, "paso", None) else None
+            int(time.time() - st.driver.paso_desde) if propio and getattr(st.driver, "paso", None) else None
         ),
         # --- Fase 2B.1: visibilidad del coordinador, nunca rutas ni tokens --
         "coordinador_habilitado": settings.COPILOT_COORDINATOR_ENABLED,
@@ -705,9 +710,9 @@ def estado_bridge(settings: Settings, worker_id: int = 0) -> dict[str, Any]:
 
 def estado_bridge_workers(settings: Settings, n_workers: int) -> list[dict[str, Any]]:
     """Solo lectura: estado de cada worker `0..n_workers-1`, para la grilla de
-    la UI (fase de paralelización) -- nunca dispara nada, reusa `estado_bridge`
-    tal cual por worker."""
-    return [estado_bridge(settings, worker_id=i) for i in range(n_workers)]
+    la UI (fase de paralelización) -- nunca dispara nada, reusa `estado_bridge`.
+    Con varios, cada uno muestra solo SU modelo (antes todos mostraban el mismo)."""
+    return [estado_bridge(settings, worker_id=i, solo_propio=n_workers > 1) for i in range(n_workers)]
 
 
 # --------------------------------------------------------------------------
@@ -1209,6 +1214,7 @@ def _procesar_envio_inicial(
             return
 
         st.ultimo_error = None
+        _anotar_modelo_usado(settings, batch_id, codigo_ingresado, worker_id)
         _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo_resuelto, crudo, worker_id, chat_url=chat_url)
     finally:
         st.en_curso.clear()
@@ -1293,6 +1299,15 @@ def _marcar_incierto(
     _liberar_reserva_si_es_este_item(worker_id, batch_id, codigo_ingresado)
     _eliminar_chat_best_effort(worker_id, chat_url)
     _descartar_driver_roto(worker_id)
+
+
+def _anotar_modelo_usado(settings: Settings, batch_id: str, codigo_ingresado: str, worker_id: int) -> None:
+    """Con Gemini puede haber respondido el modelo de respaldo y no el elegido (`GeminiApiDriver.modelo_usado`):
+    la ficha guarda el que la escribió de verdad. Los demás cerebros no lo informan y no cambia nada."""
+    modelo = getattr(_estado(worker_id).driver, "modelo_usado", None)
+    if modelo:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            history_db.update_togroup_batch_item(conn, batch_id, codigo_ingresado, perfil_copilot=modelo)
 
 
 def _marcar_limite_tras_envio(
@@ -1804,6 +1819,7 @@ def _conducir_reanudacion_auditoria(
             return
 
         st.ultimo_error = None
+        _anotar_modelo_usado(settings, batch_id, codigo_ingresado, worker_id)
         _aplicar_respuesta(settings, batch_id, codigo_ingresado, modelo, crudo, worker_id, chat_url=chat_url)
     finally:
         st.en_curso.clear()
@@ -1819,7 +1835,9 @@ def _conducir_reanudacion_auditoria(
 # completo antes de volver (nunca spawnea un hilo nuevo acá).
 # --------------------------------------------------------------------------
 
-def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0, solo_reanudar: bool = False) -> bool:
+def procesar_siguiente_de_cola(
+    settings: Settings, worker_id: int = 0, solo_reanudar: bool = False, solo_gemini: bool = False,
+) -> bool:
     """Devuelve True si tomó y procesó un item (LISTA_PARA_REANUDAR primero,
     luego ESPERANDO_COPILOT), False si no había nada elegible, si el
     `driver_lock` de ESTE worker ya estaba ocupado por un envío/respuesta
@@ -1847,8 +1865,14 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0, solo_rean
 
     Con el límite diario de Copilot alcanzado no toma nada (ver
     `_limite_diario_visto_en`): reintentar solo gastaría modelos contra el
-    mismo aviso."""
+    mismo aviso.
+
+    `solo_gemini` (2026-12-12): worker extra de `GEMINI_COORDINATOR_WORKERS`.
+    Con otro cerebro elegido no toma nada, y nunca reanuda una conversación de
+    otro: un paralelo pensado para la API no abre Chromes de más."""
     if limite_diario_alcanzado():
+        return False
+    if solo_gemini and cerebro_activo(settings) != "gemini":
         return False
     st = _estado(worker_id)
     if not st.driver_lock.acquire(blocking=False):
@@ -1896,6 +1920,9 @@ def procesar_siguiente_de_cola(settings: Settings, worker_id: int = 0, solo_rean
                 item_nuevo = None
             else:
                 item_reanudar = history_db.get_togroup_item_lista_para_reanudar(conn)
+                if (solo_gemini and item_reanudar is not None
+                        and _cerebro_de_url(item_reanudar["copilot_chat_url"] or "") != "gemini"):
+                    item_reanudar = None  # le toca a un worker con navegador
                 item_nuevo = None
                 if item_reanudar is None and not solo_reanudar:
                     item_nuevo = history_db.get_togroup_item_esperando_copilot_mas_antiguo(

@@ -11,6 +11,7 @@ import time
 from datetime import datetime
 
 import pytest
+from pydantic import SecretStr
 
 from app.services import copilot_bridge_service as bridge
 from app.services import history_db, togroup_prompt_templates
@@ -340,7 +341,9 @@ def test_el_arranque_solo_inicia_el_hilo_si_el_flag_esta_encendido(tmp_path, mon
     monkeypatch.setattr(coordinator, "iniciar", lambda s, n_workers=1: llamadas.append(s))
     fuente = __import__("inspect").getsource(main)
     assert "if settings.COPILOT_COORDINATOR_ENABLED:" in fuente
-    assert "togroup_copilot_coordinator.iniciar(settings, n_workers=settings.COPILOT_COORDINATOR_WORKERS)" in fuente
+    assert (
+        "settings, n_workers=settings.COPILOT_COORDINATOR_WORKERS, n_gemini=settings.GEMINI_COORDINATOR_WORKERS," in fuente
+    )
     assert llamadas == []  # nada arrancó por importar el módulo
 
 
@@ -385,6 +388,77 @@ def test_iniciar_arranca_n_workers_y_valida_el_techo(tmp_path, monkeypatch):
         coordinator.iniciar(settings, n_workers=0)
     with pytest.raises(ValueError):
         coordinator.iniciar(settings, n_workers=coordinator.MAX_WORKERS + 1)
+
+
+def test_los_workers_extra_de_gemini_solo_trabajan_con_gemini(tmp_path, monkeypatch):
+    settings = _settings(tmp_path, COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS=0.01)
+    vistos = {}
+    monkeypatch.setattr(
+        bridge, "procesar_siguiente_de_cola",
+        lambda s, worker_id=0, solo_gemini=False: vistos.__setitem__(worker_id, solo_gemini) or False,
+    )
+    coordinator.iniciar(settings, n_workers=1, n_gemini=2)
+    fin = time.monotonic() + 3
+    while len(vistos) < 2 and time.monotonic() < fin:
+        time.sleep(0.01)
+    coordinator.detener()
+    assert vistos == {0: False, 1: True}
+
+    coordinator.iniciar(settings, n_workers=1, n_gemini=99)  # .env mal puesto: se recorta, el backend arranca igual
+    assert coordinator.n_workers_corriendo() == coordinator.MAX_WORKERS
+
+
+def test_worker_extra_de_gemini_nunca_abre_chrome(tmp_path, monkeypatch):
+    """Con Copilot elegido no toma nada; con Gemini elegido no reanuda una auditoría de Copilot (le toca al
+    worker 0) pero sí sigue con los modelos nuevos."""
+    settings = _settings(tmp_path, GEMINI_API_KEY=SecretStr("k"))
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _agregar_item_esperando_copilot(settings, "b1", "TAC0502", "TAC0502")
+    for codigo in ("TAC0501", "TAC0502"):
+        _habilitar_para_cola(settings, "b1", codigo)
+    creados = []
+
+    def _crear(s):
+        creados.append(s.AI_BRAIN)
+        return FakeCopilotDriver(respuestas=[FICHA_VALIDA])
+
+    monkeypatch.setattr(bridge, "_crear_driver", _crear)
+    assert bridge.procesar_siguiente_de_cola(settings, worker_id=1, solo_gemini=True) is False
+    assert creados == []
+
+    bridge.cambiar_cerebro(settings, "gemini", "qa")
+    with history_db.session(settings.META_DB_PATH) as conn:
+        audit_id = history_db.insert_togroup_item_audit(
+            conn, batch_id="b1", codigo_ingresado="TAC0501", modelo="TAC0501", pregunta="?", preguntado_en="2026-12-12")
+        history_db.responder_togroup_item_audit(conn, audit_id, respuesta="sí", respondido_en="2026-12-12")
+        history_db.update_togroup_batch_item(
+            conn, "b1", "TAC0501", estado="LISTA_PARA_REANUDAR",
+            copilot_chat_url="https://m365.cloud.microsoft/chat/conversation/x")
+    assert bridge.procesar_siguiente_de_cola(settings, worker_id=1, solo_gemini=True) is True
+    assert creados == ["gemini"]
+    assert _item(settings, "b1", "TAC0501")["estado"] == "LISTA_PARA_REANUDAR"
+    assert _item(settings, "b1", "TAC0502")["estado"] == "LISTO"
+
+
+def test_cada_worker_muestra_su_modelo_y_la_ficha_guarda_quien_la_escribio(tmp_path, monkeypatch):
+    settings = _settings(tmp_path)
+    _preparar_item_esperando_copilot(settings, "b1", "TAC0501", "TAC0501")
+    _habilitar_para_cola(settings, "b1", "TAC0501")
+    estados = []
+
+    class Fake(FakeCopilotDriver):
+        modelo_usado = None
+
+        def esperar_respuesta(self):
+            estados.extend(bridge.estado_bridge_workers(settings, 2))
+            self.modelo_usado = "gemini-3.5-flash-lite"  # respondió el respaldo, no el elegido
+            return super().esperar_respuesta()
+
+    monkeypatch.setattr(bridge, "_crear_driver", lambda s: Fake(respuestas=[FICHA_VALIDA]))
+    assert bridge.procesar_siguiente_de_cola(settings, worker_id=1) is True
+    assert [e["modelo_activo"] for e in estados] == [None, "TAC0501"]
+    item = _item(settings, "b1", "TAC0501")
+    assert (item["estado"], item["perfil_copilot"]) == ("LISTO", "gemini-3.5-flash-lite")
 
 
 # --------------------------------------------------------------------------

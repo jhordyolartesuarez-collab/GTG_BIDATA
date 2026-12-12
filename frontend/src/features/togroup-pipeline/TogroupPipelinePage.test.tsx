@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { TogroupPipelinePage } from './TogroupPipelinePage'
+import { advertenciaWorkers } from './togroupPipelineShared'
 import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as api from '../../api/togroupPipeline'
 import * as productsApi from '../../api/products'
@@ -1240,6 +1241,7 @@ describe('TogroupPipelinePage', () => {
       especificaciones: 'Voltaje;220V', aplicacion: 'Corte de metales',
       recomendacion: 'Usar EPP', observacion: 'Ninguna', accesorios: 'Disco de corte',
       empaque: 'Caja individual', pregunta_auditoria: '¿110V o 220V?',
+      respuesta_cruda_copilot: 'cruda', perfil_copilot: 'gemini-3.5-flash-lite',
     }
 
     it('no muestra la tabla de escritorio en pantalla angosta, sino la lista de tarjetas', async () => {
@@ -1283,6 +1285,13 @@ describe('TogroupPipelinePage', () => {
       expect(tarjeta.getByText(/Esperando/)).toBeInTheDocument() // Estado Copilot
       expect(tarjeta.getByRole('button', { name: 'Ver fuentes' })).toBeInTheDocument() // Fuentes
       expect(tarjeta.getByText('Sí')).toBeInTheDocument() // Auditoría pendiente
+      expect(tarjeta.getByText('Gemini 3.5 Flash Lite')).toBeInTheDocument() // Escrita por
+    })
+
+    it('con Gemini la advertencia de workers habla del límite por minuto, no de Chrome', () => {
+      expect(advertenciaWorkers(2, true)).toBeNull()
+      expect(advertenciaWorkers(3, true)).toMatch(/por minuto/)
+      expect(advertenciaWorkers(3, true)).not.toMatch(/Chrome/)
     })
 
     it('el lote muestra cuánto avanzó y el paso del envío en curso', async () => {
