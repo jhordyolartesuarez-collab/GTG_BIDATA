@@ -400,6 +400,8 @@ cadena de versiones (hash de `operations.source_hash_after`). La restauración l
 **En la web: «Avanzado → Usuarios»** (`/usuarios`, solo ADMINISTRADOR): ver usuarios y su último ingreso, cambiar el
 rol, activar o desactivar, y dar o quitar permisos. Reglas en `usuarios_service.py`, rutas `/api/admin/usuarios`:
 
+- **En línea / Offline** (2026-12-12): en línea = una sesión suya pidió algo en los últimos 3 minutos (`EN_LINEA`, sale de
+  `sessions.last_access_at`). Con la app minimizada pasa a Offline. Se actualiza cada 30 s.
 - Cambiar el rol, activar y desactivar piden la contraseña de quien lo hace (`auth_service.reautenticar`; fallarla
   cuenta para el mismo bloqueo del login). Los permisos solo piden confirmar.
 - Siempre queda al menos un administrador activo, aunque dos se quiten el rol a la vez (`BEGIN IMMEDIATE`).
@@ -442,6 +444,9 @@ Lo demás se hace en la PC servidora, desde la carpeta del proyecto (crear usuar
   correcta aprueba el dispositivo solo. Se revocan en "Avanzado → Dispositivos": cierra su
   sesión, pero con la contraseña puede volver a entrar como dispositivo nuevo. Detalle en
   `docs/DEVICE_AUTHORIZATION.md`.
+- **«Es mi celular»** (2026-12-12): quien lo marca confirma ahí cada dispositivo nuevo que entra con su usuario. Si alguien
+  perdió su celular y no puede entrar: «Avanzado → Dispositivos» → «Quitar como celular de…» y «Revocar acceso». Si es
+  JOLARTE, `scripts\recuperar_dispositivo_principal.py`. Detalle en `docs/DEVICE_AUTHORIZATION.md`.
 - **Contraseña temporal:** el usuario solo puede entrar a "Cuenta y tema" hasta cambiarla.
 - **Horario laboral:** con `HORARIO_LABORAL=12345=08:00-18:00;6=08:00-14:00` en `.env` (hora de Perú; 1=lunes …
   7=domingo; un día no listado no tiene acceso), fuera de horario nadie inicia sesión y las sesiones abiertas se cortan en la próxima acción, salvo

@@ -197,7 +197,8 @@ y en el documento que cada línea nombra.
   docs/DESCARGA_CONTENEDORES.md.
 - **Usuarios** (`/usuarios`): rol, acceso y permisos desde la web; reglas solo en `usuarios_service`, registro en
   `usuario_eventos`. Siempre queda un administrador activo; JOLARTE no se cambia desde la web. Manual §11.
-- **Dispositivos**: `DEVICE_APPROVAL_REQUIRED=false`; credenciales correctas aprueban el dispositivo. docs/DEVICE_AUTHORIZATION.md.
+- **Dispositivos**: `DEVICE_APPROVAL_REQUIRED=false`; credenciales correctas aprueban el dispositivo. «Es mi celular»
+  (2026-12-12): opcional por persona, se suma a la contraseña y nunca la reemplaza. docs/DEVICE_AUTHORIZATION.md.
 - **Mascota**: nunca guarda, envía ni borra (`FINALES` en `pantalla.ts` + candado de `api/client.ts`, 423
   `MASCOTA_NO_GUARDA`). No decide qué es un error ni reimplementa reglas. Lotes solo como borradores y solo para el
   administrador. Al sumar una pantalla o filtro, agregar su frase en `SINONIMOS`. docs/MASCOTA.md.
