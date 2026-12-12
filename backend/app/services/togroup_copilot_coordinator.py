@@ -19,7 +19,11 @@ ESPERANDO_COPILOT/LISTA_PARA_REANUDAR por sí solo (ver
 `history_db._TOGROUP_BATCH_ITEMS_NUEVAS_COLUMNAS`). Así, incluso con el
 coordinador encendido, ningún item histórico se procesa solo. Cambiar la
 cantidad de workers corriendo exige `detener()` + `iniciar()` de nuevo --
-nunca se redimensiona en caliente."""
+nunca se redimensiona en caliente.
+
+Gemini va por API, sin Chrome: `n_gemini` (`GEMINI_COORDINATOR_WORKERS`) suma
+workers que SOLO trabajan con ese cerebro. Si se elige Copilot quedan quietos,
+y Copilot sigue con los `n_workers` de siempre."""
 from __future__ import annotations
 
 import threading
@@ -46,10 +50,11 @@ def n_workers_corriendo() -> int:
     return sum(1 for h in _hilos if h.is_alive())
 
 
-def _bucle(settings: Settings, worker_id: int) -> None:
+def _bucle(settings: Settings, worker_id: int, solo_gemini: bool = False) -> None:
+    extra = {"solo_gemini": True} if solo_gemini else {}
     while not _detener.wait(settings.COPILOT_COORDINATOR_POLL_INTERVAL_SECONDS):
         try:
-            bridge.procesar_siguiente_de_cola(settings, worker_id=worker_id)
+            bridge.procesar_siguiente_de_cola(settings, worker_id=worker_id, **extra)
         except Exception:
             # Un fallo en un tick no debe tumbar el coordinador entero -- el
             # próximo tick lo intenta de nuevo. El fallo real de un item ya
@@ -62,14 +67,16 @@ def _bucle(settings: Settings, worker_id: int) -> None:
             _detener.set()
 
 
-def iniciar(settings: Settings, n_workers: int = 1) -> None:
+def iniciar(settings: Settings, n_workers: int = 1, n_gemini: int = 0) -> None:
     """Idempotente: si ya está corriendo (cualquier cantidad de workers), no
     hace nada -- cambiar `n_workers` exige `detener()` primero, a propósito,
     para que la transición sea explícita y visible en vez de redimensionar
     en caliente. NUNCA se llama sin que `settings.COPILOT_COORDINATOR_ENABLED`
     sea True -- ese chequeo vive en el llamador (`main.py` lifespan), a
     propósito, para que la decisión de encenderlo quede visible ahí y no
-    escondida en este módulo."""
+    escondida en este módulo. `n_gemini`: total de workers con Gemini; se
+    recorta al techo en vez de fallar (un número mal puesto en el .env no debe
+    impedir que el backend arranque)."""
     if not 1 <= n_workers <= MAX_WORKERS:
         raise ValueError(f"n_workers debe estar entre 1 y {MAX_WORKERS} (recibido: {n_workers}).")
     global _hilos
@@ -79,9 +86,10 @@ def iniciar(settings: Settings, n_workers: int = 1) -> None:
     _detener.clear()
     _hilos = [
         threading.Thread(
-            target=_bucle, args=(settings, i), daemon=True, name=f"togroup-copilot-coordinator-w{i}",
+            target=_bucle, args=(settings, i, i >= n_workers), daemon=True,
+            name=f"togroup-copilot-coordinator-w{i}",
         )
-        for i in range(n_workers)
+        for i in range(max(n_workers, min(n_gemini, MAX_WORKERS)))
     ]
     for hilo in _hilos:
         hilo.start()

@@ -10,6 +10,12 @@ export function useNombreIa(): string {
   return nombres[q.data?.cerebro ?? ''] ?? 'Copilot'
 }
 
+/** «gemini-4-hydrogen» -> «Gemini 4 Hydrogen»; los demás nombres ya vienen legibles. */
+export function nombreModeloIa(modelo: string): string {
+  if (!modelo.startsWith('gemini-')) return modelo
+  return modelo.split('-').map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ')
+}
+
 /** Texto de `ESTADO_ITEM` con la IA elegida en vez de "Copilot". */
 export function textoEstadoItem(estado: TogroupItemEstado, ia: string): string {
   return ESTADO_ITEM[estado]?.texto.replace('Copilot', ia) ?? estado
@@ -83,8 +89,14 @@ export function PackingSinNewBanner() {
 
 /** Paralelización: advertencia progresiva antes de arrancar N workers (más
  * perfiles de Chrome de la MISMA cuenta de Copilot = más RAM/CPU y más
- * riesgo de que Copilot cierre la sesión más antigua por conflicto). */
-export function advertenciaWorkers(n: number): string | null {
+ * riesgo de que Copilot cierre la sesión más antigua por conflicto).
+ * Gemini va por API: no abre Chrome, lo que comparten es el límite por minuto. */
+export function advertenciaWorkers(n: number, porApi = false): string | null {
+  if (porApi) {
+    return n <= 2 ? null
+      : 'Gemini acepta 5 envíos por minuto con Hydrogen y 15 con Flash Lite: con más de 2 a la vez, varios ' +
+        'solo van a esperar su turno.'
+  }
   if (n <= 1) return null
   const base =
     'Cada worker abre su propio Chrome con la MISMA cuenta de Copilot: más RAM/CPU por perfil, ' +

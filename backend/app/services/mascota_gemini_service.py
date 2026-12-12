@@ -17,7 +17,7 @@ import httpx
 from app.core.config import Settings
 from app.core.exceptions import DomainError
 from app.services import history_db, pending_flags
-from app.services.gemini_api_driver import _API, MODELOS_GEMINI
+from app.services.gemini_api_driver import _API, MODELOS_GEMINI, nombre_modelo
 
 
 class MascotaIaApagadaError(DomainError):
@@ -176,10 +176,6 @@ def modelo_principal(settings: Settings) -> str:
     with history_db.session(settings.META_DB_PATH) as conn:
         fila = history_db.get_ia_mascota_modelo(conn)
     return fila["modelo"] if fila is not None else settings.MASCOTA_GEMINI_MODEL
-
-
-def nombre_modelo(modelo: str) -> str:
-    return MODELOS_GEMINI.get(modelo, modelo).split(" · ")[0]
 
 
 def opciones_modelo(settings: Settings) -> dict[str, Any]:
