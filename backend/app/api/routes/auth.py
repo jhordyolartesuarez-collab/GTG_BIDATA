@@ -6,7 +6,7 @@ token crudo de otra sesión.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from fastapi.responses import JSONResponse
 
 from app.api.deps import comprobar_horario, debe_cambiar_password, get_current_user, require_sesion
@@ -16,7 +16,9 @@ from app.core.rate_limit import rate_limit
 from app.core.response import error_response, success_response
 from app.models.auth import AuthStatus, ChangePasswordRequest, LoginRequest, LoginResponse, UserPublic
 from app.models.device import DeviceRecoveryRequest
-from app.services import auth_service, device_service, history_db, permisos_service, supabase_lectura
+from app.services import (
+    auth_service, device_service, history_db, mi_celular_service, notification_service, permisos_service, supabase_lectura,
+)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -63,7 +65,8 @@ def _set_device_cookie(response: Response, http_request: Request, settings: Sett
 
 
 @router.post("/login", dependencies=[Depends(rate_limit("login", limit=20, window_seconds=60))])
-def login(request: LoginRequest, response: Response, http_request: Request, settings: Settings = Depends(get_settings)):
+def login(request: LoginRequest, response: Response, http_request: Request, tareas: BackgroundTasks,
+          settings: Settings = Depends(get_settings)):
     if not settings.AUTH_ENABLED:
         raise AuthenticationError("La autenticación está deshabilitada por configuración del servidor.")
 
@@ -109,6 +112,24 @@ def login(request: LoginRequest, response: Response, http_request: Request, sett
             status_code=error.status_code,
             content=error_response(error.codigo, error.mensaje),
         )
+        if check.token_nuevo:
+            _set_device_cookie(respuesta, http_request, settings, check.token_nuevo)
+        return respuesta
+
+    # 3. «Es mi celular» (2026-12-12): solo para quien marcó el suyo. Mismo criterio que arriba: sin
+    #    confirmar no queda sesión, y la cookie del dispositivo sí llega (es la que se confirma).
+    with history_db.session(settings.META_DB_PATH) as conn:
+        falta = mi_celular_service.exigir_confirmacion(
+            conn, username=result.username, device_id=check.device_id,
+            ip=http_request.client.host if http_request.client else None)
+    if falta is not None:
+        auth_service.logout(settings, result.token)
+        if falta.avisar:
+            tareas.add_task(
+                notification_service.push_a_usuario, settings, result.username, "¿Eres tú?",
+                "Alguien quiere entrar con tu usuario desde otro dispositivo. Ábrelo para decir si eres tú.", "/",
+                categoria=None)
+        respuesta = JSONResponse(status_code=403, content=error_response("CONFIRMA_EN_TU_CELULAR", falta.mensaje))
         if check.token_nuevo:
             _set_device_cookie(respuesta, http_request, settings, check.token_nuevo)
         return respuesta
@@ -164,6 +185,8 @@ def device_recovery(
             conn, codigo=request.codigo, device_id=check.device_id,
             settings=settings, nombre=request.nombre,
         )
+        # Quien recupera el acceso suele haber perdido el celular con que confirmaba: no puede quedar afuera.
+        mi_celular_service.quitar(conn, result.username, actor="recuperacion_local")
 
     if check.token_nuevo:
         _set_device_cookie(response, http_request, settings, check.token_nuevo)
@@ -196,6 +219,17 @@ def me(user=Depends(require_sesion), settings: Settings = Depends(get_settings))
 @router.get("/status")
 def status(user=Depends(get_current_user), settings: Settings = Depends(get_settings)):
     return success_response(AuthStatus(auth_enabled=settings.AUTH_ENABLED, authenticated=user is not None))
+
+
+@router.get("/confirmacion", dependencies=[Depends(rate_limit("confirmacion", limit=240, window_seconds=60))])
+def confirmacion(http_request: Request, settings: Settings = Depends(get_settings)):
+    """La pantalla de ingreso pregunta si ya se confirmó en el celular. Público: solo responde por el
+    dispositivo de la cookie y nunca dice de quién es ni qué número espera."""
+    with history_db.session(settings.META_DB_PATH) as conn:
+        fila = device_service.get_by_token(
+            conn, http_request.cookies.get(settings.DEVICE_COOKIE_NAME), pepper=settings.SESSION_SECRET)
+        estado = mi_celular_service.estado_ingreso(conn, fila["device_id"] if fila else None)
+    return success_response({"estado": estado})
 
 
 @router.post("/change-password")

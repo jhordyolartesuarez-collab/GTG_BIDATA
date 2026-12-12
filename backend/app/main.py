@@ -19,7 +19,7 @@ from app.api.deps import (
     require_admin, require_almacen, require_calidad_o_admin, require_usuario, require_ver_packing, require_ver_productos,
 )
 from app.api.routes import (
-    actualizar_data, almacen_repuestos, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, mis_avisos, ot_packing, usuarios, zk_import,
+    actualizar_data, almacen_repuestos, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, mi_celular, mis_avisos, ot_packing, usuarios, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -253,6 +253,8 @@ app.include_router(devices.router)
 app.include_router(usuarios.router, dependencies=[Depends(require_admin)])
 # «Mis avisos»: cada ruta exige `require_usuario` y solo toca lo de esa persona.
 app.include_router(mis_avisos.router)
+# «Es mi celular»: cualquier rol, cada uno sobre su propio celular.
+app.include_router(mi_celular.router)
 app.include_router(health.public_router)
 app.include_router(health.router, dependencies=[Depends(require_admin)])
 app.include_router(metadata.router, dependencies=[Depends(require_admin)])

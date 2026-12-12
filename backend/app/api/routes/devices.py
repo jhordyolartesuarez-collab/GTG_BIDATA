@@ -19,14 +19,18 @@ from app.models.device import (
     DevicePublic,
     RenameDeviceRequest,
 )
-from app.services import device_service, history_db
+from app.services import device_service, history_db, mi_celular_service
 
 router = APIRouter(prefix="/api/devices", tags=["devices"])
 
 _rate = Depends(rate_limit("devices", limit=60, window_seconds=60))
 
 
-def _to_public(fila, device_id_actual: str | None) -> DevicePublic:
+def _celulares(conn) -> dict[str, str]:
+    return {f["device_id"]: f["username"] for f in conn.execute("SELECT device_id, username FROM mi_celular")}
+
+
+def _to_public(fila, device_id_actual: str | None, celulares: dict[str, str]) -> DevicePublic:
     return DevicePublic(
         device_id=fila["device_id"],
         nombre=fila["nombre"],
@@ -42,6 +46,7 @@ def _to_public(fila, device_id_actual: str | None) -> DevicePublic:
         expira_at=fila["expira_at"],
         ultimo_acceso_at=fila["ultimo_acceso_at"],
         es_este_dispositivo=fila["device_id"] == device_id_actual,
+        celular_de=celulares.get(fila["device_id"]),
     )
 
 
@@ -59,8 +64,9 @@ def listar(request: Request, _user=Depends(require_device_admin), settings: Sett
     with history_db.session(settings.META_DB_PATH) as conn:
         actual = _device_id_actual(conn, request, settings)
         filas = device_service.listar(conn)
+        celulares = _celulares(conn)
         payload = DeviceListResponse(
-            dispositivos=[_to_public(f, actual) for f in filas],
+            dispositivos=[_to_public(f, actual, celulares) for f in filas],
             pendientes=sum(1 for f in filas if f["estado"] == device_service.ESTADO_PENDIENTE),
             hay_principal=device_service.hay_principal(conn),
         )
@@ -74,7 +80,7 @@ def _accion(request: Request, settings: Settings, usuario: str, device_id: str, 
         # necesidad de capturarlo y reenvolverlo aquí.
         fila = operacion(conn, device_id, usuario)
         actual = _device_id_actual(conn, request, settings)
-        return success_response(_to_public(fila, actual))
+        return success_response(_to_public(fila, actual, _celulares(conn)))
 
 
 @router.post("/{device_id}/aprobar", dependencies=[_rate])
@@ -109,6 +115,19 @@ def promover_principal(device_id: str, request: Request, user=Depends(require_de
     puede invocarla quien ya es principal (`require_device_admin`)."""
     return _accion(request, settings, user["username"], device_id,
                    lambda c, d, u: device_service.promover_principal(c, d, actor=u))
+
+
+@router.post("/{device_id}/quitar-celular", dependencies=[_rate])
+def quitar_celular(device_id: str, request: Request, user=Depends(require_device_admin),
+                   settings: Settings = Depends(get_settings)):
+    """Celular perdido o cambiado: deja de ser «Es mi celular» de su dueño, que vuelve a entrar solo con su contraseña."""
+    def operacion(conn, d, actor):
+        dueno = _celulares(conn).get(d)
+        if dueno is None:
+            raise device_service.DeviceError("Ese dispositivo no está marcado como el celular de nadie.")
+        mi_celular_service.quitar(conn, dueno, actor=actor)
+        return device_service.get_by_id(conn, d)
+    return _accion(request, settings, user["username"], device_id, operacion)
 
 
 @router.patch("/{device_id}", dependencies=[_rate])
