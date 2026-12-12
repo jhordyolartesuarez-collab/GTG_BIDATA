@@ -900,6 +900,21 @@ CREATE TABLE IF NOT EXISTS medidas_modelo (
     registrado_at TEXT
 );
 
+-- Historial de observaciones de calidad (2026-12-12): quién puso, cambió o quitó qué en cada
+-- captura. `observaciones.json` sigue siendo el estado actual; esto solo se agrega.
+CREATE TABLE IF NOT EXISTS observaciones_historial (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    captura TEXT NOT NULL,             -- "PACKING/P2026-107/TG123"
+    usuario TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    datos TEXT NOT NULL                -- JSON de lo que quedó; "{}" = quitada
+);
+CREATE INDEX IF NOT EXISTS ix_observaciones_historial ON observaciones_historial (captura, id);
+CREATE TRIGGER IF NOT EXISTS observaciones_historial_sin_editar BEFORE UPDATE ON observaciones_historial
+BEGIN SELECT RAISE(ABORT, 'El historial de observaciones no se edita.'); END;
+CREATE TRIGGER IF NOT EXISTS observaciones_historial_sin_borrar BEFORE DELETE ON observaciones_historial
+BEGIN SELECT RAISE(ABORT, 'El historial de observaciones no se borra.'); END;
+
 -- Importaciones del Excel DESCARGA CONTENEDORES (2026-11-03, ver
 -- descarga_contenedores_service): quién y cuándo, y qué cambió por packing (JSON).
 CREATE TABLE IF NOT EXISTS importaciones_excel (
