@@ -5,6 +5,10 @@ export interface Usuario {
   role: string
   activo: boolean
   ultimo_ingreso: string | null
+  /** Con la app abierta ahora, según el servidor. Un servidor sin reiniciar no lo manda. */
+  en_linea?: boolean
+  /** Última actividad de una sesión abierta. */
+  visto?: string | null
   creado_at: string
   permisos: string[]
   /** Por qué no se le puede cambiar el rol ni el acceso; null = sí se puede. Lo decide el servidor. */

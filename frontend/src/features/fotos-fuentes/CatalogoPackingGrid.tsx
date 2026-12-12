@@ -226,6 +226,11 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
               NEW
             </span>
           )}
+          {(t.medidas?.cajas?.length ?? 0) > 1 && (
+            <span className="ml-2 whitespace-nowrap rounded-full bg-[var(--color-warning-bg)] px-2 py-0.5 align-middle text-xs font-medium text-[var(--color-warning)]">
+              📦 {t.medidas!.cajas!.length} cajas
+            </span>
+          )}
         </p>
         {t.descripcion && <p className="break-words text-sm text-[var(--color-text-muted)]">{t.descripcion}</p>}
         <div className="flex flex-wrap items-center gap-x-3 text-xs text-[var(--color-text-muted)]">

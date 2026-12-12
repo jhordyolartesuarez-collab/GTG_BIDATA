@@ -8,6 +8,7 @@ import { InstallPwaButton } from '../pwa/InstallPwaButton'
 import { BotonChats } from './BotonChats'
 import { NotificationBell } from './NotificationBell'
 import { ReconciliationBanner } from './ReconciliationBanner'
+import { MiCelularAvisos } from '../../features/mi-celular/MiCelular'
 import { Logo } from '../brand/Logo'
 import { ROLES_CHATS } from '../../features/auth/rutas'
 import { Mascota } from '../mascota/Mascota'
@@ -223,6 +224,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </p>
 
       <ReconciliationBanner />
+      {username && <MiCelularAvisos key={username} username={username} />}
 
       <div className="flex flex-1">
         <aside className="glass-surface sticky top-[calc(3.5rem+env(safe-area-inset-top,0px))] hidden h-[calc(100vh-3.5rem-env(safe-area-inset-top,0px))] w-64 shrink-0 flex-col md:flex">

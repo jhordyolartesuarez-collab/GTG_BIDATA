@@ -14,6 +14,7 @@ export interface RegistroOffline {
   modelo: string
   tipo: TipoFuente
   motivo?: ChipObservacion
+  caja?: string
   file: Blob
   video?: boolean
   /** La versión con perspectiva corregida, si ya se calculó. */

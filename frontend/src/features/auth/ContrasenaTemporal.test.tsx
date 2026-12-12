@@ -13,6 +13,7 @@ import { ChangePasswordPage } from './ChangePasswordPage'
 import * as authApi from '../../api/auth'
 import * as statusApi from '../../api/status'
 import type { TechnicalStatus } from '../../types/api'
+import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import { ThemeProvider } from '../../hooks/useThemePreference'
 
 vi.mock('../../api/auth')
@@ -25,6 +26,7 @@ function abrir(ruta: string) {
   return render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
+      <ConfirmProvider>
       <MemoryRouter initialEntries={[ruta]}>
         <AuthProvider>
           <Routes>
@@ -41,6 +43,7 @@ function abrir(ruta: string) {
           </Routes>
         </AuthProvider>
       </MemoryRouter>
+      </ConfirmProvider>
       </ThemeProvider>
     </QueryClientProvider>,
   )

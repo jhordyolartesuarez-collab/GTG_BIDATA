@@ -5,9 +5,11 @@ import { MemoryRouter } from 'react-router-dom'
 import { LoginPage } from './LoginPage'
 import { AuthProvider } from './AuthContext'
 import * as authApi from '../../api/auth'
+import { estadoConfirmacion } from '../../api/miCelular'
 import { ApiClientError } from '../../api/client'
 
 vi.mock('../../api/auth')
+vi.mock('../../api/miCelular')
 
 function renderLogin() {
   return render(
@@ -41,6 +43,21 @@ describe('LoginPage', () => {
     await user.click(screen.getByRole('button', { name: 'Mostrar' }))
     expect(passwordInput).toHaveAttribute('type', 'text')
   })
+
+  it('con celular marcado muestra el número y entra solo apenas se confirma allá', async () => {
+    vi.mocked(authApi.login)
+      .mockRejectedValueOnce(new ApiClientError(403, 'CONFIRMA_EN_TU_CELULAR', 'Abre GTG.BIDATA ahí, escribe el número 47 y vuelve a presionar Ingresar.'))
+      .mockResolvedValueOnce({ user: { username: 'CALI', role: 'CONTROL_CALIDAD' }, expires_minutes: 60 })
+    vi.mocked(estadoConfirmacion).mockResolvedValueOnce({ estado: 'PENDIENTE' }).mockResolvedValue({ estado: 'ACEPTADA' })
+    renderLogin()
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Usuario'), 'CALI')
+    await user.type(screen.getByLabelText('Contraseña'), 'clave')
+    await user.click(screen.getByRole('button', { name: 'Ingresar' }))
+    expect(await screen.findByText('47')).toBeInTheDocument()
+    await waitFor(() => expect(authApi.login).toHaveBeenCalledTimes(2), { timeout: 8000 })
+    expect(authApi.login).toHaveBeenLastCalledWith('CALI', 'clave')
+  }, 12_000)
 
   it('muestra "Usuario o contraseña incorrectos." ante CREDENCIALES_INVALIDAS', async () => {
     vi.mocked(authApi.login).mockRejectedValue(new ApiClientError(401, 'CREDENCIALES_INVALIDAS', 'nunca se muestra este texto crudo'))

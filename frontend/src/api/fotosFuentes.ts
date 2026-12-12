@@ -25,13 +25,13 @@ export interface ClasificacionEspec {
  * nunca texto libre en los chips (ver `OBSERVACIONES_CHIPS`), solo la nota
  * de texto corto acompaña con detalle. */
 export type ChipObservacion =
-  | 'Accesorio faltante (CCA)' | 'Caja Rota (CCA)' | 'Observación de caja (CCA)' | 'Cambio de descripción (BIDATA)' | 'Diferencia de Diseño (ID)'
+  | 'Accesorio faltante (CCA)' | 'Caja Rota (CCA)' | 'Observación de caja (CCA)' | 'Cambio de descripción (BIDATA)' | 'Data nueva (BIDATA)' | 'Diferencia de Diseño (ID)'
   | 'Agregar a la web (ID)' | 'Producto roto (CCA)' | 'Producto golpeado (CCA)' | 'Calidad Producto (CCA)'
 
 /** En el orden en que se muestran (ObservacionChips los agrupa por área). */
 export const OBSERVACIONES_CHIPS: ChipObservacion[] = [
   'Producto roto (CCA)', 'Producto golpeado (CCA)', 'Calidad Producto (CCA)', 'Caja Rota (CCA)', 'Observación de caja (CCA)', 'Accesorio faltante (CCA)',
-  'Cambio de descripción (BIDATA)',
+  'Cambio de descripción (BIDATA)', 'Data nueva (BIDATA)',
   'Diferencia de Diseño (ID)', 'Agregar a la web (ID)',
 ]
 
@@ -74,6 +74,25 @@ export interface Medidas {
   /** "largo x ancho x alto" en cm, un solo campo. */
   medidas?: string | null
   registrado_por?: string
+  /** El producto viene en varias cajas, cada una con lo suyo; `peso_kg` es entonces la suma. */
+  cajas?: CajaProducto[]
+}
+
+export interface CajaProducto {
+  id: string
+  nombre: string
+  peso_kg: number | null
+  medidas: string | null
+  /** Versión de cada foto suya entre las de Producto (ver `llegada_vs`). */
+  fotos?: string[]
+}
+
+/** Quién puso, cambió, confirmó (otra persona, lo mismo) o quitó una observación; `datos` es lo que puso o lo que quitó. */
+export interface CambioObservacion {
+  usuario: string
+  fecha: string
+  accion: 'PUSO' | 'CAMBIO' | 'CONFIRMO' | 'QUITO'
+  datos: Partial<Observaciones>
 }
 
 /** Fase 6: `versiones[i]` es la versión (`mtime_ns` como texto) de la foto
@@ -495,10 +514,10 @@ const conTiempo = (ms: number) => (typeof AbortSignal !== 'undefined' && 'timeou
 /** `fotoId`: identificador de ESTA foto elegido por el cliente. Si el servidor ya la recibió
  * (la respuesta se perdió y se reintenta), devuelve la misma posición en vez de duplicarla. */
 export const agregarFoto = (
-  p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string, motivo?: ChipObservacion, fotoId?: string,
+  p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string, motivo?: ChipObservacion, fotoId?: string, caja?: string,
 ) =>
   apiRequest<EstadoTrasAgregar>(`${base(p, modelo)}/${tipo}`, {
-    method: 'POST', body: foto, signal: conTiempo(TOPE_FOTO_MS), query: { ...query(p), categoria, motivo, foto_id: fotoId },
+    method: 'POST', body: foto, signal: conTiempo(TOPE_FOTO_MS), query: { ...query(p), categoria, motivo, foto_id: fotoId, caja },
   })
 
 /** Fase 2 (escáner en vivo): versión con corrección de perspectiva/contraste
@@ -554,9 +573,16 @@ export const guardarVeredicto = (
     method: 'POST', query: query(p), body: { veredicto, chips, texto, ...cajas },
   })
 
+/** Historial de observaciones de ESTA captura, del más nuevo al más viejo. Solo lectura. */
+export const historialObservaciones = (p: CapturaParams, modelo: string, signal?: AbortSignal) =>
+  apiRequest<CambioObservacion[]>(`${base(p, modelo)}/observaciones/historial`, { query: query(p), signal })
+
 /** Peso y medidas de UN modelo (vacío = no medido). En packing el servidor
- * deja al día el Excel de pesos y medidas del packing. */
-export const guardarMedidas = (p: CapturaParams, modelo: string, m: { peso_kg: string; medidas: string }) =>
+ * deja al día el Excel de pesos y medidas del packing. `cajas`: viene en varias (`[]` = volvió a una sola). */
+export const guardarMedidas = (
+  p: CapturaParams, modelo: string,
+  m: { peso_kg: string; medidas: string; cajas?: { id: string; nombre: string; peso_kg: string; medidas: string }[] },
+) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/medidas`, { method: 'POST', query: query(p), body: m })
 
 /** Video grabado con la cámara del celular, crudo (el servidor lo reconoce por sus bytes). */

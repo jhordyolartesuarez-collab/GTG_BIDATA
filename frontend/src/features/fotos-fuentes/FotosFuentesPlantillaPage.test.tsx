@@ -567,6 +567,60 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     )
   })
 
+  it('varias cajas: cada una con sus medidas, su peso y sus fotos; la primera hereda lo ya medido', async () => {
+    vi.mocked(api.fotoLlegadaUrl).mockImplementation((_p, _n, _m, _g, v, _o, i) => `/llego/${i}/${v}`)
+    const [a, ...resto] = tarjetas()
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [{ ...a, llegada_vs: ['v9', 'v7'], tiene_llegada: true, medidas: { peso_kg: 30, medidas: '40 x 30 x 20', registrado_por: 'MLUIS' } }, ...resto],
+    })
+    vi.mocked(api.verEstado).mockResolvedValue(estadoVacio())
+    // El servidor devuelve lo mismo que recibió, con la foto de la primera caja (la versión 'v7').
+    vi.mocked(api.guardarMedidas).mockImplementation(async (_p, _m, x) => ({
+      ...estadoVacio(),
+      medidas: {
+        peso_kg: null, medidas: null, registrado_por: 'MLUIS',
+        cajas: x.cajas?.map((c, i) => ({ id: c.id, nombre: c.nombre, peso_kg: Number(c.peso_kg.replace(',', '.')) || null, medidas: c.medidas || null, fotos: i === 0 ? ['v7'] : [] })),
+      },
+    }))
+    const user = userEvent.setup()
+    renderPlantilla('/fotos-fuentes/plantilla?prefijo=P2026&numero=1')
+    await user.click(await within(await screen.findByLabelText('Página 1 de 3')).findByRole('button', { name: '📦 Viene en varias cajas' }))
+
+    const caja2 = await within(hoja(1)).findByRole('listitem', { name: 'Caja 2' })
+    await waitFor(() => expect(within(hoja(1)).getByAltText('Foto de la caja 1')).toHaveAttribute('src', '/llego/1/v7'))
+    await user.type(within(caja2).getByLabelText('Peso (kg)'), '12,5')
+    await user.tab()
+    await waitFor(() => expect(api.guardarMedidas).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(api.guardarMedidas).mock.calls[1][2].cajas).toMatchObject([
+      { peso_kg: '30', medidas: '40 x 30 x 20' }, { peso_kg: '12,5', medidas: '' },
+    ])
+    expect(await within(hoja(1)).findByText('Peso total: 42,5 kg')).toBeInTheDocument()
+    expect(within(hoja(1)).getByText('📦 2 cajas')).toBeInTheDocument()
+
+    // La foto de una caja sube a Producto, con su caja.
+    vi.mocked(api.agregarFoto).mockResolvedValue({ ...estadoVacio(), indice_agregado: 2 })
+    await user.click(within(hoja(1)).getByRole('button', { name: 'Foto de la caja 2' }))
+    const foto = new File(['x'], 'caja.jpg', { type: 'image/jpeg' })
+    await user.upload(hoja(1).querySelector<HTMLInputElement>('input[type="file"]')!, foto)
+    await waitFor(() => expect(api.agregarFoto).toHaveBeenCalled())
+    const enviada = vi.mocked(api.agregarFoto).mock.calls[0]
+    expect([enviada[2], enviada[7]]).toEqual(['ALLI', vi.mocked(api.guardarMedidas).mock.calls[1][2].cajas![1].id])
+  })
+
+  it('historial: dice quién puso y quién quitó la observación, recién al abrirlo', async () => {
+    vi.mocked(api.historialObservaciones).mockResolvedValue([
+      { usuario: 'ANA', fecha: '2026-12-12T15:00:00+00:00', accion: 'QUITO', datos: { veredicto: 'OBSERVACION', chips: ['Caja Rota (CCA)'], texto: '' } },
+      { usuario: 'MLUIS', fecha: '2026-12-12T14:00:00+00:00', accion: 'PUSO', datos: { veredicto: 'OBSERVACION', chips: ['Caja Rota (CCA)'], texto: '', detalles: { 'Caja Rota (CCA)': 'esquina' } } },
+    ])
+    const user = await abrir()
+    expect(api.historialObservaciones).not.toHaveBeenCalled()
+    await user.click(within(hoja(1)).getByText('🕘 Historial de observaciones'))
+    const filas = await within(hoja(1)).findAllByRole('listitem')
+    expect(filas.map((f) => f.textContent)).toEqual([
+      expect.stringContaining('ANA quitó: Caja Rota (CCA)'), expect.stringContaining('MLUIS puso: Caja Rota (CCA): esquina'),
+    ])
+  })
+
   it('si las medidas no se guardan, lo escrito se queda y se puede reintentar', async () => {
     const user = await abrir()
     vi.mocked(api.guardarMedidas).mockRejectedValueOnce(new Error('sin conexión'))
@@ -698,7 +752,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await user.upload(hoja(2).querySelector('input[type="file"]') as HTMLInputElement, foto)
 
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'ALLI', foto, undefined, undefined, expect.any(String),
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'ALLI', foto, undefined, undefined, expect.any(String), undefined,
     ))
     await waitFor(() => expect(vi.mocked(api.catalogoPacking).mock.calls.length).toBeGreaterThan(llamadasCatalogo))
     expect(screen.queryByText(/Control Packing UL --/)).not.toBeInTheDocument() // nunca se abrió el modelo
@@ -714,7 +768,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await user.upload(hoja(2).querySelector('input[type="file"]') as HTMLInputElement, foto)
 
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'OBS', foto, undefined, undefined, expect.any(String),
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-B', 'OBS', foto, undefined, undefined, expect.any(String), undefined,
     ))
   })
 
@@ -730,7 +784,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     const foto = new File(['x'], 'maletin.jpg', { type: 'image/jpeg' })
     await user.upload(hoja(1).querySelector('input[type="file"]') as HTMLInputElement, foto)
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
-      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBS', foto, undefined, 'Observación de caja (CCA)', expect.any(String),
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', 'OBS', foto, undefined, 'Observación de caja (CCA)', expect.any(String), undefined,
     ))
 
     await user.type(within(hoja(1)).getByLabelText('Detalle de Observación de caja (CCA)'), 'Maletín abierto')
