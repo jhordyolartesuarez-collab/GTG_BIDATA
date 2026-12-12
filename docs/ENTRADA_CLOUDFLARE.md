@@ -3,6 +3,10 @@
 Decisión de Jhordy, 2026-12-12. Reemplaza a Netlify como entrada del equipo. Netlify queda encendido de respaldo hasta que
 todos hayan pasado.
 
+**Estado (2026-12-12):** publicada a las 10:08 y probada por Jhordy en su celular. Los pasos del panel ya están hechos. Los
+despliegues automáticos de Netlify quedaron detenidos ese día a las 10:21 (*Build status: Stopped*, se revierte en el mismo
+sitio): su página sigue abierta con la versión anterior y ya no gasta por fusión. Falta que el equipo pase.
+
 **Por qué:** en Netlify cada despliegue cuesta 15 créditos y además todo el tráfico de `/api` pasa por ahí y también gasta.
 Los dos periodos anteriores usaron unos 1.400 y 1.000; el plan gratis da 300 y, en cero, Netlify pausa todos los sitios.
 Los datos ya pasaban por Cloudflare: Netlify era un tramo de más.
@@ -71,8 +75,8 @@ La dirección nueva es otro sitio para el celular. Cada persona, una vez:
 
 Los borradores de productos están en el servidor: no se pierden.
 
-**Cuando todos hayan pasado:** en `netlify.toml`, dentro de `[build]`, `ignore = "exit 0"`. Netlify sigue abierto con su última
-versión, pero deja de gastar 15 créditos por fusión. Antes de eso, cada fusión que toque `frontend/` se paga en los dos lados.
+**Cuando todos hayan pasado:** recién ahí se apaga la página de Netlify. Quien la siga abriendo ve las pantallas viejas, que
+siguen funcionando con el servidor.
 
 ## Actualizar
 
