@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import * as api from '../../api/togroupPipeline'
 import { ApiClientError } from '../../api/client'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
@@ -8,6 +9,8 @@ import { OtrasMarcasModeloPanel } from './OtrasMarcasModeloPanel'
 import { PlantillaPersonalizadaCard } from './PlantillaPersonalizadaCard'
 import { CLAVE_GUARDAR, claveBorrador, leerBorrador, vacio } from './otrasMarcas'
 import { TONOS, useNombreIa } from './togroupPipelineShared'
+import { useEnviarAGrilla } from './useEnviarAGrilla'
+import { buildCreateFromZkUrl, buildPackingRevisionCompletaUrl } from '../../utils/productRoutes'
 import type { OtrasMarcasEnvio, OtrasMarcasModelo } from '../../types/api'
 
 export interface DestinoOtrasMarcas { packing_id: string; modelo: string | null }
@@ -31,6 +34,9 @@ const POR_PEDIDO = 4
 
 const sePuedeEnviar = (m: OtrasMarcasModelo) =>
   m.faltan.length === 0 && (m.estado === 'LISTO_PARA_ENVIAR' || m.estado === 'ERROR')
+
+/** Ficha ya hecha por la IA: va a la grilla o al alta. */
+const conFicha = (m: OtrasMarcasModelo) => m.estado === 'LISTA' && m.batch_id !== null
 
 function PildoraEstado({ m }: { m: OtrasMarcasModelo }) {
   const e = m.estado === 'EN_IA' && m.en_cola ? { texto: 'En cola', tono: 'warning' } : ESTADO[m.estado]
@@ -79,6 +85,14 @@ export function OtrasMarcasTab({ destino, onDestino }: {
   const enviables = modelos.filter(sePuedeEnviar)
   const elegidos = enviables.filter((m) => marcados.includes(m.modelo))
   const todos = enviables.length > 0 && elegidos.length === enviables.length
+  const fichas = modelos.filter(conFicha)
+  const fichasElegidas = fichas.filter((m) => marcados.includes(m.modelo))
+  const todasLasFichas = fichas.length > 0 && fichasElegidas.length === fichas.length
+  /** Marca o desmarca todo un grupo sin tocar lo marcado del otro. */
+  const marcarGrupo = (grupo: OtrasMarcasModelo[], marcar: boolean) => setMarcados((xs) => {
+    const otros = xs.filter((x) => !grupo.some((m) => m.modelo === x))
+    return marcar ? [...otros, ...grupo.map((m) => m.modelo)] : otros
+  })
 
   const encolar = useMutation({
     mutationFn: async ({ destinoPacking, pedidos }: { destinoPacking: NonNullable<typeof packing>; pedidos: string[] }) => {
@@ -119,6 +133,25 @@ export function OtrasMarcasTab({ destino, onDestino }: {
     },
   })
 
+  // Varias fichas a la vez (2026-12-12), por el mismo camino que Fichas técnicas. No guarda nada: los que ya están
+  // en la base van a la grilla, los que no a «Alta desde ZK», y si hay de los dos, a la pantalla que los junta.
+  const navigate = useNavigate()
+  const enviarAGrilla = useEnviarAGrilla()
+  const aGrilla = useMutation({
+    mutationFn: async (elegidas: OtrasMarcasModelo[]) => {
+      const ids = [...new Set(elegidas.map((m) => m.batch_id!))]
+      const lotes = new Map(await Promise.all(ids.map(async (id) => [id, (await api.estado(id)).items] as const)))
+      const deEstos = elegidas.flatMap((m) => lotes.get(m.batch_id!)?.find((it) =>
+        it.codigo_ingresado === m.modelo.replaceAll('∕', '/') && it.estado === 'LISTO') ?? [])
+      if (deEstos.length < elegidas.length) throw new Error('Alguna ficha cambió mientras tanto. Actualiza la lista y vuelve a elegir.')
+      return enviarAGrilla.mutateAsync(deEstos)
+    },
+    onSuccess: (r) => {
+      if (r.sinCargar.length === 0) return // `useEnviarAGrilla` ya abrió la grilla
+      navigate(r.sinCargar.length === r.total ? buildCreateFromZkUrl(r.sinCargar) : buildPackingRevisionCompletaUrl(r.sinCargar))
+    },
+  })
+
   // Al abrir o cerrar un modelo en el celular, la pantalla arranca arriba.
   useEffect(() => {
     if (angosta) window.scrollTo?.({ top: 0 })
@@ -145,6 +178,7 @@ export function OtrasMarcasTab({ destino, onDestino }: {
             onChange={(e) => {
               setMarcados([])
               encolar.reset()
+              aGrilla.reset()
               onDestino({ packing_id: e.target.value, modelo: null })
             }}
           >
@@ -185,7 +219,7 @@ export function OtrasMarcasTab({ destino, onDestino }: {
                   <label className="flex items-center gap-2 text-sm">
                     <input
                       type="checkbox" className="h-5 w-5" checked={todos} disabled={encolar.isPending}
-                      onChange={() => setMarcados(todos ? [] : enviables.map((m) => m.modelo))}
+                      onChange={() => marcarGrupo(enviables, !todos)}
                     />
                     Elegir todos los listos ({enviables.length})
                   </label>
@@ -196,6 +230,26 @@ export function OtrasMarcasTab({ destino, onDestino }: {
                   >
                     {encolar.isPending ? avance || 'Guardando…' : `Enviar ${elegidos.length || ''} a la cola de ${ia}`.replace('  ', ' ')}
                   </button>
+                </div>
+              )}
+              {fichas.length > 0 && (
+                <div className="mt-2 space-y-2">
+                  <label className="flex items-center gap-2 text-sm">
+                    <input
+                      type="checkbox" className="h-5 w-5" checked={todasLasFichas} disabled={aGrilla.isPending}
+                      onChange={() => marcarGrupo(fichas, !todasLasFichas)}
+                    />
+                    Elegir todas las fichas listas ({fichas.length})
+                  </label>
+                  <button
+                    type="button" className="btn-primary w-full" aria-busy={aGrilla.isPending}
+                    disabled={aGrilla.isPending || fichasElegidas.length === 0}
+                    title="Pone en la grilla o en el alta lo que completó la IA. No guarda nada: lo revisas y guardas tú."
+                    onClick={() => aGrilla.mutate(fichasElegidas)}
+                  >
+                    {aGrilla.isPending ? 'Preparando…' : `Enviar ${fichasElegidas.length || ''} a grilla o alta`.replace('  ', ' ')}
+                  </button>
+                  {aGrilla.isError && <ErrorBanner error={aGrilla.error} />}
                 </div>
               )}
               <div role="status" className="text-sm">
@@ -212,9 +266,10 @@ export function OtrasMarcasTab({ destino, onDestino }: {
                 {modelos.map((m) => (
                   <li key={m.modelo} className="flex items-start gap-2">
                     <input
-                      type="checkbox" aria-label={`Elegir ${m.modelo}`} disabled={encolar.isPending || !sePuedeEnviar(m)}
-                      className={`mt-3.5 h-5 w-5 shrink-0 ${sePuedeEnviar(m) ? '' : 'invisible'}`}
-                      checked={sePuedeEnviar(m) && marcados.includes(m.modelo)}
+                      type="checkbox" aria-label={`Elegir ${m.modelo}`}
+                      disabled={encolar.isPending || aGrilla.isPending || !(sePuedeEnviar(m) || conFicha(m))}
+                      className={`mt-3.5 h-5 w-5 shrink-0 ${sePuedeEnviar(m) || conFicha(m) ? '' : 'invisible'}`}
+                      checked={(sePuedeEnviar(m) || conFicha(m)) && marcados.includes(m.modelo)}
                       onChange={() => setMarcados((xs) => xs.includes(m.modelo) ? xs.filter((x) => x !== m.modelo) : [...xs, m.modelo])}
                     />
                     <button

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
@@ -826,9 +826,13 @@ describe('TogroupPipelinePage', () => {
     })
 
     // Hay dos tarjetas de plantilla (general y repuestos): se mira solo la general.
+    // Las tarjetas llegan cerradas (2026-12-12): se abre tocando su título.
+    async function abrirEditor() {
+      fireEvent.click(await screen.findByRole('heading', { name: 'Plantilla de prompt personalizada' }))
+      return screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+    }
     async function tarjetaGeneral() {
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      return within(editor.closest('section') as HTMLElement)
+      return within((await abrirEditor()).closest('details') as HTMLElement)
     }
 
     it('el botón "Guardar plantilla" arranca deshabilitado sin cambios, y aparece "Guardado"', async () => {
@@ -842,8 +846,8 @@ describe('TogroupPipelinePage', () => {
     it('editar habilita "Guardar plantilla" y muestra "Cambios sin guardar"', async () => {
       renderPage()
       const user = userEvent.setup()
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      const t = within(editor.closest('section') as HTMLElement)
+      const editor = await abrirEditor()
+      const t = within(editor.closest('details') as HTMLElement)
       await user.type(editor, ' extra')
 
       expect(await t.findByText('Cambios sin guardar')).toBeInTheDocument()
@@ -854,8 +858,8 @@ describe('TogroupPipelinePage', () => {
     it('"Restaurar cambios no guardados" vuelve al texto persistido sin llamar al backend', async () => {
       renderPage()
       const user = userEvent.setup()
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      const t = within(editor.closest('section') as HTMLElement)
+      const editor = await abrirEditor()
+      const t = within(editor.closest('details') as HTMLElement)
       await user.type(editor, ' extra')
       await user.click(await t.findByRole('button', { name: 'Restaurar cambios no guardados' }))
 
@@ -867,8 +871,8 @@ describe('TogroupPipelinePage', () => {
     it('no permite guardar una plantilla vacía', async () => {
       renderPage()
       const user = userEvent.setup()
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      const t = within(editor.closest('section') as HTMLElement)
+      const editor = await abrirEditor()
+      const t = within(editor.closest('details') as HTMLElement)
       await user.clear(editor)
 
       expect(t.getByRole('button', { name: 'Guardar plantilla' })).toBeDisabled()
@@ -879,8 +883,8 @@ describe('TogroupPipelinePage', () => {
       vi.mocked(api.guardarPlantillaPersonalizada).mockRejectedValue(new Error('marcador faltante'))
       renderPage()
       const user = userEvent.setup()
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      const t = within(editor.closest('section') as HTMLElement)
+      const editor = await abrirEditor()
+      const t = within(editor.closest('details') as HTMLElement)
       await user.type(editor, ' extra')
       await user.click(t.getByRole('button', { name: 'Guardar plantilla' }))
 

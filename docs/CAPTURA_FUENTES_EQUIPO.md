@@ -354,8 +354,7 @@ Pedido del usuario (Jhordy), cuatro frentes + interfaz mas compacta:
 - **Reglas de cada tipo** (`features/fotos-fuentes/reglasFotos.ts`, una sola fuente para la camara de la hoja
   y la de la captura): *Producto* = buen estado, sin observaciones, **foto o video** (lo que muestra un defecto
   va en Evidencia); *Manual* = **solo hojas legibles**; *Especificaciones* = opcional, **se recomienda la
-  etiqueta del producto** (la hoja del visor lo dice mientras el modelo no tenga ninguna, con un boton que abre
-  la camara en ese tipo). La regla se ve sobre la imagen en vivo (con ⓘ para el detalle) y bajo cada opcion del
+  etiqueta del producto** (la hoja del visor lo decia con un boton; Jhordy lo quito el 2026-12-12). La regla se ve sobre la imagen en vivo (con ⓘ para el detalle) y bajo cada opcion del
   desplegable de tipos.
 - **Manual con escaner guiado** (`evaluarHoja.ts` + `deteccionHoja.ts`): el disparador **espera** a que el
   escaner vea la hoja entera (4 esquinas a 1,5 % del borde o mas), llenando >= 80 % de lo que cabe, de frente
@@ -526,3 +525,18 @@ Pedido de Jhordy, con vista previa aprobada.
 - Con el backend viejo (antes de reiniciar) la ficha no carga y la cámara dice «No se pudo cargar la
   ficha»; el resto funciona.
 - Requiere reiniciar el backend (ruta nueva). Sin cambios en la base.
+
+## Fase 13 (2026-12-12): medidas solas, varias fotos y la hoja en el celular
+
+Pedido de Jhordy. Solo pantalla, sin reiniciar el backend.
+
+- **Medidas y peso** (`MedidasForm`, `HojaRevision.tsx`): primero las medidas, después el peso, sin botón. Se guarda
+  solo 0,8 s después de dejar de escribir o al salir del campo, y nunca a medio escribir. Si falla, lo escrito se queda
+  con «Reintentar»; no reintenta solo. Lo medido en otro packing se propone y hay que confirmarlo.
+- **Barra de página y zoom** (`PildoraVisor`): fija al pie, ya no flota encima de los campos.
+- **Elegir varias** fotos y quitarlas juntas (`FotosDelGrupo`): se borran por **versión**, no por número, porque otro
+  celular puede estar moviéndolas a la vez.
+- **Etiquetas**: se quitó la recomendación de la hoja. El tipo Especificaciones sigue igual.
+- **Celular**: la hoja mide lo que su contenido, barra con botones de 38 px y sin desborde a 360 px. Con un modelo
+  abierto, «Descargar» queda solo en la vista de páginas.
+- **Historial**: busca al escribir.

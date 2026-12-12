@@ -1,6 +1,6 @@
 // Piezas del visor de fotos-fuentes en ventana propia (FotosFuentesPlantillaPage),
-// que imita el visor de PDF de Google Drive: panel de miniaturas, píldora
-// flotante de página/zoom, menú ⋮ y diálogo de atajos. Solo presentación --
+// que imita el visor de PDF de Google Drive: panel de miniaturas, barra
+// de página/zoom, menú ⋮ y diálogo de atajos. Solo presentación --
 // el estado (página actual, zoom, modelo abierto) vive en la página.
 // Todo lo que va dentro del marco oscuro lleva `.visor-oscuro` (tokens de
 // Luna, ver index.css) para reusar `.btn-secondary`/`.input-field` tal cual.
@@ -93,17 +93,15 @@ export function PanelMiniaturas({ tarjetas, prefijo, numero, actual, superpuesto
   )
 }
 
-/** Píldora flotante abajo al centro: "Página [N] / M", zoom −/+ y ajustar.
- * Oculta = `opacity-0` + sin puntero (no desmontada), y `focus-within` la
- * mantiene visible mientras haya algo enfocado dentro (teclado). */
+/** Barra fija al pie: "Página [N] / M", zoom −/+ y ajustar. Antes era una píldora que flotaba
+ * sobre las hojas y tapaba las medidas (2026-12-12): ahora tiene su propio lugar. */
 export function PildoraVisor({
   pagina, total, onIrA, zoom, canZoomIn, canZoomOut, onZoomIn, onZoomOut,
-  ajusteSiguiente, onAjustar, visible, onRetener, onSoltar,
+  ajusteSiguiente, onAjustar,
 }: {
   pagina: number; total: number; onIrA: (indice: number) => void
   zoom: number; canZoomIn: boolean; canZoomOut: boolean; onZoomIn: () => void; onZoomOut: () => void
   ajusteSiguiente: 'ancho' | 'pagina'; onAjustar: () => void
-  visible: boolean; onRetener: () => void; onSoltar: () => void
 }) {
   // Borrador de lo que se está escribiendo -- null = mostrar la página real.
   const [borrador, setBorrador] = useState<string | null>(null)
@@ -115,10 +113,7 @@ export function PildoraVisor({
   return (
     <div
       role="group" aria-label="Página y zoom"
-      onMouseEnter={onRetener} onMouseLeave={onSoltar}
-      className={`flotante visor-oscuro visor-no-imprimir absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-sm text-[var(--color-text)] shadow-lg transition-opacity focus-within:pointer-events-auto focus-within:opacity-100 ${
-        visible ? 'opacity-100' : 'pointer-events-none opacity-0'
-      }`}
+      className="visor-pie visor-oscuro visor-no-imprimir flex shrink-0 items-center justify-center gap-1 border-t border-[var(--color-border)] bg-[var(--color-bg)] px-2 py-0.5 text-sm text-[var(--color-text)]"
     >
       <label className="flex items-center gap-1 whitespace-nowrap pl-2">
         <span className="hidden sm:inline">Página</span>

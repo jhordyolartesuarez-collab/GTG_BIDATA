@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import * as api from '../../api/togroupPipeline'
 import * as productsApi from '../../api/products'
 import { ApiClientError } from '../../api/client'
@@ -30,7 +30,8 @@ const DETALLE: OtrasMarcasDetalle = {
 
 function Pantalla() {
   const [destino, setDestino] = useState<DestinoOtrasMarcas | null>(null)
-  return <OtrasMarcasTab destino={destino} onDestino={setDestino} />
+  const { pathname, search } = useLocation()
+  return <><OtrasMarcasTab destino={destino} onDestino={setDestino} /><output data-testid="ruta">{pathname + search}</output></>
 }
 function abrir() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
@@ -162,6 +163,24 @@ describe('Otras marcas', () => {
     expect(screen.getByText('2,1 kg')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Enviar a grilla' }))
     await waitFor(() => expect(productsApi.busquedaMasiva).toHaveBeenCalledWith({ textoPegado: 'EJ-1', tipo: 'modelo' }))
+  })
+
+  it('envía varias fichas listas de una vez: las que no están en la base van juntas al alta', async () => {
+    const lista = (modelo: string, batch_id: string): OtrasMarcasModelo =>
+      ({ ...MODELO, modelo, faltan: [], estado: 'LISTA', motivo: 'NO_ESTA', batch_id })
+    vi.mocked(api.otrasMarcasLista).mockResolvedValue({ ...LISTA, modelos: [lista('EJ-1', 'b1'), lista('EJ-2', 'b2'), MODELO] })
+    vi.mocked(api.estado).mockImplementation(async (id) => ({
+      batch_id: id, items: [{ codigo_ingresado: id === 'b1' ? 'EJ-1' : 'EJ-2', modelo_resuelto: null, estado: 'LISTO', auditorias: [] }],
+    }) as unknown as TogroupBatchEstado)
+    vi.mocked(productsApi.busquedaMasiva).mockResolvedValue({
+      resultados: ['EJ-1', 'EJ-2'].map((m) => ({ entrada_original: m, estado: 'NO_ENCONTRADO', producto: null })),
+    } as never)
+    const user = userEvent.setup()
+    abrir()
+    await user.click(await screen.findByRole('checkbox', { name: 'Elegir todas las fichas listas (2)' }))
+    await user.click(screen.getByRole('button', { name: 'Enviar 2 a grilla o alta' }))
+    await waitFor(() => expect(screen.getByTestId('ruta')).toHaveTextContent('/productos/nuevo-desde-zk?modelo=EJ-1&modelo=EJ-2'))
+    expect(productsApi.busquedaMasiva).toHaveBeenCalledWith({ textoPegado: 'EJ-1\nEJ-2', tipo: 'modelo' })
   })
 
   it('con el servidor sin reiniciar lo dice en vez de dar un error', async () => {

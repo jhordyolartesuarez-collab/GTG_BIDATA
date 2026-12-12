@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
-import { Celda, textoEstadoItem, useNombreIa } from './togroupPipelineShared'
+import { Celda, TarjetaPlegable, textoEstadoItem, useNombreIa } from './togroupPipelineShared'
 import type { TogroupItemConFuentes } from '../../types/api'
 
 /** Fase 2B.3, encargo explícito: modelos que ya pasaron por el scraper de
@@ -44,8 +44,7 @@ export function FuentesReutilizablesCard({
   })
 
   return (
-    <section className="card-surface space-y-2 text-sm">
-      <h2 className="font-semibold">Modelos con fuentes guardadas</h2>
+    <TarjetaPlegable titulo="Modelos con fuentes guardadas">
       <p className="text-[var(--color-text-muted)]">
         Ya scrapeados antes, en cualquier lote. "Reutilizar sin scrapear" arma un ítem nuevo con esas
         mismas fuentes, sin volver a tocar TOGroup. "Volver a scrapear" solo prellena el modelo abajo.
@@ -155,6 +154,6 @@ export function FuentesReutilizablesCard({
             .map((o) => `${o.codigo_ingresado}: ${o.motivo}`).join(' · ')}
         </p>
       )}
-    </section>
+    </TarjetaPlegable>
   )
 }

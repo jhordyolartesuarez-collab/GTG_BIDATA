@@ -3,7 +3,7 @@
 // en vez de la grilla. Sin AG Grid -- esta página no la usa, así que sirve
 // Vitest (convención del repo: las páginas CON grilla van por Playwright).
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -118,6 +118,22 @@ describe('ProductsListPage — Revisar uno por uno / Editar en grilla', () => {
     await user.click(boton)
 
     expect(await screen.findByText('GRILLA-DESTINO')).toBeInTheDocument()
+  })
+
+  it('busca al escribir, sin botón: una consulta al parar, y quitar el filtro limpia el campo', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByRole('button', { name: 'Revisar uno por uno (2)' })
+    vi.mocked(productsApi.listarProductos).mockClear()
+
+    const campo = screen.getByRole('searchbox', { name: 'Buscar dentro de resultados' })
+    expect(screen.queryByRole('button', { name: 'Buscar' })).not.toBeInTheDocument()
+    await user.type(campo, 'taladro')
+    await waitFor(() => expect(productsApi.listarProductos).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(productsApi.listarProductos).mock.calls[0][0]).toMatchObject({ q: 'taladro', page: 1 })
+
+    await user.click(await screen.findByRole('button', { name: /Texto: taladro/ }))
+    await waitFor(() => expect(campo).toHaveValue(''))
   })
 
   it('la fila con un error que se corrige a mano le dice a la mascota adónde llevar (fase 2)', async () => {

@@ -530,10 +530,55 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     await screen.findByLabelText('Página 1 de 3')
 
     within(hoja(1)).getByText('100 PCS · 10 cajas de 10 · 50 × 40 × 30 cm · 2 kg/und · 20 kg/caja')
-    within(hoja(1)).getByText('Ya medido en P2026-90 (MLUIS). Revisá y guardá para confirmarlo.')
+    within(hoja(1)).getByText(/^Ya medido en P2026-90 \(MLUIS\)\. Confírmalo o corrígelo\./)
     expect(within(hoja(1)).getByLabelText('Peso (kg)')).toHaveValue('1.25')
     expect(within(hoja(1)).getByLabelText('Medidas (cm): largo x ancho x alto')).toHaveValue('12 x 8 x 6.5')
     expect(within(hoja(2)).queryByText(/Importaciones:/)).not.toBeInTheDocument()
+
+    // Lo propuesto no se guarda solo: hace falta confirmarlo.
+    await userEvent.setup().click(within(hoja(1)).getByRole('button', { name: '✓ Confirmar' }))
+    expect(api.guardarMedidas).toHaveBeenCalledWith(
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', { peso_kg: '1.25', medidas: '12 x 8 x 6.5' },
+    )
+  })
+
+  it('medidas y peso se guardan solos, primero las medidas, y nunca a medio escribir', async () => {
+    const user = await abrir()
+    vi.mocked(api.guardarMedidas).mockResolvedValue({
+      ...estadoVacio(), medidas: { peso_kg: null, medidas: '40 x 30 x 20', registrado_por: 'MLUIS' },
+    })
+    await user.click(within(hoja(1)).getByText('Medidas y peso'))
+    const medidas = within(hoja(1)).getByLabelText('Medidas (cm): largo x ancho x alto')
+    const peso = within(hoja(1)).getByLabelText('Peso (kg)')
+    expect(medidas.compareDocumentPosition(peso) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(hoja(1)).queryByRole('button', { name: /Guardar medidas/ })).not.toBeInTheDocument()
+
+    await user.type(medidas, '40x30')
+    await user.tab() // salir del campo incompleto no manda nada
+    expect(api.guardarMedidas).not.toHaveBeenCalled()
+    within(hoja(1)).getByText('Se guarda solo al completar largo x ancho x alto.')
+
+    await user.type(medidas, 'x20')
+    await user.tab()
+    await waitFor(() => expect(medidas).toHaveValue('40 x 30 x 20')) // como lo dejó el servidor
+    expect(api.guardarMedidas).toHaveBeenCalledTimes(1)
+    expect(api.guardarMedidas).toHaveBeenCalledWith(
+      { modo: 'packing', prefijo: 'P2026', numero: 1 }, 'MOD-A', { peso_kg: '', medidas: '40x30x20' },
+    )
+  })
+
+  it('si las medidas no se guardan, lo escrito se queda y se puede reintentar', async () => {
+    const user = await abrir()
+    vi.mocked(api.guardarMedidas).mockRejectedValueOnce(new Error('sin conexión'))
+    await user.click(within(hoja(1)).getByText('Medidas y peso'))
+    await user.type(within(hoja(1)).getByLabelText('Peso (kg)'), '2,5')
+    await user.tab()
+    const reintentar = await within(hoja(1)).findByRole('button', { name: 'Reintentar' })
+    screen.getByText('No se pudo guardar las medidas de MOD-A: sin conexión')
+    expect(within(hoja(1)).getByLabelText('Peso (kg)')).toHaveValue('2,5')
+    vi.mocked(api.guardarMedidas).mockResolvedValue({ ...estadoVacio(), medidas: { peso_kg: 2.5, medidas: null, registrado_por: 'MLUIS' } })
+    await user.click(reintentar)
+    await waitFor(() => expect(within(hoja(1)).getByLabelText('Peso (kg)')).toHaveValue('2.5'))
   })
 
   it('✓ Conforme: UN toque guarda el veredicto (sin chips ni nota), pinta el sello y pasa a la siguiente pendiente', async () => {
@@ -720,26 +765,6 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
       within(camara).getByRole('button', { name: 'Manual' })
       expect(within(camara).queryByRole('menu')).not.toBeInTheDocument()
       expect(within(camara).queryByRole('button', { name: /Escáner/ })).not.toBeInTheDocument()
-    } finally {
-      Reflect.deleteProperty(navigator, 'mediaDevices')
-    }
-  })
-
-  it('mientras un modelo no tenga fotos de Especificaciones, la hoja recomienda la etiqueta del producto y abre la cámara en ese tipo', async () => {
-    const user = await abrir()
-    // Un modelo que ya tiene Especificaciones no la muestra (el fixture de `abrir` no trae ninguna).
-    expect(within(hoja(1)).getByText('Recomendado: foto de la etiqueta del producto (Especificaciones).')).toBeInTheDocument()
-
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) },
-    })
-    HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined)
-    try {
-      await user.click(within(hoja(1)).getByRole('button', { name: '📷 Etiquetas' }))
-      const camara = await screen.findByRole('dialog', { name: 'Cámara' })
-      // Abrió en Especificaciones: la regla del tipo ya está a la vista.
-      within(camara).getByText(/Opcional\. Recomendado: fotos de las etiquetas del producto\./)
-      within(camara).getByRole('button', { name: /^Especificaciones/ })
     } finally {
       Reflect.deleteProperty(navigator, 'mediaDevices')
     }

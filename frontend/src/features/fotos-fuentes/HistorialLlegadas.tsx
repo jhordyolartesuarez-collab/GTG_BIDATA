@@ -2,8 +2,8 @@
 // cada packing en que se fotografió -- lo más reciente primero -- con la MISMA tarjeta del visor
 // (Referencia / Llegó / veredicto) y debajo su detalle: quién revisó, observaciones, cajas,
 // medidas, evidencias y caso. Solo lee.
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
 import type { LlegadaHistorial } from '../../api/fotosFuentes'
 import { ListaViva } from '../../components/common/ListaViva'
@@ -11,6 +11,7 @@ import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback
 import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
 import { fechaHora } from '../../utils/textos'
+import { useDebouncedValue } from '../../utils/useDebouncedValue'
 
 export function HistorialLlegadas({ q, onBuscar, onAbrir }: {
   /** Lo buscado (vive en la URL: "Volver" deja los resultados como estaban). */
@@ -20,12 +21,20 @@ export function HistorialLlegadas({ q, onBuscar, onAbrir }: {
   onAbrir: (prefijo: string, numero: number, modelo: string) => void
 }) {
   const [texto, setTexto] = useState(q)
+  // Busca sola al dejar de escribir (2026-12-12); Enter no espera.
+  const escrito = useDebouncedValue(texto.trim(), 400)
+  useEffect(() => {
+    if (escrito.length >= 2 && escrito !== q) onBuscar(escrito)
+    // Solo lo escrito dispara: si `q` cambia por la URL no se vuelve a buscar lo anterior.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [escrito])
   const [visor, setVisor] = useState<{ items: ItemVisor[]; inicio: number } | null>(null)
   const historial = useQuery({
     queryKey: ['fotos-fuentes-historial', q],
     queryFn: () => api.historialLlegadas(q),
     enabled: q.trim().length >= 2,
     staleTime: 30_000,
+    placeholderData: keepPreviousData, // lo anterior queda a la vista mientras llega lo nuevo
   })
   const resultados = historial.data?.resultados ?? []
   // Agrupado por modelo, en el orden que da el servidor (lo más reciente primero dentro de cada uno).
@@ -45,16 +54,13 @@ export function HistorialLlegadas({ q, onBuscar, onAbrir }: {
         <label htmlFor="historial-q" className="text-sm text-[var(--color-text-muted)]">
           Modelo, SKU o descripción: muestra cada packing en que llegó, con sus fotos y su revisión.
         </label>
-        <div className="flex gap-2">
-          <input
-            id="historial-q" value={texto} onChange={(e) => setTexto(e.target.value)} autoFocus
-            placeholder="Ej.: TSLI18513, 26100 o sierra circular" className="input-field min-w-0 flex-1 text-base"
-          />
-          <button type="submit" className="btn-primary" disabled={texto.trim().length < 2}>Buscar</button>
-        </div>
+        <input
+          id="historial-q" type="search" value={texto} onChange={(e) => setTexto(e.target.value)} autoFocus
+          placeholder="Ej.: TSLI18513, 26100 o sierra circular" className="input-field w-full text-base"
+        />
       </form>
 
-      {historial.isFetching && !historial.data && <LoadingBlock label="Buscando en los packings…" />}
+      {historial.isFetching && (!historial.data || historial.isPlaceholderData) && <LoadingBlock label="Buscando en los packings…" />}
       {historial.error && <ErrorBanner error={historial.error} onRetry={() => historial.refetch()} />}
       {historial.data && resultados.length === 0 && (
         <EmptyState

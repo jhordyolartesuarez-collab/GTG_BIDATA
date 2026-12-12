@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { copilotCerebro } from '../../api/togroupPipeline'
 import type { TogroupBatchEstadoLote, TogroupItemEstado } from '../../types/api'
@@ -13,6 +14,21 @@ export function useNombreIa(): string {
 /** Texto de `ESTADO_ITEM` con la IA elegida en vez de "Copilot". */
 export function textoEstadoItem(estado: TogroupItemEstado, ia: string): string {
   return ESTADO_ITEM[estado]?.texto.replace('Copilot', ia) ?? estado
+}
+
+/** Tarjeta que se abre al tocarla (2026-12-12): cerrada ocupa una línea. `aviso` es lo que hay que ver sin abrirla. */
+export function TarjetaPlegable({ titulo, aviso, abierta, children }: {
+  titulo: ReactNode; aviso?: ReactNode; abierta?: boolean; children: ReactNode
+}) {
+  return (
+    <details className="card-surface min-w-0 text-sm" open={abierta}>
+      <summary className="cursor-pointer">
+        <h2 className="inline font-semibold">{titulo}</h2>
+        {aviso && <span className="ml-2 text-xs text-[var(--color-text-muted)]">{aviso}</span>}
+      </summary>
+      <div className="mt-2 space-y-2">{children}</div>
+    </details>
+  )
 }
 
 export type ModoPanel = 'fuentes' | 'prompt'

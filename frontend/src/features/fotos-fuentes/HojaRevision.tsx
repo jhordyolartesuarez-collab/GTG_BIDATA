@@ -8,7 +8,7 @@
 // El veredicto se pinta de inmediato en el catálogo en caché (así el sello y
 // "N de M revisados" cambian al tocar, sin esperar a Funnel) y, si el servidor
 // lo rechaza, se restaura lo anterior y se avisa arriba (`onError`).
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/fotosFuentes'
@@ -16,7 +16,7 @@ import type {
   CapturaParams, ChipObservacion, EstadoCaptura, Observaciones, TarjetaCatalogo, TipoFuente, Veredicto,
 } from '../../api/fotosFuentes'
 import { CameraCapture } from '../../components/camera/CameraCapture'
-import { GRUPOS_CAMARA, GRUPOS_CON_ESCANER, RECOMENDACION_ETIQUETAS } from './reglasFotos'
+import { GRUPOS_CAMARA, GRUPOS_CON_ESCANER } from './reglasFotos'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { girarMahoraga } from '../../components/feedback/mahoraga'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
@@ -94,22 +94,55 @@ function textoImportacion(i: NonNullable<TarjetaCatalogo['importacion']>) {
   ].filter(Boolean).join(' · ')
 }
 
-// Peso y medidas del modelo -> Excel del packing y Excel de importaciones (lo hace el servidor al guardar).
-function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: CapturaParams; onError: (modelo: string, error: unknown) => void }) {
+interface ValoresMedidas { peso: string; medidas: string }
+
+const RE_PESO = /^(\d+([.,]\d+)?)?$/
+const RE_MEDIDAS = /^(\d+([.,]\d+)?(\s*[xX×*]\s*\d+([.,]\d+)?){2})?$/
+/** Vacío o completo. A medio escribir ("40 x 30") no se envía; las reglas las decide el servidor. */
+const sePuedeGuardar = (v: ValoresMedidas) => RE_PESO.test(v.peso.trim()) && RE_MEDIDAS.test(v.medidas.trim())
+const ESPERA_GUARDADO_MS = 800
+
+// Medidas y peso del modelo -> Excel del packing y Excel de importaciones (lo hace el servidor al guardar).
+// 2026-12-12: se guarda solo, al dejar de escribir o al salir del campo. Lo propuesto de otro packing no se
+// guarda hasta que calidad lo confirma o lo corrige.
+function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: CapturaParams; onError: (modelo: string, error: unknown, que?: string) => void }) {
   const qc = useQueryClient()
-  // Sin medir en este packing pero sí en otro: se propone esa medida, calidad la confirma al guardar.
+  // Sin medir en este packing pero sí en otro: se propone esa medida.
   const previa = t.medidas?.registrado_por ? null : t.medidas_previas
-  const [peso, setPeso] = useState(String(t.medidas?.peso_kg ?? previa?.peso_kg ?? ''))
-  const [medidas, setMedidas] = useState(t.medidas?.medidas ?? previa?.medidas ?? '')
+  const [borrador, setBorrador] = useState<ValoresMedidas | null>(null)
+  const v = borrador ?? {
+    peso: String(t.medidas?.peso_kg ?? previa?.peso_kg ?? ''), medidas: t.medidas?.medidas ?? previa?.medidas ?? '',
+  }
+  const enviado = useRef<string | null>(null) // salir del campo y la espera no mandan lo mismo dos veces
   const guardar = useMutation({
     meta: { visto: true },
-    mutationFn: () => api.guardarMedidas(params, t.modelo, { peso_kg: peso, medidas }),
-    onSuccess: (estado: EstadoCaptura) => {
+    scope: { id: `medidas-${t.modelo}` }, // de a una y en orden: la última escrita es la que queda
+    mutationFn: (x: ValoresMedidas) => api.guardarMedidas(params, t.modelo, { peso_kg: x.peso, medidas: x.medidas }),
+    onSuccess: (estado: EstadoCaptura, x) => {
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) =>
-        c && { ...c, tarjetas: c.tarjetas.map((x) => (x.modelo === t.modelo ? { ...x, medidas: estado.medidas } : x)) })
+        c && { ...c, tarjetas: c.tarjetas.map((y) => (y.modelo === t.modelo ? { ...y, medidas: estado.medidas } : y)) })
+      setBorrador((b) => (b && JSON.stringify(b) !== JSON.stringify(x) ? b : null)) // lo escrito mientras tanto se queda
       girarMahoraga({ discreta: true })
     },
-    onError: (error) => onError(t.modelo, error),
+    onError: (error) => onError(t.modelo, error, 'las medidas'),
+    onSettled: () => { enviado.current = null },
+  })
+  const enviar = (x: ValoresMedidas | null) => {
+    if (!x || !sePuedeGuardar(x) || enviado.current === JSON.stringify(x)) return
+    enviado.current = JSON.stringify(x)
+    guardar.mutate(x)
+  }
+  useEffect(() => {
+    if (!borrador) return
+    const espera = setTimeout(() => enviar(borrador), ESPERA_GUARDADO_MS)
+    return () => clearTimeout(espera)
+    // Solo lo escrito arma la espera: si el guardado falla no se reintenta solo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [borrador])
+  const campo = (clave: keyof ValoresMedidas) => ({
+    type: 'text', className: 'input-field text-base', value: v[clave],
+    onChange: (e: { target: { value: string } }) => setBorrador({ ...v, [clave]: e.target.value }),
+    onBlur: () => enviar(borrador),
   })
   return (
     <>
@@ -118,29 +151,34 @@ function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: Captu
     )}
     <details className="visor-no-imprimir rounded-md border border-[var(--color-border)] p-3" open={Boolean(t.medidas?.registrado_por || previa)}>
       <summary className="cursor-pointer text-sm font-semibold">
-        Pesos y medidas{t.medidas?.registrado_por ? ' ✓' : ''}
+        Medidas y peso{t.medidas?.registrado_por ? ' ✓' : ''}
       </summary>
-      {previa && (
-        <p className="mt-2 text-xs text-[var(--color-info)]">
-          Ya medido en {previa.origen}{previa.registrado_por ? ` (${previa.registrado_por})` : ''}. Revisá y guardá para confirmarlo.
+      {previa && !borrador && (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--color-info)]">
+          Ya medido en {previa.origen}{previa.registrado_por ? ` (${previa.registrado_por})` : ''}. Confírmalo o corrígelo.
+          <button type="button" className="btn-secondary text-xs" disabled={guardar.isPending} onClick={() => enviar(v)}>✓ Confirmar</button>
         </p>
       )}
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <label className="flex flex-col gap-1 text-xs">
-          Peso (kg)
-          <input type="text" inputMode="decimal" className="input-field text-base" value={peso} onChange={(e) => setPeso(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
+      {/* `minmax(0,…)` y `min-w-0`: un campo de texto trae su propio ancho y, sin esto, el peso se salía de la hoja. */}
+      <div className="mt-2 grid grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] items-end gap-2">
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
           Medidas (cm): largo x ancho x alto
-          <input
-            type="text" className="input-field text-base" placeholder="40 x 30 x 20" value={medidas}
-            onChange={(e) => setMedidas(e.target.value)}
-          />
+          <input {...campo('medidas')} placeholder="40 x 30 x 20" />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-xs">
+          Peso (kg)
+          <input {...campo('peso')} inputMode="decimal" />
         </label>
       </div>
-      <button type="button" className="btn-secondary mt-2" disabled={guardar.isPending} onClick={() => guardar.mutate()}>
-        {guardar.isPending ? 'Guardando…' : guardar.isSuccess ? 'Guardado ✓' : 'Guardar medidas'}
-      </button>
+      <p className="mt-1 text-xs text-[var(--color-text-muted)]" role="status">
+        {guardar.isPending ? 'Guardando…'
+          : borrador && !sePuedeGuardar(borrador) ? 'Se guarda solo al completar largo x ancho x alto.'
+          : guardar.isError && borrador ? (
+            <span className="text-[var(--color-danger)]">
+              No se guardó. <button type="button" className="underline" onClick={() => enviar(borrador)}>Reintentar</button>
+            </span>
+          ) : guardar.isSuccess && !borrador ? 'Guardado ✓' : 'Se guarda solo.'}
+      </p>
     </details>
     </>
   )
@@ -155,7 +193,7 @@ export function HojaRevision({
   onVerGrande: (items: ItemVisor[], inicio: number) => void
   /** Ya se guardó (o se está guardando) un veredicto de ESTE modelo: la página avanza a la siguiente pendiente. */
   onRevisado: (modelo: string) => void
-  onError: (modelo: string, error: unknown) => void
+  onError: (modelo: string, error: unknown, que?: string) => void
   /** Otros usuarios con este modelo abierto ahora (tiempo real). */
   revisando?: string[]
 }) {
@@ -336,14 +374,6 @@ export function HojaRevision({
         </p>
       )}
 
-      {/* Especificaciones es opcional, pero conviene tener la etiqueta del producto: se recomienda mientras no haya ninguna. */}
-      {t.espec === 0 && !enCola.some((f) => f.tipo === 'ESPEC') && (
-        <p className="visor-no-imprimir flex flex-wrap items-center gap-2 text-sm text-[var(--color-text-muted)]">
-          <span>{RECOMENDACION_ETIQUETAS}</span>
-          <button type="button" className="btn-secondary text-xs" onClick={() => abrirCamara('ESPEC')}>📷 Etiquetas</button>
-        </p>
-      )}
-
       {abierta && (
         <div ref={panelRef} role="group" aria-label="Observación" className="section-enter visor-no-imprimir flex flex-col gap-2 rounded-md border border-[var(--color-border)] p-3">
           <ObservacionChips chips={chips} onAlternar={alternar} />
@@ -421,7 +451,7 @@ export function HojaRevision({
         </div>
       )}
 
-      <MedidasForm key={`${t.modelo}-${JSON.stringify(t.medidas ?? {})}`} t={t} params={params} onError={onError} />
+      <MedidasForm t={t} params={params} onError={onError} />
 
       {enCola.length > 0 && (
         <div className="visor-no-imprimir flex flex-wrap items-center gap-2 text-sm" role="status" aria-label="Fotos en camino">

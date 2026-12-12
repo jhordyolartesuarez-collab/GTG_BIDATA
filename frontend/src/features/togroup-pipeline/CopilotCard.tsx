@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
-import { advertenciaWorkers, useNombreIa } from './togroupPipelineShared'
+import { advertenciaWorkers, TarjetaPlegable, useNombreIa } from './togroupPipelineShared'
 
 export function CopilotCard() {
   const queryClient = useQueryClient()
@@ -54,8 +54,14 @@ export function CopilotCard() {
   )
 
   return (
-    <section className="card-surface space-y-2 text-sm">
-      <h2 className="font-semibold">{ia}</h2>
+    <TarjetaPlegable
+      titulo={ia}
+      aviso={estadoQuery.isError ? '⚠️ No se pudo consultar su estado'
+        : estado && (!estado.configurado ? '⚠️ Sin configurar'
+          : estado.ejecucion_activa ? `🔄 Procesando ${estado.modelo_activo ?? ''}`
+          : algunaEjecucionActiva ? '🔄 Envío en curso'
+          : `✅ Sin envíos en curso · ${estado.cola_esperando_copilot} en cola${estado.ultimo_error ? ' · ⚠️ último envío con error' : ''}`)}
+    >
       {estadoQuery.isLoading && <LoadingBlock label={`Consultando estado de ${ia}…`} />}
       {estadoQuery.isError && <ErrorBanner error={estadoQuery.error} />}
       {estado && (
@@ -250,6 +256,6 @@ export function CopilotCard() {
           </ul>
         )}
       </div>
-    </section>
+    </TarjetaPlegable>
   )
 }
