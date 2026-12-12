@@ -48,7 +48,7 @@ y a la guía para Claude (PR #96), que quedan integradas acá.
 |---|---|
 | ¿Qué es? | Aplicación web interna de SAFARI para la base de productos (fichas técnicas, fotos de control de calidad, packings, fichas TOGroup, almacén de repuestos). |
 | ¿Dónde corre? | En la PC `DESKTOP-QSRKNNO` (Windows 11 Pro), con el usuario de Windows **CALIDAD**. Carpeta: `C:\Users\Intel\Documents\BD_MEJORADA`. |
-| ¿Cómo entran los usuarios? | En la oficina: `http://127.0.0.1:8000` desde esa PC. Desde fuera y desde el celular: `https://gtg-bidata.netlify.app`, que llega a la PC por Cloudflare Tunnel (`api.gtgbidata.org`). El Tailscale Funnel ya no se usa. |
+| ¿Cómo entran los usuarios? | En la oficina: `http://127.0.0.1:8000` desde esa PC. Desde fuera y desde el celular: `https://app.gtgbidata.org` (Cloudflare, docs/ENTRADA_CLOUDFLARE.md). `https://gtg-bidata.netlify.app` queda de respaldo mientras pasa el equipo. El Tailscale Funnel ya no se usa. |
 | ¿Arranca solo? | **Solo si alguien inicia sesión en Windows** con el usuario CALIDAD. Windows no inicia sesión solo, porque `AutoAdminLogon=0`. Al iniciar sesión, el acceso directo de Inicio `GTG.BIDATA.lnk` ejecuta `ARRANCAR_GTG.cmd`. |
 | ¿Cómo lo enciendo? | Encender la PC, iniciar sesión como CALIDAD, esperar la ventana "GTG.BIDATA EN EJECUCION". Si no aparece, doble clic en `ARRANCAR_GTG.cmd`. Detalle en §5. |
 | ¿Cómo sé que funciona? | Abrir `http://127.0.0.1:8000/api/health/live` en esa PC (tiene que responder) y pedirle a alguien que entre desde el celular **con datos móviles**. Detalle en §6. |
@@ -67,8 +67,8 @@ flowchart LR
     CEL["Celulares / fuera de la oficina"]
   end
   subgraph Internet
-    NET["Netlify<br/>gtg-bidata.netlify.app<br/>(página + proxy /api)"]
-    CF["Cloudflare Tunnel<br/>api.gtgbidata.org"]
+    NET["Cloudflare<br/>app.gtgbidata.org<br/>(la página)"]
+    CF["Cloudflare Tunnel<br/>app.gtgbidata.org/api<br/>(y api.gtgbidata.org)"]
     SUP["Supabase<br/>(espejo de lectura + buzón)"]
     GH["GitHub privado<br/>GTG_BIDATA (código)"]
     EXT["togroup.com · AMS · Copilot · Gemini<br/>(fuentes de fichas)"]
@@ -106,8 +106,9 @@ flowchart LR
 | Frontend | React + Vite + AG Grid, Node v24.13.1 | Se compila en el despliegue. `npm run build` **equivale a desplegar**. |
 | Fuente de verdad | XLSM con macros (hoja `BD_PRODUCTOS`) + `ZK_ORDENAMIENTO.xlsx` | Solo los escribe el proceso de guardado seguro (§16.1). |
 | Base auxiliar | SQLite | Usuarios, sesiones, historial de operaciones, borradores, lotes TOGroup, OT de packing, almacén y colas. |
-| Acceso remoto | Cloudflare Tunnel (`cloudflared`, servicio de Windows con inicio automático) | `api.gtgbidata.org` → `127.0.0.1:8000`. Reemplazó al Funnel el 2026-11-07. `TAILSCALE_FUNNEL=false` en `.env`. |
-| Netlify | `netlify.toml` | Sirve la página y reenvía `/api/*` a `api.gtgbidata.org`. Publica sola cada fusión a `master`. Corta las peticiones a los ~26 s. |
+| Acceso remoto | Cloudflare Tunnel (`cloudflared`, servicio de Windows con inicio automático) | `app.gtgbidata.org/api/*` y `api.gtgbidata.org` → `127.0.0.1:8000`. Reemplazó al Funnel el 2026-11-07. `TAILSCALE_FUNNEL=false` en `.env`. |
+| Pantallas en Cloudflare | `wrangler.jsonc` | Entrega la página en `app.gtgbidata.org`. Publica sola cada fusión a `master`. |
+| Netlify (respaldo) | `netlify.toml` | La entrada anterior: sirve la página y reenvía `/api/*` a `api.gtgbidata.org`. Cada despliegue gasta créditos. Corta las peticiones a los ~26 s. |
 | Supabase | `SUPABASE_URL` en `.env` | Espejo de lectura y buzón. Un guardado **nunca** depende de Supabase. |
 | Garantías | PHP de la red interna (`GARANTIAS_URL`) | GTG crea OT y lee TK/OT/PR con el usuario de Garantías de cada persona (docs/OT_GARANTIAS.md). |
 | Automatizaciones | Chrome + Selenium | Copilot (fichas), recolector de repuestos (AMS/togroup) y bot TOGroup (`Documents\TOTAL_JADEVER_UI\bot_togroup.py`, fuera del repositorio). |
@@ -154,7 +155,7 @@ flowchart TD
 
 | Situación | Qué ve el usuario | ¿Se pierden datos? | Cómo vuelve |
 |---|---|---|---|
-| **Corte de luz o apagado** | Nadie entra: ni la oficina ni los celulares. Netlify puede mostrar la app en **solo lectura** (Supabase). | No. Si justo había un guardado en curso, queda para conciliación (§10.3). | Encender la PC, iniciar sesión como CALIDAD y verificar (§5, §6). |
+| **Corte de luz o apagado** | Nadie entra: ni la oficina ni los celulares. Cloudflare (o Netlify) puede mostrar la app en **solo lectura** (Supabase). | No. Si justo había un guardado en curso, queda para conciliación (§10.3). | Encender la PC, iniciar sesión como CALIDAD y verificar (§5, §6). |
 | **Reinicio por Windows Update** | Igual que un corte. | No. | Igual: alguien tiene que iniciar sesión. Conviene programar los reinicios fuera de horario. |
 | **Cerrar la sesión de Windows** (o "cambiar de usuario" y cerrarla) | Se cae todo: el backend vive en la sesión de CALIDAD. | No. | Volver a iniciar sesión (se arranca solo) o ejecutar `ARRANCAR_GTG.cmd`. |
 | **Cerrar la ventana minimizada "GTG.BIDATA - remoto"** | Se cae todo: esa ventana **es** el backend. | No. | `ARRANCAR_GTG.cmd`. |
@@ -162,7 +163,7 @@ flowchart TD
 | **Suspensión o hibernación** | Se cae mientras duerme. Hoy están en "nunca". | No. | Despertar la PC; si los celulares no entran, ver §8. |
 | **Internet caído en la oficina** | La oficina sigue entrando por `127.0.0.1`; los celulares no. Copilot, TOGroup y Supabase se detienen. | No. | Vuelve solo cuando vuelve internet; verificar (§6). |
 | **Cloudflare Tunnel caído** (servicio `cloudflared` detenido o Cloudflare con problemas) | La PC servidora entra; los celulares no. | No. | §8. Si el servicio está detenido, TI lo inicia desde `services.msc`. |
-| **Netlify caído** | `gtg-bidata.netlify.app` no carga. | No. | Esperar. `https://api.gtgbidata.org` también sirve la página (respondió 200 el 2026-12-02), pero ingresar por ahí no está probado. |
+| **Netlify caído** | `gtg-bidata.netlify.app` no carga. | No. | Entrar por `https://app.gtgbidata.org`. |
 | **Supabase caído** | Nada visible: el espejo se pone al día después. | No. | Solo. |
 | **Carpeta de red `192.168.2.30` caída** | Fallan BIGDATA y la copia para diseño; el resto funciona (los Excel productivos están en `C:`). | No. | Sola, al volver la red. |
 | **Disco lleno** | Los guardados fallan (`BACKUP_FAILED` / `TEMP_WRITE_FAILED`) sin tocar el Excel. | No. | Liberar espacio **fuera** de `data\` y `backups\`, y avisar al responsable. |
@@ -196,7 +197,7 @@ flowchart TD
   U --> H{"¿/api/health/live = 200?"}
   H -- No --> E2["ERROR: detiene lo que inició y sale"]
   H -- Sí --> F["Se asegura de que el Funnel quede apagado"]
-  F --> V["Prueba gtg-bidata.netlify.app (Cloudflare) → 'Verificación remota: OK'<br/>(o ADVERTENCIA si no responde)"]
+  F --> V["Prueba app.gtgbidata.org (Cloudflare) → 'Verificación remota: OK'<br/>(o ADVERTENCIA si no responde)"]
 ```
 
 ### 5.3 Otros scripts de operación (en la carpeta del proyecto, doble clic)
@@ -218,7 +219,7 @@ La tarea programada `\ARRANCAR_GTG` existe, pero es "Solo a petición": **no** s
 
 ## 6. Cómo comprobar que funciona
 
-Se comprueba siempre **por el camino real del usuario**: Netlify → Cloudflare Tunnel → PC.
+Se comprueba siempre **por el camino real del usuario**: `app.gtgbidata.org` → Cloudflare Tunnel → PC.
 
 1. **Local:** en la PC servidora, abrir `http://127.0.0.1:8000/api/health/live`. Tiene que responder
    `"vivo": true`. `http://127.0.0.1:8000/api/health/ready` dice además:
@@ -233,15 +234,15 @@ Se comprueba siempre **por el camino real del usuario**: Netlify → Cloudflare 
    ```bash
    # Cloudflare -> PC (tiene que dar 200)
    curl -s -o /dev/null -w "cloudflare %{http_code}\n" -m 30 https://api.gtgbidata.org/api/health/live
-   # Camino completo del usuario: 200 y con cabecera Cf-Ray
-   curl -s -D - -o /dev/null -m 30 https://gtg-bidata.netlify.app/api/health/live | grep -iE "^HTTP|cf-ray"
+   # Camino completo del usuario: tiene que devolver el JSON de salud, no una página HTML
+   curl -s -m 30 https://app.gtgbidata.org/api/health/live
    # El servicio del túnel (tiene que decir RUNNING)
    sc query cloudflared
    ```
-   - Los dos dan `200`: la entrada pública funciona.
-   - Cloudflare da `200` y Netlify no: el problema es Netlify.
+   - Los dos responden bien: la entrada pública funciona.
+   - Solo falla `app`: revisar las rutas en el panel de Cloudflare (docs/ENTRADA_CLOUDFLARE.md).
    - Los dos fallan y `http://127.0.0.1:8000` responde: es el túnel o internet.
-   - Sin `Cf-Ray`, la respuesta no pasó por Cloudflare.
+   - `app` devuelve HTML: falta la ruta `app.gtgbidata.org/api/*` sin Worker.
 3. **Monitor permanente:** `INSPECTOR_CONEXION.cmd` prueba cada tramo (más Supabase y la salida a internet) cada
    30 s, y anota cada caída y cada vuelta en `logs\inspector_conexion.log`.
 4. **Prueba humana:** pedirle a alguien que entre desde su celular **con datos móviles**, no por el wifi de la
@@ -497,7 +498,7 @@ flowchart LR
 
 - **Durante una ausencia del responsable, no se actualiza** salvo que él lo pida.
 - Hacerlo fuera del horario de trabajo y después repetir la verificación de §6.
-- **Ojo:** al fusionar en `master`, Netlify publica la página **al instante**. El backend sigue con la versión vieja
+- **Ojo:** al fusionar en `master`, Cloudflare publica la página **al instante**. El backend sigue con la versión vieja
   hasta correr `ACTUALIZAR_DESDE_GITHUB.cmd`. Conviene hacer las dos cosas seguidas.
 - Si algo falla tras un despliegue, primero se vuelve a la versión anterior (rama `respaldo-<commit>`) y
   después se diagnostica. Guía detallada: `docs/GUIA_ACTUALIZAR_PC.md`.

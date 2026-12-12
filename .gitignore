@@ -71,6 +71,7 @@ venv/
 # Node / frontend
 node_modules/
 dist/
+.wrangler/
 build/
 .next/
 

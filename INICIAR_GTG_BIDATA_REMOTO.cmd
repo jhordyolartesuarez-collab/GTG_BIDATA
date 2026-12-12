@@ -177,7 +177,7 @@ echo Backend local: OK
 
 if "%FUNNEL_VAL%"=="false" (
   "%PYEXE%" "%HELPER%" funnel-off %PORT% >nul 2>&1
-  set "PUBLIC_URL=https://gtg-bidata.netlify.app"
+  set "PUBLIC_URL=https://app.gtgbidata.org"
   goto :verificar_publica
 )
 rem --- 12-13: activar Funnel SOLO hacia 127.0.0.1:%PORT% ---

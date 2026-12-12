@@ -116,7 +116,8 @@ el archivo completo.
 - [[PWA_AND_NATIVE_APP_OPTIONS]] -- PWA vs app seminativa
 - [[SINGLE_ORIGIN_ARCHITECTURE]] -- arquitectura de un solo origen
 
-## Acceso remoto (hoy: Netlify -> Cloudflare Tunnel, ver [[MANUAL_TECNICO_GTG_BIDATA]])
+## Acceso remoto (hoy: Cloudflare, ver [[ENTRADA_CLOUDFLARE]])
+- [[ENTRADA_CLOUDFLARE]] -- `app.gtgbidata.org`: cómo funciona, puesta en marcha, pasar al equipo, volver atrás
 - [[TAILSCALE_FUNNEL_DEPLOYMENT]] -- HISTORICO (el Funnel ya no se usa): publicacion
 - [[TAILSCALE_FUNNEL_OPERATIONS]] -- HISTORICO: operacion
 - [[TAILSCALE_FUNNEL_SECURITY]] -- HISTORICO: seguridad

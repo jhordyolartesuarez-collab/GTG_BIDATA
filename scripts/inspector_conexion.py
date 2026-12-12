@@ -7,13 +7,15 @@ cada tramo por el que llega un usuario y avisa cuando uno se cae o vuelve.
             Tailscale y daría un falso OK (docs/REGLAS_ANTES_DE_CADA_PROMPT.md, regla 6).
             Un relay caído = ~la mitad de las conexiones de los celulares fallan.
             Con TAILSCALE_FUNNEL=false en .env (apagado a propósito) no se prueba.
-  netlify   <netlify>/api/health/live: Netlify -> Funnel -> backend. Aquí se ven
+  app       https://app.gtgbidata.org/api/health/live: la entrada del equipo (docs/ENTRADA_CLOUDFLARE.md).
+            Cloudflare -> túnel -> backend.
+  netlify   <netlify>/api/health/live: la entrada anterior, de respaldo. Aquí se ven
             los 500/502/504 que el backend nunca registra.
   cloudflare  https://api.gtgbidata.org/api/health/live: Cloudflare Tunnel
             (cloudflared como servicio de Windows) -> backend, para compararlo
             con el Funnel.
   supabase  <SUPABASE_URL>/auth/v1/health con la clave del .env (nunca se imprime).
-  salida a internet  falla solo si netlify, cloudflare y supabase fallan en la
+  salida a internet  falla solo si app, netlify, cloudflare y supabase fallan en la
             misma ronda: supabase ni pasa por el backend, así que lo caído es la
             red de esta PC, no los servicios.
 
@@ -43,6 +45,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 FUNNEL = "desktop-qsrknno.tail7a3fb3.ts.net"
+APP = "https://app.gtgbidata.org"
 NETLIFY = "https://gtg-bidata.netlify.app"
 CLOUDFLARE = "https://api.gtgbidata.org"
 SALUD = "/api/health/live"
@@ -85,6 +88,9 @@ def get(url: str, cabeceras: dict[str, str] | None = None) -> tuple[bool, str]:
         # Cloudflare responde 403 (error 1010) al User-Agent "Python-urllib".
         cabeceras = {"User-Agent": "GTG-inspector", **(cabeceras or {})}
         with urllib.request.urlopen(urllib.request.Request(url, headers=cabeceras), timeout=TIMEOUT) as r:
+            # Un 200 con la página en vez del JSON de salud: /api no está llegando al backend (falta la ruta sin Worker).
+            if "json" not in r.headers.get("Content-Type", ""):
+                return False, f"{r.status} pero no es la API"
             return r.status == 200, f"{r.status} {_ms(t0)}"
     except urllib.error.HTTPError as e:
         return False, f"HTTP {e.code}"
@@ -121,12 +127,12 @@ def ronda(env: dict[str, str]) -> list[tuple[str, bool, str]]:
     if env.get("TAILSCALE_FUNNEL", "").lower() != "false":
         ips = relays_funnel()
         r += [(f"funnel {ip}", *con_reintento(get_por_ip, ip)) for ip in ips] or [("funnel", False, "DNS sin respuesta")]
-    externos = [("netlify", *con_reintento(get, NETLIFY + SALUD)), ("cloudflare", *con_reintento(get, CLOUDFLARE + SALUD))]
+    externos = [(n, *con_reintento(get, u + SALUD)) for n, u in (("app", APP), ("netlify", NETLIFY), ("cloudflare", CLOUDFLARE))]
     url, clave = env.get("SUPABASE_URL", ""), env.get("SUPABASE_SERVICE_KEY", "")
     externos.append(("supabase", *con_reintento(get, url.rstrip("/") + "/auth/v1/health", {"apikey": clave})) if url and clave
                     else ("supabase", True, "sin configurar"))
     salida = any(ok for _, ok, _ in externos)
-    return r + externos + [("salida a internet", salida, "" if salida else "fallan netlify, cloudflare y supabase: es la red de esta PC")]
+    return r + externos + [("salida a internet", salida, "" if salida else "fallan app, netlify, cloudflare y supabase: es la red de esta PC")]
 
 
 def main() -> None:

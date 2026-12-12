@@ -11,7 +11,7 @@ sistema como está, anotar lo que se vio y esperar (sección 7).
 | PC servidora | `DESKTOP-QSRKNNO`. Sirve la app a todo el equipo. Si se apaga, nadie trabaja. | Oficina |
 | Carpeta de producción | `Documents\BD_MEJORADA`. Es la que sirve al equipo, **no es un borrador**. | PC servidora |
 | Backend | Python (FastAPI/uvicorn) en `127.0.0.1:8000`. Sirve también la web (`frontend\dist`). | PC servidora |
-| Acceso remoto | `https://gtg-bidata.netlify.app` (celulares y fuera de la oficina). Corta rutas que tardan >26 s. | Internet |
+| Acceso remoto | `https://app.gtgbidata.org` (celulares y fuera de la oficina). De respaldo, `https://gtg-bidata.netlify.app`, que corta rutas que tardan >26 s. | Internet |
 | Túnel | Cloudflare Tunnel: `api.gtgbidata.org` → la PC. Servicio de Windows `cloudflared`, arranca solo. El Tailscale Funnel ya no se usa. | PC servidora |
 | Excel productivo (XLSM) y ZK | Fuente de verdad de los productos. Rutas en `.env` (`EXCEL_PATH`, `ZK_PATH`). | `C:\GTG_BIDATA_DATOS` en la PC servidora |
 | Base auxiliar (SQLite) | Usuarios, historial, borradores, almacén, avisos. | `data\` |
@@ -57,8 +57,8 @@ En Git Bash, en la PC servidora:
 curl -s -o /dev/null -w "local -> %{http_code}\n" http://127.0.0.1:8000/api/health/live
 # 2) Cloudflare -> PC (200)
 curl -s -o /dev/null -w "cloudflare -> %{http_code}\n" -m 30 https://api.gtgbidata.org/api/health/live
-# 3) El camino real del equipo: Netlify -> Cloudflare -> PC (200 y con Cf-Ray)
-curl -s -D - -o /dev/null -m 30 https://gtg-bidata.netlify.app/api/health/live | grep -iE "^HTTP|cf-ray"
+# 3) El camino real del equipo (tiene que devolver JSON con "vivo": true, no HTML)
+curl -s -m 30 https://app.gtgbidata.org/api/health/live
 # 4) El servicio del túnel (RUNNING)
 sc query cloudflared
 ```

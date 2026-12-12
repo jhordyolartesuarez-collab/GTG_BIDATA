@@ -22,8 +22,8 @@ Esta página es corta a propósito. El detalle y el estado del día viven en `do
 ## Cómo está armado
 
 ```
-Celular o PC  →  Netlify (la página)  →  Cloudflare Tunnel  →  backend en la PC servidora
-                 gtg-bidata.netlify.app   api.gtgbidata.org     127.0.0.1:8000
+Celular o PC  →  Cloudflare (la página)  →  Cloudflare Tunnel  →  backend en la PC servidora
+                 app.gtgbidata.org          /api/*                127.0.0.1:8000
                                                                      │
                                           Excel + ZK (los datos) ────┤
                                           SQLite (usuarios, historial, almacén…)
@@ -74,7 +74,7 @@ Si algo se cae: [docs/MANUAL_TECNICO_GTG_BIDATA.md](docs/MANUAL_TECNICO_GTG_BIDA
 
    No correr `npm run build` en la carpeta de producción: publica la página.
 3. Agregar una línea arriba en [docs/BITACORA_CAMBIOS.md](docs/BITACORA_CAMBIOS.md).
-4. Abrir un Pull Request. **Al fusionarlo en `master`, Netlify publica la página al instante.** El backend sigue
+4. Abrir un Pull Request. **Al fusionarlo en `master`, Cloudflare publica la página al instante.** El backend sigue
    con la versión vieja hasta correr `ACTUALIZAR_DESDE_GITHUB.cmd`.
 
 ## Dónde buscar
