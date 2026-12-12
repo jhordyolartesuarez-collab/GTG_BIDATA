@@ -37,7 +37,7 @@ endlocal
 exit /b 0
 
 :cloudflare
-set "URL_CF=https://gtg-bidata.netlify.app"
+set "URL_CF=https://app.gtgbidata.org"
 set "CODE="
 rem -m 30: el proxy de Netlify puede tardar ~26 s en frio.
 curl -s -o nul -m 30 -w "%%{http_code}" "%URL_CF%/api/health/live" > "%TMPF%" 2>nul

@@ -1,0 +1,17 @@
+{
+  // Pantallas de GTG en Cloudflare (docs/ENTRADA_CLOUDFLARE.md). Solo archivos estáticos, sin script: esas peticiones
+  // son gratis y sin límite. `/api/*` NO pasa por aquí: lo atiende el túnel gracias a la ruta
+  // `app.gtgbidata.org/api/*` SIN Worker, que se crea en el panel de Cloudflare. Sin ella, /api devolvería el index.html.
+  // Cloudflare compila y publica solo al fusionar en master. VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY van en las
+  // variables de compilación del panel, no aquí.
+  "name": "gtg-bidata",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./frontend/dist",
+    // Igual que el `/* -> /index.html 200` de netlify.toml: las rutas de React abren aunque se recargue la página.
+    "not_found_handling": "single-page-application",
+    // Sin esto /index.html redirige a /, y es el archivo que el service worker guarda para abrir sin conexión.
+    "html_handling": "none"
+  },
+  "routes": [{ "pattern": "app.gtgbidata.org/*", "zone_name": "gtgbidata.org" }]
+}
