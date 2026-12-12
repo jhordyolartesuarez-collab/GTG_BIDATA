@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="nombre" translatable="false">GTG.BIDATA</string>
-    <string name="pagina" translatable="false">gtg-bidata.netlify.app</string>
-    <string name="inicio" translatable="false">https://gtg-bidata.netlify.app/</string>
-    <string name="confianza" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://gtg-bidata.netlify.app\"}}]</string>
+    <string name="pagina" translatable="false">app.gtgbidata.org</string>
+    <string name="inicio" translatable="false">https://app.gtgbidata.org/</string>
+    <string name="confianza" translatable="false">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://app.gtgbidata.org\"}}]</string>
     <!-- Los colores de frontend/vite.config.ts (manifest) y del logo. -->
     <color name="papel">#f7f2e7</color>
     <color name="tinta">#1c3c5e</color>

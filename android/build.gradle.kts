@@ -1,4 +1,4 @@
-// App Android de GTG.BIDATA: abre la página de Netlify a pantalla completa (docs/APP_ANDROID.md).
+// App Android de GTG.BIDATA: abre la página app.gtgbidata.org a pantalla completa (docs/APP_ANDROID.md).
 // Sin código propio: todo sale de la biblioteca de Google para páginas instalables.
 plugins { id("com.android.application") version "8.13.0" }
 

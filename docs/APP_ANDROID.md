@@ -1,11 +1,11 @@
 # App Android (fase 3 de los avisos, 2026-12-02)
 
-Un APK con el logo que abre `https://gtg-bidata.netlify.app` a pantalla completa, sin la barra de Chrome (Google lo llama
+Un APK con el logo que abre `https://app.gtgbidata.org` a pantalla completa, sin la barra de Chrome (Google lo llama
 TWA). Los avisos salen a nombre de **GTG.BIDATA**. Pedido de Jhordy; plan en [[NOTIFICATIONS]].
 
 ## Qué cambia y qué no
 
-- Las pantallas siguen saliendo de Netlify: se actualizan solas. El APK solo se rehace para cambiar el logo, el nombre o
+- Las pantallas salen de Cloudflare: se actualizan solas. El APK solo se rehace para cambiar el logo, el nombre o
   la dirección.
 - Usa el Chrome del celular: la misma sesión, la misma cámara y los mismos avisos que ya estaban activados.
 - No tiene código propio ni claves: es la biblioteca `androidbrowserhelper` de Google configurada en
@@ -50,5 +50,5 @@ Vuelve la pantalla, no lo que estaba a medio escribir: eso depende del borrador 
 
 - **Google, desde 2027:** pedirá que el creador de un APK esté verificado. Sin eso, cada celular tendrá que activar un
   permiso especial con 24 horas de espera. La cuenta gratis alcanza para un equipo chico; la completa cuesta US$ 25.
-- Si cambia `gtg-bidata.netlify.app`, hay que rehacer el APK y reactivar los avisos.
+- Si cambia `app.gtgbidata.org`, hay que rehacer el APK y reactivar los avisos.
 - `com.gtg.bidata` no se cambia nunca: el celular la vería como otra app.
