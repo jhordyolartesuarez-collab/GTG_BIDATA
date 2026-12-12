@@ -175,6 +175,8 @@ def test_no_existen_endpoints_de_escritura(client):
     excepciones = {
         ("/api/devices/{device_id}", "patch"),
         ("/api/admin/togroup-pipeline/descripciones/{solicitud_id}", "patch"),
+        # Nota de una ficha de otra marca (2026-12-03): solo base auxiliar, `require_admin`.
+        ("/api/admin/togroup-pipeline/otras-marcas/{prefijo}/{numero}/modelos/{modelo}", "patch"),
     }
     spec = client.get("/openapi.json").json()
     metodos_prohibidos = {"put", "patch", "delete"}
@@ -235,6 +237,32 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
     spec = client.get("/openapi.json").json()
     posts = {path for path, ops in spec["paths"].items() if "post" in ops}
     assert posts == {
+        # «Es mi celular» (2026-12-12): solo base auxiliar; el último exige JOLARTE en su dispositivo principal.
+        "/api/mi-celular/marcar",
+        "/api/mi-celular/quitar",
+        "/api/mi-celular/ingresos/{ingreso_id}",
+        "/api/devices/{device_id}/quitar-celular",
+        # Ya en producción, declaradas el 2026-12-12: usuarios, avisos y chats, fichas de otras marcas. Ninguna
+        # toca el Excel ni el ZK.
+        "/api/admin/usuarios/{username}/activo",
+        "/api/admin/usuarios/{username}/permisos",
+        "/api/admin/usuarios/{username}/rol",
+        "/api/admin/togroup-pipeline/otras-marcas/plantilla",
+        "/api/admin/togroup-pipeline/otras-marcas/{prefijo}/{numero}/enviar",
+        "/api/admin/togroup-pipeline/otras-marcas/{prefijo}/{numero}/modelos/{modelo}/traer",
+        "/api/mis-avisos",
+        "/api/mis-avisos/foto",
+        "/api/mis-avisos/foto/quitar",
+        "/api/mis-avisos/leido/{chat}/{hasta}",
+        "/api/mis-avisos/probar",
+        "/api/mis-avisos/silenciar",
+        "/api/mis-avisos/chats/{chat}/adjuntos",
+        "/api/mis-avisos/chats/{chat}/imagen/{clase}",
+        "/api/mis-avisos/chats/{chat}/imagen/{clase}/quitar",
+        "/api/mis-avisos/chats/{chat}/mensajes/{mensaje_id}/destacar",
+        "/api/mis-avisos/chats/{chat}/mensajes/{mensaje_id}/reaccion",
+        "/api/mis-avisos/chats/{chat}/personalizar",
+        "/api/mis-avisos/chats/{chat}/reenviar",
         "/api/products/search-bulk",
         "/api/audit/preview-edit",
         "/api/audit/preview-add",
