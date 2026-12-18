@@ -7,6 +7,17 @@ import type { TarjetaCatalogo } from '../../api/fotosFuentes'
 /** Observación de calidad de cualquier motivo (CCA, BIDATA, ID…): filtro «Solo observaciones». */
 export const tieneObservacion = (t: TarjetaCatalogo) => t.observaciones.veredicto === 'OBSERVACION'
 
+/** Qué hojas se ven, en la vista del sistema y en la ventana propia. Es también el parámetro de la URL
+ * (`?pendientes=1`, `?observaciones=1`): al abrir la otra vista sigue el mismo filtro. */
+export type FiltroHojas = 'todas' | 'pendientes' | 'observaciones'
+export const TEXTO_HOJAS: Record<FiltroHojas, string> = {
+  todas: 'Todas las hojas', pendientes: 'Solo pendientes', observaciones: 'Solo observaciones',
+}
+export const hojasDeUrl = (params: URLSearchParams): FiltroHojas =>
+  params.get('pendientes') === '1' ? 'pendientes' : params.get('observaciones') === '1' ? 'observaciones' : 'todas'
+export const pasaHojas = (t: TarjetaCatalogo, hojas: FiltroHojas) =>
+  hojas === 'pendientes' ? !t.observaciones.veredicto : hojas === 'observaciones' ? tieneObservacion(t) : true
+
 // `normalize('NFD')` + quitar los diacríticos (stdlib, sin dependencia nueva)
 // es la forma estándar de comparar sin tildes en JS.
 export function normalizar(texto: string): string {

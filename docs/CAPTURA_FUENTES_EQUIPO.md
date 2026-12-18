@@ -481,6 +481,10 @@ dibujadas. Medio y bajo solo se listan si pesan menos que la original (y bajo me
   fotos sale en rojo («Sin fotos de evidencia»). Los videos solo se cuentan.
 - **Solo observaciones** (`tieneObservacion`, `busquedaCatalogo.ts`): boton en la grilla normal y
   tercera opcion del menu ⋮ del visor (`?observaciones=1`, excluyente con `pendientes=1`).
+- **Mismos filtros en las dos vistas (2026-12-18, pedido de Jhordy):** la grilla del sistema tiene los del menu ⋮ de la
+  ventana propia: Todas las hojas / Solo pendientes / Solo observaciones (`TEXTO_HOJAS`, `pasaHojas`, `hojasDeUrl` en
+  `busquedaCatalogo.ts`) e Incluir / Solo repuestos. Van en la URL con los mismos parametros y «Abrir en ventana
+  propia» los lleva.
 - **Zonas de paso** (`components/images/ZonasPaso.tsx`): las flechitas de la pasarela y del visor a
   pantalla completa pasan a rectangulos altos a cada lado. La zona corta el `pointerdown`: el area
   del visor captura el puntero para arrastrar y, si lo recibia, el clic nunca llegaba a la flecha

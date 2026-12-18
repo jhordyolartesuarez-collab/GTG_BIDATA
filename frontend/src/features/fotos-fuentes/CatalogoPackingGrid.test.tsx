@@ -157,7 +157,7 @@ describe('CatalogoPackingGrid -- repuestos (2026-10-19)', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={client}>
-        <CatalogoPackingGrid prefijo="P2026" numero="1" todos onAbrir={vi.fn()} onVerTodos={vi.fn()} onRepuestos={onRepuestos} />
+        <CatalogoPackingGrid prefijo="P2026" numero="1" todos onAbrir={vi.fn()} onVerTodos={vi.fn()} onRepuestos={onRepuestos} onHojas={vi.fn()} />
       </QueryClientProvider>,
     )
 
@@ -165,6 +165,8 @@ describe('CatalogoPackingGrid -- repuestos (2026-10-19)', () => {
     expect(screen.queryByText('MOD-A-SP-1')).not.toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Incluir repuestos (1)' }))
     expect(onRepuestos).toHaveBeenCalledWith(true)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Solo repuestos (1)' }))
+    expect(onRepuestos).toHaveBeenCalledWith('solo')
   })
 })
 
@@ -183,7 +185,12 @@ describe('CatalogoPackingGrid -- observaciones a la vista (2026-11-28)', () => {
       ],
     })
     const user = userEvent.setup()
-    renderGrid()
+    const onHojas = vi.fn()
+    const props = { prefijo: 'P2026', numero: '1', todos: false, onAbrir: vi.fn(), onVerTodos: vi.fn(), onHojas }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { rerender } = render(<QueryClientProvider client={client}><CatalogoPackingGrid {...props} /></QueryClientProvider>)
+    // Los mismos filtros que la ventana propia, con cuántas hay de cada una.
+    expect(await screen.findByRole('button', { name: 'Solo pendientes (0)' })).toBeInTheDocument()
 
     expect(await screen.findByText('⚠ EVIDENCIA 2 📷 · 1 🎥 · ID')).toBeInTheDocument()
     expect(screen.getByText('⚠ EVIDENCIA 0 📷 · CCA')).toBeInTheDocument()
@@ -194,6 +201,8 @@ describe('CatalogoPackingGrid -- observaciones a la vista (2026-11-28)', () => {
     await user.click(screen.getByRole('button', { name: 'Cerrar vista previa' }))
 
     await user.click(screen.getByRole('button', { name: '⚠ Solo observaciones (2)' }))
+    expect(onHojas).toHaveBeenCalledWith('observaciones')
+    rerender(<QueryClientProvider client={client}><CatalogoPackingGrid {...props} hojas="observaciones" /></QueryClientProvider>)
     expect(screen.getByText('MOD-ID')).toBeInTheDocument()
     expect(screen.getByText('MOD-CAJA')).toBeInTheDocument()
     expect(screen.queryByText('MOD-OK')).not.toBeInTheDocument()

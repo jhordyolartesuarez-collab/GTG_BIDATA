@@ -260,6 +260,8 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/mis-avisos/chats/{chat}/imagen/{clase}",
         "/api/mis-avisos/chats/{chat}/imagen/{clase}/quitar",
         "/api/mis-avisos/chats/{chat}/mensajes/{mensaje_id}/destacar",
+        "/api/mis-avisos/chats/{chat}/mensajes/{mensaje_id}/editar",
+        "/api/mis-avisos/chats/{chat}/mensajes/{mensaje_id}/eliminar",
         "/api/mis-avisos/chats/{chat}/mensajes/{mensaje_id}/reaccion",
         "/api/mis-avisos/chats/{chat}/personalizar",
         "/api/mis-avisos/chats/{chat}/reenviar",

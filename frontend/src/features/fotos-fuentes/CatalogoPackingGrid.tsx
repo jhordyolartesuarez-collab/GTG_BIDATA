@@ -13,7 +13,7 @@ import { VisorImagen, type ItemVisor } from '../../components/images/VisorImagen
 import { ZonasPaso } from '../../components/images/ZonasPaso'
 import { CODIGO_PACKING_SIN_NEW, PackingSinNewBanner } from '../togroup-pipeline/togroupPipelineShared'
 import { ApiClientError } from '../../api/client'
-import { coincideBusqueda, tieneObservacion } from './busquedaCatalogo'
+import { coincideBusqueda, pasaHojas, tieneObservacion, TEXTO_HOJAS, type FiltroHojas } from './busquedaCatalogo'
 import { usePackingEnVivo } from './usePackingEnVivo'
 import { MiniaturaFicha } from './FichaPacking'
 
@@ -296,15 +296,37 @@ function quitarRepuestos(tarjetas: TarjetaCatalogo[], repuestos: api.Repuestos) 
   return repuestos ? tarjetas : tarjetas.filter((t) => !t.es_repuesto)
 }
 
-/** Solo aparece si el packing tiene repuestos. */
-export function BotonRepuestos({ cantidad, repuestos, onChange }: {
-  cantidad: number; repuestos: boolean; onChange: (repuestos: boolean) => void
+const ACTIVO = 'bg-[var(--color-info-bg)]'
+
+/** Los mismos filtros que el menú ⋮ de la ventana propia (pedido de Jhordy, 2026-12-18): qué hojas y los repuestos. */
+function FiltrosHojas({ hojas, onHojas, pendientes, conObservacion, repuestos, cantidadRepuestos, onRepuestos }: {
+  hojas: FiltroHojas; onHojas: (hojas: FiltroHojas) => void; pendientes: number; conObservacion: number
+  repuestos: api.Repuestos; cantidadRepuestos: number; onRepuestos?: (repuestos: api.Repuestos) => void
 }) {
-  if (cantidad === 0) return null
+  const cuantas = { todas: null, pendientes, observaciones: conObservacion }
   return (
-    <button type="button" className="btn-secondary" aria-pressed={repuestos} onClick={() => onChange(!repuestos)}>
-      {repuestos ? `Ocultar repuestos (${cantidad})` : `Incluir repuestos (${cantidad})`}
-    </button>
+    <div className="flex flex-wrap gap-2" role="group" aria-label="Filtros del packing">
+      {(Object.keys(TEXTO_HOJAS) as FiltroHojas[]).map((valor) => (
+        <button
+          key={valor} type="button" aria-pressed={hojas === valor} onClick={() => onHojas(valor)}
+          className={`btn-secondary ${hojas !== valor ? '' : valor === 'observaciones' ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning)]' : ACTIVO}`}
+        >
+          {valor === 'observaciones' && '⚠ '}{TEXTO_HOJAS[valor]}{cuantas[valor] !== null && ` (${cuantas[valor]})`}
+        </button>
+      ))}
+      {/* Solo si el packing tiene repuestos. */}
+      {onRepuestos && cantidadRepuestos > 0 && (['incluir', 'solo'] as const).map((cual) => {
+        const valor = cual === 'solo' ? 'solo' : true
+        return (
+          <button
+            key={cual} type="button" aria-pressed={repuestos === valor} className={`btn-secondary ${repuestos === valor ? ACTIVO : ''}`}
+            onClick={() => onRepuestos(repuestos === valor ? false : valor)}
+          >
+            {cual === 'solo' ? 'Solo repuestos' : 'Incluir repuestos'} ({cantidadRepuestos})
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -337,10 +359,12 @@ export function CatalogoErrorBlock({ error, sinNew, todos, onRetry, onVerTodos }
  * más columnas (más ancho disponible en ventana propia). */
 export function CatalogoPackingGrid({
   prefijo, numero, todos, onAbrir, onVerTodos, gridClassName = GRID_CLASE_POR_DEFECTO, gridStyle, mostrarResumen = true,
-  repuestos = false, onRepuestos,
+  repuestos = false, onRepuestos, hojas = 'todas', onHojas,
 }: {
   prefijo: string; numero: string; todos: boolean
-  repuestos?: boolean; onRepuestos?: (repuestos: boolean) => void
+  repuestos?: api.Repuestos; onRepuestos?: (repuestos: api.Repuestos) => void
+  /** Qué hojas se ven; sin `onHojas` no se ofrece cambiarlo. */
+  hojas?: FiltroHojas; onHojas?: (hojas: FiltroHojas) => void
   onAbrir?: (modelo: string) => void
   /** Botón "Ver Todos" en el banner de error cuando `!todos` -- ver comentario abajo. */
   onVerTodos: (todos: boolean) => void
@@ -355,7 +379,6 @@ export function CatalogoPackingGrid({
 }) {
   const [vistaPrevia, setVistaPrevia] = useState<{ items: ItemVisor[]; inicio: number } | null>(null)
   const [busqueda, setBusqueda] = useState('')
-  const [soloObservaciones, setSoloObservaciones] = useState(false)
   const catalogo = useQuery({
     queryKey: ['fotos-fuentes-catalogo-packing', prefijo, numero, todos],
     queryFn: () => api.catalogoPacking(prefijo, Number(numero), todos),
@@ -374,7 +397,8 @@ export function CatalogoPackingGrid({
   const parciales = tarjetas.filter((t) => t.estado === 'ambar').length
   const sinFuentes = tarjetas.filter((t) => t.estado === 'rojo').length
   const conObservacion = tarjetas.filter(tieneObservacion).length
-  const tarjetasFiltradas = tarjetas.filter((t) => (!soloObservaciones || tieneObservacion(t)) && coincideBusqueda(t, busqueda))
+  const pendientes = tarjetas.filter((t) => !t.observaciones.veredicto).length
+  const tarjetasFiltradas = tarjetas.filter((t) => pasaHojas(t, hojas) && coincideBusqueda(t, busqueda))
 
   return (
     <div className="flex flex-col gap-3">
@@ -394,15 +418,12 @@ export function CatalogoPackingGrid({
               {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
             </p>
           )}
-          {(conObservacion > 0 || soloObservaciones) && (
-            <button
-              type="button" aria-pressed={soloObservaciones} onClick={() => setSoloObservaciones(!soloObservaciones)}
-              className={`btn-secondary ${soloObservaciones ? 'bg-[var(--color-warning-bg)] text-[var(--color-warning)]' : ''}`}
-            >
-              ⚠ Solo observaciones ({conObservacion})
-            </button>
+          {onHojas && (
+            <FiltrosHojas
+              hojas={hojas} onHojas={onHojas} pendientes={pendientes} conObservacion={conObservacion}
+              repuestos={repuestos} cantidadRepuestos={cantidadRepuestos} onRepuestos={onRepuestos}
+            />
           )}
-          {onRepuestos && <BotonRepuestos cantidad={cantidadRepuestos} repuestos={repuestos} onChange={onRepuestos} />}
         </div>
       )}
       {catalogo.error && (
@@ -415,7 +436,8 @@ export function CatalogoPackingGrid({
           </p>
         ) : tarjetasFiltradas.length === 0 ? (
           <p className="text-sm text-[var(--color-text-muted)]">
-            {busqueda ? `Sin resultados para "${busqueda}".` : 'Sin observaciones en este packing.'}
+            {busqueda ? `Sin resultados para "${busqueda}".`
+              : hojas === 'pendientes' ? 'No quedan hojas pendientes: todas están revisadas.' : 'Ninguna hoja tiene observación.'}
           </p>
         ) : (
           <ListaViva como="div" className={gridClassName} style={gridStyle}>

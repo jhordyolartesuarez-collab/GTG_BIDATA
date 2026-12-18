@@ -2,7 +2,11 @@
 // Sin nada de React ni de `window`: corre en los dos lados.
 
 /** Lo que manda el servidor (`notification_service._payload`). */
-export interface DatosPush { titulo?: string; mensaje?: string; enlace?: string | null; chat?: ChatDelAviso }
+export interface DatosPush {
+  titulo?: string; mensaje?: string; enlace?: string | null; chat?: ChatDelAviso
+  /** Ese chat se leyó en otro equipo (2026-12-18): se quita su aviso, sin mostrar nada, hasta el mensaje `hasta`. */
+  cerrar?: string; hasta?: number
+}
 
 export interface ChatDelAviso {
   /** Un aviso por chat: los nuevos reemplazan al anterior con el mismo id (`tag`). */
@@ -22,6 +26,7 @@ export interface ChatDelAviso {
   mensaje_id?: number
   modelo?: string | null
 }
+
 
 export interface Linea { quien?: string | null; texto: string }
 export interface DatosDelAviso { enlace: string; chat?: ChatDelAviso; lineas?: Linea[] }

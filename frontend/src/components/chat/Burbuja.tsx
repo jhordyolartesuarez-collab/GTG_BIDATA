@@ -40,9 +40,11 @@ function ConGestos({ onMenu, onResponder, children, ...resto }: {
   return <div {...resto} {...useGestos(onMenu, onResponder)}>{children}</div>
 }
 
-export function Burbuja({ m, yo, primera, personas, leidos, onModelo, onMenu, onResponder, onReaccionar, onIrA }: {
+export function Burbuja({ m, yo, primera, personas, leidos, seleccionada = false, onModelo, onMenu, onResponder, onReaccionar, onIrA }: {
   m: MensajeDeChat
   yo: string | undefined
+  /** Marcada con la barra de opciones abierta (como en WhatsApp). */
+  seleccionada?: boolean
   /** La primera de varias seguidas de la misma persona. */
   primera: boolean
   personas: string[]
@@ -56,7 +58,7 @@ export function Burbuja({ m, yo, primera, personas, leidos, onModelo, onMenu, on
 }) {
   const soyYo = m.usuario === yo
   const comun = {
-    className: `chat-burbuja ${soyYo ? 'yo' : ''} ${primera ? 'primera' : ''} ${m.reacciones?.length ? 'con-reacciones' : ''}`,
+    className: `chat-burbuja ${soyYo ? 'yo' : ''} ${primera ? 'primera' : ''} ${m.reacciones?.length ? 'con-reacciones' : ''} ${seleccionada ? 'seleccionada' : ''}`,
     style: { '--u': colorDePersona(m.usuario) } as CSSProperties,
     'data-id': m.id,
   }
@@ -74,12 +76,14 @@ export function Burbuja({ m, yo, primera, personas, leidos, onModelo, onMenu, on
       {m.adjuntos && m.adjuntos.length > 0 && <AdjuntosMensaje adjuntos={m.adjuntos} />}
       {m.tarjeta && <TarjetaMensaje tarjeta={m.tarjeta} />}
       {m.texto && <span className="chat-texto"><Texto texto={m.texto} personas={personas} /></span>}
+      {m.eliminado && <span className="chat-texto chat-eliminado">🚫 {soyYo ? 'Eliminaste este mensaje' : 'Se eliminó este mensaje'}</span>}
       <span className="chat-hora" title={new Date(m.creado_at).toLocaleString('es')}>
         {m.destacado && <span role="img" aria-label="destacado">★ </span>}
-        {horaTexto(m.creado_at)}{soyYo && <Marca id={m.id} yo={yo} leidos={leidos} />}
+        {m.editado && 'Editado '}
+        {horaTexto(m.creado_at)}{soyYo && !m.eliminado && <Marca id={m.id} yo={yo} leidos={leidos} />}
       </span>
       {onMenu && (
-        <button type="button" className="chat-opciones-msj" aria-label={`Opciones del mensaje: ${m.texto.slice(0, 40) || m.usuario}`} onClick={onMenu}>
+        <button type="button" className="chat-opciones-msj" aria-label={`Opciones del mensaje: ${m.texto.slice(0, 40) || m.usuario}`} aria-pressed={seleccionada} onClick={onMenu}>
           <IconoChat nombre="bajar" />
         </button>
       )}

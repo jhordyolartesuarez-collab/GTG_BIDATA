@@ -31,6 +31,7 @@ import { PackingPrefijoNumero } from '../togroup-pipeline/PackingPrefijoNumero'
 import { DatosImportacionPacking } from './DatosImportacionPacking'
 import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid'
 import { ControlPackingTablero } from './ControlPackingTablero'
+import { hojasDeUrl, type FiltroHojas } from './busquedaCatalogo'
 import { HistorialLlegadas } from './HistorialLlegadas'
 
 /** Las pestañas de la página: los dos modos de captura más el historial de llegadas (solo lectura). */
@@ -119,11 +120,20 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
   const [searchParams, setSearchParams] = useSearchParams()
   // "Todos" es el valor de siempre; solo `?nuevos=1` filtra a los modelos NEW.
   const todos = searchParams.get('nuevos') !== '1'
-  // Repuestos (2026-10-19): fuera de la revisión y de los informes salvo `?repuestos=1`.
-  const repuestos = searchParams.get('repuestos') === '1'
-  const elegirRepuestos = (valor: boolean) => {
+  // Repuestos (2026-10-19): fuera de la revisión y de los informes salvo `?repuestos=1`; `?repuestos=solo`: solo ellos.
+  // Hojas y repuestos con los mismos parámetros que la ventana propia: al abrirla sigue el mismo filtro.
+  const repuestos: api.Repuestos = searchParams.get('repuestos') === 'solo' ? 'solo' : searchParams.get('repuestos') === '1'
+  const hojas = hojasDeUrl(searchParams)
+  const elegirRepuestos = (valor: api.Repuestos) => {
     const params = new URLSearchParams(searchParams)
-    if (valor) params.set('repuestos', '1'); else params.delete('repuestos')
+    if (valor) params.set('repuestos', valor === 'solo' ? 'solo' : '1'); else params.delete('repuestos')
+    setSearchParams(params, { replace: true })
+  }
+  const elegirHojas = (valor: FiltroHojas) => {
+    const params = new URLSearchParams(searchParams)
+    params.delete('pendientes')
+    params.delete('observaciones')
+    if (valor !== 'todas') params.set(valor, '1')
     setSearchParams(params, { replace: true })
   }
   const elegirTodos = (valor: boolean) => {
@@ -164,7 +174,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         <button
           type="button" className="btn-secondary inline-flex items-center"
           onClick={() => window.open(
-            `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}${repuestos ? '&repuestos=1' : ''}`,
+            `/fotos-fuentes/plantilla?prefijo=${encodeURIComponent(prefijoConfirmado)}&numero=${encodeURIComponent(numeroConfirmado)}${todos ? '' : '&nuevos=1'}${repuestos ? `&repuestos=${repuestos === 'solo' ? 'solo' : '1'}` : ''}${hojas === 'todas' ? '' : `&${hojas}=1`}`,
             '_blank',
           )}
         >
@@ -176,6 +186,7 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
       <CatalogoPackingGrid
         prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}
         onAbrir={onAbrir} onVerTodos={elegirTodos} repuestos={repuestos} onRepuestos={elegirRepuestos}
+        hojas={hojas} onHojas={elegirHojas}
       />
     </PantallaInterna>
   )

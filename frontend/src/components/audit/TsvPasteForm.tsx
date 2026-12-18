@@ -37,7 +37,7 @@ export function TsvPasteForm({
         onChange={(e) => setTexto(e.target.value)}
         rows={8}
         placeholder={'Modelo\tSku\tDescripción Corta\t...\n...'}
-        className="input-field w-full font-mono text-xs"
+        className="input-field min-h-40 w-full font-mono text-xs"
       />
 
       <div className="flex flex-wrap gap-2">

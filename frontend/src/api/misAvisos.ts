@@ -46,6 +46,9 @@ export interface ExtrasMensaje {
   cita?: Cita | null
   tarjeta?: Tarjeta | null
   reenviado?: boolean
+  /** Desde 2026-12-18; un servidor sin actualizar no los manda y entonces no se edita ni se elimina. */
+  editado?: boolean
+  eliminado?: boolean
 }
 /** usuario -> hasta qué mensaje leyó. */
 export type Leidos = Record<string, number>
@@ -111,3 +114,9 @@ export const fotos = (signal?: AbortSignal) => apiRequest<{ fotos: Record<string
 export const urlFoto = (ruta: string) => new URL(ruta, BASE_URL).toString()
 export const subirFoto = (foto: Blob) => apiRequest<{ foto: string }>(`${RAIZ}/foto`, { method: 'POST', body: foto })
 export const quitarFoto = () => apiRequest<{ ok: boolean }>(`${RAIZ}/foto/quitar`, { method: 'POST' })
+
+/** Como en WhatsApp: editar, solo lo mío y en 15 minutos; eliminar para todos (lo mío, unas 60 h) o solo para mí. */
+export const editarMensaje = (chat: string, mensaje: number, texto: string) =>
+  apiRequest<{ ok: true }>(`${RAIZ}/chats/${id(chat)}/mensajes/${mensaje}/editar`, { method: 'POST', body: { texto } })
+export const eliminarMensaje = (chat: string, mensaje: number, paraTodos: boolean) =>
+  apiRequest<{ ok: true }>(`${RAIZ}/chats/${id(chat)}/mensajes/${mensaje}/eliminar`, { method: 'POST', body: { para_todos: paraTodos } })

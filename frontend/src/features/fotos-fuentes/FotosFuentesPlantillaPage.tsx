@@ -23,7 +23,7 @@ import { CatalogoErrorBlock, useResumenCatalogo } from './CatalogoPackingGrid'
 import { HojaRevision } from './HojaRevision'
 import { ChatPacking } from './ChatPacking'
 import { esRechazoDeLaFoto, useSubidaEvidencia } from './useSubidaEvidencia'
-import { indicesQueCoinciden, tieneObservacion } from './busquedaCatalogo'
+import { hojasDeUrl, indicesQueCoinciden, pasaHojas } from './busquedaCatalogo'
 import {
   AtajosDialog, BuscadorVisor, Icono, MenuDescargar, MenuMas, PanelMiniaturas, PildoraVisor, type FiltroHojas,
 } from './VisorPackingControles'
@@ -109,17 +109,12 @@ export function FotosFuentesPlantillaPage() {
   // QC-A: filtro "Solo pendientes" (sin veredicto) o "Solo observaciones" (de cualquier motivo, 2026-11-28).
   // Afecta a las HOJAS (lista, miniaturas, barra del pie, búsqueda); la navegación de un modelo abierto sigue
   // recorriendo el packing completo.
-  const hojas: FiltroHojas = searchParams.get('pendientes') === '1' ? 'pendientes'
-    : searchParams.get('observaciones') === '1' ? 'observaciones' : 'todas'
+  const hojas = hojasDeUrl(searchParams)
 
   const resumen = useResumenCatalogo(prefijo, numero, todos, repuestos)
   const { catalogo } = resumen
   const todasLasTarjetas = resumen.tarjetas
-  const tarjetas = useMemo(
-    () => (hojas === 'pendientes' ? todasLasTarjetas.filter((t) => !t.observaciones.veredicto)
-      : hojas === 'observaciones' ? todasLasTarjetas.filter(tieneObservacion) : todasLasTarjetas),
-    [hojas, todasLasTarjetas],
-  )
+  const tarjetas = useMemo(() => todasLasTarjetas.filter((t) => pasaHojas(t, hojas)), [hojas, todasLasTarjetas])
   const total = tarjetas.length
   const totalModelos = resumen.modelos.length
   const revisados = todasLasTarjetas.filter((t) => t.observaciones.veredicto).length

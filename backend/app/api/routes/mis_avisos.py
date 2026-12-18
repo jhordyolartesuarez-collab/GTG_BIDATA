@@ -53,6 +53,19 @@ class DestacarRequest(BaseModel):
     destacado: bool
 
 
+class EditarRequest(BaseModel):
+    texto: str = Field(max_length=1000)
+
+
+class EliminarRequest(BaseModel):
+    para_todos: bool
+
+
+class LeidoRequest(BaseModel):
+    """El celular que lo leyó: a ese no hace falta quitarle el aviso."""
+    endpoint: Optional[str] = Field(default=None, max_length=2000)
+
+
 class ReenviarRequest(BaseModel):
     origen: str = Field(min_length=1, max_length=80)
     mensaje_id: int = Field(gt=0, lt=2**53)
@@ -113,9 +126,14 @@ def silenciar(body: SilenciarRequest, user=Depends(require_usuario), settings: S
 
 
 @router.post("/leido/{chat}/{hasta}", dependencies=[_rate])
-def leido(chat: str, hasta: int = Path(ge=0, le=2**53), user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
+def leido(chat: str, background: BackgroundTasks, body: Optional[LeidoRequest] = None, hasta: int = Path(ge=0, le=2**53),
+          user=Depends(require_usuario), settings: Settings = Depends(get_settings)):
     with history_db.session(settings.META_DB_PATH) as conn:
-        return success_response(avisos.marcar_leido(conn, user["username"], chat, hasta))
+        ajustes = avisos.marcar_leido(conn, user["username"], chat, hasta)
+    # Como WhatsApp: leído en un equipo, el aviso de ese chat se va de los demás (después de responder).
+    background.add_task(notification_service.cerrar_avisos, settings, user["username"], chat, hasta,
+                        body.endpoint if body else None)
+    return success_response(ajustes)
 
 
 @router.get("/fotos", dependencies=[_rate])
@@ -248,6 +266,24 @@ def destacar(chat: str, body: DestacarRequest, mensaje_id: int = IdMensaje, user
     with history_db.session(settings.META_DB_PATH) as conn:
         chat = chats_service.exigir_acceso(conn, user, chat)
         cm.destacar(conn, user["username"], chat, mensaje_id, body.destacado)
+    return success_response({"ok": True})
+
+
+@router.post("/chats/{chat}/mensajes/{mensaje_id}/editar", dependencies=[_rate])
+def editar(chat: str, body: EditarRequest, mensaje_id: int = IdMensaje, user=Depends(require_usuario),
+           settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        chat = chats_service.exigir_acceso(conn, user, chat)
+        cm.editar(conn, user["username"], chat, mensaje_id, body.texto)
+    return success_response({"ok": True})
+
+
+@router.post("/chats/{chat}/mensajes/{mensaje_id}/eliminar", dependencies=[_rate])
+def eliminar(chat: str, body: EliminarRequest, mensaje_id: int = IdMensaje, user=Depends(require_usuario),
+             settings: Settings = Depends(get_settings)):
+    with history_db.session(settings.META_DB_PATH) as conn:
+        chat = chats_service.exigir_acceso(conn, user, chat)
+        cm.eliminar(conn, user["username"], chat, mensaje_id, body.para_todos)
     return success_response({"ok": True})
 
 

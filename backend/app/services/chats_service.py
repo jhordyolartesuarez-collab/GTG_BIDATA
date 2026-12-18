@@ -40,8 +40,8 @@ def exigir_acceso(conn: sqlite3.Connection, user: dict, chat: str) -> str:
     return f"packing:{foto_fuentes_service._packing_carpeta_id(m['prefijo'], int(m['numero']))}"
 
 
-def _contar_adjuntos(conn: sqlite3.Connection, chats: list[dict]) -> None:
-    """El último mensaje en una línea, también si es solo una foto."""
+def _contar_adjuntos(conn: sqlite3.Connection, chats: list[dict], usuario: str) -> None:
+    """El último mensaje en una línea, también si es solo una foto, editado o eliminado."""
     ids = [c["ultimo"]["id"] for c in chats]
     adjuntos: dict[tuple[str, int], list[dict]] = {}
     for f in conn.execute("SELECT chat, mensaje_id, foto, nombre FROM chat_adjuntos "
@@ -49,7 +49,10 @@ def _contar_adjuntos(conn: sqlite3.Connection, chats: list[dict]) -> None:
         adjuntos.setdefault((f["chat"], f["mensaje_id"]), []).append(dict(f))
     for c in chats:
         u = c["ultimo"]
-        u["texto"] = chat_mensajes_service.resumen({**u, "adjuntos": adjuntos.get((c["chat"], u["id"]), [])})
+        editados, todos, mios = chat_mensajes_service.capas(conn, c["chat"], [u["id"]], usuario)
+        u["texto"] = editados.get(u["id"], u["texto"])
+        u["texto"] = chat_mensajes_service.resumen({**u, "adjuntos": adjuntos.get((c["chat"], u["id"]), []),
+                                                    "eliminado": u["id"] in todos | mios})
         del u["tarjeta"]
 
 
@@ -103,7 +106,7 @@ def listar(settings: Settings, user: dict) -> list[dict]:
     """Los fijados primero y, dentro de cada grupo, el que tuvo movimiento más reciente."""
     with history_db.session(settings.META_DB_PATH) as conn:
         chats = _packings(conn, user) + _solicitudes(conn, user)
-        _contar_adjuntos(conn, chats)
+        _contar_adjuntos(conn, chats, user["username"])
         ajustes = mis_avisos_service.ajustes_de_chats(conn, user["username"])
     for c in chats:
         c.update(ajustes.get(c["chat"]) or mis_avisos_service.SIN_AJUSTES)
@@ -149,7 +152,7 @@ def destacados(settings: Settings, user: dict) -> list[dict]:
     salida = []
     for f in filas:
         m = mensajes.get((f["chat"], f["mensaje_id"]))
-        if m:
+        if m and not m["eliminado"]:
             tipo, clave = f["chat"].split(":", 1)
             salida.append({
                 "chat": f["chat"], "titulo": nombres.get(f["chat"]) or (f"Packing {clave}" if tipo == "packing" else f"Solicitud #{clave}"),

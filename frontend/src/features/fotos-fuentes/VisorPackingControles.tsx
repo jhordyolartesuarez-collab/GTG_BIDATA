@@ -10,6 +10,7 @@ import type { AreaInforme, Repuestos, TarjetaCatalogo, Veredicto } from '../../a
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 import { ImagenCargando } from '../../components/feedback/StateViews'
+import { TEXTO_HOJAS, type FiltroHojas } from './busquedaCatalogo'
 
 const ICONOS = {
   atras: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
@@ -183,11 +184,7 @@ function MenuFlotante({ abierto, onCambiar, etiqueta, icono, children }: {
 
 const MARCA = <span className="w-4" aria-hidden="true" />
 
-/** Filtro de hojas del visor: el valor es también el parámetro de la URL (`?pendientes=1`, `?observaciones=1`). */
-export type FiltroHojas = 'todas' | 'pendientes' | 'observaciones'
-const TEXTO_HOJAS: Record<FiltroHojas, string> = {
-  todas: 'Todas las hojas', pendientes: 'Solo pendientes', observaciones: 'Solo observaciones',
-}
+export type { FiltroHojas }
 
 /** Menú ⋮: filtro Solo nuevos/Todos, pantalla completa (solo si el navegador
  * la soporta), resumen de calidad, Excel de medidas, imprimir (solo en
