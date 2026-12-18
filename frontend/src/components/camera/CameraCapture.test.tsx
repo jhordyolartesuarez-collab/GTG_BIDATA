@@ -49,7 +49,7 @@ describe('CameraCapture -- orientación', () => {
     mockMatchMedia(false)
     render(<CameraCapture {...props} />)
 
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.queryByText('Gira el celular a modo horizontal')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeEnabled()
   })
@@ -58,7 +58,7 @@ describe('CameraCapture -- orientación', () => {
     mockMatchMedia(true)
     render(<CameraCapture {...props} />)
 
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.queryByText('Gira el celular a modo horizontal')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeEnabled()
   })
@@ -66,14 +66,14 @@ describe('CameraCapture -- orientación', () => {
   it('muestra siempre el modelo que se está fotografiando', async () => {
     render(<CameraCapture {...props} modelo="TWLC1256-SP-55" />)
 
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.getByText('TWLC1256-SP-55')).toBeInTheDocument()
   })
 
   it('sin matchMedia (jsdom por defecto) el disparador queda habilitado', async () => {
     render(<CameraCapture {...props} />)
 
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.queryByText('Gira el celular a modo horizontal')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeEnabled()
   })
@@ -96,7 +96,7 @@ describe('CameraCapture -- orientación', () => {
     unmount()
 
     render(<CameraCapture {...props} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.queryByRole('button', { name: 'Ver foto de referencia' })).not.toBeInTheDocument()
   })
 
@@ -141,6 +141,7 @@ describe('CameraCapture -- orientación', () => {
     const onCaptura = vi.fn()
     render(<CameraCapture {...props} onCaptura={onCaptura} onBorrar={onBorrar} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Tomar foto' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver lo tomado: 1' })) // la tira se abre desde la miniatura
     const miniatura = await screen.findByRole('button', { name: 'Ver foto 1' })
     const id = onCaptura.mock.calls[0][0].id
 
@@ -218,7 +219,7 @@ describe('CameraCapture -- Manual: solo hojas, con guía', () => {
 
   it('el disparador espera a que la guía vea la hoja entera y lo dice', async () => {
     render(<CameraCapture {...manual()} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.getByRole('button', { name: 'Tomar foto' })).toBeDisabled()
     expect(screen.getByRole('status')).toHaveTextContent('Busca la hoja')
 
@@ -237,7 +238,7 @@ describe('CameraCapture -- Manual: solo hojas, con guía', () => {
 
   it('una hoja borrosa no se deja fotografiar', async () => {
     render(<CameraCapture {...manual()} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
 
     emitirContorno(HOJA_BIEN, 40)
     expect(screen.getByRole('status')).toHaveTextContent('Enfoca')
@@ -246,7 +247,7 @@ describe('CameraCapture -- Manual: solo hojas, con guía', () => {
 
   it('la regla del tipo se ve sobre la imagen y el detalle se abre con ⓘ', async () => {
     render(<CameraCapture {...manual()} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
 
     expect(screen.getByText(/Solo hojas legibles, una por una\./)).toBeInTheDocument()
     expect(screen.queryByText('Las 4 esquinas a la vista')).not.toBeInTheDocument()
@@ -257,7 +258,7 @@ describe('CameraCapture -- Manual: solo hojas, con guía', () => {
   it('sin lograr una hoja lista en un rato, ofrece fotografiar sin guía (nunca deja sin salida)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     render(<CameraCapture {...manual()} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.queryByRole('button', { name: /sin guía/ })).not.toBeInTheDocument()
 
     await act(async () => { await vi.advanceTimersByTimeAsync(8100) })
@@ -277,7 +278,7 @@ describe('CameraCapture -- Manual: solo hojas, con guía', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) => cb(new Blob(['x'], { type: 'image/jpeg' })))
     const onCaptura = vi.fn()
     render(<CameraCapture {...manual({ onCaptura })} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
 
     for (let i = 0; i < 4; i++) emitirContorno(HOJA_BIEN)
     expect(onCaptura).not.toHaveBeenCalled() // todavía no: la hoja tiene que quedarse quieta un momento
@@ -292,7 +293,7 @@ describe('CameraCapture -- Manual: solo hojas, con guía', () => {
   it('con "Auto" apagado nunca dispara solo', async () => {
     const onCaptura = vi.fn()
     render(<CameraCapture {...manual({ onCaptura })} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     await userEvent.click(screen.getByRole('button', { name: 'Auto ON' }))
 
     for (let i = 0; i < 12; i++) emitirContorno(HOJA_BIEN)
@@ -346,10 +347,10 @@ describe('CameraCapture -- video dentro del sistema', () => {
   it('Producto ofrece foto o video; el video se graba aquí y se entrega al detener', async () => {
     const onVideo = vi.fn()
     render(<CameraCapture {...conVideo({ onVideo })} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     const user = userEvent.setup()
 
-    await user.click(screen.getByRole('radio', { name: /Video/ }))
+    await user.click(screen.getByRole('button', { name: 'Video' }))
     await user.click(screen.getByRole('button', { name: 'Grabar video' }))
     expect(await screen.findByRole('timer', { name: 'Grabando' })).toBeInTheDocument()
     expect(GrabadoraFalsa.ultima?.opciones).toMatchObject({ mimeType: expect.stringContaining('video/mp4') })
@@ -359,27 +360,28 @@ describe('CameraCapture -- video dentro del sistema', () => {
     const video = onVideo.mock.calls[0][0]
     expect(video).toMatchObject({ grupo: 'ALLI', sinAudio: true }) // sin micrófono en la prueba
     expect(video.blob.size).toBeGreaterThan(0)
+    await user.click(screen.getByRole('button', { name: 'Ver lo tomado: 1' }))
     expect(screen.getByRole('button', { name: /Ver video/ })).toBeInTheDocument() // queda en la tira
   })
 
   it('un grupo sin video (Manual) no ofrece grabar', async () => {
     render(<CameraCapture {...conVideo({ grupos: [{ valor: 'MAN', etiqueta: 'Manual' }], grupoInicial: 'MAN' })} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.queryByRole('radio', { name: /Video/ })).not.toBeInTheDocument()
   })
 
   it('sin onVideo no se ofrece grabar (el padre decide)', async () => {
     render(<CameraCapture {...conVideo({ onVideo: undefined })} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     expect(screen.queryByRole('radio', { name: /Video/ })).not.toBeInTheDocument()
   })
 
   it('cerrar la cámara en plena grabación no pierde el video', async () => {
     const onVideo = vi.fn()
     render(<CameraCapture {...conVideo({ onVideo })} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
+    await screen.findByRole('button', { name: 'Listo' })
     const user = userEvent.setup()
-    await user.click(screen.getByRole('radio', { name: /Video/ }))
+    await user.click(screen.getByRole('button', { name: 'Video' }))
     await user.click(screen.getByRole('button', { name: 'Grabar video' }))
     await screen.findByRole('timer', { name: 'Grabando' })
 
@@ -410,19 +412,22 @@ describe('CameraCapture -- la cámara del celular, sin salir de la app', () => {
   it('muestra zoom, linterna y cambio de lente solo si el celular los ofrece', async () => {
     celular({})
     const { unmount } = render(<CameraCapture {...props} />)
-    await screen.findByRole('button', { name: 'Cerrar cámara' })
-    expect(screen.queryByRole('slider', { name: 'Zoom' })).not.toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Listo' })
+    expect(screen.queryByRole('group', { name: 'Zoom' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /linterna/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Cambiar de cámara' })).not.toBeInTheDocument()
     unmount()
 
     const { aplicar } = celular({ zoom: { min: 1, max: 5, step: 0.1 }, torch: true }, 2)
     render(<CameraCapture {...props} />)
-    expect(await screen.findByRole('slider', { name: 'Zoom' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Zoom' })).toBeInTheDocument()
+    // Como en la cámara del celular: solo los pasos que el celular ofrece (1 a 5: sin .6 ni 10).
+    expect(screen.queryByRole('button', { name: 'Zoom .6×' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Zoom 10×' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cambiar de cámara' })).toBeInTheDocument()
 
-    fireEvent.change(screen.getByRole('slider', { name: 'Zoom' }), { target: { value: '3' } })
-    await vi.waitFor(() => expect(aplicar).toHaveBeenCalledWith({ advanced: [{ zoom: 3 }] }))
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom 5×' }))
+    await vi.waitFor(() => expect(aplicar).toHaveBeenCalledWith({ advanced: [{ zoom: 5 }] }))
 
     await userEvent.click(screen.getByRole('button', { name: 'Encender linterna' }))
     await vi.waitFor(() => expect(aplicar).toHaveBeenCalledWith({ advanced: [{ torch: true }] }))

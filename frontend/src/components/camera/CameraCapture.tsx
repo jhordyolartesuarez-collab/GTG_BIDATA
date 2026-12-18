@@ -38,7 +38,6 @@
 //    nativa del teléfono.
 //  - La cámara del celular se aprovecha sin salir de la app: zoom (también con pellizco),
 //    linterna y cambio de lente (`useCamara`), donde el celular lo permita.
-import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useVentanaApaisadaBaja } from '../technical-sheet/useVentanaApaisadaBaja'
@@ -209,9 +208,10 @@ export function CameraCapture<T extends string>({
   const quadRef = useRef<{ puntos: Punto[]; ts: number } | null>(null)
   const intervaloRef = useRef<number | null>(null)
   const [grupoActivo, setGrupoActivo] = useState<T>(grupoInicial)
-  const [menuAbierto, setMenuAbierto] = useState(false)
-  const delMenu = grupos.filter((g) => g.enMenu)
-  const activoDelMenu = delMenu.find((g) => g.valor === grupoActivo)
+  const [verTira, setVerTira] = useState(false)
+  // Estilo C (2026-12-18): todos los tipos en una fila; el primero del menú, los sueltos y el resto del menú.
+  const enMenu = grupos.filter((g) => g.enMenu)
+  const tipos = [...enMenu.slice(0, 1), ...grupos.filter((g) => !g.enMenu), ...enMenu.slice(1)]
   const grupoObj = grupos.find((g) => g.valor === grupoActivo)
   // Solo para pintar la tira -- la subida en sí la maneja el padre (`estadoPorId`).
   const [tomas, setTomas] = useState<Toma[]>([])
@@ -256,7 +256,6 @@ export function CameraCapture<T extends string>({
   const elegirGrupo = (valor: T) => {
     if (grabador.grabando) return
     setGrupoActivo(valor)
-    setMenuAbierto(false)
     setLibre(false)
     setOfrecerLibre(false)
     setConsejosAbiertos(false)
@@ -575,104 +574,16 @@ export function CameraCapture<T extends string>({
 
   // --- Piezas de la pantalla ---------------------------------------------------------------
 
+  // Estilo C (pedido de Jhordy, 2026-12-18): arriba solo el modelo y «Listo»; todo lo demás abajo, al
+  // alcance del pulgar, para que la imagen use todo el ancho también en celulares chicos.
   const barraSuperior = (
-    <div className="flex flex-wrap items-center justify-between gap-2 p-2">
-      {modelo && (
-        <p className="basis-full break-all rounded bg-[var(--color-accent-gold)] px-3 py-1 text-center text-xl font-bold text-black">
+    <div className="flex min-h-11 items-center justify-between gap-2 py-1 pl-3 pr-1">
+      {modelo ? (
+        <p className="min-w-0 break-all rounded-2xl bg-[var(--color-accent-gold)] px-3 py-1 text-base font-bold text-black">
           <span className="sr-only">Modelo: </span>{modelo}
         </p>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        {conPanel && (
-          <button
-            type="button" aria-label={referenciaGrande ? 'Ocultar foto de referencia' : 'Ver foto de referencia'}
-            aria-pressed={referenciaGrande} onClick={() => alternarPanel('referencia')}
-            className={`h-11 w-11 shrink-0 overflow-hidden rounded border-2 ${referenciaGrande ? 'border-[var(--color-accent-gold)]' : 'border-white/60'}`}
-          >
-            {conReferencia
-              ? <img src={visibles[0]} alt="" className="h-full w-full bg-white object-contain" />
-              : <span aria-hidden="true" className="text-lg">ℹ️</span>}
-          </button>
-        )}
-        {ficha && (
-          <button
-            type="button" aria-pressed={panel === 'ficha'} onClick={() => alternarPanel('ficha')}
-            className={`btn-secondary min-h-11 ${panel === 'ficha' ? 'bg-[var(--color-accent-gold)] text-black' : ''}`}
-          >
-            <span aria-hidden="true">📄</span> Ficha
-          </button>
-        )}
-        {delMenu.length > 0 && (
-          <div className="relative">
-            <button
-              type="button" aria-haspopup="menu" aria-expanded={menuAbierto} disabled={grabador.grabando}
-              className={`btn-secondary ${activoDelMenu ? 'bg-[var(--color-info-bg)]' : ''}`}
-              onClick={() => setMenuAbierto((v) => !v)}
-            >
-              {(activoDelMenu ?? delMenu[0]).etiqueta} <span aria-hidden="true">▾</span>
-            </button>
-            {menuAbierto && (
-              <>
-                {/* Tocar fuera cierra el desplegable (encima del video, debajo del menú). */}
-                <button
-                  type="button" aria-label="Cerrar opciones" tabIndex={-1}
-                  className="fixed inset-0 z-10 cursor-default" onClick={() => setMenuAbierto(false)}
-                />
-                <div
-                  ref={dentroDePantalla}
-                  role="menu" aria-label="Tipo de foto" style={{ transformOrigin: 'top left' }}
-                  className="dropdown-enter absolute left-0 top-full z-20 mt-1 flex w-72 max-w-[calc(100vw-1rem)] flex-col rounded-md border border-[var(--color-border)] p-1"
-                >
-                  {delMenu.map((g) => (
-                    <button
-                      key={g.valor} type="button" role="menuitemradio" aria-checked={g.valor === grupoActivo}
-                      className="flex min-h-11 items-start gap-2 rounded px-3 py-2 text-left text-sm hover:bg-[var(--color-neutral-bg)]"
-                      onClick={() => elegirGrupo(g.valor)}
-                    >
-                      <span className="w-4 shrink-0" aria-hidden="true">{g.valor === grupoActivo ? '✓' : ''}</span>
-                      <span className="flex flex-col">
-                        <span className="font-medium">{g.etiqueta}</span>
-                        {g.regla && <span className="text-xs text-[var(--color-text-muted)]">{g.regla}</span>}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-        {grupos.filter((g) => !g.enMenu).map((g) => (
-          <button
-            key={g.valor} type="button" disabled={grabador.grabando}
-            className={`btn-secondary ${g.valor === grupoActivo ? 'bg-[var(--color-info-bg)]' : ''}`}
-            onClick={() => elegirGrupo(g.valor)}
-          >
-            {g.etiqueta}
-          </button>
-        ))}
-        {/* Fase 6: apagar el escáner a mano sin cambiar de grupo -- útil cuando el
-         * cuadrilátero se equivoca seguido o solo se quiere ir rápido con fotos planas.
-         * En el Manual, además, "Auto" dispara solo cuando la hoja está lista. */}
-        {escaneable.includes(grupoActivo) && !exigeHoja && !enModoVideo && (
-          <button
-            type="button"
-            className={`btn-secondary ${escanerActivado ? 'bg-[var(--color-info-bg)]' : ''}`}
-            onClick={() => setEscanerActivado((v) => !v)}
-            aria-pressed={escanerActivado}
-          >
-            Escáner {escanerActivado ? 'ON' : 'OFF'}
-          </button>
-        )}
-        {guiando && (
-          <button
-            type="button" className={`btn-secondary ${auto ? 'bg-[var(--color-info-bg)]' : ''}`}
-            onClick={() => setAuto((v) => !v)} aria-pressed={auto} title="Dispara solo cuando la hoja está lista"
-          >
-            Auto {auto ? 'ON' : 'OFF'}
-          </button>
-        )}
-      </div>
-      <button type="button" className="btn-secondary" onClick={() => void cerrar()} aria-label="Cerrar cámara">✕</button>
+      ) : <span />}
+      <button type="button" className="min-h-11 shrink-0 px-3 text-base font-semibold" onClick={() => void cerrar()}>Listo</button>
     </div>
   )
 
@@ -704,8 +615,10 @@ export function CameraCapture<T extends string>({
       <video ref={videoRef} playsInline muted autoPlay className="h-full w-full object-contain" />
       <canvas ref={overlayRef} className="pointer-events-none absolute inset-0 h-full w-full object-contain" aria-hidden="true" />
 
-      {/* Arriba: una sola franja con lo que hay que saber ahora (grabando, guía de la hoja o regla). */}
-      <div className="absolute left-2 right-2 top-2 flex flex-col items-start gap-1">
+      {/* Arriba: una sola franja con lo que hay que saber ahora (grabando, guía de la hoja o regla)
+       * y, a la derecha, la foto de referencia. */}
+      <div className="absolute inset-x-2 top-2 flex items-start gap-2">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
         {grabador.grabando ? (
           <p className="camara-vidrio flex items-center gap-2 rounded px-2 py-1 text-sm text-white" role="timer" aria-label="Grabando">
             <span className="h-3 w-3 animate-pulse rounded-full bg-red-500" aria-hidden="true" />
@@ -724,11 +637,11 @@ export function CameraCapture<T extends string>({
             )}
             {textoRegla && !enModoVideo && (
               <button
-                type="button" onClick={() => tieneConsejos && setConsejosAbiertos((v) => !v)}
-                aria-expanded={tieneConsejos ? consejosAbiertos : undefined}
-                className="camara-vidrio max-w-full rounded px-2 py-1 text-left text-xs text-white/90"
+                type="button" onClick={() => setConsejosAbiertos((v) => !v)} aria-expanded={consejosAbiertos}
+                className="camara-vidrio flex max-w-full items-start gap-1 rounded-2xl px-2.5 py-1.5 text-left text-xs text-white/90"
               >
-                {textoRegla}{tieneConsejos && <span className="ml-1 font-semibold">{consejosAbiertos ? '▴' : 'ⓘ'}</span>}
+                <span className={consejosAbiertos ? '' : 'truncate'}>{textoRegla}</span>
+                <span className="shrink-0 font-semibold" aria-hidden="true">{consejosAbiertos ? '▴' : 'ⓘ'}</span>
               </button>
             )}
             {enModoVideo && (
@@ -749,6 +662,18 @@ export function CameraCapture<T extends string>({
           </button>
         )}
       </div>
+        {conPanel && (
+          <button
+            type="button" aria-label={referenciaGrande ? 'Ocultar foto de referencia' : 'Ver foto de referencia'}
+            aria-pressed={referenciaGrande} onClick={() => alternarPanel('referencia')}
+            className={`h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 bg-white ${referenciaGrande ? 'border-[var(--color-accent-gold)]' : 'border-white'}`}
+          >
+            {conReferencia
+              ? <img src={visibles[0]} alt="" className="h-full w-full object-contain" />
+              : <span aria-hidden="true" className="text-lg">ℹ️</span>}
+          </button>
+        )}
+      </div>
 
       {sinSubir && sinSubir.total > 0 && (
         // Sobre la imagen (abajo a la izquierda), no en la barra: así no empuja los botones ni achica la cámara.
@@ -761,7 +686,7 @@ export function CameraCapture<T extends string>({
       )}
       {((conPanel && referenciaGrande) || (ficha && panel === 'ficha')) && (
         // Arriba a la derecha. Las fotos se recorren deslizando de lado (scroll-snap nativo, sin flechas).
-        <div className="absolute right-2 top-12 flex max-h-[75%] w-[min(92%,26rem)] flex-col overflow-hidden rounded border-2 border-[var(--color-accent-gold)] bg-white text-black shadow-lg">
+        <div className="absolute right-2 top-16 flex max-h-[75%] w-[min(92%,26rem)] flex-col overflow-hidden rounded border-2 border-[var(--color-accent-gold)] bg-white text-black shadow-lg">
           <div className="flex items-start justify-between bg-white">
             {referenciaGrande && visibles.length > 1 && (
               <span className="px-2 py-1 text-xs text-black/70" aria-live="polite">
@@ -803,39 +728,6 @@ export function CameraCapture<T extends string>({
           )}
         </div>
       )}
-
-      {/* Lo que el celular sepa hacer: linterna, otro lente y zoom -- solo si lo ofrece. */}
-      <div className="absolute bottom-2 right-2 flex flex-col items-end gap-2">
-        {camara.tieneLinterna && (
-          <button
-            type="button" aria-label={camara.linterna ? 'Apagar linterna' : 'Encender linterna'} aria-pressed={camara.linterna}
-            className={`btn-secondary h-11 w-11 rounded-full px-0 text-lg ${camara.linterna ? 'bg-[var(--color-accent-gold)]' : ''}`}
-            onClick={() => void camara.alternarLinterna()}
-          >
-            🔦
-          </button>
-        )}
-        {camara.hayVariasCamaras && !grabador.grabando && (
-          <button
-            type="button" aria-label="Cambiar de cámara" title={camara.nombreCamara}
-            className="btn-secondary h-11 w-11 rounded-full px-0 text-lg"
-            onClick={() => void camara.cambiarCamara()}
-          >
-            🔄
-          </button>
-        )}
-        {camara.rangoZoom && (
-          <label className="camara-vidrio flex items-center gap-2 rounded-full px-3 py-1 text-xs text-white">
-            <span aria-hidden="true">🔍</span>
-            <input
-              type="range" aria-label="Zoom" className="w-24"
-              min={camara.rangoZoom.min} max={camara.rangoZoom.max} step={camara.rangoZoom.step} value={camara.zoom}
-              onChange={(e) => void camara.setZoom(Number(e.target.value))}
-            />
-            <span className="w-8 text-right tabular-nums">{camara.zoom.toFixed(1)}×</span>
-          </label>
-        )}
-      </div>
 
       {progresoAuto > 0 && (
         <div className="absolute inset-x-0 bottom-0 h-1 bg-black/40" aria-hidden="true">
@@ -966,30 +858,139 @@ export function CameraCapture<T extends string>({
     ? (grabador.grabando ? 'Detener grabación' : 'Grabar video')
     : 'Tomar foto'
   const obturadorBloqueado = !enModoVideo && esperaHoja
-  const controles = (
-    <div className="flex flex-wrap items-center justify-center gap-3 px-2 pb-2 pt-1">
-      {conVideo && (
-        <div role="radiogroup" aria-label="Foto o video" className="camara-vidrio flex overflow-hidden rounded-full p-0.5 text-sm">
-          {(['foto', 'video'] as const).map((m) => (
+
+  // Zoom como en la cámara del celular: solo los pasos que el celular ofrece (el pellizco sigue andando).
+  const rango = camara.rangoZoom
+  const pasosZoom = rango ? [0.6, 1, 2, 5, 10].filter((v) => v >= rango.min - 0.01 && v <= rango.max + 0.01) : []
+  const pasoActivo = [...pasosZoom].reverse().find((v) => camara.zoom >= v - 0.05) ?? pasosZoom[0]
+  const cambiaLente = camara.hayVariasCamaras && !grabador.grabando
+  const barraLente = (camara.tieneLinterna || pasosZoom.length > 1 || cambiaLente) && (
+    <div className="flex justify-center px-2">
+      <div className="camara-vidrio flex items-center gap-0.5 rounded-full p-0.5 text-white">
+        {camara.tieneLinterna && (
+          <button
+            type="button" aria-label={camara.linterna ? 'Apagar linterna' : 'Encender linterna'} aria-pressed={camara.linterna}
+            className={`${REDONDO} ${camara.linterna ? 'bg-[var(--color-accent-gold)] text-black' : ''}`}
+            onClick={() => void camara.alternarLinterna()}
+          >
+            <Icono d="M8 3h8v4l-2 3v11h-4V10L8 7zM12 13v2" />
+          </button>
+        )}
+        {pasosZoom.length > 1 && (
+          <div role="group" aria-label="Zoom" className="flex gap-0.5">
+            {pasosZoom.map((v) => {
+              const activo = v === pasoActivo
+              const texto = formatoZoom(activo ? camara.zoom : v)
+              return (
+                <button
+                  key={v} type="button" aria-label={`Zoom ${texto}×`} aria-pressed={activo} onClick={() => void camara.setZoom(v)}
+                  className={`h-11 min-w-10 rounded-full px-2 text-sm tabular-nums ${activo ? 'bg-white font-bold text-black' : ''}`}
+                >
+                  {activo ? `${texto}×` : texto}
+                </button>
+              )
+            })}
+          </div>
+        )}
+        {cambiaLente && (
+          <button type="button" aria-label="Cambiar de cámara" title={camara.nombreCamara} className={REDONDO} onClick={() => void camara.cambiarCamara()}>
+            <Icono d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4" />
+          </button>
+        )}
+      </div>
+    </div>
+  )
+
+  const conEscaner = escaneable.includes(grupoActivo) && !exigeHoja && !enModoVideo
+  const filaTipos = (tipos.length > 1 || ficha || conEscaner || guiando) && (
+    <div className="flex gap-1.5 overflow-x-auto px-3" style={{ scrollbarWidth: 'none' }}>
+      {ficha && (
+        <button
+          type="button" aria-pressed={panel === 'ficha'} onClick={() => alternarPanel('ficha')}
+          className={`${CHIP} ${panel === 'ficha' ? 'bg-[var(--color-accent-gold)] text-black' : 'border border-white/25'}`}
+        >
+          <span aria-hidden="true">📄</span> Ficha
+        </button>
+      )}
+      {tipos.length > 1 && (
+        <div role="radiogroup" aria-label="Tipo de foto" className="flex gap-1.5">
+          {tipos.map((g) => (
             <button
-              key={m} type="button" role="radio" aria-checked={modo === m} disabled={grabador.grabando}
-              className={`camara-modo min-h-10 whitespace-nowrap rounded-full px-3 ${modo === m ? 'bg-white text-black' : 'text-white'}`}
-              onClick={() => setModo(m)}
+              key={g.valor} type="button" role="radio" aria-checked={g.valor === grupoActivo} disabled={grabador.grabando}
+              className={`${CHIP} ${g.valor === grupoActivo ? 'bg-[var(--color-accent-gold)] font-bold text-black' : 'bg-white/10'}`}
+              onClick={() => elegirGrupo(g.valor)}
             >
-              {m === 'foto' ? '📷 Foto' : '🎥 Video'}
+              {g.etiqueta}
             </button>
           ))}
         </div>
       )}
+      {/* Fase 6: apagar el escáner a mano sin cambiar de grupo. En el Manual, "Auto" dispara solo
+       * cuando la hoja está lista. */}
+      {conEscaner && (
+        <button
+          type="button" aria-pressed={escanerActivado} onClick={() => setEscanerActivado((v) => !v)}
+          className={`${CHIP} ${escanerActivado ? 'bg-[var(--color-info-bg)]' : 'border border-white/25'}`}
+        >
+          Escáner {escanerActivado ? 'ON' : 'OFF'}
+        </button>
+      )}
+      {guiando && (
+        <button
+          type="button" aria-pressed={auto} onClick={() => setAuto((v) => !v)} title="Dispara solo cuando la hoja está lista"
+          className={`${CHIP} ${auto ? 'bg-[var(--color-info-bg)]' : 'border border-white/25'}`}
+        >
+          Auto {auto ? 'ON' : 'OFF'}
+        </button>
+      )}
+    </div>
+  )
+
+  // La última toma con el total: al tocarla se abre la tira (ver, reordenar, borrar).
+  const ultima = tomas.at(-1)
+  const conErrorDeSubida = tomas.some((t) => estadoPorId[t.id] === 'error')
+  const controles = (
+    <div className="flex items-center justify-between px-7">
+      <button
+        type="button" aria-label={`Ver lo tomado: ${tomas.length}`} aria-expanded={verTira} disabled={!ultima}
+        onClick={() => setVerTira((v) => !v)}
+        className={`relative h-[52px] w-[52px] shrink-0 rounded-full border-2 bg-white/10 ${ultima ? 'border-white' : 'border-white/30'} ${conErrorDeSubida ? 'ring-2 ring-[var(--color-danger)]' : ''}`}
+      >
+        {ultima && (ultima.video
+          ? <span aria-hidden="true" className="flex h-full w-full items-center justify-center text-xs text-white">{formatoTiempo(ultima.video.segundos)}</span>
+          : <img src={ultima.url} alt="" draggable={false} className="h-full w-full rounded-full object-cover" />)}
+        {ultima && (
+          <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-[var(--color-accent-gold)] px-1 text-xs font-bold text-black">
+            {tomas.length}
+          </span>
+        )}
+      </button>
       <button
         type="button" onClick={alTocarObturador} aria-label={textoObturador} disabled={obturadorBloqueado}
-        className={`camara-obturador flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-4 border-white ${
+        className={`camara-obturador flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-full border-4 border-white ${
           enModoVideo ? 'bg-red-600/80' : obturadorBloqueado ? 'bg-white/5 opacity-50' : hojaLista && guiando ? 'bg-[#22c55e]/70' : 'bg-white/20'
         }`}
       >
         {grabador.grabando && <span className="h-6 w-6 rounded-sm bg-white" aria-hidden="true" />}
       </button>
-      <button type="button" className="btn-secondary" onClick={() => void cerrar()}>Listo</button>
+      {conVideo ? (
+        <button
+          type="button" aria-label="Video" aria-pressed={enModoVideo} disabled={grabador.grabando}
+          onClick={() => setModo((m) => (m === 'video' ? 'foto' : 'video'))}
+          className={`${REDONDO} h-[52px] w-[52px] text-white ${enModoVideo ? 'bg-red-600' : 'bg-white/15'}`}
+        >
+          <Icono d="M3 7h12v10H3zM15 11l6-3v8l-6-3" />
+        </button>
+      ) : <span className="w-[52px]" aria-hidden="true" />}
+    </div>
+  )
+
+  const abajo = (
+    <div className="flex flex-col gap-2.5 pb-3 pt-2.5">
+      {verTira && tiraTomas}
+      {barraLente}
+      {filaTipos}
+      {controles}
     </div>
   )
 
@@ -1015,11 +1016,10 @@ export function CameraCapture<T extends string>({
       )}
       {apaisadaBaja ? (
         <>
-          <div className="flex w-64 shrink-0 flex-col overflow-y-auto">
+          <div className="flex w-72 shrink-0 flex-col overflow-y-auto">
             {barraSuperior}
             <div className="flex-1" />
-            {tiraTomas}
-            {controles}
+            {abajo}
           </div>
           {zonaVideo}
         </>
@@ -1027,12 +1027,21 @@ export function CameraCapture<T extends string>({
         <>
           {barraSuperior}
           {zonaVideo}
-          <div className="flex flex-col gap-1">
-            {tiraTomas}
-            {controles}
-          </div>
+          {abajo}
         </>
       )}
     </div>
+  )
+}
+
+const REDONDO = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full'
+const CHIP = 'min-h-10 shrink-0 whitespace-nowrap rounded-full px-3.5 text-sm'
+const formatoZoom = (v: number) => (v < 1 ? v.toFixed(1).replace(/^0/, '') : Number.isInteger(v) ? String(v) : v.toFixed(1))
+
+function Icono({ d }: { d: string }) {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={d} />
+    </svg>
   )
 }

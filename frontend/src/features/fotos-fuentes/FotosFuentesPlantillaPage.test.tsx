@@ -796,7 +796,7 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     expect(within(hoja(2)).getByLabelText('Detalle de Observación de caja (CCA)')).toHaveValue('Maletín abierto')
   })
 
-  it('la cámara de la hoja: desplegable Producto (alimenta "Llegó") / Manual / Especificaciones y Evidencia aparte, sin abrir la captura completa', async () => {
+  it('la cámara de la hoja: tipos en una fila (Producto, Evidencia, Manual, Especificaciones), sin abrir la captura completa', async () => {
     const user = await abrir()
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true, value: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [] }) },
@@ -805,19 +805,13 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     try {
       await user.click(within(hoja(1)).getByRole('button', { name: 'Tomar foto del producto' }))
       const camara = await screen.findByRole('dialog', { name: 'Cámara' })
-      within(camara).getByRole('button', { name: 'Evidencia' })
-      expect(within(camara).queryByRole('button', { name: 'Manual' })).not.toBeInTheDocument() // plegado
-
-      await user.click(within(camara).getByRole('button', { name: 'Producto' }))
-      const menu = within(camara).getByRole('menu', { name: 'Tipo de foto' })
-      // Cada opción trae su regla debajo del nombre (qué se espera de ese tipo de foto).
-      expect(within(menu).getByRole('menuitemradio', { name: /^Producto/ })).toBeChecked()
-      within(menu).getByText('1 Modelo en la caja · 2 Caja como llegó · 3 Producto como viene · 4 Modelo, accesorios y etiquetas')
-      within(menu).getByRole('menuitemradio', { name: /^Especificaciones/ })
-      await user.click(within(menu).getByRole('menuitemradio', { name: /^Manual/ }))
-      // El botón pasa a mostrar el elegido y el desplegable se cierra.
-      within(camara).getByRole('button', { name: 'Manual' })
-      expect(within(camara).queryByRole('menu')).not.toBeInTheDocument()
+      const tipos = within(camara).getByRole('radiogroup', { name: 'Tipo de foto' })
+      expect(within(tipos).getAllByRole('radio').map((b) => b.textContent)).toEqual(['Producto', 'Evidencia', 'Manual', 'Especificaciones'])
+      expect(within(tipos).getByRole('radio', { name: 'Producto' })).toBeChecked()
+      // La regla del tipo elegido se lee sobre la imagen.
+      within(camara).getByText('1 Modelo en la caja · 2 Caja como llegó · 3 Producto como viene · 4 Modelo, accesorios y etiquetas')
+      await user.click(within(tipos).getByRole('radio', { name: 'Manual' }))
+      expect(within(tipos).getByRole('radio', { name: 'Manual' })).toBeChecked()
       expect(within(camara).queryByRole('button', { name: /Escáner/ })).not.toBeInTheDocument()
     } finally {
       Reflect.deleteProperty(navigator, 'mediaDevices')
