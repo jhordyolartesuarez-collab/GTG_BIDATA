@@ -49,6 +49,8 @@ ROLES: dict[str, str] = {
     "GARANTIAS": "Ve los packings y pide repuestos del almacén.",
     # 2026-12-03
     "IMPORTACIONES": "Ve los contenedores y los packings, busca productos, ficha en lectura y conversa en los packings.",
+    # 2026-12-18
+    "OPERACIONES": "Descargas de contenedores: tablero, agenda, registro y calidad de datos; packings y productos en lectura.",
 }
 
 #: Quiénes conversan en los packings (y reciben sus avisos). IMPORTACIONES, desde el 2026-12-03.

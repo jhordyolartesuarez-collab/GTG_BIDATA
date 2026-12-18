@@ -10,3 +10,12 @@ describe('rol IMPORTACIONES', () => {
     expect(esSoloLectura('IMPORTACIONES')).toBe(true)
   })
 })
+
+describe('rol OPERACIONES', () => {
+  it('entra a sus descargas; packings y productos solo en lectura; nada del almacén ni chats', () => {
+    expect(itemsVisibles('OPERACIONES').map((i) => i.to)).toEqual(['/ot-garantias', '/operaciones', '/operaciones/agenda',
+      '/operaciones/calidad', '/buscar', '/fotos-fuentes', '/cuenta/contrasena'])
+    expect(rutaBasePorRol('OPERACIONES')).toBe('/operaciones')
+    expect(esSoloLectura('OPERACIONES')).toBe(true)
+  })
+})

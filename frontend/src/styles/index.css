@@ -1636,3 +1636,20 @@ dialog:not([open])::backdrop {
   border-radius: 9999px;
   font-size: 1rem;
 }
+
+/* -------------------------------------------------------------------------
+   Operaciones (2026-12-18, docs/OPERACIONES.md). Barras que suben desde la base y el reloj de la descarga;
+   el bloque data-movimiento='reducido' las deja en su estado final. */
+.ops-sube {
+  transform-origin: bottom;
+  animation: ops-sube var(--motion-duration-page) var(--motion-ease-decelerate) both;
+}
+@keyframes ops-sube {
+  from {
+    transform: scaleY(0);
+  }
+}
+.ops-reloj {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}

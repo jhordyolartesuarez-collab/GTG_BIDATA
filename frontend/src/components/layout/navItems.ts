@@ -1,4 +1,4 @@
-import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_PACKING, ROLES_PRODUCTOS } from '../../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_OPERACIONES, ROLES_PACKING, ROLES_PRODUCTOS } from '../../features/auth/rutas'
 
 export interface NavItem {
   to: string
@@ -19,7 +19,7 @@ export interface NavItem {
 const ROLES_TODOS = ['ADMINISTRADOR', 'CONTROL_CALIDAD']
 
 /** Orden de los grupos en el menú. */
-export const GRUPOS = ['Productos', 'Control de calidad', 'Repuestos', 'Avanzado'] as const
+export const GRUPOS = ['Operaciones', 'Productos', 'Control de calidad', 'Repuestos', 'Avanzado'] as const
 export type Grupo = (typeof GRUPOS)[number]
 
 // Orden = orden del menú: sueltos arriba (Dashboard), luego cada grupo en el
@@ -29,6 +29,9 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/chats', label: 'Chats', icon: '💬', roles: ROLES_CHATS },
   // Suelto: en un grupo plegaría «Control Packing UL», la pantalla principal de calidad.
   { to: '/ot-garantias', label: 'OT en Garantías', icon: '🛠️', roles: ROLES_PACKING },
+  { to: '/operaciones', label: 'Tablero de descargas', icon: '🚚', roles: ROLES_OPERACIONES, grupo: 'Operaciones' },
+  { to: '/operaciones/agenda', label: 'Agenda de descargas', icon: '📅', roles: ROLES_OPERACIONES, grupo: 'Operaciones' },
+  { to: '/operaciones/calidad', label: 'Calidad de datos', icon: '🧪', roles: ROLES_OPERACIONES, grupo: 'Operaciones' },
   { to: '/buscar', label: 'Buscar productos', icon: '🔍', roles: ROLES_PRODUCTOS, grupo: 'Productos' },
   { to: '/productos', label: 'Lista de productos', icon: '✏️', grupo: 'Productos' },
   { to: '/productos-grilla', label: 'Editar en grilla', icon: '🗂️', grupo: 'Productos' },

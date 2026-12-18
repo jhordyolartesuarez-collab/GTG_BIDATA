@@ -3,6 +3,7 @@
  * CONTROL_CALIDAD no tiene Dashboard ('/'), así que su base es fotos-fuentes;
  * SOLICITANTE (técnicos y otras áreas) solo tiene el almacén de repuestos. */
 export function rutaBasePorRol(role: string | undefined): string {
+  if (role === 'OPERACIONES') return '/operaciones'
   if (role === 'CONTROL_CALIDAD' || role === 'MARKETING' || role === 'IMPORTACIONES') return '/fotos-fuentes'
   return role === 'SOLICITANTE' || role === 'GARANTIAS' ? '/almacen' : '/'
 }
@@ -15,17 +16,21 @@ export const ROLES_ALMACEN = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'SOLICITANTE',
 export const ROLES_CHATS = [...ROLES_ALMACEN, 'IMPORTACIONES']
 
 /** Roles que buscan productos, abren la ficha en lectura y conversan en los packings. */
-export const ROLES_PRODUCTOS = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'IMPORTACIONES']
+export const ROLES_PRODUCTOS = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'IMPORTACIONES', 'OPERACIONES']
 
 /** Roles que ven Control Packing UL. */
-export const ROLES_PACKING = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'MARKETING', 'GARANTIAS', 'IMPORTACIONES']
+export const ROLES_PACKING = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'MARKETING', 'GARANTIAS', 'IMPORTACIONES', 'OPERACIONES']
+
+/** OPERACIONES (2026-12-18, docs/OPERACIONES.md): descargas de contenedores; packings y productos en lectura. */
+export const ROLES_OPERACIONES = ['ADMINISTRADOR', 'OPERACIONES']
 
 /** MARKETING (2026-11-24), GARANTIAS e IMPORTACIONES: solo miran los packings de Control Packing UL; el
  * servidor les rechaza toda escritura (`require_ver_packing`), esto solo oculta los botones. */
-export const esSoloLectura = (role: string | undefined) => role === 'MARKETING' || role === 'GARANTIAS' || role === 'IMPORTACIONES'
+export const esSoloLectura = (role: string | undefined) =>
+  role === 'MARKETING' || role === 'GARANTIAS' || role === 'IMPORTACIONES' || role === 'OPERACIONES'
 
 /** Cuenta y contraseña: todos los roles (una contraseña temporal hay que poder cambiarla). */
-export const ROLES_CUENTA = [...ROLES_CHATS, 'MARKETING']
+export const ROLES_CUENTA = [...ROLES_CHATS, 'MARKETING', 'OPERACIONES']
 
 /** Única pantalla alcanzable con contraseña temporal (Fase 3, 2026-10-06). */
 export const RUTA_CAMBIO_PASSWORD = '/cuenta/contrasena'

@@ -44,6 +44,9 @@ def _excel(filas) -> bytes:
     anio.append([None, 3, "IE", "STF", "LT", 1, 40, datetime(2026, 10, 26), 3, "NO DISPONIBLE", "26-104", 18,
                  datetime(2026, 11, 11), "I1", "F1", "ATEC", "VARIOS", "D1", 2237, "CTNS", 28498.5, "KGS",
                  datetime(2026, 11, 6)])
+    # La hoja "2026" trae también filas de años anteriores: "25-104" es del 2025, no del P2026-104.
+    anio.append([None, 3, "SF", "TOT", "OR", 1, 20, datetime(2025, 3, 1), 3, datetime(2025, 3, 4), "25-104", 18,
+                 datetime(2025, 3, 17), "I0", "F0", "CG", "VARIOS", "D0", 500, "CTNS", 9000, "KGS", datetime(2025, 3, 8)])
     buffer = io.BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
@@ -75,6 +78,7 @@ def test_lectura_por_packing(s):
     [c] = d.contenedores(s, "P2026-104")
     assert (c["llegada_callao"], c["fecha_descarga"], c["dua"], c["kilos"]) == ("2026-10-26", "2026-11-06", "D1", 28498.5)
     assert d.fechas_por_packing(s)["P2026-104"] == {"llegada_callao": "2026-10-26", "descarga_importaciones": "2026-11-06"}
+    assert [c["dua"] for c in d.contenedores(s, "P2025-104")] == ["D0"]
 
 
 def test_importar_deja_vigente_la_copia_del_sistema_y_registra_los_cambios(s):
