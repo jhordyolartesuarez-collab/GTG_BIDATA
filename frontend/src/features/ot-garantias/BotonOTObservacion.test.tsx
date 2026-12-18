@@ -59,6 +59,27 @@ it('crea la OT con lo que llena la persona, tras confirmar, y muestra su número
   expect(screen.getByText('Avisamos a @JSERNA.')).toBeInTheDocument()
 })
 
+it('si importaciones no dice SF o IE, se elige en el formulario y va con la OT', async () => {
+  const user = userEvent.setup()
+  vi.mocked(api.miUsuario).mockResolvedValue({ activo: true, configurado: true })
+  vi.mocked(api.preparar).mockResolvedValue({
+    packing: '2026-115', modelo: 'TWLC1256', empresa: null, ruc: null, razon_social: null,
+    codigo: '31876', descripcion: 'TALADRO', problema: 'Caja rota', fotos: 0, videos: 0, pedido: null,
+    mi_usuario: { activo: true, configurado: true, usuario_garantias: 'mluis', estado: 'CONECTADO' },
+    empresas: { SF: { ruc: '20505172419', razon_social: 'SAFARI IMPORT S.A.C' }, IE: { ruc: '20509622451', razon_social: 'IMPORT EXPORT SAFARI S.A.C.' } },
+  })
+  vi.mocked(api.crearOT).mockResolvedValue({ pedido: pedido('ENVIANDO'), nuevo: true })
+  render(conClientes(<BotonOTObservacion t={tarjeta} prefijo="P2026" numero={115} />))
+  await user.click(await screen.findByRole('button', { name: 'Crear OT en Garantías' }))
+  await user.type(await screen.findByLabelText('Cantidad'), '1')
+  expect(screen.getByRole('button', { name: 'Crear OT' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'IE · IMPORT EXPORT SAFARI S.A.C.' }))
+  expect(screen.getByText('20509622451')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Crear OT' }))
+  await user.click(await screen.findByRole('button', { name: 'Sí, crear OT' }))
+  await vi.waitFor(() => expect(api.crearOT).toHaveBeenCalledWith(expect.objectContaining({ empresa: 'IE', cantidad: 1 })))
+})
+
 describe('no muestra el botón', () => {
   it('sin observación', () => {
     vi.mocked(api.miUsuario).mockResolvedValue({ activo: true, configurado: true })

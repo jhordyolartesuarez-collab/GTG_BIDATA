@@ -11,6 +11,8 @@ artefacto «OT desde Control Packing» (5 vistas).
 - Fijos: origen **sin elegir** (0, como las OT de Calidad del equipo), estado **Abierto** (1), vendedor **Yban Cordova** (43) y técnico sin elegir.
 - Cliente por la empresa del packing (columna EMP de importaciones; las carpetas son `P2026-NN`): **SF** = RUC 20505172419 (SAFARI IMPORT S.A.C) e **IE** = RUC 20509622451
   (IMPORT EXPORT SAFARI S.A.C.). Razón social, dirección y contacto los trae Garantías.
+  Si importaciones no lo dice (2026-12-18, pedido de Jhordy), el formulario pide elegir SF o IE y `crear` recibe
+  `empresa`. Si importaciones sí lo dice, manda importaciones y lo elegido no cuenta.
   Contacto: el que el formulario deja elegido (el marcado `selected`, o si no hay, el primero de la lista).
   Decidido por Jhordy el 2026-12-01: también para IE, aunque exista el contacto «calidad».
 - **Sin Documento**, como las del equipo (con origen Calidad, Garantías desactiva ese campo). El packing va

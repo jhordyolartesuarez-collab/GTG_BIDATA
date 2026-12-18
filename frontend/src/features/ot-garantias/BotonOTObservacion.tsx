@@ -179,17 +179,22 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
   const [cantidad, setCantidad] = useState('')
   const [problema, setProblema] = useState(p.problema)
   const [avisar, setAvisar] = useState<string[]>([])
+  const [elegida, setElegida] = useState<'SF' | 'IE' | null>(null)
+  // Importaciones manda; si no lo dice, la que elige la persona.
+  const cliente = p.empresa ? { ruc: p.ruc, razon_social: p.razon_social } : elegida ? p.empresas?.[elegida] : null
   const confirm = useConfirm()
   const qc = useQueryClient()
   const crear = useMutation({
-    mutationFn: () => api.crearOT({ ...u, codigo: codigo.trim(), cantidad: Number(cantidad), problema, mencionados: avisar }),
+    mutationFn: () => api.crearOT({
+      ...u, codigo: codigo.trim(), cantidad: Number(cantidad), problema, mencionados: avisar, empresa: elegida ?? undefined,
+    }),
     onSuccess: ({ pedido }) => { onCreado(pedido.id); void qc.invalidateQueries({ queryKey: api.CLAVE_PEDIDOS }) },
   })
 
   const enviar = async (e: FormEvent) => {
     e.preventDefault()
     const ok = await confirm(
-      `¿Crear la OT en Garantías? Se crea UNA OT real a tu nombre (${p.mi_usuario.usuario_garantias}) para ${p.razon_social}: `
+      `¿Crear la OT en Garantías? Se crea UNA OT real a tu nombre (${p.mi_usuario.usuario_garantias}) para ${cliente?.razon_social}: `
       + `código ${codigo.trim()}, cantidad ${cantidad}, collage de ${p.fotos} fotos y ${p.videos} videos.`
       + (avisar.length ? ` Les llegará un aviso a ${avisar.join(', ')}.` : ''),
       { textoConfirmar: 'Sí, crear OT', textoCancelar: 'Revisar' },
@@ -211,7 +216,22 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
               La vez anterior no se creó ninguna OT: {p.pedido.detalle.error}
             </p>
           )}
-          {!p.empresa && (
+          {!p.empresa && p.empresas && (
+            <fieldset className="flex flex-col gap-2 rounded-md bg-[var(--color-warning-bg)] px-3 py-2.5">
+              <legend className="float-left mb-1 text-sm font-medium">Importaciones no dice si este packing es de SF o de IE. ¿A cuál va la OT?</legend>
+              <div className="flex flex-wrap gap-2">
+                {(['SF', 'IE'] as const).map((e) => (
+                  <button
+                    key={e} type="button" aria-pressed={elegida === e} onClick={() => setElegida(e)}
+                    className={`btn-secondary min-h-11 ${elegida === e ? 'bg-[var(--color-info-bg)]' : ''}`}
+                  >
+                    {e} · {p.empresas![e].razon_social}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          {!p.empresa && !p.empresas && (
             <p role="alert" className="rounded-md bg-[var(--color-danger-bg)] px-3 py-2.5 text-sm text-[var(--color-danger)]">
               Importaciones no dice si este packing es de SF o de IE: no se puede crear la OT hasta que lo diga.
             </p>
@@ -221,8 +241,8 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
               <Fijo k="Fecha" v={new Date().toLocaleDateString('es-PE')} />
               <Fijo k="Estado" v="Abierto" />
               <Fijo k="Vendedor" v="Yban Cordova" />
-              <Fijo k="RUC" v={p.ruc} />
-              <Fijo k="Razón social" v={p.razon_social} ancho />
+              <Fijo k="RUC" v={cliente?.ruc ?? null} />
+              <Fijo k="Razón social" v={cliente?.razon_social ?? null} ancho />
             </div>
           </Seccion>
           <Seccion titulo="Producto">
@@ -274,7 +294,7 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
         </p>
         <div className="flex gap-2.5 max-sm:w-full">
           <button type="button" className="btn-secondary max-sm:flex-1" onClick={onCerrar}>Cancelar</button>
-          <button type="submit" className="btn-primary max-sm:flex-[2]" disabled={crear.isPending || !p.empresa}>
+          <button type="submit" className="btn-primary max-sm:flex-[2]" disabled={crear.isPending || !cliente}>
             {crear.isPending ? 'Enviando…' : 'Crear OT'}
           </button>
         </div>

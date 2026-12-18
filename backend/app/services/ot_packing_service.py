@@ -251,6 +251,8 @@ def preparar(settings: Settings, user, prefijo: str, numero: int, modelo: str) -
         "razon_social": RAZON_SOCIAL.get(empresa or ""), "codigo": sku, "descripcion": descripcion,
         "problema": _problema_sugerido(obs), "fotos": len(ff.fotos_evidencia(root)),
         "videos": len(ff._videos(root, "OBS")), "pedido": pedido, "mi_usuario": mi_usuario(settings, user),
+        # Para elegir a mano cuando importaciones no lo dice (pedido de Jhordy, 2026-12-18).
+        "empresas": {e: {"ruc": ruc, "razon_social": RAZON_SOCIAL[e]} for e, ruc in gar.RUC_POR_EMPRESA.items()},
     }
 
 
@@ -269,14 +271,15 @@ def collage(settings: Settings, prefijo: str, numero: int, modelo: str) -> bytes
 # --- Crear -----------------------------------------------------------------------
 
 def crear(settings: Settings, user, prefijo: str, numero: int, modelo: str, *, codigo: str, cantidad: int,
-          problema: str, mencionados: Optional[list[str]] = None) -> tuple[dict, bool]:
+          problema: str, mencionados: Optional[list[str]] = None, empresa: Optional[str] = None) -> tuple[dict, bool]:
     """Registra el pedido (ENVIANDO) y devuelve (pedido, nuevo). Si `nuevo`, quien llama corre
-    `ejecutar` en segundo plano. Si ya hay uno vigente para el modelo, devuelve ese: nunca dos."""
+    `ejecutar` en segundo plano. Si ya hay uno vigente para el modelo, devuelve ese: nunca dos.
+    `empresa` (SF o IE) es la que eligió la persona: solo cuenta si importaciones no la dice."""
     _fernet(settings)
     packing_id, modelo, root, _ = _observacion(settings, prefijo, numero, modelo)
-    empresa = _empresa(settings, packing_id)
+    empresa = _empresa(settings, packing_id) or empresa
     if empresa not in gar.RUC_POR_EMPRESA:
-        raise OTPackingError("Importaciones no dice si el packing es de SF o de IE: no se sabe a qué cliente va la OT.")
+        raise OTPackingError("Importaciones no dice si el packing es de SF o de IE: elige a cuál va la OT.")
     datos = gar.DatosOT(packing=packing_id[1:], empresa=empresa, codigo=codigo.strip(), cantidad=cantidad,
                         problema=problema, fecha=date.today())
     try:
