@@ -115,3 +115,34 @@ describe('fetchConEspera (informes en segundo plano, Netlify corta a los 26 s)',
     expect(fetchMock.mock.calls[2][0]).toMatch(/\/api\/fotos-fuentes\/trabajos\/t1$/)
   })
 })
+
+describe('subida vigilada (2026-12-18: la cola de fotos se trababa con cortes de señal)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('una subida que deja de avanzar se corta con un error de red reintentable; la que avanza sigue', async () => {
+    vi.useFakeTimers()
+    const xhrs: { upload: { onprogress?: () => void }; abort: ReturnType<typeof vi.fn> }[] = []
+    vi.stubGlobal('XMLHttpRequest', class {
+      upload: { onprogress?: () => void } = {}
+      abort = vi.fn()
+      open() {}
+      setRequestHeader() {}
+      send() {}
+      constructor() { xhrs.push(this) }
+    })
+    const promesa = apiRequest('/api/fotos', { method: 'POST', body: new Blob(['x']), sinAvanceMs: 30_000 })
+    const resultado = promesa.catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(20_000)
+    xhrs[0].upload.onprogress?.() // avanzó: el plazo vuelve a empezar
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(xhrs[0].abort).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(10_000)
+    const error = await resultado
+    expect(xhrs[0].abort).toHaveBeenCalled()
+    expect(error).toBeInstanceOf(ApiClientError)
+    expect(error).toMatchObject({ status: 0, codigo: 'SUBIDA_SIN_AVANCE' })
+  })
+})

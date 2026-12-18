@@ -20,6 +20,10 @@
 // y la foto viaja con su `id` como `foto_id`, así que reintentar nunca duplica. Solo un error que
 // reintentar no arregla (p. ej. "máximo de fotos") frena la cola y pide Reintentar/Descartar.
 //
+// 2026-12-18: una subida que deja de avanzar 30 s se corta sola (`subirVigilando`, antes quedaba colgada minutos
+// y la cola parecía trabada hasta recargar). Mientras reintenta se ve el motivo, «Reintentar ahora» no espera el
+// turno, y al volver la señal (`online`) se reintenta enseguida.
+//
 // 2026-12-01: si ese error es un rechazo de LA FOTO (400: no es una imagen, tope...), la foto queda
 // apartada con su motivo y las demás siguen (`siguienteEnCola`); antes frenaba todo, incluso tras recargar.
 import { useEffect, useRef, useState } from 'react'
@@ -54,7 +58,8 @@ export interface FotoEnCola {
   esperaCorregida?: boolean
   estado: 'pendiente' | 'subiendo' | 'error'
   error?: unknown
-  /** Cuántas veces falló por un motivo que se arregla solo (red, servidor) y se está reintentando. */
+  /** Cuántas veces falló por un motivo que se arregla solo (red, servidor) y se está reintentando;
+   * `error` guarda el último motivo, para mostrarlo mientras tanto. */
   intentos?: number
 }
 
@@ -63,7 +68,6 @@ export interface FotoEnCola {
 const TOPE_ESPERA_CORREGIDA_MS = 3000
 //: Espera entre reintentos automáticos: 2, 4, 8, 16 y luego 30 s.
 const esperaReintentoMs = (intento: number) => Math.min(2000 * 2 ** intento, 30_000)
-const dormir = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 //: Lo que se arregla solo: sin conexión/timeout (status 0), servidor caído o reiniciando (5xx),
 //: 408 y 429. Todo lo demás (validación, permisos, sesión) pide una acción.
 export const esReintentable = (e: unknown) =>
@@ -98,6 +102,17 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
   // Posición en el servidor de cada foto ya subida en esta sesión (para reordenar desde la cámara).
   const indices = useRef(new Map<string, { modelo: string; tipo: TipoFuente; indice: number }>())
   const reordenando = useRef<Promise<unknown>>(Promise.resolve())
+  // Corta la espera entre reintentos: «Reintentar ahora» o la señal que vuelve.
+  const despertar = useRef<() => void>(() => {})
+  const dormir = (ms: number) => new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms)
+    despertar.current = () => { clearTimeout(t); resolve() }
+  })
+  useEffect(() => {
+    const alVolver = () => despertar.current()
+    window.addEventListener('online', alVolver)
+    return () => window.removeEventListener('online', alVolver)
+  }, [])
 
   const encolar = (
     modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI', motivo?: ChipObservacion, esperaCorregida = false, caja?: string,
@@ -129,6 +144,8 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
     return colaRef.current.find((it) => it.id === id)?.corregida
   }
   const reintentar = (id: string) => {
+    // La que está esperando su próximo intento sale ya; una detenida por error vuelve a la cola.
+    if (colaRef.current.some((it) => it.id === id && it.estado === 'subiendo')) return despertar.current()
     setCola((prev) => prev.map((it) => (it.id === id ? { ...it, estado: 'pendiente', error: undefined, intentos: undefined } : it)))
   }
   const descartar = (id: string) => {
@@ -139,8 +156,9 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
       return prev.filter((it) => it.id !== id)
     })
   }
+  // Para la cámara: la que no se pudo subir y está reintentando se marca con «!», no con «…».
   const estadoPorId = (modelo: string) =>
-    Object.fromEntries(cola.filter((it) => it.modelo === modelo).map((it) => [it.id, it.estado]))
+    Object.fromEntries(cola.filter((it) => it.modelo === modelo).map((it) => [it.id, it.intentos ? 'error' as const : it.estado]))
 
   // Al abrir: retoma lo que una sesión anterior no alcanzó a subir (pestaña cerrada por Android,
   // recarga, backend reiniciado). Sube al packing guardado con cada foto, no al de esta página.
@@ -186,7 +204,7 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
             break
           } catch (error) {
             if (!esReintentable(error)) throw error
-            setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, intentos: intento + 1 } : it)))
+            setCola((prev) => prev.map((it) => (it.id === item.id ? { ...it, intentos: intento + 1, error } : it)))
             await dormir(esperaReintentoMs(intento))
             if (!colaRef.current.some((it) => it.id === item.id)) return // la descartaron mientras esperaba
           }

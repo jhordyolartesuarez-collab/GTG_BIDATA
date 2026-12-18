@@ -148,6 +148,25 @@ describe('CatalogoPackingGrid -- pasarela de fotos y tiempo real (2026-10-12)', 
   })
 })
 
+describe('CatalogoPackingGrid -- revisados como en la ventana propia (2026-12-18)', () => {
+  it('con 3 fotos sigue pendiente hasta que se guarda la revisión; el resumen cuenta los revisados', async () => {
+    vi.mocked(api.catalogoPacking).mockResolvedValue({
+      tarjetas: [
+        tarjeta({ modelo: 'MOD-FOTOS', estado: 'verde', alli: 3 }),
+        tarjeta({ modelo: 'MOD-VACIO' }),
+        tarjeta({ modelo: 'MOD-OK', estado: 'verde', observaciones: { chips: [], texto: '', veredicto: 'CONFORME', revisado_por: 'ANA' } }),
+      ],
+    })
+    renderGrid()
+    expect(await screen.findByText('1 de 3 revisados')).toBeInTheDocument()
+    expect(screen.getByText('PENDIENTE DE REVISIÓN')).toBeInTheDocument() // antes: «LISTO» por tener 3 fotos
+    expect(screen.getByText('PENDIENTE DE REVISIÓN · SIN FUENTES')).toBeInTheDocument()
+    expect(screen.getByText('✓ SIN OBSERVACIONES')).toBeInTheDocument()
+    expect(screen.getByText('Revisó ANA')).toBeInTheDocument()
+    expect(screen.queryByText('LISTO')).not.toBeInTheDocument()
+  })
+})
+
 describe('CatalogoPackingGrid -- repuestos (2026-10-19)', () => {
   it('oculta los repuestos por defecto y "Incluir repuestos" pide mostrarlos', async () => {
     vi.mocked(api.catalogoPacking).mockResolvedValue({

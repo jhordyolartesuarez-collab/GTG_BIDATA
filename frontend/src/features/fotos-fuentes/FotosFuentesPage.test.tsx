@@ -138,7 +138,7 @@ describe('FotosFuentesPage -- cola de subida inmediata (modo independiente)', ()
 
     // Se sube SOLO, sin ningún botón "Subir" de por medio.
     await waitFor(() => expect(api.agregarFoto).toHaveBeenCalledWith(
-      { modo: 'independiente' }, 'MOD-1', 'ALLI', archivo,
+      { modo: 'independiente' }, 'MOD-1', 'ALLI', archivo, undefined, undefined, expect.any(String), // con su id: sin duplicar
     ))
     expect(api.liberarCandado).not.toHaveBeenCalled()
     await screen.findByText('Control Packing UL -- MOD-1')

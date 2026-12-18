@@ -125,6 +125,7 @@ export function FotosFuentesPlantillaPage() {
   const params: CapturaParams = { modo: 'packing', prefijo, numero: Number(numero) }
   const subida = useSubidaEvidencia(params)
   const subidaDetenida = subida.cola.find((f) => f.estado === 'error')
+  const subidaReintentando = subida.cola.find((f) => (f.intentos ?? 0) > 0)
 
   const { zoom, zoomIn, zoomOut, zoomTo100, setZoomClamped, canZoomIn, canZoomOut } = useZoom(0)
   const { ref: areaRef, size: areaSize } = useElementSize<HTMLDivElement>()
@@ -575,15 +576,20 @@ export function FotosFuentesPlantillaPage() {
         // en cualquier modelo y aunque haya quedado una retenida por un error.
         <div
           role="status"
-          className={`visor-oscuro visor-no-imprimir flex flex-wrap items-center gap-2 px-2 py-1 text-xs ${subidaDetenida ? 'bg-[var(--color-danger)] text-white' : 'bg-[var(--color-info-bg)] text-[var(--color-text)]'}`}
+          className={`visor-oscuro visor-no-imprimir flex flex-wrap items-center gap-2 px-2 py-1 text-xs ${subidaDetenida ? 'bg-[var(--color-danger)] text-white' : subidaReintentando ? 'bg-[var(--color-warning-bg)] text-[var(--color-text)]' : 'bg-[var(--color-info-bg)] text-[var(--color-text)]'}`}
         >
           <span>
             {subidaDetenida
               ? esRechazoDeLaFoto(subidaDetenida.error)
                 ? `${subida.cola.length} foto(s) sin subir: el servidor rechazó una (las demás siguen). Mirala en su modelo.`
                 : `${subida.cola.length} foto(s) sin subir: una se detuvo. Siguen guardadas en el celular.`
-              : `Subiendo ${subida.cola.length} foto(s)… guardadas en el celular hasta que lleguen.`}
+              : subidaReintentando
+                ? `${subida.cola.length} sin subir (${subidaReintentando.modelo})${subidaReintentando.error instanceof Error ? `: ${subidaReintentando.error.message}` : '.'} Se reintenta sola; siguen guardadas en el celular.`
+                : `Subiendo ${subida.cola.length} foto(s)… guardadas en el celular hasta que lleguen.`}
           </span>
+          {!subidaDetenida && subidaReintentando && (
+            <button type="button" className="btn-secondary" onClick={() => subida.reintentar(subidaReintentando.id)}>Reintentar ahora</button>
+          )}
           {subidaDetenida && (
             <button type="button" className="btn-secondary" onClick={() => abrirModelo(subidaDetenida.modelo)}>Ver {subidaDetenida.modelo}</button>
           )}

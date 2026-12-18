@@ -37,6 +37,22 @@ describe('useSubidaEvidencia: subida segura', () => {
     expect(ids).toEqual(['foto-abc', 'foto-abc'])
   })
 
+  it('mientras reintenta se ve el motivo y «Reintentar ahora» no espera el turno', async () => {
+    vi.mocked(api.agregarFoto)
+      .mockRejectedValueOnce(new ApiClientError(0, 'SUBIDA_SIN_AVANCE', 'Se cortó la señal'))
+      .mockRejectedValueOnce(new ApiClientError(0, 'SUBIDA_SIN_AVANCE', 'Se cortó la señal'))
+      .mockResolvedValue(exito)
+    const { result } = renderHook(() => useSubidaEvidencia(params), { wrapper: envoltorio })
+    act(() => result.current.encolar('MOD-1', 'foto-abc', foto()))
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100) })
+    await waitFor(() => expect(result.current.cola[0]?.intentos).toBe(2)) // ahora espera 4 s
+    expect((result.current.cola[0].error as Error).message).toBe('Se cortó la señal')
+    expect(result.current.estadoPorId('MOD-1')).toEqual({ 'foto-abc': 'error' }) // la cámara la marca con «!»
+    act(() => result.current.reintentar('foto-abc'))
+    await waitFor(() => expect(result.current.cola).toHaveLength(0))
+    expect(api.agregarFoto).toHaveBeenCalledTimes(3)
+  })
+
   it('un error que reintentar no arregla frena la cola y pide acción', async () => {
     vi.mocked(api.agregarFoto).mockRejectedValue(new ApiClientError(400, 'FOTO_FUENTE_INVALIDA', 'Máximo de fotos'))
     const { result } = renderHook(() => useSubidaEvidencia(params), { wrapper: envoltorio })

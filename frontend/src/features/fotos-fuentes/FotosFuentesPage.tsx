@@ -33,6 +33,9 @@ import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid
 import { ControlPackingTablero } from './ControlPackingTablero'
 import { hojasDeUrl, type FiltroHojas } from './busquedaCatalogo'
 import { HistorialLlegadas } from './HistorialLlegadas'
+import { MenuDescargar } from './VisorPackingControles'
+import { VistaPreviaInforme } from './VistaPreviaInforme'
+import { tituloInforme } from './informeTextos'
 
 /** Las pestañas de la página: los dos modos de captura más el historial de llegadas (solo lectura). */
 type ModoPagina = Modo | 'historial'
@@ -43,7 +46,7 @@ import { ObservacionChips } from './ObservacionChips'
 import { GRUPOS_CAMARA } from './reglasFotos'
 import { reducirFoto } from './reducirFoto'
 import { grabacionSoportada } from '../../components/camera/useGrabadorVideo'
-import { esRechazoDeLaFoto, siguienteEnCola } from './useSubidaEvidencia'
+import { esRechazoDeLaFoto, esReintentable, siguienteEnCola } from './useSubidaEvidencia'
 import { PantallaInterna } from '../../components/common/PantallaInterna'
 import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 import { useArrastrarParaOrdenar } from '../../hooks/useArrastrarParaOrdenar'
@@ -141,6 +144,9 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
     if (valor) params.delete('nuevos'); else params.set('nuevos', '1')
     setSearchParams(params, { replace: true })
   }
+  // Los mismos tres informes que la ventana propia, con su vista previa (pedido de Jhordy, 2026-12-18).
+  const [menuInformes, setMenuInformes] = useState(false)
+  const [informe, setInforme] = useState<api.AreaInforme[] | null>(null)
 
   if (!confirmado) {
     return (
@@ -180,8 +186,15 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         >
           Abrir en ventana propia
         </button>
+        {/^\d+$/.test(numeroConfirmado) && <MenuDescargar abierto={menuInformes} onCambiar={setMenuInformes} onInforme={setInforme} />}
         <button type="button" className="btn-secondary" aria-label="Cambiar packing" onClick={onCambiar}>Cambiar</button>
       </div>
+      {informe && (
+        <VistaPreviaInforme
+          prefijo={prefijoConfirmado} numero={Number(numeroConfirmado)} areas={informe} repuestos={repuestos}
+          titulo={tituloInforme(informe)} onCerrar={() => setInforme(null)}
+        />
+      )}
       {/^\d+$/.test(numeroConfirmado) && <DatosImportacionPacking prefijo={prefijoConfirmado} numero={Number(numeroConfirmado)} />}
       <CatalogoPackingGrid
         prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}
@@ -921,12 +934,13 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         // índice recién devuelto -- nunca un mapa id->índice aparte que se
         // desalinee si mientras tanto se reordena/borra/mueve de grupo.
         if (item.video) {
-          cambiar(await api.agregarVideo(params, modelo, item.file, undefined, grupoDeVideo(item.grupo)))
+          cambiar(await api.agregarVideo(params, modelo, item.file, item.id, grupoDeVideo(item.grupo)))
         } else {
           const corregida = item.esperaCorregida && !item.corregida
             ? await esperarCorregida(item.id)
             : item.corregida
-          const nuevo = await api.agregarFoto(params, modelo, item.grupo, item.file)
+          // Con su id: reintentar una que sí llegó (se perdió la respuesta) no la duplica.
+          const nuevo = await api.agregarFoto(params, modelo, item.grupo, item.file, undefined, undefined, item.id)
           cambiar(nuevo)
           if (corregida) {
             const conCorreccion = await api.guardarCorregida(params, modelo, item.grupo, nuevo.indice_agregado, corregida)
@@ -948,6 +962,15 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
     // dispararía el efecto en cada render, no solo cuando cambia la cola.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cola, params, modelo])
+
+  // 2026-12-18: al volver la señal, lo que se detuvo por un corte (no un rechazo del servidor) se reintenta solo.
+  useEffect(() => {
+    const alVolver = () => setCola((prev) => prev.map((it) => (
+      it.estado === 'error' && esReintentable(it.error) ? { ...it, estado: 'pendiente', error: undefined } : it
+    )))
+    window.addEventListener('online', alVolver)
+    return () => window.removeEventListener('online', alVolver)
+  }, [])
 
   // Aviso al cerrar la pestaña/recargar SOLO mientras algo de la cola no
   // terminó de subir -- un item en 'error' también cuenta (esa foto no
