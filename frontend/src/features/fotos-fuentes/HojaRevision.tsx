@@ -217,6 +217,7 @@ export function HojaRevision({
   // El conteo se refresca cuando terminan de subir las fotos (useSubidaEvidencia).
   const faltan = Math.max(0, api.MIN_FOTOS_VEREDICTO - t.fotos_packing)
   const conError = enCola.find((f) => f.estado === 'error')
+  const reintentando = enCola.find((f) => (f.intentos ?? 0) > 0)
   const hayVideoEnCola = enCola.some((f) => f.video)
   const cuando = fechaCorta(obs.revisado_at)
 
@@ -386,11 +387,17 @@ export function HojaRevision({
               <button type="button" className="btn-secondary" onClick={() => subida.reintentar(conError.id)}>Reintentar</button>
               <button type="button" className="btn-secondary" onClick={() => subida.descartar(conError.id)}>Descartar</button>
             </>
+          ) : reintentando ? (
+            <>
+              <span className="text-[var(--color-warning)]">
+                {reintentando.video ? 'Un video' : 'Una foto'} no se llegó a subir
+                {reintentando.error instanceof Error ? `: ${reintentando.error.message}` : '.'} Se reintenta sola y queda guardada en el celular.
+              </span>
+              <button type="button" className="btn-secondary" onClick={() => subida.reintentar(reintentando.id)}>Reintentar ahora</button>
+            </>
           ) : (
             <span className="text-[var(--color-text-muted)]">
-              {enCola.some((f) => (f.intentos ?? 0) > 0)
-                ? 'Sin buena conexión: reintentando solo. Las fotos están guardadas en el celular.'
-                : hayVideoEnCola
+              {hayVideoEnCola
                 ? `Subiendo ${enCola.length} archivo${enCola.length === 1 ? '' : 's'} (los videos tardan más)…`
                 : `Subiendo ${enCola.length} foto${enCola.length === 1 ? '' : 's'}…`}
             </span>

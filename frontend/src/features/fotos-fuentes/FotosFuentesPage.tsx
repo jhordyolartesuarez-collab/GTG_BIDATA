@@ -43,7 +43,7 @@ import { ObservacionChips } from './ObservacionChips'
 import { GRUPOS_CAMARA } from './reglasFotos'
 import { reducirFoto } from './reducirFoto'
 import { grabacionSoportada } from '../../components/camera/useGrabadorVideo'
-import { esRechazoDeLaFoto, siguienteEnCola } from './useSubidaEvidencia'
+import { esRechazoDeLaFoto, esReintentable, siguienteEnCola } from './useSubidaEvidencia'
 import { PantallaInterna } from '../../components/common/PantallaInterna'
 import { dentroDePantalla } from '../../hooks/dentroDePantalla'
 import { useArrastrarParaOrdenar } from '../../hooks/useArrastrarParaOrdenar'
@@ -921,12 +921,13 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
         // índice recién devuelto -- nunca un mapa id->índice aparte que se
         // desalinee si mientras tanto se reordena/borra/mueve de grupo.
         if (item.video) {
-          cambiar(await api.agregarVideo(params, modelo, item.file, undefined, grupoDeVideo(item.grupo)))
+          cambiar(await api.agregarVideo(params, modelo, item.file, item.id, grupoDeVideo(item.grupo)))
         } else {
           const corregida = item.esperaCorregida && !item.corregida
             ? await esperarCorregida(item.id)
             : item.corregida
-          const nuevo = await api.agregarFoto(params, modelo, item.grupo, item.file)
+          // Con su id: reintentar una que sí llegó (se perdió la respuesta) no la duplica.
+          const nuevo = await api.agregarFoto(params, modelo, item.grupo, item.file, undefined, undefined, item.id)
           cambiar(nuevo)
           if (corregida) {
             const conCorreccion = await api.guardarCorregida(params, modelo, item.grupo, nuevo.indice_agregado, corregida)
@@ -948,6 +949,15 @@ export function CapturaPanel({ params, modelo, onCerrar }: { params: CapturaPara
     // dispararía el efecto en cada render, no solo cuando cambia la cola.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cola, params, modelo])
+
+  // 2026-12-18: al volver la señal, lo que se detuvo por un corte (no un rechazo del servidor) se reintenta solo.
+  useEffect(() => {
+    const alVolver = () => setCola((prev) => prev.map((it) => (
+      it.estado === 'error' && esReintentable(it.error) ? { ...it, estado: 'pendiente', error: undefined } : it
+    )))
+    window.addEventListener('online', alVolver)
+    return () => window.removeEventListener('online', alVolver)
+  }, [])
 
   // Aviso al cerrar la pestaña/recargar SOLO mientras algo de la cola no
   // terminó de subir -- un item en 'error' también cuenta (esa foto no

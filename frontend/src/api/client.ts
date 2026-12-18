@@ -47,6 +47,8 @@ interface RequestOptions {
   query?: object
   /** Recibe el cuerpo de cada respuesta 202 mientras espera (p. ej. el paso en curso). Ver `fetchConEspera`. */
   alAvanzar?: (datos: unknown) => void
+  /** Subida de un `Blob` que se corta si pasa este tiempo sin avanzar (ver `subirVigilando`). */
+  sinAvanceMs?: number
 }
 
 function buildUrl(path: string, query?: RequestOptions['query']): string {
@@ -99,11 +101,15 @@ function candadoDeMascota(url: string, method: string | undefined) {
  * los 26 s (HTTP 504). Con la cabecera, lo que tarda más de 20 s (cualquier ruta,
  * `app.core.respuesta_en_segundo_plano`; los informes, al instante) responde 202 y aquí
  * se pregunta cada 2 s hasta tener la respuesta de siempre (PDF o JSON, o su error). */
-export async function fetchConEspera(url: string, init: RequestInit, alAvanzar?: (datos: unknown) => void): Promise<Response> {
+export async function fetchConEspera(
+  url: string, init: RequestInit, alAvanzar?: (datos: unknown) => void, sinAvanceMs?: number,
+): Promise<Response> {
   candadoDeMascota(url, init.method)
   const headers = new Headers(init.headers)
   headers.set('X-En-Segundo-Plano', '1')
-  let response = await fetch(url, { ...init, headers })
+  let response = sinAvanceMs && init.body instanceof Blob
+    ? await subirVigilando(url, { ...init, headers }, sinAvanceMs)
+    : await fetch(url, { ...init, headers })
   if (response.status !== 202) return response
   const consulta = buildUrl((await response.json()).data.consulta)
   while (response.status === 202) {
@@ -115,6 +121,39 @@ export async function fetchConEspera(url: string, init: RequestInit, alAvanzar?:
     if (response.status === 202 && alAvanzar) alAvanzar((await response.clone().json()).data)
   }
   return response
+}
+
+//: Ya subida entera, lo que queda es la respuesta: el servidor contesta 202 a los 20 s si tarda más.
+const ESPERA_RESPUESTA_MS = 120_000
+
+/** Subida que se corta sola cuando deja de avanzar (2026-12-18). Con un corte breve de señal en el celular,
+ * un fetch quedaba colgado hasta su tope (4 min una foto, 15 un video) sin dar error, y la cola de fotos
+ * parecía trabada hasta recargar la página. XHR sí dice cuánto va subiendo: si pasa `sinAvanceMs` sin avanzar
+ * (o 2 min esperando la respuesta), se corta con un error de red y la cola lo reintenta. */
+function subirVigilando(url: string, init: RequestInit, sinAvanceMs: number): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    let espera: ReturnType<typeof setTimeout> | undefined
+    const terminar = (accion: () => void) => { clearTimeout(espera); accion() }
+    const vigilar = (ms: number) => {
+      clearTimeout(espera)
+      espera = setTimeout(() => {
+        xhr.abort()
+        reject(new ApiClientError(0, 'SUBIDA_SIN_AVANCE', `Se cortó la señal: la subida no avanzó en ${Math.round(ms / 1000)} s.`))
+      }, ms)
+    }
+    xhr.open(init.method ?? 'POST', url)
+    xhr.withCredentials = true
+    xhr.responseType = 'blob'
+    new Headers(init.headers).forEach((valor, clave) => xhr.setRequestHeader(clave, valor))
+    xhr.upload.onprogress = () => vigilar(sinAvanceMs)
+    xhr.upload.onload = () => vigilar(ESPERA_RESPUESTA_MS)
+    xhr.onload = () => terminar(() => resolve(new Response(xhr.response, { status: xhr.status })))
+    xhr.onerror = () => terminar(() => reject(new TypeError('Failed to fetch')))
+    init.signal?.addEventListener('abort', () => terminar(() => { xhr.abort(); reject(init.signal?.reason) }), { once: true })
+    vigilar(sinAvanceMs)
+    xhr.send(init.body as Blob)
+  })
 }
 
 interface ApiEnvelope<T> {
@@ -150,7 +189,7 @@ export async function apiRequestFull<T>(path: string, options: RequestOptions = 
             ? JSON.stringify(options.body)
             : undefined,
       signal: options.signal,
-    }, options.alAvanzar)
+    }, options.alAvanzar, options.sinAvanceMs)
   } catch (err) {
     if ((err as Error).name === 'AbortError' || err instanceof ApiClientError) throw err // AbortError o el candado
     const sinConexion = new ApiClientError(

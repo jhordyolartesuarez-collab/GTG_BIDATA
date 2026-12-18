@@ -509,6 +509,8 @@ export const verEstado = (p: CapturaParams, modelo: string) =>
 // vencer, la petición falla como "sin conexión" y la cola la reintenta. Lo más lento medido fue 64 s.
 const TOPE_FOTO_MS = 4 * 60_000
 const TOPE_VIDEO_MS = 15 * 60_000
+//: Una foto o un video que deja de subir 30 s se corta y la cola lo reintenta (ver `subirVigilando`).
+const SIN_AVANCE_MS = 30_000
 const conTiempo = (ms: number) => (typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(ms) : undefined)
 
 /** `fotoId`: identificador de ESTA foto elegido por el cliente. Si el servidor ya la recibió
@@ -517,14 +519,15 @@ export const agregarFoto = (
   p: CapturaParams, modelo: string, tipo: TipoFuente, foto: Blob, categoria?: string, motivo?: ChipObservacion, fotoId?: string, caja?: string,
 ) =>
   apiRequest<EstadoTrasAgregar>(`${base(p, modelo)}/${tipo}`, {
-    method: 'POST', body: foto, signal: conTiempo(TOPE_FOTO_MS), query: { ...query(p), categoria, motivo, foto_id: fotoId, caja },
+    method: 'POST', body: foto, signal: conTiempo(TOPE_FOTO_MS), sinAvanceMs: SIN_AVANCE_MS,
+    query: { ...query(p), categoria, motivo, foto_id: fotoId, caja },
   })
 
 /** Fase 2 (escáner en vivo): versión con corrección de perspectiva/contraste
  * de una foto YA subida -- `indice` es el `indice_agregado` que devolvió
  * `agregarFoto` para esa misma foto, nunca uno recalculado aparte. */
 export const guardarCorregida = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number, foto: Blob) =>
-  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/${indice}/corregida`, { method: 'POST', body: foto, signal: conTiempo(TOPE_FOTO_MS), query: query(p) })
+  apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/${indice}/corregida`, { method: 'POST', body: foto, signal: conTiempo(TOPE_FOTO_MS), sinAvanceMs: SIN_AVANCE_MS, query: query(p) })
 
 export const eliminarFoto = (p: CapturaParams, modelo: string, tipo: TipoFuente, indice: number) =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/${tipo}/eliminar/${indice}`, { method: 'POST', query: query(p) })
@@ -592,7 +595,7 @@ const grupoQuery = (grupo: GrupoVideo) => (grupo === 'VIDEO' ? undefined : grupo
 
 export const agregarVideo = (p: CapturaParams, modelo: string, video: Blob, fotoId?: string, grupo: GrupoVideo = 'VIDEO') =>
   apiRequest<EstadoCaptura>(`${base(p, modelo)}/VIDEO`, {
-    method: 'POST', body: video, signal: conTiempo(TOPE_VIDEO_MS),
+    method: 'POST', body: video, signal: conTiempo(TOPE_VIDEO_MS), sinAvanceMs: SIN_AVANCE_MS,
     query: { ...query(p), foto_id: fotoId, grupo: grupoQuery(grupo) },
   })
 
