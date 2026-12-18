@@ -70,8 +70,8 @@ function CerebroCard() {
             ))}
           </select>
           <span className="mt-1 block text-xs text-[var(--color-text-muted)]">
-            En horas pico Google satura Hydrogen y la cola se pausa sola: conviene Flash Lite. Vale desde el
-            próximo modelo que se envíe.
+            Si Hydrogen se queda sin cuota o está saturado, esa ficha la escribe Flash Lite y la cola sigue. Cada
+            ficha muestra quién la escribió. Vale desde el próximo modelo que se envíe.
           </span>
         </label>
       )}

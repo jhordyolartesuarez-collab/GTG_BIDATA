@@ -32,6 +32,8 @@ class DevicePublic(BaseModel):
     ultimo_acceso_at: Optional[str] = None
     #: true si este es el dispositivo desde el que se está mirando la lista.
     es_este_dispositivo: bool = False
+    #: Usuario que lo marcó como «Es mi celular» (confirma sus ingresos ahí).
+    celular_de: Optional[str] = None
 
 
 class DeviceListResponse(BaseModel):

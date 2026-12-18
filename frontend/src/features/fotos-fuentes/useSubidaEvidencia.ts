@@ -41,6 +41,8 @@ export interface FotoEnCola {
   tipo: TipoFuente
   /** Solo OBS: de qué motivo es evidencia. */
   motivo?: ChipObservacion
+  /** Solo Producto: de qué caja es, si viene en varias (ver MedidasProducto.tsx). */
+  caja?: string
   file: Blob
   url: string
   /** Un video: sube a los videos de su grupo (`tipo` OBS = Evidencia, cualquier otro = Producto), no a las fotos. */
@@ -77,7 +79,7 @@ export const siguienteEnCola = <T extends { estado: string; error?: unknown }>(c
   cola.find((it) => !(it.estado === 'error' && esRechazoDeLaFoto(it.error)))
 
 const aRegistro = (it: FotoEnCola): RegistroOffline => ({
-  id: it.id, params: it.params, modelo: it.modelo, tipo: it.tipo, motivo: it.motivo,
+  id: it.id, params: it.params, modelo: it.modelo, tipo: it.tipo, motivo: it.motivo, caja: it.caja,
   file: it.file, video: it.video, corregida: it.corregida, creado: Date.now(),
 })
 
@@ -98,9 +100,9 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
   const reordenando = useRef<Promise<unknown>>(Promise.resolve())
 
   const encolar = (
-    modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI', motivo?: ChipObservacion, esperaCorregida = false,
+    modelo: string, id: string, file: File, tipo: TipoFuente = 'ALLI', motivo?: ChipObservacion, esperaCorregida = false, caja?: string,
   ) => {
-    const item: FotoEnCola = { id, params, modelo, tipo, motivo, file, url: URL.createObjectURL(file), esperaCorregida, estado: 'pendiente' }
+    const item: FotoEnCola = { id, params, modelo, tipo, motivo, caja, file, url: URL.createObjectURL(file), esperaCorregida, estado: 'pendiente' }
     pedirAlmacenamientoPersistente()
     void guardarOffline(aRegistro(item)) // la copia en el celular, antes que nada
     setCola((prev) => [...prev, item])
@@ -149,7 +151,7 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
       setCola((prev) => {
         const ya = new Set(prev.map((it) => it.id))
         const recuperadas = registros.filter((r) => !ya.has(r.id) && !(subirRef.current && r.video)).map((r): FotoEnCola => ({
-          id: r.id, params: r.params, modelo: r.modelo, tipo: r.tipo, motivo: r.motivo, file: r.file,
+          id: r.id, params: r.params, modelo: r.modelo, tipo: r.tipo, motivo: r.motivo, caja: r.caja, file: r.file,
           url: URL.createObjectURL(r.file), video: r.video, corregida: r.corregida, estado: 'pendiente',
         }))
         return recuperadas.length > 0 ? [...prev, ...recuperadas] : prev
@@ -171,7 +173,7 @@ export function useSubidaEvidencia(params: CapturaParams, subir?: (item: FotoEnC
       }
       const corregida = item.esperaCorregida && !item.corregida ? await esperarCorregida(item.id) : item.corregida
       if (subirRef.current) return subirRef.current(item, corregida)
-      const r = await api.agregarFoto(item.params, item.modelo, item.tipo, item.file as File, undefined, item.motivo, item.id)
+      const r = await api.agregarFoto(item.params, item.modelo, item.tipo, item.file as File, undefined, item.motivo, item.id, item.caja)
       // Original y corregida salen juntas, con el índice recién devuelto.
       if (corregida) await api.guardarCorregida(item.params, item.modelo, item.tipo, r.indice_agregado, corregida)
       indices.current.set(item.id, { modelo: item.modelo, tipo: item.tipo, indice: r.indice_agregado })

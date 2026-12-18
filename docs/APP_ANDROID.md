@@ -26,7 +26,8 @@ Android solo acepta una actualización firmada con la misma clave. **Si se pierd
 ## Sacar un APK
 
 1. GitHub → Actions → **App Android** → **Run workflow**. Tarda unos 3 minutos.
-2. Bajar `GTG.BIDATA` de esa página y repartirlo (WhatsApp o Drive).
+2. Bajar `GTG.BIDATA` de esa página y repartirlo (WhatsApp o Drive). El de 2026-12-18 también se baja de
+   `https://gtg-bidata.netlify.app/GTG.BIDATA.apk` (la página de mudanza, [[ENTRADA_CLOUDFLARE]]).
 3. En cada celular: abrirlo, permitir instalar, entrar y aceptar los avisos. Quitar el acceso directo anterior.
 
 Al subir cambios de `android/` a una rama, GitHub lo construye con una clave de prueba, lo instala en un Android simulado

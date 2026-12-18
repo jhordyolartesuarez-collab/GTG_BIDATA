@@ -1,5 +1,5 @@
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import * as productsApi from '../../api/products'
@@ -24,6 +24,7 @@ import { ProductResultActions, LIMITE_GRILLA } from '../../components/export/Pro
 import { LoadingBlock, ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente, toneForBool } from '../../components/common/StatusBadge'
 import { ListaViva } from '../../components/common/ListaViva'
+import { useDebouncedValue } from '../../utils/useDebouncedValue'
 
 const PAGE_SIZE = 25
 
@@ -115,13 +116,34 @@ export function ProductsListPage() {
     },
   })
 
-  function updateParam(key: string, value: string | undefined) {
+  function updateParam(key: string, value: string | undefined, opciones?: { replace?: boolean }) {
     const next = new URLSearchParams(params)
     if (value) next.set(key, value)
     else next.delete(key)
     next.set('page', '1')
-    setParams(next)
+    setParams(next, opciones)
   }
+
+  // Consulta sola al dejar de escribir (2026-12-12), sin llenar el historial del navegador. `qPedido` distingue
+  // lo que pidió este campo de un cambio que vino de fuera (quitar el filtro, "atrás"): solo ese lo reescribe.
+  const qUrl = params.get('q') ?? ''
+  const qPedido = useRef(qUrl)
+  const escrito = useDebouncedValue(q.trim(), 350)
+  const buscar = (texto: string) => {
+    if (texto === qUrl) return
+    qPedido.current = texto
+    updateParam('q', texto || undefined, { replace: true })
+  }
+  useEffect(() => {
+    buscar(escrito)
+    // Solo lo escrito dispara la consulta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [escrito])
+  useEffect(() => {
+    if (qUrl === qPedido.current) return
+    qPedido.current = qUrl
+    setQ(qUrl)
+  }, [qUrl])
 
   function goToPage(p: number) {
     const next = new URLSearchParams(params)
@@ -205,24 +227,19 @@ export function ProductsListPage() {
           className="flex min-w-48 flex-1 gap-2"
           onSubmit={(e) => {
             e.preventDefault()
-            updateParam('q', q || undefined)
+            buscar(q.trim())
           }}
         >
           <label className="flex-1">
             <span className="sr-only">Buscar dentro de resultados</span>
             <input
+              type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Buscar por Modelo, SKU o descripción…"
               className="input-field w-full text-sm"
             />
           </label>
-          <button
-            type="submit"
-            className="btn-primary"
-          >
-            Buscar
-          </button>
         </form>
 
         <select

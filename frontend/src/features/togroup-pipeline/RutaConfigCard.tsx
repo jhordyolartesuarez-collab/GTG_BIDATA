@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { TarjetaPlegable } from './togroupPipelineShared'
 import type { TogroupPackingRuta } from '../../types/api'
 
 interface RutaConfigCardProps {
@@ -37,8 +38,11 @@ export function RutaConfigCard({
   })
 
   return (
-    <section className="card-surface space-y-2 text-sm">
-      <h2 className="font-semibold">{titulo}</h2>
+    <TarjetaPlegable
+      titulo={titulo}
+      aviso={rutaQuery.isError ? '⚠️ No se pudo consultar la ruta'
+        : rutaQuery.data && (!rutaQuery.data.ruta ? '⚠️ Sin configurar' : !rutaQuery.data.existe ? `⚠️ El ${tipo} no está en esa ruta` : rutaQuery.data.advertencia ? '⚠️ Revisar' : '✅')}
+    >
       {rutaQuery.isLoading && <LoadingBlock label={loadingLabel} />}
       {rutaQuery.isError && <ErrorBanner error={rutaQuery.error} />}
       {rutaQuery.data && !editando && (
@@ -97,6 +101,6 @@ export function RutaConfigCard({
           {guardar.isError && <ErrorBanner error={guardar.error} />}
         </>
       )}
-    </section>
+    </TarjetaPlegable>
   )
 }

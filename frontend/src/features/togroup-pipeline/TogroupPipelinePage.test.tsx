@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { TogroupPipelinePage } from './TogroupPipelinePage'
+import { advertenciaWorkers } from './togroupPipelineShared'
 import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as api from '../../api/togroupPipeline'
 import * as productsApi from '../../api/products'
@@ -826,9 +827,13 @@ describe('TogroupPipelinePage', () => {
     })
 
     // Hay dos tarjetas de plantilla (general y repuestos): se mira solo la general.
+    // Las tarjetas llegan cerradas (2026-12-12): se abre tocando su título.
+    async function abrirEditor() {
+      fireEvent.click(await screen.findByRole('heading', { name: 'Plantilla de prompt personalizada' }))
+      return screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
+    }
     async function tarjetaGeneral() {
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      return within(editor.closest('section') as HTMLElement)
+      return within((await abrirEditor()).closest('details') as HTMLElement)
     }
 
     it('el botón "Guardar plantilla" arranca deshabilitado sin cambios, y aparece "Guardado"', async () => {
@@ -842,8 +847,8 @@ describe('TogroupPipelinePage', () => {
     it('editar habilita "Guardar plantilla" y muestra "Cambios sin guardar"', async () => {
       renderPage()
       const user = userEvent.setup()
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      const t = within(editor.closest('section') as HTMLElement)
+      const editor = await abrirEditor()
+      const t = within(editor.closest('details') as HTMLElement)
       await user.type(editor, ' extra')
 
       expect(await t.findByText('Cambios sin guardar')).toBeInTheDocument()
@@ -854,8 +859,8 @@ describe('TogroupPipelinePage', () => {
     it('"Restaurar cambios no guardados" vuelve al texto persistido sin llamar al backend', async () => {
       renderPage()
       const user = userEvent.setup()
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      const t = within(editor.closest('section') as HTMLElement)
+      const editor = await abrirEditor()
+      const t = within(editor.closest('details') as HTMLElement)
       await user.type(editor, ' extra')
       await user.click(await t.findByRole('button', { name: 'Restaurar cambios no guardados' }))
 
@@ -867,8 +872,8 @@ describe('TogroupPipelinePage', () => {
     it('no permite guardar una plantilla vacía', async () => {
       renderPage()
       const user = userEvent.setup()
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      const t = within(editor.closest('section') as HTMLElement)
+      const editor = await abrirEditor()
+      const t = within(editor.closest('details') as HTMLElement)
       await user.clear(editor)
 
       expect(t.getByRole('button', { name: 'Guardar plantilla' })).toBeDisabled()
@@ -879,8 +884,8 @@ describe('TogroupPipelinePage', () => {
       vi.mocked(api.guardarPlantillaPersonalizada).mockRejectedValue(new Error('marcador faltante'))
       renderPage()
       const user = userEvent.setup()
-      const editor = await screen.findByRole('textbox', { name: 'Plantilla de prompt personalizada' })
-      const t = within(editor.closest('section') as HTMLElement)
+      const editor = await abrirEditor()
+      const t = within(editor.closest('details') as HTMLElement)
       await user.type(editor, ' extra')
       await user.click(t.getByRole('button', { name: 'Guardar plantilla' }))
 
@@ -1236,6 +1241,7 @@ describe('TogroupPipelinePage', () => {
       especificaciones: 'Voltaje;220V', aplicacion: 'Corte de metales',
       recomendacion: 'Usar EPP', observacion: 'Ninguna', accesorios: 'Disco de corte',
       empaque: 'Caja individual', pregunta_auditoria: '¿110V o 220V?',
+      respuesta_cruda_copilot: 'cruda', perfil_copilot: 'gemini-3.5-flash-lite',
     }
 
     it('no muestra la tabla de escritorio en pantalla angosta, sino la lista de tarjetas', async () => {
@@ -1279,6 +1285,13 @@ describe('TogroupPipelinePage', () => {
       expect(tarjeta.getByText(/Esperando/)).toBeInTheDocument() // Estado Copilot
       expect(tarjeta.getByRole('button', { name: 'Ver fuentes' })).toBeInTheDocument() // Fuentes
       expect(tarjeta.getByText('Sí')).toBeInTheDocument() // Auditoría pendiente
+      expect(tarjeta.getByText('Gemini 3.5 Flash Lite')).toBeInTheDocument() // Escrita por
+    })
+
+    it('con Gemini la advertencia de workers habla del límite por minuto, no de Chrome', () => {
+      expect(advertenciaWorkers(2, true)).toBeNull()
+      expect(advertenciaWorkers(3, true)).toMatch(/por minuto/)
+      expect(advertenciaWorkers(3, true)).not.toMatch(/Chrome/)
     })
 
     it('el lote muestra cuánto avanzó y el paso del envío en curso', async () => {

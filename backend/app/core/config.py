@@ -379,6 +379,10 @@ class Settings(BaseSettings):
     # Por defecto el de horas pico; Estado técnico lo cambia en caliente (tabla ia_gemini_modelo).
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"  # Pro no tiene cuota gratuita (429)
     GEMINI_TIMEOUT_SECONDS: float = 480.0
+    # Fichas a la vez con el cerebro Gemini al arrancar (2026-12-12). Va por API, sin Chrome: los que pasan de
+    # COPILOT_COORDINATOR_WORKERS solo trabajan con Gemini y con Copilot quedan quietos. Comparten la cuota de la
+    # clave (Hydrogen 5 por minuto, Flash Lite 15): más de 2 o 3 solo hace que esperen.
+    GEMINI_COORDINATOR_WORKERS: int = 1
     # Cerebro de la mascota (fase 5, docs/MASCOTA.md): OTRA clave, para no gastar la cuota de las fichas.
     # Sin clave, la mascota sigue solo con sus reglas. Corto: cada paso pasa por el proxy de Netlify (~26 s).
     MASCOTA_GEMINI_API_KEY: Optional[SecretStr] = None

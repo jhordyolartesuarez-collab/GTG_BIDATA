@@ -230,6 +230,26 @@ CREATE INDEX IF NOT EXISTS idx_devices_username ON devices(username);
 CREATE INDEX IF NOT EXISTS idx_devices_estado ON devices(estado);
 CREATE INDEX IF NOT EXISTS idx_device_events_device ON device_events(device_id);
 
+-- «Es mi celular» (2026-12-12, ver mi_celular_service): el celular con que cada persona confirma
+-- que es ella quien entra desde otro dispositivo. Sin fila = entra como siempre.
+CREATE TABLE IF NOT EXISTS mi_celular (
+    username TEXT PRIMARY KEY,
+    device_id TEXT NOT NULL,
+    desde TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ingresos_por_confirmar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT NOT NULL,
+    device_id TEXT NOT NULL,           -- el dispositivo que quiere entrar
+    numero TEXT NOT NULL,              -- dos cifras que se ven en esa pantalla
+    estado TEXT NOT NULL,              -- PENDIENTE|ACEPTADA|RECHAZADA
+    ip TEXT,
+    creado_at TEXT NOT NULL,
+    resuelto_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_ingresos_por_confirmar ON ingresos_por_confirmar (username, device_id, estado);
+CREATE INDEX IF NOT EXISTS ix_ingresos_por_dispositivo ON ingresos_por_confirmar (device_id, id);
+
 CREATE TABLE IF NOT EXISTS exports (
     export_id TEXT PRIMARY KEY,
     usuario TEXT NOT NULL,
@@ -899,6 +919,21 @@ CREATE TABLE IF NOT EXISTS medidas_modelo (
     registrado_por TEXT,
     registrado_at TEXT
 );
+
+-- Historial de observaciones de calidad (2026-12-12): quién puso, cambió o quitó qué en cada
+-- captura. `observaciones.json` sigue siendo el estado actual; esto solo se agrega.
+CREATE TABLE IF NOT EXISTS observaciones_historial (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    captura TEXT NOT NULL,             -- "PACKING/P2026-107/TG123"
+    usuario TEXT NOT NULL,
+    creado_at TEXT NOT NULL,
+    datos TEXT NOT NULL                -- JSON de lo que quedó; "{}" = quitada
+);
+CREATE INDEX IF NOT EXISTS ix_observaciones_historial ON observaciones_historial (captura, id);
+CREATE TRIGGER IF NOT EXISTS observaciones_historial_sin_editar BEFORE UPDATE ON observaciones_historial
+BEGIN SELECT RAISE(ABORT, 'El historial de observaciones no se edita.'); END;
+CREATE TRIGGER IF NOT EXISTS observaciones_historial_sin_borrar BEFORE DELETE ON observaciones_historial
+BEGIN SELECT RAISE(ABORT, 'El historial de observaciones no se borra.'); END;
 
 -- Importaciones del Excel DESCARGA CONTENEDORES (2026-11-03, ver
 -- descarga_contenedores_service): quién y cuándo, y qué cambió por packing (JSON).

@@ -1,8 +1,8 @@
 # GTG.BIDATA
 
 Proyecto productivo funcional localmente y desde internet por Cloudflare: `app.gtgbidata.org` entrega las pantallas
-y el tunel lleva `/api` a la PC (desde 2026-12-12, docs/ENTRADA_CLOUDFLARE.md). Netlify (`gtg-bidata.netlify.app`) queda
-de respaldo mientras pasa el equipo. El Tailscale Funnel ya no se usa: no atribuirle latencias ni caidas.
+y el tunel lleva `/api` a la PC (desde 2026-12-12, docs/ENTRADA_CLOUDFLARE.md). Netlify (`gtg-bidata.netlify.app`) solo
+muestra una página que lleva a la nueva y ofrece el APK (desde 2026-12-18). El Tailscale Funnel ya no se usa: no atribuirle latencias ni caidas.
 
 **ANTES DE CUALQUIER PROMPT/TAREA: leer `docs/REGLAS_ANTES_DE_CADA_PROMPT.md` y cumplirlo.** Nace de 5 caidas en
 produccion (carpeta de produccion intocable, verificar por la entrada publica `app.gtgbidata.org`, nada de reiniciar sin
@@ -197,7 +197,8 @@ y en el documento que cada línea nombra.
   docs/DESCARGA_CONTENEDORES.md.
 - **Usuarios** (`/usuarios`): rol, acceso y permisos desde la web; reglas solo en `usuarios_service`, registro en
   `usuario_eventos`. Siempre queda un administrador activo; JOLARTE no se cambia desde la web. Manual §11.
-- **Dispositivos**: `DEVICE_APPROVAL_REQUIRED=false`; credenciales correctas aprueban el dispositivo. docs/DEVICE_AUTHORIZATION.md.
+- **Dispositivos**: `DEVICE_APPROVAL_REQUIRED=false`; credenciales correctas aprueban el dispositivo. «Es mi celular»
+  (2026-12-12): opcional por persona, se suma a la contraseña y nunca la reemplaza. docs/DEVICE_AUTHORIZATION.md.
 - **Mascota**: nunca guarda, envía ni borra (`FINALES` en `pantalla.ts` + candado de `api/client.ts`, 423
   `MASCOTA_NO_GUARDA`). No decide qué es un error ni reimplementa reglas. Lotes solo como borradores y solo para el
   administrador. Al sumar una pantalla o filtro, agregar su frase en `SINONIMOS`. docs/MASCOTA.md.

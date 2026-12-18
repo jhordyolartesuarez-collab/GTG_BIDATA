@@ -1,5 +1,6 @@
 import io
 import json
+from types import SimpleNamespace
 import threading
 
 import pytest
@@ -800,7 +801,7 @@ def test_catalogo_packing_trae_la_evidencia_de_la_observacion(cfg, tmp_path):
     assert evidencia["videos"] == 0
 
 
-def test_catalogo_packing_todos_incluye_no_new_con_es_new_correcto(cfg, tmp_path):
+def test_catalogo_packing_todos_incluye_no_new_con_es_new_correcto(cfg, tmp_path, monkeypatch):
     """Fase 6, Tanda C: por defecto (`solo_new=True`, "Solo nuevos") el
     comportamiento es EXACTO al de siempre. `solo_new=False` ("Todos")
     también trae los modelos que no están NEW hoy, cada uno con su propio
@@ -826,6 +827,11 @@ def test_catalogo_packing_todos_incluye_no_new_con_es_new_correcto(cfg, tmp_path
         "TOGROUP_PIPELINE_DIR": pipeline_dir,
         "TOGROUP_PIPELINE_VENV_PYTHON": pipeline_dir / "venv_python.exe",
     })
+
+    # 2026-12-12: lo que no existe en BD_PRODUCTOS es NEW aunque el Excel de contenedores no lo diga.
+    from app.services import excel_reader
+    assert [t["modelo"] for t in ff.catalogo_packing(s, "P2026", 1)] == ["MOD-NEW", "MOD-VIEJO"]
+    monkeypatch.setattr(excel_reader, "get_bd_productos_cache", lambda _s: SimpleNamespace(index_modelo={"MOD-VIEJO": 0}))
 
     solo_nuevos = ff.catalogo_packing(s, "P2026", 1)
     assert [t["modelo"] for t in solo_nuevos] == ["MOD-NEW"]
@@ -887,7 +893,7 @@ def test_catalogo_packing_expone_observaciones_de_calidad(cfg, tmp_path):
 
     ff.guardar_observaciones(
         s, "PACKING", "MOD-A", chips=["Accesorio faltante (CCA)", "Caja Rota (CCA)"], texto="Faltó el cargador",
-        prefijo="2026", numero=1,
+        usuario="QC", prefijo="2026", numero=1,
     )
     tarjetas = {t["modelo"]: t for t in ff.catalogo_packing(s, "P2026", 1)}
     assert tarjetas["MOD-A"]["observaciones"] == {"chips": ["Accesorio faltante (CCA)", "Caja Rota (CCA)"], "texto": "Faltó el cargador"}
@@ -900,10 +906,10 @@ def test_guardar_observaciones_rechaza_chip_desconocido_y_recorta_texto(cfg, tmp
     s = _con_packing_source(s, tmp_path, "P2026", 1, ["MOD-A"])
 
     with pytest.raises(ff.FotoFuenteError):
-        ff.guardar_observaciones(s, "PACKING", "MOD-A", chips=["Inventado"], texto="", prefijo="2026", numero=1)
+        ff.guardar_observaciones(s, "PACKING", "MOD-A", chips=["Inventado"], texto="", usuario="QC", prefijo="2026", numero=1)
 
     estado = ff.guardar_observaciones(
-        s, "PACKING", "MOD-A", chips=[], texto="x" * 600, prefijo="2026", numero=1,
+        s, "PACKING", "MOD-A", chips=[], texto="x" * 600, usuario="QC", prefijo="2026", numero=1,
     )
     assert len(estado["observaciones"]["texto"]) == 500
 
@@ -1139,7 +1145,7 @@ def test_veredicto_invalido_se_rechaza_sin_crear_la_carpeta_del_modelo(cfg):
 def test_archivos_viejos_sin_veredicto_son_pendientes_y_el_formulario_viejo_conserva_el_veredicto(cfg):
     s = cfg
     # Archivo de antes de QC-A: solo chips + texto.
-    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Caja Rota (CCA)"], texto="viejo", prefijo="2026", numero=1)
+    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Caja Rota (CCA)"], texto="viejo", usuario="QC", prefijo="2026", numero=1)
     viejo = _obs(s, "AB-72")
     assert viejo == {"chips": ["Caja Rota (CCA)"], "texto": "viejo"}  # sin campos nuevos: sigue idéntico
     assert "veredicto" not in ff.estado(s, "AB-72", modo="PACKING", prefijo="2026", numero=1)["observaciones"]
@@ -1147,12 +1153,12 @@ def test_archivos_viejos_sin_veredicto_son_pendientes_y_el_formulario_viejo_cons
     ff.guardar_veredicto(s, "PACKING", "AB-72", veredicto="OBSERVACION", chips=["Caja Rota (CCA)"], texto="", usuario="MLUIS",
                          prefijo="2026", numero=1)
     # Editar chips/nota desde CapturaPanel no borra quién ni cuándo revisó...
-    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Caja Rota (CCA)", "Accesorio faltante (CCA)"], texto="nota", prefijo="2026", numero=1)
+    ff.guardar_observaciones(s, "PACKING", "AB-72", chips=["Caja Rota (CCA)", "Accesorio faltante (CCA)"], texto="nota", usuario="QC", prefijo="2026", numero=1)
     obs = _obs(s, "AB-72")
     assert obs["veredicto"] == "OBSERVACION" and obs["revisado_por"] == "MLUIS" and obs["texto"] == "nota"
     # ...pero tampoco puede dejar una OBSERVACION sin ningún motivo.
     with pytest.raises(ff.FotoFuenteError):
-        ff.guardar_observaciones(s, "PACKING", "AB-72", chips=[], texto="", prefijo="2026", numero=1)
+        ff.guardar_observaciones(s, "PACKING", "AB-72", chips=[], texto="", usuario="QC", prefijo="2026", numero=1)
     assert _obs(s, "AB-72")["chips"] == ["Caja Rota (CCA)", "Accesorio faltante (CCA)"]
 
 
@@ -1163,7 +1169,7 @@ def test_el_formulario_del_producto_conserva_detalles_y_cajas_de_la_hoja(cfg):
     ff.guardar_veredicto(s, "PACKING", "AB-73", veredicto="OBSERVACION", chips=[calidad, caja], texto="", usuario="MLUIS",
                          detalles={calidad: "Pintura descascarada", caja: "Esquina rota"}, cajas_revisadas=3,
                          cajas_con_observacion=1, **q)
-    ff.guardar_observaciones(s, "PACKING", "AB-73", chips=[calidad], texto="nota", **q)
+    ff.guardar_observaciones(s, "PACKING", "AB-73", chips=[calidad], texto="nota", usuario="QC", **q)
     obs = _obs(s, "AB-73")
     assert obs["detalles"] == {calidad: "Pintura descascarada"}  # el motivo desmarcado se lleva su detalle
     assert (obs["cajas_revisadas"], obs["cajas_con_observacion"], obs["texto"]) == (3, 1, "nota")
@@ -1206,7 +1212,7 @@ def test_veredicto_por_api_toma_el_revisor_de_la_sesion_no_del_cuerpo(client, cf
 
 def test_observaciones_con_nombres_viejos_se_leen_traducidas_sin_reescribir_el_archivo(cfg):
     s = cfg
-    ff.guardar_observaciones(s, "PACKING", "AB-80", chips=[], texto="", prefijo="2026", numero=1)
+    ff.guardar_observaciones(s, "PACKING", "AB-80", chips=[], texto="", usuario="QC", prefijo="2026", numero=1)
     ruta = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-80" / "observaciones.json"
     viejo = {"chips": ["Diferencia de diseño", "Otro"], "texto": "x", "veredicto": "OBSERVACION"}
     ruta.write_text(json.dumps(viejo, ensure_ascii=False), encoding="utf-8")
@@ -1216,10 +1222,10 @@ def test_observaciones_con_nombres_viejos_se_leen_traducidas_sin_reescribir_el_a
     assert json.loads(ruta.read_text(encoding="utf-8")) == viejo  # leer nunca reescribe
 
     # El cliente reenvía lo que leyó: lo obsoleto se descarta, lo viejo se traduce, lo desconocido se rechaza.
-    ff.guardar_observaciones(s, "PACKING", "AB-80", chips=["Cambio de descripción", "Otro"], texto="x", prefijo="2026", numero=1)
+    ff.guardar_observaciones(s, "PACKING", "AB-80", chips=["Cambio de descripción", "Otro"], texto="x", usuario="QC", prefijo="2026", numero=1)
     assert _obs(s, "AB-80")["chips"] == ["Cambio de descripción (BIDATA)"]
     with pytest.raises(ff.FotoFuenteError):
-        ff.guardar_observaciones(s, "PACKING", "AB-80", chips=["Inventado"], texto="", prefijo="2026", numero=1)
+        ff.guardar_observaciones(s, "PACKING", "AB-80", chips=["Inventado"], texto="", usuario="QC", prefijo="2026", numero=1)
 
 
 def test_medidas_por_api_dejan_un_excel_por_packing_y_validan_numeros(client, cfg):
@@ -1248,11 +1254,78 @@ def test_medidas_por_api_dejan_un_excel_por_packing_y_validan_numeros(client, cf
         x = client.get("/api/fotos-fuentes/packing/P2026/1/pesos-medidas")
         assert x.status_code == 200, x.text
         filas = list(openpyxl.load_workbook(io.BytesIO(x.content)).active.iter_rows(values_only=True))
-        assert filas[0] == ("SKU", "MODELO", "PESO (kg)", "MEDIDAS (cm)")
-        assert filas[1][1:] == ("AB-73", 12.5, "40 x 30.5 x 20")
+        assert filas[0] == ("SKU", "MODELO", "PESO (kg)", "MEDIDAS (cm)", "CAJA")
+        assert filas[1][1:] == ("AB-73", 12.5, "40 x 30.5 x 20", None)
+
+        # Historial por API (2026-12-12): tampoco puede caer en las rutas de fotos.
+        client.post("/api/fotos-fuentes/packing/AB-73/observaciones?prefijo=P2026&numero=1",
+                    json={"chips": ["Data nueva (BIDATA)"], "texto": ""})
+        h = client.get("/api/fotos-fuentes/packing/AB-73/observaciones/historial?prefijo=P2026&numero=1")
+        assert h.status_code == 200, h.text
+        assert [(x["usuario"], x["accion"]) for x in h.json()["data"]] == [("test-suite", "PUSO")]
     finally:
         fastapi_app.dependency_overrides.pop(get_settings, None)
         fastapi_app.dependency_overrides.pop(get_current_device_id, None)
+
+
+def test_varias_cajas_cada_una_con_su_foto_sus_medidas_y_su_peso(cfg):
+    import openpyxl
+
+    s, q = cfg, {"prefijo": "2026", "numero": 1}
+    medir = lambda cajas, **k: ff.guardar_medidas(  # noqa: E731
+        s, "PACKING", "AB-95", peso_kg=None, medidas=None, usuario="MLUIS", cajas=cajas, **q, **k)["medidas"]
+    m = medir([{"id": "a", "nombre": "Guardafango", "peso_kg": "2,5", "medidas": "40x30x20"}, {"id": "b"}])
+    assert m["peso_kg"] is None and m["medidas"] is None  # falta pesar una: no hay total a medias
+    ff.agregar(s, "PACKING", "AB-95", "ALLI", _jpg(), **q)
+    est = ff.agregar(s, "PACKING", "AB-95", "ALLI", _jpg(), caja="b", **q)
+    assert est["medidas"]["cajas"][1]["fotos"] == [est["ALLI"]["versiones"][1]]
+    # La foto de una caja que el servidor todavía no conoce no se pierde: crea la caja.
+    est = ff.agregar(s, "PACKING", "AB-95", "ALLI", _jpg(), caja="c", foto_id="f-123", **q)
+    est = ff.agregar(s, "PACKING", "AB-95", "ALLI", _jpg(), caja="c", foto_id="f-123", **q)  # reintento
+    assert [len(c.get("fotos", [])) for c in est["medidas"]["cajas"]] == [0, 1, 1]
+
+    # El cliente no puede tocar las fotos; reordenar no las suelta de su caja.
+    est = ff.mover_foto(s, "PACKING", "AB-95", "ALLI", 1, "arriba", **q)
+    m = medir([{"id": "b", "peso_kg": 1, "fotos": ["falsa"]}, {"id": "a", "peso_kg": 2.5, "medidas": "40x30x20"}])
+    assert m["peso_kg"] == 3.5 and m["cajas"][0]["fotos"] == [est["ALLI"]["versiones"][0]]
+
+    filas = list(openpyxl.load_workbook(ff.excel_pesos_medidas_path(s, "2026", 1)).active.iter_rows(values_only=True))
+    assert [f[1:] for f in filas[1:]] == [("AB-95", 1, None, "1 de 2"), ("AB-95", 2.5, "40 x 30 x 20", "2 de 2")]
+
+    # Una pantalla vieja no pisa las cajas, y volver a una sola caja es a propósito.
+    with pytest.raises(ff.FotoFuenteError, match="varias cajas"):
+        ff.guardar_medidas(s, "PACKING", "AB-95", peso_kg="9", medidas="", usuario="X", **q)
+    for malo in ([{"id": "a"}, {"id": "a"}], [{"id": "../x"}], [{"id": "a", "medidas": "40x30"}], "no"):
+        with pytest.raises(ff.FotoFuenteError):
+            medir(malo)
+    with pytest.raises(ff.FotoFuenteError):
+        ff.agregar(s, "PACKING", "AB-95", "MAN", _jpg(), caja="a", **q)
+    assert "cajas" not in medir([])
+
+
+def test_historial_de_observaciones_dice_quien_puso_cambio_y_quito(cfg):
+    import sqlite3
+
+    from app.services import history_db
+
+    s, q = cfg, {"prefijo": "2026", "numero": 1}
+    ver = lambda: [(h["usuario"], h["accion"]) for h in reversed(ff.historial_observaciones(s, "PACKING", "AB-96", **q))]  # noqa: E731
+    root = s.BIGDATA_DIR / "PACKING" / "P2026-1" / "AB-96"
+    # Una observación de antes del historial: se anota con quien la dio, no se pierde al quitarla.
+    ff.guardar_observaciones(s, "PACKING", "AB-96", chips=[], texto="", usuario="QC", **q)
+    (root / "observaciones.json").write_text(json.dumps(
+        {"chips": ["Caja Rota (CCA)"], "texto": "", "veredicto": "OBSERVACION", "revisado_por": "ANA",
+         "revisado_at": "2026-12-01T00:00:00+00:00"}), encoding="utf-8")
+    ff.guardar_veredicto(s, "PACKING", "AB-96", veredicto="PENDIENTE", chips=[], texto="", usuario="BETO", **q)
+    assert ver() == [("ANA", "PUSO"), ("BETO", "QUITO")]
+    # Lo que se quitó sigue a la vista, y guardar lo mismo dos veces la misma persona no ensucia.
+    assert ff.historial_observaciones(s, "PACKING", "AB-96", **q)[0]["datos"]["chips"] == ["Caja Rota (CCA)"]
+    for quien in ("ANA", "ANA", "BETO"):
+        ff.guardar_observaciones(s, "PACKING", "AB-96", chips=["Data nueva (BIDATA)"], texto="", usuario=quien, **q)
+    ff.guardar_observaciones(s, "PACKING", "AB-96", chips=["Data nueva (BIDATA)"], texto="x", usuario="BETO", **q)
+    assert ver()[2:] == [("ANA", "PUSO"), ("BETO", "CONFIRMO"), ("BETO", "CAMBIO")]
+    with pytest.raises(sqlite3.IntegrityError), history_db.session(s.META_DB_PATH) as conn:
+        conn.execute("DELETE FROM observaciones_historial")
 
 
 def test_videos_por_api_se_guardan_se_ven_con_range_y_se_borran(client, cfg):

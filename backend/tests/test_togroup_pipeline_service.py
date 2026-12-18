@@ -940,7 +940,7 @@ def test_observaciones_de_calidad_solo_se_agregan_al_prompt_desde_v3(tmp_path, s
     foto_fuentes_service.agregar(s, "PACKING", "MOD1", "ALLI", buf.getvalue(), prefijo="2026", numero=1)
     foto_fuentes_service.guardar_observaciones(
         s, "PACKING", "MOD1", chips=["Cambio de descripción (BIDATA)"], texto="Es de 20V, no 18V",
-        prefijo="2026", numero=1,
+        usuario="QC", prefijo="2026", numero=1,
     )
 
     fuentes = pipeline.construir_fuentes(s, modelo="MOD1", codigo_ingresado="MOD1")

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -7,6 +7,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './AuthContext'
 import { ApiClientError } from '../../api/client'
 import * as devicesApi from '../../api/devices'
+import { estadoConfirmacion } from '../../api/miCelular'
 import { Logo } from '../../components/brand/Logo'
 
 // Validación de cliente: solo retroalimentación temprana (campos vacíos). La
@@ -38,10 +39,27 @@ export function LoginPage() {
   // se guardan en sessionStorage, localStorage ni en la URL.
   const [dispositivoPendiente, setDispositivoPendiente] = useState<string | null>(null)
   const [credenciales, setCredenciales] = useState<{ username: string; password: string } | null>(null)
+  // «Es mi celular»: la contraseña ya es correcta; falta decir que sí en el celular de esa persona.
+  const [numeroCelular, setNumeroCelular] = useState<string | null>(null)
   const [mostrarRecuperacion, setMostrarRecuperacion] = useState(false)
   const [codigo, setCodigo] = useState('')
   const [nombreDispositivo, setNombreDispositivo] = useState('')
   const [recuperacionError, setRecuperacionError] = useState<string | null>(null)
+
+  // Apenas se confirma en el celular, entra solo.
+  useEffect(() => {
+    if (!numeroCelular || !credenciales) return
+    const reloj = setInterval(() => {
+      void estadoConfirmacion().then(async ({ estado }) => {
+        if (estado === 'PENDIENTE' || estado === null) return
+        clearInterval(reloj)
+        setNumeroCelular(null)
+        if (estado === 'RECHAZADA') setServerError('Desde tu celular se respondió «No fui yo»: no se dejó entrar a este dispositivo.')
+        else await login(credenciales.username, credenciales.password)
+      }).catch(() => undefined) // sin conexión un momento: se vuelve a preguntar; siempre queda «Ingresar»
+    }, 3000)
+    return () => clearInterval(reloj)
+  }, [numeroCelular, credenciales, login])
 
   if (user) {
     return <Navigate to={location.state?.from ?? '/'} replace />
@@ -49,6 +67,7 @@ export function LoginPage() {
 
   const onSubmit = async (values: FormValues) => {
     setServerError(null)
+    setNumeroCelular(null)
     try {
       await login(values.username, values.password)
       navigate(location.state?.from ?? '/', { replace: true })
@@ -59,6 +78,9 @@ export function LoginPage() {
           // muestra aparte del error de credenciales, con el camino a seguir.
           setDispositivoPendiente(err.message)
           setCredenciales({ username: values.username, password: values.password })
+        } else if (err.codigo === 'CONFIRMA_EN_TU_CELULAR' && /número (\d\d)/.test(err.message)) {
+          setCredenciales({ username: values.username, password: values.password })
+          setNumeroCelular(/número (\d\d)/.exec(err.message)![1])
         } else if (err.codigo === 'CUENTA_BLOQUEADA') {
           setServerError(err.message)
         } else if (err.codigo === 'CREDENCIALES_INVALIDAS') {
@@ -166,6 +188,15 @@ export function LoginPage() {
             >
               {serverError}
             </p>
+          )}
+
+          {numeroCelular && (
+            <div role="status" className="rounded-md bg-[var(--color-info-bg)] p-3 text-center text-sm text-[var(--color-info)]">
+              <p className="font-semibold">📱 Confirma en tu celular que eres tú</p>
+              <p className="my-2 text-4xl font-bold tracking-widest">{numeroCelular}</p>
+              <p>Abre GTG.BIDATA en tu celular y escribe este número. Aquí entrarás solo.</p>
+              <p className="mt-2 text-xs">¿Ya no tienes ese celular? Pide a JOLARTE que lo quite en Dispositivos.</p>
+            </div>
           )}
 
           {dispositivoPendiente && (

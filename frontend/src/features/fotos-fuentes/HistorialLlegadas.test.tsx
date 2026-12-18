@@ -1,6 +1,6 @@
 // Historial de llegadas (2026-11-07): por modelo, SKU o descripción, cada packing en que llegó.
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -58,14 +58,16 @@ describe('HistorialLlegadas', () => {
     expect(onAbrir).toHaveBeenCalledWith('2026', 88, 'TSLI18513')
   })
 
-  it('busca lo que se escribe y avisa cuando ningún packing lo tiene', async () => {
+  it('busca al escribir, sin botón, y avisa cuando ningún packing lo tiene', async () => {
     const user = userEvent.setup()
     vi.mocked(api.historialLlegadas).mockResolvedValue({ q: 'nada', modelos: 0, recortado: false, resultados: [] })
     const { onBuscar } = renderHistorial('nada')
     expect(await screen.findByText('Sin llegadas para "nada"')).toBeInTheDocument()
 
-    await user.clear(screen.getByRole('textbox'))
-    await user.type(screen.getByRole('textbox'), 'sierra circular{Enter}')
+    await user.clear(screen.getByRole('searchbox'))
+    await user.type(screen.getByRole('searchbox'), 'sierra circular')
+    expect(screen.queryByRole('button', { name: 'Buscar' })).not.toBeInTheDocument()
+    await waitFor(() => expect(onBuscar).toHaveBeenCalledTimes(1)) // una consulta al parar, no una por letra
     expect(onBuscar).toHaveBeenCalledWith('sierra circular')
   })
 })

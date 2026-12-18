@@ -320,15 +320,12 @@ export function TogroupPipelinePage() {
     crear.isError && crear.error instanceof ApiClientError && crear.error.codigo === CODIGO_PACKING_SIN_NEW
 
   return (
-    <div className="page-enter space-y-6 p-4">
-      <div className="page-shell space-y-6">
+    <div className="page-enter space-y-4 p-4">
+      <div className="page-shell space-y-3">
       <header>
         <h1 className="page-title">Fichas técnicas TOGroup</h1>
         <p className="text-sm text-[var(--color-text-muted)]">
-          TOTAL y JADEVER. Lista de modelos: pegá un Modelo o SKU por línea (un SKU se resuelve automáticamente
-          contra ZK_ORDENAMIENTO.xlsx). Packing: toma de DESCARGA CONTENEDORES.xlsx los modelos
-          marcados NEW y también los que todavía no tienen ficha en la base de productos. El scraping de TOGroup
-          corre en esta PC; un solo item puede estar en Copilot a la vez en toda la app.
+          Por lista (un Modelo o SKU por línea) o por packing (los NEW y los que aún no tienen ficha).
         </p>
       </header>
 
@@ -351,6 +348,8 @@ export function TogroupPipelinePage() {
       )}
 
       {!enOtras && (<>
+      {/* Herramientas y ajustes: cerradas, una línea cada una; de a dos por fila si hay ancho. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-2 lg:grid-cols-2">
       <DescripcionesWspCard />
 
       <RepuestosTotalCard />
@@ -388,6 +387,7 @@ export function TogroupPipelinePage() {
         }}
         onReutilizado={(nuevoBatchId) => setSearchParams({ batch: nuevoBatchId }, { replace: true })}
       />
+      </div>
 
       <section className="card-surface space-y-3">
         <div className="flex gap-4 text-sm" role="radiogroup" aria-label="Modo de ingreso">

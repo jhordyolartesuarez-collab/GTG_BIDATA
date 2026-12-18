@@ -28,6 +28,7 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import threading
 import time
 import unicodedata
@@ -56,8 +57,8 @@ CATEGORIAS_ESPEC = (
 #: packing -- nunca texto libre en los chips (ver `guardar_observaciones`),
 #: solo la nota de texto corto acompaña con detalle.
 OBSERVACIONES_CHIPS = (
-    "Accesorio faltante (CCA)", "Caja Rota (CCA)", "Observación de caja (CCA)", "Cambio de descripción (BIDATA)", "Diferencia de Diseño (ID)",
-    "Agregar a la web (ID)", "Producto roto (CCA)", "Producto golpeado (CCA)", "Calidad Producto (CCA)",
+    "Accesorio faltante (CCA)", "Caja Rota (CCA)", "Observación de caja (CCA)", "Cambio de descripción (BIDATA)",
+    "Data nueva (BIDATA)", "Diferencia de Diseño (ID)", "Agregar a la web (ID)", "Producto roto (CCA)", "Producto golpeado (CCA)", "Calidad Producto (CCA)",
 )
 #: 2026-09-29: los `observaciones.json` ya guardados en BIGDATA traen los
 #: nombres anteriores. Se traducen al LEER (nunca se reescribe el archivo);
@@ -228,14 +229,8 @@ def _packing_carpeta_id(prefijo: str, numero: int) -> str:
 
 
 def listar_modelos_packing(settings: Settings, prefijo: str, numero: int) -> list[str]:
-    """Modelos NEW de un packing -- reusa `resolver_modelos_packing` tal
-    cual (import local: `togroup_pipeline_service` importa este módulo para
-    `resolver_fuentes_bigdata`, así que el import al revés tiene que ser
-    perezoso para no crear un ciclo)."""
-    from app.services import togroup_pipeline_service as pipeline
-
-    pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
-    return [c for c in map(_modelo_carpeta, pipeline.resolver_modelos_packing(pipeline_dir, prefijo, numero)) if c]
+    """Modelos NEW de un packing."""
+    return [m for m, _ in listar_modelos_packing_con_new(settings, prefijo, numero)]
 
 
 def listar_modelos_packing_con_new(
@@ -243,14 +238,29 @@ def listar_modelos_packing_con_new(
 ) -> list[tuple[str, bool]]:
     """Fase 6: como `listar_modelos_packing`, pero con el flag `es_new` por
     modelo -- `solo_new=False` ("Todos") también incluye los que no son NEW.
-    Wrapper fino sobre `resolver_modelos_packing_con_new`, mismo motivo de
-    import perezoso que `listar_modelos_packing` (evita el ciclo de
-    imports)."""
+    Import local: `togroup_pipeline_service` importa este módulo para `resolver_fuentes_bigdata`.
+
+    NEW (2026-12-12) = lo marca el Excel de contenedores O no existe en BD_PRODUCTOS: el Excel no siempre
+    lo marca (misma regla que `modelos_packing_para_lote`). Los repuestos no cuentan: nunca van a la base."""
+    from app.services import excel_reader, zk_consulta_service
     from app.services import togroup_pipeline_service as pipeline
 
     pipeline_dir, _venv = pipeline._requerir_pipeline_configurado(settings)
-    pares = pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=solo_new)
-    return [(c, new) for c, new in ((_modelo_carpeta(m), new) for m, new in pares) if c]
+    pares = [(c, new) for c, new in (
+        (_modelo_carpeta(m), new)
+        for m, new in pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=False)
+    ) if c]
+    try:
+        en_bd = excel_reader.get_bd_productos_cache(settings).index_modelo
+        zk = zk_consulta_service.get_consulta_cache(settings)
+        pares = [(m, new or (_clave_modelo(m) not in en_bd and not _es_repuesto_zk(zk, m))) for m, new in pares]
+    except (DomainError, OSError):  # el Excel se está guardando o la red no responde: vale lo que dice el packing
+        logging.getLogger(__name__).warning("Packing %s-%s: NEW solo según el Excel de contenedores", prefijo, numero, exc_info=True)
+    if solo_new:
+        pares = [p for p in pares if p[1]]
+        if not pares:  # nada: que lo explique quien ya sabe el motivo exacto (sin columna NEW / sin ningún NEW)
+            pipeline.resolver_modelos_packing_con_new(pipeline_dir, prefijo, numero, solo_new=True)
+    return pares
 
 
 # Repuestos en informes (2026-11-03): False = fuera, True = incluidos, "solo" = solo repuestos.
@@ -773,17 +783,76 @@ def _chips_a_guardar(chips: list[str]) -> list[str]:
     return chips
 
 
-def _guardar_observaciones_archivo(root: Path, datos: dict) -> None:
+def _guardar_observaciones_archivo(settings: Settings, root: Path, datos: dict, *, usuario: str) -> None:
+    """Único lugar que escribe `observaciones.json`, y por eso el que anota el historial."""
+    previo = _leer_observaciones(root)
     ruta = _observaciones_path(root)
     ruta.parent.mkdir(parents=True, exist_ok=True)
     tmp = ruta.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, ruta)
+    _red_olvidar(_clave_red("revision", root.parent))  # el control de packings lo relee (`control_packing_service`)
+    _anotar_historial(settings, root, previo, datos, usuario)
+
+
+#: Lo que una persona decide; quién y cuándo van en columnas aparte.
+_CAMPOS_HISTORIAL = ("veredicto", "chips", "texto", "detalles", "cajas_revisadas", "cajas_con_observacion")
+
+
+def _decidido(obs: dict) -> dict:
+    return {k: obs[k] for k in _CAMPOS_HISTORIAL if obs.get(k)}
+
+
+def _clave_historial(root: Path) -> str:
+    """La captura, sin la ruta del servidor: "PACKING/P2026-107/TG123" (o INDEPENDIENTE/modelo/fecha)."""
+    return "/".join(root.parts[-3:])
+
+
+def _anotar_historial(settings: Settings, root: Path, previo: dict, nuevo: dict, usuario: str) -> None:
+    """Historial de observaciones (2026-12-12): quién puso, cambió o quitó qué. Nunca se edita ni se borra.
+    Guardar lo mismo lo anota solo si es OTRA persona (dos revisaron igual). La primera vez se anota también
+    lo que ya había antes del historial. A mejor esfuerzo: el archivo ya está guardado."""
+    antes, ahora = _decidido(previo), _decidido(nuevo)
+    clave, cuando = _clave_historial(root), datetime.now(timezone.utc).isoformat()
+    try:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            ultimo = conn.execute(
+                "SELECT usuario FROM observaciones_historial WHERE captura = ? ORDER BY id DESC LIMIT 1", (clave,)).fetchone()
+            filas = []
+            if ultimo is None and antes:
+                filas.append((clave, previo.get("revisado_por") or "", previo.get("revisado_at") or "", antes))
+            quien = ultimo["usuario"] if ultimo else previo.get("revisado_por")
+            if antes != ahora or (ahora and quien != usuario):
+                filas.append((clave, usuario, cuando, ahora))
+            conn.executemany(
+                "INSERT INTO observaciones_historial (captura, usuario, creado_at, datos) VALUES (?, ?, ?, ?)",
+                [(*f[:3], json.dumps(f[3], ensure_ascii=False)) for f in filas])
+    except sqlite3.Error:
+        logging.getLogger(__name__).warning("Observaciones: no se pudo anotar el historial de %s", clave, exc_info=True)
+
+
+def historial_observaciones(
+    settings: Settings, modo: str, modelo: str, *,
+    prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+) -> list[dict]:
+    """Del más nuevo al más viejo. `accion`: PUSO, CAMBIO, CONFIRMO (otra persona, lo mismo) o QUITO."""
+    root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id, crear=False)
+    with history_db.session(settings.META_DB_PATH) as conn:
+        filas = conn.execute(
+            "SELECT usuario, creado_at, datos FROM observaciones_historial WHERE captura = ? ORDER BY id",
+            (_clave_historial(root),)).fetchall()
+    out, antes = [], {}
+    for f in filas:
+        datos = json.loads(f["datos"])
+        accion = "QUITO" if not datos else "PUSO" if not antes else "CONFIRMO" if datos == antes else "CAMBIO"
+        out.append({"usuario": f["usuario"], "fecha": f["creado_at"], "accion": accion, "datos": datos or antes})
+        antes = datos
+    return out[::-1]
 
 
 @_con_candado
 def guardar_observaciones(
-    settings: Settings, modo: str, modelo: str, *, chips: list[str], texto: str,
+    settings: Settings, modo: str, modelo: str, *, chips: list[str], texto: str, usuario: str,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
 ) -> dict:
     """El equipo de calidad marca qué no coincidió al comparar la foto
@@ -810,7 +879,7 @@ def guardar_observaciones(
     detalles = {c: v for c, v in (previo.get("detalles") or {}).items() if c in chips}
     if detalles:
         nuevo["detalles"] = detalles
-    _guardar_observaciones_archivo(root, nuevo)
+    _guardar_observaciones_archivo(settings, root, nuevo, usuario=usuario)
     return _estado_capturas(root)
 
 
@@ -865,7 +934,7 @@ def guardar_veredicto(
     `revisado_at` (buzón, 2026-10-16): cuándo se revisó de verdad si se envió con la PC apagada; si no, ahora."""
     if veredicto == "PENDIENTE":
         root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
-        _guardar_observaciones_archivo(root, {"chips": [], "texto": ""})
+        _guardar_observaciones_archivo(settings, root, {"chips": [], "texto": ""}, usuario=usuario)
         (_carpeta_tipo(root, "OBS") / "observacion.txt").unlink(missing_ok=True)
         return _estado_capturas(root)
     if veredicto not in VEREDICTOS:
@@ -904,7 +973,7 @@ def guardar_veredicto(
         datos["cajas_revisadas"] = revisadas
     if con_obs:
         datos["cajas_con_observacion"] = con_obs
-    _guardar_observaciones_archivo(root, datos)
+    _guardar_observaciones_archivo(settings, root, datos, usuario=usuario)
     # El detalle legible junto a las fotos de evidencia, para quien abre la carpeta OBS.
     detalle = _carpeta_tipo(root, "OBS") / "observacion.txt"
     if veredicto == "OBSERVACION":
@@ -954,6 +1023,55 @@ def _texto_medidas(valor) -> Optional[str]:
     if len(numeros) != 3 or None in numeros:
         raise FotoFuenteError("Las medidas van como largo x ancho x alto (ej. 40 x 30 x 20).")
     return " x ".join(f"{n:g}" for n in numeros)
+
+
+#: Un producto que viene en varias cajas (2026-12-12): tope por modelo y forma del id que elige el cliente.
+_MAX_CAJAS = 30
+_CAJA_ID_OK = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
+
+
+def _escribir_medidas(root: Path, datos: dict) -> None:
+    ruta = _medidas_path(root)
+    tmp = ruta.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, ruta)
+
+
+def _limpiar_cajas(cajas) -> list[dict]:
+    if not isinstance(cajas, list) or not all(isinstance(c, dict) for c in cajas):
+        raise FotoFuenteError("Las cajas no tienen la forma esperada.")
+    if len(cajas) > _MAX_CAJAS:
+        raise FotoFuenteError(f"Máximo {_MAX_CAJAS} cajas por producto.")
+    out = [{
+        "id": str(c.get("id") or ""), "nombre": " ".join(str(c.get("nombre") or "").split())[:60],
+        "peso_kg": _numero_positivo(c.get("peso_kg"), "peso"), "medidas": _texto_medidas(c.get("medidas")),
+    } for c in cajas]
+    ids = [c["id"] for c in out]
+    if len(set(ids)) != len(ids) or not all(map(_CAJA_ID_OK.match, ids)):
+        raise FotoFuenteError("Cada caja necesita su propio identificador.")
+    return out
+
+
+def _peso_total(cajas: list[dict]) -> Optional[float]:
+    """Peso del producto completo; None mientras falte pesar alguna caja (una suma a medias engaña)."""
+    pesos = [c.get("peso_kg") for c in cajas]
+    return round(sum(pesos), 3) if pesos and None not in pesos else None
+
+
+def _vincular_foto_a_caja(root: Path, caja: str, version: str) -> None:
+    """La foto va al grupo Producto como cualquier otra; la caja solo recuerda su versión (la fecha del
+    archivo), que no cambia al reordenar. Si se borra la foto, esa versión deja de existir y no se muestra."""
+    datos = _leer_medidas(root)
+    cajas = datos.setdefault("cajas", [])
+    destino = next((c for c in cajas if c["id"] == caja), None)
+    if destino is None:  # la foto llegó antes que el guardado de la caja nueva
+        if len(cajas) >= _MAX_CAJAS:
+            return
+        destino = {"id": caja, "nombre": "", "peso_kg": None, "medidas": None}
+        cajas.append(destino)
+        datos.update(peso_kg=_peso_total(cajas), medidas=None)
+    destino.setdefault("fotos", []).append(version)
+    _escribir_medidas(root, datos)
 
 
 def _clave_modelo(modelo: str) -> str:
@@ -1033,7 +1151,7 @@ def _generar_excel_pesos_medidas(settings: Settings, prefijo: str, numero: int) 
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "PESOS_MEDIDAS"
-    ws.append(["SKU", "MODELO", "PESO (kg)", "MEDIDAS (cm)"])
+    ws.append(["SKU", "MODELO", "PESO (kg)", "MEDIDAS (cm)", "CAJA"])
     filas_out = []
     for carpeta in (p for p in destino.parent.iterdir() if p.is_dir()):
         m = _leer_medidas(carpeta)
@@ -1043,8 +1161,13 @@ def _generar_excel_pesos_medidas(settings: Settings, prefijo: str, numero: int) 
         fila = filas[0] if filas else None
         sku = fila.valores.get("SKU") if fila else None
         # Mismo orden que el catálogo del packing: el de ZK_ORDENAMIENTO; sin fila de ZK, al final.
-        filas_out.append(((fila is None, fila.excel_row if fila else 0, carpeta.name),
-                          [sku, _modelo_zk(carpeta.name), m.get("peso_kg"), m.get("medidas")]))
+        orden, modelo = (fila is None, fila.excel_row if fila else 0, carpeta.name), _modelo_zk(carpeta.name)
+        cajas = m.get("cajas") or []
+        if not cajas:
+            filas_out.append((orden, [sku, modelo, m.get("peso_kg"), m.get("medidas"), None]))
+        for i, c in enumerate(cajas, 1):  # una fila por caja; `sorted` conserva su orden
+            nombre = f"{i} de {len(cajas)}" + (f": {c['nombre']}" if c.get("nombre") else "")
+            filas_out.append((orden, [sku, modelo, c.get("peso_kg"), c.get("medidas"), nombre]))
     for _, fila_excel in sorted(filas_out, key=lambda x: x[0]):
         ws.append(fila_excel)
     ws.freeze_panes = "A2"
@@ -1059,17 +1182,27 @@ def _generar_excel_pesos_medidas(settings: Settings, prefijo: str, numero: int) 
 def guardar_medidas(
     settings: Settings, modo: str, modelo: str, *, peso_kg, medidas, usuario: str,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
+    cajas: Optional[list] = None,
 ) -> dict:
     """Peso y medidas de UN modelo (todo opcional, vacío = no medido). Se
     valida ANTES de resolver la captura. En modo packing regenera el Excel del
-    packing; en independiente solo queda el JSON (el Excel es por packing)."""
-    valores = {"peso_kg": _numero_positivo(peso_kg, "peso"), "medidas": _texto_medidas(medidas)}
+    packing; en independiente solo queda el JSON (el Excel es por packing).
+
+    `cajas` (2026-12-12): el producto viene en varias, cada una con lo suyo; el peso del modelo es la suma y
+    las medidas quedan vacías (no existe una sola). `[]` = volvió a ser una sola. `None` = un cliente que no
+    sabe de cajas: si el modelo las tiene no se le deja pisarlas."""
+    if cajas:
+        limpias = _limpiar_cajas(cajas)
+        valores = {"peso_kg": _peso_total(limpias), "medidas": None, "cajas": limpias}
+    else:
+        valores = {"peso_kg": _numero_positivo(peso_kg, "peso"), "medidas": _texto_medidas(medidas)}
     root = _resolver_captura(settings, modo, modelo, prefijo=prefijo, numero=numero, device_id=device_id)
-    ruta = _medidas_path(root)
-    tmp = ruta.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps({**valores, "registrado_por": usuario, "registrado_at": datetime.now(timezone.utc).isoformat()}),
-                   encoding="utf-8")
-    os.replace(tmp, ruta)
+    guardadas = {c["id"]: c for c in _leer_medidas(root).get("cajas") or []}
+    if cajas is None and guardadas:
+        raise FotoFuenteError("Este producto está marcado en varias cajas. Actualiza la página para medir cada una.")
+    for c in valores.get("cajas", []):
+        c["fotos"] = guardadas.get(c["id"], {}).get("fotos", [])  # las pone la subida de fotos, nunca el cliente
+    _escribir_medidas(root, {**valores, "registrado_por": usuario, "registrado_at": datetime.now(timezone.utc).isoformat()})
     origen = _packing_carpeta_id(prefijo, numero) if modo == "PACKING" else "INDEPENDIENTE"
     _registrar_medida_modelo(settings, modelo, valores, origen, usuario)
     if modo == "PACKING":
@@ -1104,8 +1237,10 @@ def agregar(
     settings: Settings, modo: str, modelo: str, tipo: str, datos: bytes, *,
     prefijo: Optional[str] = None, numero: Optional[int] = None, device_id: Optional[str] = None,
     categoria: Optional[str] = None, motivo: Optional[str] = None, foto_id: Optional[str] = None,
+    caja: Optional[str] = None,
 ) -> dict:
-    """`motivo` (solo OBS): el motivo de observación del que es evidencia esta foto.
+    """`caja` (solo Producto): la caja del producto a la que pertenece la foto (`_vincular_foto_a_caja`).
+    `motivo` (solo OBS): el motivo de observación del que es evidencia esta foto.
     `foto_id`: el identificador que eligió el cliente -- si ya se guardó una foto con él, no se
     guarda otra: se devuelve la misma posición (reintento tras una respuesta perdida).
 
@@ -1126,7 +1261,7 @@ def agregar(
         tmp.write_bytes(jpg)
         root, indice, nueva = _agregar_normalizada(
             settings, modo, modelo, tipo, tmp, prefijo=prefijo, numero=numero, device_id=device_id,
-            categoria=categoria, motivo=motivo, foto_id=foto_id,
+            categoria=categoria, motivo=motivo, foto_id=foto_id, caja=caja,
         )
     finally:
         tmp.unlink(missing_ok=True)  # reintento ya guardado o error: no queda basura
@@ -1139,7 +1274,7 @@ def agregar(
 def _agregar_normalizada(
     settings: Settings, modo: str, modelo: str, tipo: str, tmp: Path, *,
     prefijo: Optional[str], numero: Optional[int], device_id: Optional[str],
-    categoria: Optional[str], motivo: Optional[str], foto_id: Optional[str],
+    categoria: Optional[str], motivo: Optional[str], foto_id: Optional[str], caja: Optional[str],
 ) -> tuple[Path, int, Optional[tuple[Path, os.stat_result]]]:
     """(captura, posición de la foto, (archivo nuevo, su stat) -- None si era un reintento ya guardado).
     `tmp`: la foto ya escrita en la carpeta de destino (ver `agregar`); acá solo se numera."""
@@ -1160,6 +1295,8 @@ def _agregar_normalizada(
         motivo = _CHIPS_RENOMBRADOS.get(motivo, motivo)
         if tipo != "OBS" or motivo not in OBSERVACIONES_CHIPS:
             raise FotoFuenteError("Motivo de evidencia desconocido.")
+    if caja is not None and (tipo != "ALLI" or not _CAJA_ID_OK.match(caja)):
+        raise FotoFuenteError("Solo las fotos de Producto van a una caja.")
     fotos = _fotos(root, tipo)
     if len(fotos) >= _MAX_FOTOS:
         raise FotoFuenteError(f"Máximo {_MAX_FOTOS} fotos por fuente.")
@@ -1176,6 +1313,8 @@ def _agregar_normalizada(
     if motivo:
         motivos = {**_leer_motivos_obs(root), nombre: motivo}
         _reemplazar(_motivos_obs_path(root), json.dumps(motivos, ensure_ascii=False).encode("utf-8"))
+    if caja:
+        _vincular_foto_a_caja(root, caja, str(st.st_mtime_ns))
     # Posición de ESTA foto, recontada después de escribirla -- en modo
     # packing varios dispositivos suben al mismo modelo sin candado, así que
     # `estado(...)[tipo].fotos - 1` calculado más tarde por el cliente podría

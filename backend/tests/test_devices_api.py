@@ -252,7 +252,7 @@ def test_el_listado_no_expone_ningun_token(entorno):
         assert set(d.keys()) == {
             "device_id", "nombre", "estado", "es_principal", "tipo", "navegador",
             "sistema_operativo", "ip", "solicitado_at", "resuelto_at", "resuelto_por",
-            "expira_at", "ultimo_acceso_at", "es_este_dispositivo",
+            "expira_at", "ultimo_acceso_at", "es_este_dispositivo", "celular_de",
         }
 
 

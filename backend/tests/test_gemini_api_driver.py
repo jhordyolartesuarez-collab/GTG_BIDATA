@@ -11,8 +11,100 @@ from app.services.gemini_api_driver import GeminiApiDriver
 CLAVE = "clave-secreta-de-prueba"
 
 
-def _settings(tmp_path):
-    return get_settings().model_copy(update={"DATA_DIR": tmp_path, "GEMINI_API_KEY": SecretStr(CLAVE)})
+FLASH, HYDROGEN = "gemini-3.5-flash-lite", "gemini-4-hydrogen"
+
+
+@pytest.fixture(autouse=True)
+def _cuotas_limpias():
+    gemini_api_driver._sin_cuota.clear()
+    yield
+    gemini_api_driver._sin_cuota.clear()
+
+
+def _settings(tmp_path, modelo=FLASH):
+    return get_settings().model_copy(
+        update={"DATA_DIR": tmp_path, "GEMINI_API_KEY": SecretStr(CLAVE), "GEMINI_MODEL": modelo})
+
+
+def _cuota(cual):
+    """429 de Google con el límite que se pasó."""
+    return {"error": {"message": "quota", "details": [
+        {"@type": "type.googleapis.com/google.rpc.Help", "links": []},
+        {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+         "violations": [{"quotaId": f"GenerateRequests{cual}PerProjectPerModel-FreeTier"}]}]}}
+
+
+def _api_por_modelo(monkeypatch, fallos):
+    """`fallos[modelo]` = lista de (status, cuerpo) que responde antes de contestar bien. Devuelve los pedidos
+    y las esperas."""
+    pedidos, esperas = [], []
+
+    def post(url, headers, json, timeout):
+        modelo = url.split("/models/")[1].split(":")[0]
+        pedidos.append(modelo)
+        if fallos.get(modelo):
+            status, cuerpo = fallos[modelo].pop(0)
+            return httpx.Response(status, json=cuerpo)
+        return httpx.Response(200, json={"candidates": [
+            {"finishReason": "STOP", "content": {"parts": [{"text": f"FICHA de {modelo}"}]}}]})
+
+    monkeypatch.setattr(gemini_api_driver.httpx, "post", post)
+    monkeypatch.setattr(gemini_api_driver.time, "sleep", esperas.append)
+    return pedidos, esperas
+
+
+def _ficha(d):
+    d.nuevo_chat()
+    d.enviar_prompt("x")
+    return d.esperar_respuesta()
+
+
+def test_sin_cuota_del_dia_sigue_flash_lite_y_no_vuelve_a_preguntar_hasta_manana(tmp_path, monkeypatch):
+    pedidos, esperas = _api_por_modelo(monkeypatch, {HYDROGEN: [(429, _cuota("PerDay"))]})
+    d = GeminiApiDriver(_settings(tmp_path, HYDROGEN))
+    assert _ficha(d) == f"FICHA de {FLASH}" and d.modelo_usado == FLASH
+    assert pedidos == [HYDROGEN, FLASH] and esperas == []  # sin esperar: hoy ya no se renueva
+    _ficha(GeminiApiDriver(_settings(tmp_path, HYDROGEN)))  # otro worker también lo sabe
+    assert pedidos[2:] == [FLASH]
+
+    gemini_api_driver._sin_cuota[HYDROGEN] -= gemini_api_driver.timedelta(days=1)  # al día siguiente
+    assert _ficha(d) == f"FICHA de {HYDROGEN}" and d.modelo_usado == HYDROGEN
+
+
+def test_limite_por_minuto_espera_y_no_gasta_el_respaldo(tmp_path, monkeypatch):
+    pedidos, esperas = _api_por_modelo(monkeypatch, {HYDROGEN: [(429, _cuota("PerMinute"))] * 2})
+    d = GeminiApiDriver(_settings(tmp_path, HYDROGEN))
+    assert _ficha(d) == f"FICHA de {HYDROGEN}"
+    assert pedidos == [HYDROGEN] * 3 and esperas == [15, 45]
+    assert gemini_api_driver._sin_cuota == {}
+
+
+def test_saturado_pasa_solo_esa_ficha_al_respaldo(tmp_path, monkeypatch):
+    pedidos, esperas = _api_por_modelo(monkeypatch, {HYDROGEN: [(503, {})] * 2})
+    d = GeminiApiDriver(_settings(tmp_path, HYDROGEN))
+    assert _ficha(d) == f"FICHA de {FLASH}"
+    assert pedidos == [HYDROGEN, HYDROGEN, FLASH] and esperas == [15]
+    assert _ficha(d) == f"FICHA de {HYDROGEN}"  # la siguiente vuelve a probar con el elegido
+
+
+def test_si_fallan_los_dos_se_pausa_la_cola(tmp_path, monkeypatch):
+    from app.core.exceptions import TogroupCopilotLimiteDiarioError
+
+    pedidos, _ = _api_por_modelo(
+        monkeypatch, {HYDROGEN: [(429, _cuota("PerDay"))], FLASH: [(429, _cuota("PerDay"))]})
+    with pytest.raises(TogroupCopilotLimiteDiarioError, match="Flash Lite agotó su cuota"):
+        _ficha(GeminiApiDriver(_settings(tmp_path, HYDROGEN)))
+    assert pedidos == [HYDROGEN, FLASH]
+
+
+def test_la_conversacion_sigue_con_el_otro_modelo(tmp_path, monkeypatch):
+    _api_por_modelo(monkeypatch, {})
+    d = GeminiApiDriver(_settings(tmp_path, HYDROGEN))
+    _ficha(d)
+    gemini_api_driver._sin_cuota[HYDROGEN] = gemini_api_driver._dia_cuota()
+    d.enviar_prompt("corrige")
+    assert d.esperar_respuesta() == f"FICHA de {FLASH}"
+    assert [t["role"] for t in d._historial] == ["user", "model", "user", "model"]
 
 
 def _api(monkeypatch, status=200, texto="FICHA", fin="STOP", visto=None):
@@ -79,7 +171,7 @@ def test_cuota_agotada_pausa_la_cola_sin_filtrar_la_clave(tmp_path, monkeypatch)
             d.esperar_respuesta()
         assert CLAVE not in str(exc.value)
         # Sin navegador, el paso es lo único que muestra que avanza (estado_bridge lo expone).
-        assert d.paso == "Esperando la respuesta de Gemini (intento 4 de 4)"
+        assert d.paso == "Esperando la respuesta de Gemini 3.5 Flash Lite (intento 4 de 4)"
 
 
 def test_conexion_colgada_reintenta_y_si_no_vuelve_pausa_la_cola(tmp_path, monkeypatch):

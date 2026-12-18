@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { TarjetaPlegable } from './togroupPipelineShared'
 import type { TogroupBatchItem } from '../../types/api'
 
 const QUERY_KEY_PLANTILLA_PERSONALIZADA = ['togroup-plantilla-personalizada']
@@ -62,12 +63,12 @@ export function PlantillaPersonalizadaCard({
   })
 
   return (
-    <section className="card-surface space-y-2 text-sm">
-      <h2 className="font-semibold">
-        {otrasMarcas
-          ? 'Plantilla de prompt de otras marcas'
-          : repuestos ? 'Plantilla de prompt de repuestos (-SP-)' : 'Plantilla de prompt personalizada'}
-      </h2>
+    <TarjetaPlegable
+      abierta={otrasMarcas}
+      titulo={otrasMarcas
+        ? 'Plantilla de prompt de otras marcas'
+        : repuestos ? 'Plantilla de prompt de repuestos (-SP-)' : 'Plantilla de prompt personalizada'}
+    >
       {repuestos && (
         <p className="text-[var(--color-text-muted)]">
           Solo para los repuestos -SP- del lote: Copilot recibe los datos de AMS y togroup (pieza, equipo,
@@ -163,6 +164,6 @@ export function PlantillaPersonalizadaCard({
           )}
         </>
       )}
-    </section>
+    </TarjetaPlegable>
   )
 }

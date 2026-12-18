@@ -953,6 +953,17 @@ h1 {
     env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
 }
 
+/* Celular (2026-12-12): con botones de 44 px la barra no entraba en 360 px y el título quedaba en "Packi…". */
+@media (max-width: 639px) {
+  .visor-marco > header > .btn-secondary,
+  .visor-marco > header > div > .btn-secondary,
+  .visor-pie > .btn-secondary {
+    min-height: 2.375rem;
+    min-width: 2.375rem;
+    padding: 0.25rem 0.375rem;
+  }
+}
+
 /* Imprimir el visor = una hoja por página, sin barras ni miniaturas ni
    píldora. El marco deja de ser `fixed` (un `fixed` se repetiría en cada
    página impresa y solo imprimiría lo visible) y el zoom/ancho que la página

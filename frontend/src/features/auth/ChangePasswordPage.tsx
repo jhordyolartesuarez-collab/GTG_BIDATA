@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { changePassword } from '../../api/auth'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { ThemeCard } from '../settings/StatusPage'
+import { MiCelularCuenta } from '../mi-celular/MiCelular'
 import { useAuth } from './AuthContext'
 import { rutaBasePorRol } from './rutas'
 
@@ -83,7 +84,8 @@ export function ChangePasswordPage() {
         )}
       </form>
       {!temporal && (
-        <div className="mt-4">
+        <div className="mt-4 space-y-4">
+          {user && <MiCelularCuenta username={user.username} />}
           <ThemeCard />
         </div>
       )}

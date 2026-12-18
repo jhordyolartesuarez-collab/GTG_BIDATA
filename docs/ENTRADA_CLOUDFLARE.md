@@ -3,6 +3,10 @@
 Decisión de Jhordy, 2026-12-12. Reemplaza a Netlify como entrada del equipo. Netlify queda encendido de respaldo hasta que
 todos hayan pasado.
 
+**Estado (2026-12-18):** es la única entrada; Netlify quedó como página de mudanza (abajo). **2026-12-12:** publicada a las 10:08 y probada por Jhordy en su celular. Los pasos del panel ya están hechos. Los
+despliegues automáticos de Netlify quedaron detenidos ese día a las 10:21 (*Build status: Stopped*, se revierte en el mismo
+sitio): su página sigue abierta con la versión anterior y ya no gasta por fusión. Falta que el equipo pase.
+
 **Por qué:** en Netlify cada despliegue cuesta 15 créditos y además todo el tráfico de `/api` pasa por ahí y también gasta.
 Los dos periodos anteriores usaron unos 1.400 y 1.000; el plan gratis da 300 y, en cero, Netlify pausa todos los sitios.
 Los datos ya pasaban por Cloudflare: Netlify era un tramo de más.
@@ -78,8 +82,13 @@ La dirección nueva es otro sitio para el celular. Cada persona, una vez:
 
 Los borradores de productos están en el servidor: no se pierden.
 
-**Cuando todos hayan pasado:** en `netlify.toml`, dentro de `[build]`, `ignore = "exit 0"`. Netlify sigue abierto con su última
-versión, pero deja de gastar 15 créditos por fusión. Lo mismo, sin fusionar nada: Netlify > Build settings > *Stop builds*. Antes de eso, cada fusión que toque `frontend/` se paga en los dos lados.
+**Netlify apagado (2026-12-18):** `gtg-bidata.netlify.app` muestra una página de mudanza: en computadora e iPhone lleva
+sola a `app.gtgbidata.org` (al mismo lugar: un enlace guardado sigue sirviendo); en Android se queda y ofrece el APK nuevo
+(`/GTG.BIDATA.apk`). `/api` ya no pasa por Netlify. Su `sw.js` reemplaza al de la app vieja: borra lo guardado, se retira
+y recarga la pestaña (probado con Chromium: ~3 s). Se publicó con el conector de Netlify (`npx @netlify/mcp`, un
+despliegue) con un `netlify.toml` propio que no compila (`publish = "dist"`); esos archivos no están en el repo.
+**Volver atrás:** Netlify > Deploys > el despliegue del 4 de diciembre > *Publish deploy*. **No borrar el sitio:** el nombre
+`gtg-bidata` quedaría libre y cualquiera podría poner ahí una página falsa de ingreso para el equipo.
 
 ## Actualizar
 

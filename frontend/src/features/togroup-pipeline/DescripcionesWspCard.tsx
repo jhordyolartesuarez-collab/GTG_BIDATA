@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/togroupPipeline'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { TarjetaPlegable } from './togroupPipelineShared'
 import { mensajeWhatsapp } from './mensajeWhatsapp'
 
 /** Descripciones que Copilot corrigió tras la auditoría, guardadas en el
@@ -51,8 +52,10 @@ export function DescripcionesWspCard() {
   if (!query.isLoading && !query.isError && solicitudes.length === 0) return null
 
   return (
-    <section className="card-surface space-y-2 text-sm">
-      <h2 className="font-semibold">Descripciones para WhatsApp</h2>
+    <TarjetaPlegable
+      titulo="Descripciones para WhatsApp"
+      aviso={query.isError ? '⚠️ No se pudieron consultar' : solicitudes.length > 0 ? `${solicitudes.length} por enviar o aplicar` : undefined}
+    >
       <p className="text-[var(--color-text-muted)]">
         Correcciones de descripción que dejó Copilot tras la auditoría. Seleccioná, copiá el mensaje y
         pegalo en el grupo de importaciones. Pasan a aplicadas solas cuando ZK ya trae la descripción nueva.
@@ -131,6 +134,6 @@ export function DescripcionesWspCard() {
           </ul>
         </>
       )}
-    </section>
+    </TarjetaPlegable>
   )
 }
