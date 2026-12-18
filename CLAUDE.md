@@ -1,8 +1,8 @@
 # GTG.BIDATA
 
 Proyecto productivo funcional localmente y desde internet por Cloudflare: `app.gtgbidata.org` entrega las pantallas
-y el tunel lleva `/api` a la PC (desde 2026-12-12, docs/ENTRADA_CLOUDFLARE.md). Netlify (`gtg-bidata.netlify.app`) queda
-de respaldo mientras pasa el equipo. El Tailscale Funnel ya no se usa: no atribuirle latencias ni caidas.
+y el tunel lleva `/api` a la PC (desde 2026-12-12, docs/ENTRADA_CLOUDFLARE.md). Netlify (`gtg-bidata.netlify.app`) solo
+muestra una página que lleva a la nueva y ofrece el APK (desde 2026-12-18). El Tailscale Funnel ya no se usa: no atribuirle latencias ni caidas.
 
 **ANTES DE CUALQUIER PROMPT/TAREA: leer `docs/REGLAS_ANTES_DE_CADA_PROMPT.md` y cumplirlo.** Nace de 5 caidas en
 produccion (carpeta de produccion intocable, verificar por la entrada publica `app.gtgbidata.org`, nada de reiniciar sin

@@ -3,7 +3,7 @@
 # un aviso. Falla si no abre a pantalla completa o si el aviso no sale a nombre de la app.
 set -euo pipefail
 APP=com.gtg.bidata
-PAGINA=gtg-bidata.netlify.app
+PAGINA=app.gtgbidata.org
 mkdir -p pantallas
 foto() { adb exec-out screencap -p > "pantallas/$1.png"; }
 trap 'foto 9-final; adb logcat -d > pantallas/registro.txt' EXIT
@@ -33,7 +33,7 @@ cat > "$RUNNER_TEMP/pagina.mjs" <<'J'
 // Ejecuta una expresión en la página abierta por la app y muestra lo que devuelve.
 const [expression, esperar] = process.argv.slice(2)
 const paginas = await (await fetch('http://127.0.0.1:9222/json')).json()
-const pagina = paginas.find((p) => p.type === 'page' && p.url.startsWith('https://gtg-bidata.netlify.app'))
+const pagina = paginas.find((p) => p.type === 'page' && p.url.startsWith('https://app.gtgbidata.org'))
 if (!pagina) throw new Error('La página no abrió: ' + JSON.stringify(paginas.map((p) => p.url)))
 const ws = new WebSocket(pagina.webSocketDebuggerUrl)
 await new Promise((ok, mal) => { ws.onopen = ok; ws.onerror = mal })
