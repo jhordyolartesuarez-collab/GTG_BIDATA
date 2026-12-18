@@ -187,3 +187,63 @@ def test_los_mensajes_de_antes_se_leen_igual(s):  # noqa: F811
     sid = _pedir(s, mensaje="viejo")["id"]
     for m in alm.mensajes(s, u("TECNICO1"), sid):
         assert (m["reacciones"], m["destacado"], m["cita"], m["tarjeta"], m["reenviado"]) == ([], False, None, None, False)
+
+
+# --- editar y eliminar, como en WhatsApp (2026-12-18) ---------------------------------------
+
+def test_editar_solo_quien_lo_escribio_y_en_15_minutos_sin_tocar_el_original(s, api, monkeypatch):  # noqa: F811
+    from datetime import timedelta
+    from app.services import chat_mensajes_service as cm
+    m = _escribir(s, texto="hola @JSERNA")
+    ruta = _url(PACKING, f"mensajes/{m['id']}/editar")
+    assert api("JSERNA").post(ruta, json={"texto": "no es mío"}).status_code == 409
+    assert api("MLUIS").post(ruta, json={"texto": "   "}).status_code == 409  # sin fotos no queda vacío
+    assert api("MLUIS").post(ruta, json={"texto": " hola, corregido "}).status_code == 200
+    visto = pk.listar(s, "P2026", 88, usuario="JSERNA")[0]
+    assert (visto["texto"], visto["editado"], visto["eliminado"]) == ("hola, corregido", True, False)
+    with history_db.session(s.META_DB_PATH) as conn:
+        assert conn.execute("SELECT texto FROM packing_mensajes WHERE id = ?", (m["id"],)).fetchone()[0] == "hola @JSERNA"
+    monkeypatch.setattr(cm, "EDITAR_HASTA", timedelta(0))
+    assert api("MLUIS").post(ruta, json={"texto": "tarde"}).status_code == 409
+
+
+def test_eliminar_para_todos_deja_el_aviso_y_para_mi_lo_quita_solo_a_mi(s, api, monkeypatch):  # noqa: F811
+    from datetime import timedelta
+    from app.services import chat_mensajes_service as cm
+    m = _escribir(s, texto="secreto", adjuntos=[_foto(s, "MLUIS", PACKING)["id"]])
+    _escribir(s, quien="JSERNA", texto="ok", responde_a=m["id"])
+    api("JSERNA").post(_url(PACKING, f"mensajes/{m['id']}/reaccion"), json={"emoji": "👍"})
+    ruta = _url(PACKING, f"mensajes/{m['id']}/eliminar")
+    assert api("JSERNA").post(ruta, json={"para_todos": True}).status_code == 409  # no es suyo
+    monkeypatch.setattr(cm, "ELIMINAR_HASTA", timedelta(0))
+    assert api("MLUIS").post(ruta, json={"para_todos": True}).status_code == 409  # fuera de plazo
+    monkeypatch.undo()
+    assert api("MLUIS").post(ruta, json={"para_todos": True}).status_code == 200
+    borrado, respuesta = pk.listar(s, "P2026", 88, usuario="JSERNA")
+    assert (borrado["eliminado"], borrado["texto"], borrado["adjuntos"], borrado["reacciones"]) == (True, "", [], [])
+    assert respuesta["cita"]["texto"] == cm.ELIMINADO
+    assert api("JSERNA").post(_url(PACKING, f"mensajes/{m['id']}/reaccion"), json={"emoji": "👍"}).status_code == 404
+    assert chats_service.listar(s, u("JSERNA"))[0]["ultimo"]["texto"] == "ok"
+    # «Para mí»: también el aviso de eliminado, y solo para quien lo pide.
+    assert api("JSERNA").post(ruta, json={"para_todos": False}).status_code == 200
+    assert [x["id"] for x in pk.listar(s, "P2026", 88, usuario="JSERNA")] == [respuesta["id"]]
+    assert len(pk.listar(s, "P2026", 88, usuario="MLUIS")) == 2
+
+
+def test_leido_en_un_equipo_quita_el_aviso_en_los_otros_menos_en_iphone(s, api):  # noqa: F811
+    from unittest.mock import patch
+    from app.services import notification_service as ns
+    equipos = ["https://push.example/a", "https://push.example/b", "https://web.push.apple.com/c"]
+    with history_db.session(s.META_DB_PATH) as conn:
+        for e in equipos:
+            ns.guardar_suscripcion(conn, e, "p", "a", usuario="JSERNA", rol="CONTROL_CALIDAD")
+    with patch("app.services.notification_service.webpush") as push:
+        pk.avisar(s, "P2026", 88, _escribir(s, texto="llegó"))
+        assert push.call_count == 3
+        push.reset_mock()
+        api("JSERNA").post(f"/api/mis-avisos/leido/{quote(PACKING, safe='')}/999", json={"endpoint": equipos[0]})
+        assert [c.kwargs["subscription_info"]["endpoint"] for c in push.call_args_list] == [equipos[1]]
+        assert '"cerrar": "packing:P2026-88"' in push.call_args.kwargs["data"]
+        push.reset_mock()
+        api("JSERNA").post(f"/api/mis-avisos/leido/{quote(PACKING, safe='')}/999")  # ya no queda nada que quitar
+        push.assert_not_called()

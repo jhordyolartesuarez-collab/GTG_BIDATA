@@ -18,7 +18,10 @@ Se abren donde siempre (el visor del packing y la pantalla de la solicitud) y ad
 3. **Hecha (2026-12-03):** reacciones, responder citando, reenviar, destacar, leído por, y tarjetas de modelo y de
    repuesto.
 
-Fuera a propósito: stickers, llamadas, y borrar o editar mensajes (el chat es registro).
+4. **Hecha (2026-12-18, pedido de Jhordy: «tal como WhatsApp»):** barra de opciones al dejar apretado, editar y
+   eliminar. Ver abajo.
+
+Fuera a propósito: stickers, llamadas, marcar varios mensajes a la vez y que un administrador borre lo de otro.
 
 ## Reglas
 
@@ -68,6 +71,23 @@ hay que poder entrar al chat (`exigir_acceso`). Los `EVENTO` de una solicitud no
 - **Tarjetas** (`chat_tarjetas_service`): del navegador solo llega cuál es; el texto lo arma el servidor (`resolver`) y
   queda como estaba al mandarla, **sin stock** (cambia: se ve en el almacén). Modelo: solo para quien entra a los
   productos; si tiene varias filas en el ZK, muestra lo que es igual en todas. Solo lee.
+
+## Barra de opciones, editar y eliminar (2026-12-18)
+
+- **Dejar apretado** un mensaje (o su flechita, con el ratón) lo marca: la cabecera pasa a ser la barra de opciones
+  (`BarraMensaje`, dibujada dentro de `.chat-marco` con `createPortal`) y encima del mensaje flotan las 6 reacciones.
+  Barra: Responder, Destacar, Eliminar, Copiar, Reenviar y ⋮ (Info, Editar). Tocar otro mensaje lo marca a él; tocar
+  fuera, la flecha o Esc quitan la marca. «Info.» (`InfoMensaje`) tiene la hora, las reacciones y el «leído por».
+- **La fila del mensaje nunca cambia** (sigue siendo registro): `chat_mensajes_service.editar` guarda cada edición en
+  `chat_ediciones` y `eliminar` una marca en `chat_eliminados`. Las dos tablas tienen triggers: no se cambian ni se
+  borran. Todo se aplica al leer (`capas`, en `buscar` y `completar`).
+- **Editar:** solo quien lo escribió y en los primeros 15 minutos (`EDITAR_HASTA`); sale «Editado» junto a la hora. No
+  vuelve a avisar a nadie, ni a los que menciona.
+- **Eliminar para todos:** solo lo propio y en unas 60 horas (`ELIMINAR_HASTA`). Queda «🚫 Se eliminó este mensaje»: el
+  servidor ya no manda su texto, fotos, tarjeta, reacciones ni cita. No se cita, reacciona ni reenvía. **Para mí:**
+  cualquier mensaje, también ese aviso; solo lo deja de ver quien lo pidió. Ninguno se deshace.
+- Lo de un mensaje eliminado no se borra del disco (`chat_adjuntos` sigue con sus triggers): solo deja de mostrarse.
+- **Servidor sin reiniciar:** no manda `eliminado`; la pantalla no ofrece Editar ni Eliminar.
 
 ## Menciones con @ (2026-12-04)
 

@@ -488,6 +488,20 @@ p[role='alert'] {
 /* Fondo y sombra en `components` (debajo de `utilities`): los estados activos
    que cada pantalla pinta con `bg-[...]` sobre un .btn-secondary siguen
    ganando. Sin tokens = transparente y sin sombra, como siempre. */
+/* Toda caja de texto crece con lo que se escribe, como la del chat, y sin el tirador de la esquina para agrandarla
+   (pedido de Jhordy, 2026-12-18). En la capa base: un alto fijo de Tailwind (`h-32`, `min-h-*`) sigue mandando. */
+@layer base {
+  textarea {
+    field-sizing: content;
+    resize: none;
+    max-height: 60vh;
+  }
+  .ag-root-wrapper textarea {
+    field-sizing: fixed;
+    max-height: none;
+  }
+}
+
 @layer components {
   .btn-secondary {
     background-color: var(--btn-secondary-bg, transparent);

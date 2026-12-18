@@ -184,7 +184,7 @@ export function ChatMascota({ rol, onCerrar, onAcciones }: {
         </label>
         <textarea
           id="mascota-mensaje"
-          className="input-field min-h-[3rem] flex-1 resize-y"
+          className="input-field min-h-[3rem] flex-1"
           value={borrador}
           maxLength={500}
           autoFocus

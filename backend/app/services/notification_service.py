@@ -16,6 +16,7 @@ import time
 import uuid
 from datetime import datetime
 from typing import Callable, Iterable, Optional, Union
+from urllib.parse import urlsplit
 
 import requests
 from pywebpush import WebPushException, webpush
@@ -188,7 +189,34 @@ def _empujar(settings: Settings, conn: sqlite3.Connection, subs: list, categoria
     normal = _payload(titulo, mensaje, enlace, chat)
     tapado = chat and {**chat, "quien": None, "texto": "Mensaje nuevo", "foto": None, "oculto": True}
     oculto = _payload(titulo, "Mensaje nuevo" if chat else "Tienes un aviso nuevo.", enlace, tapado)
-    _push(settings, conn, subs, lambda sub: oculto if sub["usuario"] in ocultos else normal)
+    llegaron = _push(settings, conn, subs, lambda sub: oculto if sub["usuario"] in ocultos else normal)
+    if chat and chat.get("mensaje_id"):  # para poder quitarlo si se lee en otro equipo (`cerrar_avisos`)
+        conn.executemany("INSERT INTO push_avisos_chat (endpoint, chat, mensaje_id) VALUES (?, ?, ?) "
+                         "ON CONFLICT(endpoint, chat) DO UPDATE SET mensaje_id = excluded.mensaje_id",
+                         [(e, chat["id"], chat["mensaje_id"]) for e in llegaron])
+
+
+def cerrar_avisos(settings: Settings, usuario: str, chat: str, hasta: int, salvo: Optional[str] = None) -> None:
+    """Leído en un equipo: el aviso de ese chat se va de los demás, como en WhatsApp (2026-12-18). Solo a los que lo
+    tienen a la vista (`push_avisos_chat`) y nunca a un iPhone: Safari le quita los avisos a quien manda pushes que no
+    muestran nada. Mejor esfuerzo, después de responder y sin la base bloqueada durante el envío."""
+    try:
+        with history_db.session(settings.META_DB_PATH) as conn:
+            subs = conn.execute(
+                "SELECT s.* FROM push_avisos_chat p JOIN web_push_subscriptions s ON s.endpoint = p.endpoint "
+                "WHERE s.usuario = ? AND p.chat = ? AND p.mensaje_id <= ?", (usuario, chat, hasta)).fetchall()
+            conn.executemany("DELETE FROM push_avisos_chat WHERE endpoint = ? AND chat = ? AND mensaje_id <= ?",
+                             [(s["endpoint"], chat, hasta) for s in subs])
+        subs = [s for s in subs if s["endpoint"] != salvo and urlsplit(s["endpoint"]).hostname != "web.push.apple.com"]
+        if not subs:
+            return
+        # titulo/mensaje: lo que mostraría un service worker anterior, que no sabe cerrar.
+        datos = json.dumps({"cerrar": chat, "hasta": hasta, "titulo": "GTG.BIDATA", "mensaje": "Leído en otro equipo."},
+                           ensure_ascii=False)
+        with history_db.session(settings.META_DB_PATH) as conn:
+            _push(settings, conn, subs, datos, urgencia="normal")
+    except Exception as exc:  # noqa: BLE001 -- un push caído nunca rompe nada
+        logger.warning("No se pudo quitar el aviso de %s en otros equipos: %s", chat, type(exc).__name__)
 
 
 def push_a_usuario(settings: Settings, destinatario: str, titulo: str, mensaje: str, enlace: Optional[str],
@@ -263,7 +291,9 @@ PUSH_TTL_S = 24 * 3600
 
 
 def _push(settings: Settings, conn: sqlite3.Connection, subs: list,
-          payload: Union[str, Callable[[sqlite3.Row], str]]) -> None:
+          payload: Union[str, Callable[[sqlite3.Row], str]], urgencia: str = "high") -> list[str]:
+    """Devuelve a qué dispositivos llegó."""
+    llegaron = []
     limite = time.monotonic() + PUSH_PRESUPUESTO_S
     for sub in subs:
         if time.monotonic() > limite:
@@ -280,8 +310,9 @@ def _push(settings: Settings, conn: sqlite3.Connection, subs: list,
                 vapid_claims={"sub": "mailto:admin@gtg-bidata.local"},
                 timeout=PUSH_TIMEOUT_S,
                 ttl=PUSH_TTL_S,
-                headers={"Urgency": "high"},  # llega al momento aunque el celular esté en reposo
+                headers={"Urgency": urgencia},  # high: llega al momento aunque el celular esté en reposo
             )
+            llegaron.append(sub["endpoint"])
         except WebPushException as exc:
             status = exc.status_code
             if status in (404, 410):
@@ -290,3 +321,4 @@ def _push(settings: Settings, conn: sqlite3.Connection, subs: list,
                 logger.warning("Push a %s falló (%s): %s", sub["endpoint"], status, exc)
         except requests.RequestException as exc:  # red caida / sin respuesta: mejor esfuerzo, nunca revierte la notificacion
             logger.warning("Push a %s sin respuesta (%s)", sub["endpoint"], type(exc).__name__)
+    return llegaron

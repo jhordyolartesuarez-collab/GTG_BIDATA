@@ -158,7 +158,7 @@ export function InlineEditableField({
               }}
               data-escape-local={escapeLocal}
               rows={6}
-              className="input-field min-h-[8rem] w-full resize-y text-sm"
+              className="input-field min-h-[8rem] w-full text-sm"
             />
             {dirty && original !== undefined && (
               <p className="text-[11px] text-[var(--color-text-muted)]">

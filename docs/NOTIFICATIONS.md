@@ -104,6 +104,16 @@ descartado: sus pantallas saldrían de otro origen y la cookie `SameSite=Lax` no
 Probado en Chrome real (Playwright + `ServiceWorker.deliverPushMessage`): agrupar, responder, sesión vencida, marcar
 leído y ruta ajena rechazada (`rutaDeAviso`). Falta en los celulares del equipo.
 
+**Leído en un equipo, fuera de los demás (2026-12-18, como WhatsApp):** cada push de un chat de packing que llega queda
+en `push_avisos_chat` (dispositivo, chat, último mensaje). Al marcar leído (`POST /api/mis-avisos/leido`), después de
+responder, `notification_service.cerrar_avisos` manda a los OTROS dispositivos de esa persona que tienen el aviso a la
+vista un push `{"cerrar": chat, "hasta": n}`; `sw.ts` cierra el aviso de ese chat si no muestra un mensaje más nuevo.
+Límites: **nunca a un iPhone** (`web.push.apple.com`: Safari le quita los avisos a quien manda pushes que no muestran
+nada); Chrome tolera algunos de esos pushes y, si son demasiados, muestra «Este sitio se actualizó en segundo plano».
+Por eso solo va a quien tiene el aviso a la vista. El dispositivo que tocó «Marcar leído» manda su `endpoint` y no se
+lo manda a sí mismo. Las solicitudes del almacén no entran (su aviso no lleva `mensaje_id`). Un service worker viejo
+mostraría «Leído en otro equipo.»: se actualiza solo al abrir la app.
+
 ## «Mis avisos», fase 2 (2026-12-02)
 
 Pantalla `/mis-avisos` (todos los roles menos MARKETING; también desde la campana). Servidor: `mis_avisos_service.py`

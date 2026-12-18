@@ -583,7 +583,7 @@
   align-items: flex-end;
   gap: 8px;
 }
-.chat-caja textarea {
+:is(.chat-caja, .chat-editar) textarea {
   flex: 1;
   min-width: 0;
   min-height: 46px;
@@ -598,7 +598,7 @@
   line-height: 22px;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
-.chat-caja textarea:focus-visible {
+:is(.chat-caja, .chat-editar) textarea:focus-visible {
   outline-offset: -1px;
 }
 .chat-caja textarea::placeholder {
@@ -1282,4 +1282,79 @@
 .chat-fondo[data-fondo='puntos'] {
   --fondo: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2222%22%20height%3D%2222%22%3E%3Ccircle%20cx%3D%225%22%20cy%3D%225%22%20r%3D%222%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%2216%22%20r%3D%222%22%2F%3E%3C%2Fsvg%3E");
   --fondo-tam: 22px;
+}
+
+/* Mensaje marcado, como en WhatsApp (2026-12-18): la barra de opciones tapa la cabecera y las reacciones flotan
+   encima del mensaje (MenuMensaje.tsx, `BarraMensaje`). */
+.chat-seleccion {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 3;
+  gap: 2px;
+}
+.chat-seleccion-cuenta {
+  flex: 1;
+  padding-left: 4px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.chat-seleccion-menu {
+  position: absolute;
+  top: calc(100% - 6px);
+  right: 8px;
+  min-width: 170px;
+  padding: 6px 0;
+  border-radius: 12px;
+  background: var(--ch-otro);
+  color: var(--ch-txt);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.25);
+}
+.chat-seleccion-menu button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 18px;
+  font-size: 16px;
+  text-align: left;
+}
+.chat-reaccionar {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 28px;
+  background: var(--ch-otro);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 0.22);
+}
+.chat-reaccionar button {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  font-size: 25px;
+  line-height: 1;
+}
+.chat-reaccionar button[aria-pressed='true'] {
+  background: var(--ch-chip);
+}
+@media (hover: hover) {
+  :is(.chat-reaccionar, .chat-seleccion-menu) button:hover {
+    background: var(--ch-chip);
+  }
+}
+.chat-burbuja.seleccionada {
+  outline: 3px solid color-mix(in srgb, var(--ch-acento) 70%, transparent);
+  outline-offset: 2px;
+}
+.chat-eliminado {
+  color: var(--ch-mut);
+  font-style: italic;
+}
+.chat-editar {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 8px;
 }

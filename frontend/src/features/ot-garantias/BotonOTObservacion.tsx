@@ -239,7 +239,7 @@ function FormOT({ u, p, onCreado, onCambiarUsuario, onCerrar }: {
           </Seccion>
           <label className="flex flex-col gap-1.5 text-[13px] font-medium text-[var(--color-text-muted)]">Problema
             <span className="text-xs font-normal">Garantías lo guarda como «Packing {p.packing}: …»</span>
-            <textarea className={`${EDITABLE} min-h-28 resize-y leading-relaxed`} required maxLength={1450}
+            <textarea className={`${EDITABLE} min-h-28 leading-relaxed`} required maxLength={1450}
               value={problema} onChange={(e) => setProblema(e.target.value)} />
           </label>
           {p.mencionables && p.mencionables.length > 0 && (

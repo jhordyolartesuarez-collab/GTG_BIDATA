@@ -796,6 +796,37 @@ CREATE TABLE IF NOT EXISTS chat_destacados (
     creado_at TEXT NOT NULL,
     PRIMARY KEY (usuario, chat, mensaje_id)
 );
+-- Editar y eliminar como en WhatsApp (docs/CHATS.md, 2026-12-18). El mensaje original nunca cambia: lo nuevo va aquí
+-- y queda todo (cada edición es una fila, la última manda). `para_todos` = 0: solo lo deja de ver `usuario`.
+CREATE TABLE IF NOT EXISTS chat_ediciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat TEXT NOT NULL,
+    mensaje_id INTEGER NOT NULL,
+    texto TEXT NOT NULL,
+    editado_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_chat_ediciones ON chat_ediciones(chat, mensaje_id);
+CREATE TRIGGER IF NOT EXISTS chat_ediciones_sin_cambios BEFORE UPDATE ON chat_ediciones
+BEGIN SELECT RAISE(ABORT, 'Una edición queda como está.'); END;
+CREATE TRIGGER IF NOT EXISTS chat_ediciones_sin_borrar BEFORE DELETE ON chat_ediciones
+BEGIN SELECT RAISE(ABORT, 'Una edición no se borra.'); END;
+CREATE TABLE IF NOT EXISTS chat_eliminados (
+    chat TEXT NOT NULL,
+    mensaje_id INTEGER NOT NULL,
+    usuario TEXT NOT NULL,
+    para_todos INTEGER NOT NULL,
+    eliminado_at TEXT NOT NULL,
+    PRIMARY KEY (chat, mensaje_id, usuario, para_todos)
+);
+CREATE TRIGGER IF NOT EXISTS chat_eliminados_sin_deshacer BEFORE DELETE ON chat_eliminados
+BEGIN SELECT RAISE(ABORT, 'Un mensaje eliminado no vuelve.'); END;
+-- Qué celular tiene a la vista el aviso de qué chat: al leerlo en otro equipo se le quita (2026-12-18).
+CREATE TABLE IF NOT EXISTS push_avisos_chat (
+    endpoint TEXT NOT NULL,
+    chat TEXT NOT NULL,
+    mensaje_id INTEGER NOT NULL,
+    PRIMARY KEY (endpoint, chat)
+);
 
 -- Candado de captura independiente (fase 1 de captura de fuentes por el
 -- equipo, docs/CAPTURA_FUENTES_EQUIPO.md) -- cuarto candado, distinto de los

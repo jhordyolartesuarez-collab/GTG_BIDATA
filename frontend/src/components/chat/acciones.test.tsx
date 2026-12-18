@@ -35,9 +35,11 @@ function pintar() {
     </MemoryRouter></QueryClientProvider>,
   )
 }
+// Como en WhatsApp: el mensaje queda marcado, la cabecera es la barra de opciones y las reacciones flotan encima.
 const abrirMenu = async (texto = 'Llegó la caja abierta') => {
   await userEvent.click(await screen.findByRole('button', { name: `Opciones del mensaje: ${texto}` }))
-  return within(screen.getByRole('dialog'))
+  expect(screen.getByRole('toolbar', { name: 'Opciones del mensaje' })).toBeInTheDocument()
+  return screen
 }
 const burbuja = (texto: string) => screen.getByText(texto).closest<HTMLElement>('.chat-burbuja')!
 
@@ -128,6 +130,65 @@ describe('opciones de un mensaje', () => {
   })
 })
 
+describe('editar y eliminar, como en WhatsApp', () => {
+  const nuevo = { editado: false, eliminado: false }
+
+  it('lo mío y reciente se edita; lo de otro, no', async () => {
+    const ahora = new Date().toISOString()
+    vi.mocked(api.editarMensaje).mockResolvedValue({ ok: true })
+    poner([{ ...suyo, ...nuevo, creado_at: ahora }, { ...mio, ...nuevo, creado_at: ahora }])
+    pintar()
+    await abrirMenu()
+    await userEvent.click(screen.getByRole('button', { name: 'Más opciones' }))
+    expect(screen.queryByRole('menuitem', { name: 'Editar' })).not.toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('toolbar')).not.toBeInTheDocument()
+    await abrirMenu('Ya la reviso')
+    await userEvent.click(screen.getByRole('button', { name: 'Más opciones' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Editar' }))
+    const caja = within(screen.getByRole('dialog', { name: 'Editar mensaje' })).getByRole('textbox', { name: 'Mensaje editado' })
+    await userEvent.clear(caja)
+    await userEvent.type(caja, 'Ya la revisé')
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+    expect(api.editarMensaje).toHaveBeenCalledWith('packing:P2026-88', 2, 'Ya la revisé')
+  })
+
+  it('eliminar para todos solo lo mío; para mí, cualquiera', async () => {
+    vi.mocked(api.eliminarMensaje).mockResolvedValue({ ok: true })
+    poner([{ ...suyo, ...nuevo }, { ...mio, ...nuevo, creado_at: new Date().toISOString() }])
+    pintar()
+    await userEvent.click((await abrirMenu()).getByRole('button', { name: 'Eliminar' }))
+    let hoja = within(screen.getByRole('dialog', { name: '¿Eliminar mensaje?' }))
+    expect(hoja.queryByRole('button', { name: 'Eliminar para todos' })).not.toBeInTheDocument()
+    await userEvent.click(hoja.getByRole('button', { name: 'Eliminar para mí' }))
+    expect(api.eliminarMensaje).toHaveBeenLastCalledWith('packing:P2026-88', 1, false)
+    await userEvent.click((await abrirMenu('Ya la reviso')).getByRole('button', { name: 'Eliminar' }))
+    hoja = within(await screen.findByRole('dialog', { name: '¿Eliminar mensaje?' }))
+    await userEvent.click(hoja.getByRole('button', { name: 'Eliminar para todos' }))
+    expect(api.eliminarMensaje).toHaveBeenLastCalledWith('packing:P2026-88', 2, true)
+  })
+
+  it('un mensaje eliminado lo dice y solo se puede quitar para mí; uno editado lo dice', async () => {
+    poner([{ ...suyo, ...nuevo, texto: '', eliminado: true }, { ...mio, ...nuevo, editado: true }])
+    pintar()
+    expect(await screen.findByText('🚫 Se eliminó este mensaje')).toBeInTheDocument()
+    expect(within(burbuja('Ya la reviso')).getByText(/Editado/)).toBeInTheDocument()
+    await abrirMenu('ANA')
+    expect(screen.queryByRole('button', { name: 'Responder' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Reaccionar' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Eliminar' })).toBeInTheDocument()
+  })
+
+  it('con un servidor sin actualizar no se ofrece editar ni eliminar', async () => {
+    poner([suyo, { ...mio, creado_at: new Date().toISOString() }])
+    pintar()
+    await abrirMenu('Ya la reviso')
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Más opciones' }))
+    expect(screen.queryByRole('menuitem', { name: 'Editar' })).not.toBeInTheDocument()
+  })
+})
+
 describe('con el dedo', () => {
   const dedo = { pointerType: 'touch', isPrimary: true }
 
@@ -146,7 +207,11 @@ describe('con el dedo', () => {
     } finally {
       vi.useRealTimers()
     }
-    expect(await screen.findByRole('dialog', { name: 'Mensaje' })).toBeInTheDocument()
+    expect(await screen.findByRole('toolbar', { name: 'Opciones del mensaje' })).toBeInTheDocument()
+    expect(b).toHaveClass('seleccionada')
+    // Tocar fuera de los mensajes quita la marca.
+    await userEvent.click(screen.getByRole('log', { name: 'Mensajes' }))
+    expect(screen.queryByRole('toolbar')).not.toBeInTheDocument()
   })
 
   it('arrastrarlo a la derecha lo responde', async () => {
@@ -168,7 +233,10 @@ describe('leído por', () => {
     await screen.findByText('otro')
     expect(within(burbuja('Ya la reviso')).getByLabelText('leído por 1 de 2')).toHaveTextContent('✓✓')
     expect(within(burbuja('otro')).getByLabelText('enviado')).toBeInTheDocument()
-    const menu = await abrirMenu('Ya la reviso')
+    await abrirMenu('Ya la reviso')
+    await userEvent.click(screen.getByRole('button', { name: 'Más opciones' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Info' }))
+    const menu = within(screen.getByRole('dialog', { name: 'Info. del mensaje' }))
     expect(menu.getByText('✓✓ Leído por 1 de 2')).toBeInTheDocument()
     expect(menu.getByText('Lo leyeron').nextElementSibling).toHaveTextContent('ANA')
     expect(menu.getByText('Todavía no').nextElementSibling).toHaveTextContent('LUIS')
