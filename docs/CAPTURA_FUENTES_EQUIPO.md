@@ -382,9 +382,15 @@ Pedido del usuario (Jhordy), cuatro frentes + interfaz mas compacta:
   `autoGainControl` en false: tambien borraban el ruido del producto) y la camara pide `frameRate: { ideal: 30 }`.
   La causa de los 7 fps no esta probada (codificador del navegador o camara con poca luz); si un video de prueba
   sigue en ~7 fps, el paso siguiente es grabar en 720p.
-- **Camara del celular sin salir de la app** (`useCamara.ts`): zoom (slider y pellizco), linterna y cambio de
+- **Camara del celular sin salir de la app** (`useCamara.ts`): zoom (pasos y pellizco), linterna y cambio de
   lente, **solo donde el celular los ofrezca** (`getCapabilities`; en iPhone casi nunca hay zoom ni linterna).
   Enfoque continuo si el celular lo permite.
+- **Estilo C, "todo a una mano" (2026-12-18, elegido por Jhordy entre 3 maquetas):** arriba solo el modelo y «Listo»;
+  la imagen usa todo el ancho (en 360x740 pasa de 324x432 a 360x480). Sobre la imagen: la regla en una linea (ⓘ la
+  abre) y la foto de referencia. Abajo, de arriba a abajo: barra con linterna, zoom en pasos (.6/1/2/5/10, solo los
+  que el celular ofrece) y cambio de camara; fila deslizable con Ficha y los tipos (Producto, Evidencia, Manual,
+  Especificaciones; adios al desplegable) mas Escaner/Auto cuando corresponden; y la fila del disparador: la ultima
+  toma con el total (al tocarla se abre la tira: ver, reordenar y borrar como antes), el disparador y Video.
 - **Foto a tamano original desde la web**: `GET /api/fotos-fuentes/{modo}/{modelo}/{tipo}/{indice}/original`
   (y `?original=true` en Llego / Referencia) sirven el archivo guardado (hasta 2000 px por lado) con el mismo
   contrato `?v=` que las miniaturas. `VisorImagen` (zoom con pellizco/rueda, arrastre, doble toque = 1:1,
