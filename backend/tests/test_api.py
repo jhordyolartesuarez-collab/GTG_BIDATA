@@ -503,6 +503,9 @@ def test_solo_los_post_no_destructivos_conocidos_existen(client):
         "/api/ot-packing",
         "/api/ot-packing/mi-usuario",
         "/api/ot-packing/mi-usuario/quitar",
+        # Operaciones (2026-12-18): solo la base auxiliar (`descargas_operaciones`), nunca un Excel.
+        "/api/operaciones/packing/{packing_id}",
+        "/api/operaciones/packing/{packing_id}/reloj",
         # 2026-10-07: vista previa editable de los informes del packing. NO
         # escriben nada: devuelven la maqueta o el PDF con los textos editados
         # (POST solo porque los textos van en el cuerpo).

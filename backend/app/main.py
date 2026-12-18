@@ -16,10 +16,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.deps import (
-    require_admin, require_almacen, require_calidad_o_admin, require_usuario, require_ver_packing, require_ver_productos,
+    require_admin, require_almacen, require_calidad_o_admin, require_operaciones, require_usuario, require_ver_packing,
+    require_ver_productos,
 )
 from app.api.routes import (
-    actualizar_data, almacen_repuestos, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, mi_celular, mis_avisos, ot_packing, usuarios, zk_import,
+    actualizar_data, almacen_repuestos, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, mi_celular, mis_avisos, operaciones, ot_packing, usuarios, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -313,6 +314,8 @@ app.include_router(ot_packing.control, dependencies=[Depends(require_ver_packing
 # Almacén de repuestos (2026-10-22): todos consultan y piden; registrar exige el permiso
 # ALMACEN_REPUESTOS, que revalida el servicio en cada acción.
 app.include_router(almacen_repuestos.router, dependencies=[Depends(require_almacen)])
+# Operaciones (2026-12-18; docs/OPERACIONES.md): descargas de contenedores. Escribe solo en la base auxiliar.
+app.include_router(operaciones.router, dependencies=[Depends(require_operaciones)])
 # Cerebro Gemini de la mascota (fase 5, docs/MASCOTA.md): cualquier rol con el permiso MASCOTA (lo exige
 # cada ruta); solo piensa y lee código con MASCOTA_ARCHIVOS, nunca escribe.
 app.include_router(mascota.router, dependencies=[Depends(require_usuario)])

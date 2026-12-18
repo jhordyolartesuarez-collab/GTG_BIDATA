@@ -1,0 +1,114 @@
+// Operaciones (2026-12-18; docs/OPERACIONES.md): descargas de contenedores. Lo de importaciones llega leído del
+// Excel (nunca se escribe); lo de operaciones vive en la base auxiliar.
+import { apiRequest } from './client'
+
+export type EstadoDescarga = 'PENDIENTE' | 'EN_CURSO' | 'DESCARGADO' | 'SIN_REGISTRO'
+export type Puntualidad = 'ANTES' | 'A_TIEMPO' | 'TARDE'
+
+export interface Importaciones {
+  emp: string | null
+  proveedor: string | null
+  contenedores: number | null
+  tipo_contenedor: string | null
+  llegada_callao: string | null
+  fecha_disponible: string | null
+  vencimiento: string | null
+  fecha_descarga: string | null
+  almacen: string | null
+  cajas: number | null
+  kilos: number | null
+}
+
+export interface Gnrl {
+  lineas: number
+  unidades: number
+  cajas: number
+  kilos: number
+  /** Cajas de más de `caja_pesada_kg` kg. */
+  pesadas: number
+  caja_max: number
+  sin_peso: number
+  decimales: number
+  marcas: Record<string, number>
+}
+
+export interface Registro {
+  fecha_programada: string | null
+  fecha_real: string | null
+  hora_inicio: string | null
+  hora_fin: string | null
+  pausa_min: number
+  pausa_desde?: string | null
+  personas: number | null
+  cuadrilla: 'PROPIA' | 'EXTERNA' | null
+  cajas_contadas: number | null
+  cajas_danadas: number | null
+  precinto: string | null
+  equipo: string | null
+  observaciones: string | null
+  actualizado_por?: string | null
+  actualizado_at?: string | null
+}
+
+export interface Alerta {
+  codigo: string
+  nivel: 'error' | 'aviso'
+  texto: string
+}
+
+export interface PackingOperaciones {
+  packing_id: string
+  importaciones: Importaciones | null
+  gnrl: Gnrl | null
+  registro: Registro | null
+  fecha_programada: string | null
+  programada_de_importaciones: boolean
+  productividad: {
+    horas: number
+    cajas_hora: number
+    kilos_hora: number | null
+    cajas_persona_hora: number | null
+    kilos_persona_hora: number | null
+  } | null
+  alertas: Alerta[]
+  estado: EstadoDescarga
+  /** La real (operaciones) o, sin registro, la de importaciones; null si falta descargar. */
+  fecha_descarga: string | null
+  dias_vs_programada: number | null
+  puntualidad: Puntualidad | null
+  /** Días hasta el vencimiento de la sobre estadía (negativo: ya venció); solo si falta descargar. */
+  margen_vencimiento: number | null
+  sobre_estadia: boolean
+}
+
+export interface TableroOperaciones {
+  anio: number
+  anios: number[]
+  hoy: string
+  ahora: string
+  caja_pesada_kg: number
+  packings: PackingOperaciones[]
+}
+
+export interface DetalleOperaciones extends PackingOperaciones {
+  ahora: string
+  caja_pesada_kg: number
+  pesadas: { codigo: string; descripcion: string | null; cajas: number; kg_caja: number }[]
+  total_pesadas: number
+}
+
+export type CamposRegistro = Omit<Registro, 'pausa_desde' | 'actualizado_por' | 'actualizado_at'>
+export type AccionReloj = 'iniciar' | 'pausar' | 'reanudar' | 'terminar'
+
+const P = '/api/operaciones'
+export const CLAVE = ['operaciones']
+
+export const tablero = (anio: number | undefined, signal?: AbortSignal) =>
+  apiRequest<TableroOperaciones>(P, { signal, query: anio ? { anio } : undefined })
+export const detalle = (packingId: string, signal?: AbortSignal) =>
+  apiRequest<DetalleOperaciones>(`${P}/packing/${encodeURIComponent(packingId)}`, { signal })
+/** `base`: el `actualizado_at` que se vio al abrir; si otro guardó antes, el servidor responde 409 y no pisa nada. */
+export const guardar = (packingId: string, campos: CamposRegistro, base: string | null) =>
+  apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}`, { method: 'POST', body: { ...campos, base: base ?? '' } })
+export const reloj = (packingId: string, accion: AccionReloj) =>
+  apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}/reloj`, { method: 'POST', body: { accion } })

@@ -27,7 +27,7 @@ import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { LoadingBlock } from '../components/feedback/StateViews'
 import { guardarRuta, volverALaUltimaRuta } from './ultimaRuta'
-import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_PACKING, ROLES_PRODUCTOS } from '../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_OPERACIONES, ROLES_PACKING, ROLES_PRODUCTOS } from '../features/auth/rutas'
 
 // Cargadas de forma diferida (React.lazy): son las 3 únicas páginas que
 // importan AG Grid Community (~460 KB gzip) -- así el bundle principal
@@ -53,6 +53,9 @@ const SolicitudPage = lazy(() => import('../features/almacen/SolicitudPage').the
 const KardexPage = lazy(() => import('../features/almacen/KardexPage').then((m) => ({ default: m.KardexPage })))
 const IOPage = lazy(() => import('../features/almacen/IOPage').then((m) => ({ default: m.IOPage })))
 const HojaPage = lazy(() => import('../features/almacen/HojaPage').then((m) => ({ default: m.HojaPage })))
+const OperacionesPage = lazy(() => import('../features/operaciones/OperacionesPage').then((m) => ({ default: m.OperacionesPage })))
+const RegistroDescargaPage = lazy(() =>
+  import('../features/operaciones/RegistroDescargaPage').then((m) => ({ default: m.RegistroDescargaPage })))
 const OTGarantiasPage = lazy(() => import('../features/ot-garantias/OTGarantiasPage').then((m) => ({ default: m.OTGarantiasPage })))
 const GuiaPage = lazy(() => import('../features/almacen/GuiaPage').then((m) => ({ default: m.GuiaPage })))
 const ChatsPage = lazy(() => import('../features/chats/ChatsPage').then((m) => ({ default: m.ChatsPage })))
@@ -323,6 +326,11 @@ const router = createBrowserRouter([
     ['/chats', <ChatsPage />, ROLES_CHATS],
     ['/ot-garantias', <OTGarantiasPage />, ROLES_PACKING], // solo lectura; crearla sigue en la hoja del packing
     ['/mis-avisos', <MisAvisosPage />, ROLES_CHATS], // todos menos MARKETING, que no recibe avisos
+    // Operaciones (2026-12-18, docs/OPERACIONES.md): descargas de contenedores.
+    ['/operaciones', <OperacionesPage vista="tablero" />, ROLES_OPERACIONES],
+    ['/operaciones/agenda', <OperacionesPage vista="agenda" />, ROLES_OPERACIONES],
+    ['/operaciones/calidad', <OperacionesPage vista="calidad" />, ROLES_OPERACIONES],
+    ['/operaciones/:packingId', <RegistroDescargaPage />, ROLES_OPERACIONES],
   ] as const).map(([path, pagina, roles = ROLES_ALMACEN]) => ({
     path,
     element: (

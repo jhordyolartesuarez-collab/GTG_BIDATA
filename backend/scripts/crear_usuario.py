@@ -25,7 +25,7 @@ dispositivo principal (`device_service.puede_administrar_dispositivos`). Un
 usuario nuevo tampoco entra sin un dispositivo aprobado por ese principal.
 
 Uso:
-    python backend/scripts/crear_usuario.py NUEVO_USUARIO [--rol ADMINISTRADOR|CONTROL_CALIDAD|SOLICITANTE|MARKETING|GARANTIAS|IMPORTACIONES]
+    python backend/scripts/crear_usuario.py NUEVO_USUARIO [--rol ADMINISTRADOR|CONTROL_CALIDAD|SOLICITANTE|MARKETING|GARANTIAS|IMPORTACIONES|OPERACIONES]
     python backend/scripts/crear_usuario.py EVENTURA --rol CONTROL_CALIDAD --temporal --permiso AUTORIDAD_CASOS
 """
 from __future__ import annotations

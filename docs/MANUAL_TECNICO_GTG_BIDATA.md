@@ -433,6 +433,8 @@ Lo demás se hace en la PC servidora, desde la carpeta del proyecto (crear usuar
   - `GARANTIAS`: ve los packings como MARKETING y pide repuestos como SOLICITANTE.
   - `IMPORTACIONES`: ve los packings como MARKETING (con los datos de los contenedores), busca productos, abre la ficha en
     lectura y conversa en los chats de los packings. Sin almacén.
+  - `OPERACIONES` (2026-12-18): sus descargas de contenedores (tablero, agenda, registro con reloj, calidad de datos;
+    docs/OPERACIONES.md); packings y productos en lectura. Sin almacén ni chats.
 - **Rol y permisos:** cada usuario tiene **un** rol (qué pantallas ve) y puede tener permisos funcionales (algo extra
   dentro de lo que su rol ya alcanza, §15.2). El servidor los lee en **cada petición** (`get_session_user`,
   `require_permiso`): un cambio corta al instante, aunque la persona tenga la sesión abierta.
@@ -518,11 +520,12 @@ flowchart LR
 | Menú (grupo) | Ruta | Roles | Para qué |
 |---|---|---|---|
 | Dashboard | `/` | ADMIN | Resumen y pendientes del catálogo |
-| Productos › Buscar productos | `/buscar` | ADMIN, CALIDAD, IMPORTACIONES | Buscar y abrir la ficha (`/ficha?modelo=`) |
+| Operaciones › Tablero / Agenda / Calidad de datos | `/operaciones`, `/operaciones/agenda`, `/operaciones/calidad`, `/operaciones/P2026-108` | ADMIN, OPERACIONES | Descargas de contenedores: registro (reloj), vencimientos, productividad y datos de importaciones que no cuadran (docs/OPERACIONES.md) |
+| Productos › Buscar productos | `/buscar` | ADMIN, CALIDAD, IMPORTACIONES, OPERACIONES | Buscar y abrir la ficha (`/ficha?modelo=`) |
 | Productos › Lista / Editar en grilla / Agregar | `/productos`, `/productos-grilla`, `/agregar` | ADMIN | Editar fichas (`/productos/editar?modelo=`) y dar altas |
 | Productos › Historial | `/historial` | ADMIN | Operaciones de guardado y su detalle |
 | Productos › Fichas TOGroup | `/administracion/fichas-togroup` | ADMIN | Lotes de scraping TOGroup + Copilot |
-| Control de calidad › Control Packing UL | `/fotos-fuentes` | ADMIN, CALIDAD (MARKETING, GARANTIAS e IMPORTACIONES solo miran) | Fotos de manual, especificaciones y producto por packing; informes; botón «Crear OT en Garantías» en la hoja con observación |
+| Control de calidad › Control Packing UL | `/fotos-fuentes` | ADMIN, CALIDAD (MARKETING, GARANTIAS, IMPORTACIONES y OPERACIONES solo miran) | Fotos de manual, especificaciones y producto por packing; informes; botón «Crear OT en Garantías» en la hoja con observación |
 | Repuestos › Almacén / Solicitudes / Kardex e I/O / Hoja | `/almacen`, `/almacen/solicitudes`, `/almacen/io`, `/almacen/hoja` | ADMIN, CALIDAD, SOLICITANTE, GARANTIAS | Stock, pedidos, movimientos y hoja tipo Excel |
 | Repuestos › Guía de repuestos | `/almacen/guia` | En el menú: ADMIN, CALIDAD. Exige `ALMACEN_REPUESTOS` | Salidas del kardex en la plantilla del almacén |
 | Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Usuarios, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/usuarios`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
@@ -553,7 +556,8 @@ quitaron el 2026-12-01: `/fotos-fuentes/casos` lleva a Control Packing UL. Una r
 - **Token propio:** `/api/lectura/productos`, para el Excel de diseño con `Bearer LECTURA_DISENO_TOKEN`. Sin token configurado responde 404.
 - **Calidad o administrador:** `/api/products` (IMPORTACIONES: solo buscar y ver la ficha, `require_ver_productos`) y `/api/ot-packing` (OT en Garantías).
 - **Packings:** `/api/fotos-fuentes`: calidad y administrador completo; MARKETING, GARANTIAS e IMPORTACIONES solo lectura, más los dos POST del informe de marketing; IMPORTACIONES además escribe en el chat del packing.
-- **ADMIN, CALIDAD, SOLICITANTE y GARANTIAS:** `/api/almacen` (las acciones del encargado exigen `ALMACEN_REPUESTOS`, candado `require_almacen`). Los mismos e IMPORTACIONES: `/api/mis-avisos`, `/api/notifications` y `/api/mascota`.
+- **ADMIN y OPERACIONES:** `/api/operaciones` (`require_operaciones`); escribe solo en `descargas_operaciones`.
+- **ADMIN, CALIDAD, SOLICITANTE y GARANTIAS:** `/api/almacen` (las acciones del encargado exigen `ALMACEN_REPUESTOS`, candado `require_almacen`). Los mismos, IMPORTACIONES y OPERACIONES: `/api/mis-avisos`, `/api/notifications` y `/api/mascota`.
 - **Administrador:**
   - productos y guardado: `/api/dashboard`, `/api/audit`, `/api/save`, `/api/history`, `/api/drafts`, `/api/exports`;
   - usuarios: `/api/admin/usuarios` (§11);

@@ -937,6 +937,27 @@ CREATE TABLE IF NOT EXISTS control_packing (
     actualizado_at TEXT
 );
 
+-- Operaciones (2026-12-18, docs/OPERACIONES.md): lo que registra operaciones de cada descarga. Lo de
+-- importaciones (contenedores, vencimiento, cajas, kilos) se lee del Excel, nunca se copia aquí.
+CREATE TABLE IF NOT EXISTS descargas_operaciones (
+    packing_id TEXT PRIMARY KEY,       -- "P2026-108"
+    fecha_programada TEXT,             -- AAAA-MM-DD; vacía = la de importaciones
+    fecha_real TEXT,
+    hora_inicio TEXT,                  -- HH:MM (hora del servidor si se usó el reloj)
+    hora_fin TEXT,
+    pausa_min INTEGER NOT NULL DEFAULT 0,
+    pausa_desde TEXT,                  -- ISO, solo mientras está en pausa
+    personas INTEGER,
+    cuadrilla TEXT,                    -- PROPIA | EXTERNA
+    cajas_contadas INTEGER,
+    cajas_danadas INTEGER,
+    precinto TEXT,
+    equipo TEXT,                       -- MONTACARGAS,TRANSPALETA,MANUAL (separados por coma)
+    observaciones TEXT,
+    actualizado_por TEXT,
+    actualizado_at TEXT
+);
+
 -- Medidas por modelo (2026-11-03, ver descarga_contenedores_service): la última que
 -- registró calidad de cada modelo, en cualquier packing o captura independiente. El
 -- `medidas.json` de cada captura sigue siendo la fuente; esto es el índice para

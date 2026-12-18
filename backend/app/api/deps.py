@@ -145,7 +145,7 @@ def require_calidad_o_admin(user=Depends(require_authenticated_user)):
 def require_ver_productos(request: Request, user=Depends(require_authenticated_user)):
     """Router de productos: calidad y administración como siempre; IMPORTACIONES (2026-12-03)
     busca y abre la ficha, solo con GET (lo que ya es de administrador sigue siéndolo)."""
-    if user["role"] == "IMPORTACIONES" and request.method in ("GET", "HEAD"):
+    if user["role"] in ("IMPORTACIONES", "OPERACIONES") and request.method in ("GET", "HEAD"):
         return user
     return require_calidad_o_admin(user)
 
@@ -162,7 +162,8 @@ _POST_DE_MARKETING = (
 #: Roles que solo VEN los packings. GARANTIAS (2026-11-27): igual que MARKETING
 #: en los packings y, además, pide repuestos en el almacén (ver ROLES_TODOS).
 #: IMPORTACIONES (2026-12-03): además conversa en el chat y recibe sus avisos.
-_ROLES_SOLO_VER_PACKING = ("MARKETING", "GARANTIAS", "IMPORTACIONES")
+#: OPERACIONES (2026-12-18): solo lectura, como MARKETING.
+_ROLES_SOLO_VER_PACKING = ("MARKETING", "GARANTIAS", "IMPORTACIONES", "OPERACIONES")
 _POST_DE_IMPORTACIONES = (
     "/api/fotos-fuentes/packing/{prefijo}/{numero}/chat",
     "/api/fotos-fuentes/push/suscripcion",
@@ -186,7 +187,15 @@ def require_ver_packing(request: Request, user=Depends(require_authenticated_use
 #: almacén de repuestos (consultar y pedir) y su campana -- ningún otro router.
 #: GARANTIAS: lo mismo que SOLICITANTE, más ver los packings (require_ver_packing).
 #: IMPORTACIONES: sin almacén (`require_almacen`), pero con chats y avisos propios.
-ROLES_TODOS = (*almacen_repuestos_service.ROLES_CON_ALMACEN, "IMPORTACIONES")
+#: OPERACIONES: sin almacén ni chats; su campana y sus avisos.
+ROLES_TODOS = (*almacen_repuestos_service.ROLES_CON_ALMACEN, "IMPORTACIONES", "OPERACIONES")
+
+
+def require_operaciones(user=Depends(require_authenticated_user)):
+    """Router de operaciones (2026-12-18, docs/OPERACIONES.md): OPERACIONES y administración."""
+    if user["role"] not in ("ADMINISTRADOR", "OPERACIONES"):
+        raise AuthorizationError("Tu usuario no entra a Operaciones.")
+    return user
 
 
 def require_almacen(user=Depends(require_authenticated_user)):

@@ -65,6 +65,7 @@ _GNRL = {
     "desc_pck": lambda k: k.endswith("DESCPCK"),
     "anio": lambda k: k == "ANO",
     "nota": lambda k: k == "NOTA",
+    "marca": lambda k: k == "MARCA",  # operaciones_service: kilos por marca
 }
 _CONTENEDOR = {
     "emp": lambda k: k == "EMP",
@@ -181,12 +182,16 @@ def _leer_hoja_anio(ws, anio: str) -> dict[str, list[dict]]:
     else:
         return out
     for fila in filas:
-        m = re.search(r"(\d+)\s*$", str(_celda(fila, idx["pack"]) or ""))
+        # "26-108": el año va delante. La hoja "2026" trae también filas de 2023 a 2025 (2026-12-18: "25-22"
+        # se leía como P2026-22 y mezclaba sus fechas y cajas con las del 2026). Sin año delante, el de la hoja.
+        m = re.search(r"(?:(\d{2}|\d{4})\s*-\s*)?(\d+)\s*$", str(_celda(fila, idx["pack"]) or ""))
         if not m:
             continue
+        prefijo = m.group(1)
+        anio_fila = (f"20{prefijo}" if len(prefijo) == 2 else prefijo) if prefijo else anio
         datos = {k: (_fecha(v) if isinstance(v, (date, datetime)) else _num(v) if isinstance(v, (int, float)) else _texto(v))
                  for k, v in ((k, _celda(fila, i)) for k, i in idx.items() if k != "pack")}
-        out.setdefault(f"P{anio}-{int(m.group(1))}", []).append(datos)
+        out.setdefault(f"P{anio_fila}-{int(m.group(2))}", []).append(datos)
     return out
 
 

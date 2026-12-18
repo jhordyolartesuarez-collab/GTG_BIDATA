@@ -22,6 +22,11 @@ veredicto, fotos, informes, tablero, historial). `deps.require_ver_packing` (rou
 escritura salvo los dos POST del informe de marketing, que no guardan nada; sin campana, casos, independiente ni chat.
 Se crea con `crear_usuario.py USUARIO_REAL --rol MARKETING --temporal`.
 
+**Rol OPERACIONES (2026-12-18, pedido de Jhordy), pendiente de desplegar.** Descargas de contenedores: tablero,
+agenda, registro con reloj y calidad de datos ([[OPERACIONES]]). Lo de importaciones se lee del Excel; lo de
+operaciones va a `descargas_operaciones`. Candados: `require_operaciones`, y en lectura `require_ver_packing` y
+`require_ver_productos`. Sin almacén ni chats. Se crea con `crear_usuario.py USUARIO --rol OPERACIONES --temporal`.
+
 **Rol IMPORTACIONES (2026-12-03, pedido de Jhordy), pendiente de desplegar.** El área de importaciones ve la descarga de
 contenedores (Control Packing UL en lectura, como MARKETING), busca productos y abre la ficha en lectura, y conversa en
 los chats de los packings (recibe sus avisos). Candados: `require_ver_packing`, `require_ver_productos` (solo GET) y

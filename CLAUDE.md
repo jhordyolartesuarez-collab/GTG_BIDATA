@@ -221,7 +221,8 @@ y en el documento que cada línea nombra.
 **Cerrado, solo historia:** plan mega UX, auditoría visual, ficha en celular, conexión de ventanas, TG10911576, preview
 `32387a88` (huérfano, sin acción).
 
-**Pendiente:** flujo completo cola -> varios ítems reales de Copilot con el candado; notificación inmediata al fallar un
+**Pendiente:** rol OPERACIONES (docs/OPERACIONES.md): falta ACTUALIZAR + reinicio, crear JCORTEZ y que Jhordy diga qué
+datos escribe operaciones; flujo completo cola -> varios ítems reales de Copilot con el candado; notificación inmediata al fallar un
 ítem; detalle con anterior/siguiente en ACTUALIZAR DATA; exportar «Solo en ZK»; pruebas intermitentes
 `AppShell.test.tsx` (aviso de modo de prueba) y `test_dashboard_service.py` (fixture `bd.xlsm`).
 
