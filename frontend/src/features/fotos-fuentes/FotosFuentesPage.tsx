@@ -33,6 +33,9 @@ import { CatalogoPackingGrid, FiltroSoloNuevosTabs } from './CatalogoPackingGrid
 import { ControlPackingTablero } from './ControlPackingTablero'
 import { hojasDeUrl, type FiltroHojas } from './busquedaCatalogo'
 import { HistorialLlegadas } from './HistorialLlegadas'
+import { MenuDescargar } from './VisorPackingControles'
+import { VistaPreviaInforme } from './VistaPreviaInforme'
+import { tituloInforme } from './informeTextos'
 
 /** Las pestañas de la página: los dos modos de captura más el historial de llegadas (solo lectura). */
 type ModoPagina = Modo | 'historial'
@@ -141,6 +144,9 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
     if (valor) params.delete('nuevos'); else params.set('nuevos', '1')
     setSearchParams(params, { replace: true })
   }
+  // Los mismos tres informes que la ventana propia, con su vista previa (pedido de Jhordy, 2026-12-18).
+  const [menuInformes, setMenuInformes] = useState(false)
+  const [informe, setInforme] = useState<api.AreaInforme[] | null>(null)
 
   if (!confirmado) {
     return (
@@ -180,8 +186,15 @@ function SelectorPacking({ prefijoConfirmado, numeroConfirmado, onConfirmar, onC
         >
           Abrir en ventana propia
         </button>
+        {/^\d+$/.test(numeroConfirmado) && <MenuDescargar abierto={menuInformes} onCambiar={setMenuInformes} onInforme={setInforme} />}
         <button type="button" className="btn-secondary" aria-label="Cambiar packing" onClick={onCambiar}>Cambiar</button>
       </div>
+      {informe && (
+        <VistaPreviaInforme
+          prefijo={prefijoConfirmado} numero={Number(numeroConfirmado)} areas={informe} repuestos={repuestos}
+          titulo={tituloInforme(informe)} onCerrar={() => setInforme(null)}
+        />
+      )}
       {/^\d+$/.test(numeroConfirmado) && <DatosImportacionPacking prefijo={prefijoConfirmado} numero={Number(numeroConfirmado)} />}
       <CatalogoPackingGrid
         prefijo={prefijoConfirmado} numero={numeroConfirmado} todos={todos}

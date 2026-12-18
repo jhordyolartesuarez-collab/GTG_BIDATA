@@ -385,6 +385,18 @@ Pedido del usuario (Jhordy), cuatro frentes + interfaz mas compacta:
 - **Camara del celular sin salir de la app** (`useCamara.ts`): zoom (pasos y pellizco), linterna y cambio de
   lente, **solo donde el celular los ofrezca** (`getCapabilities`; en iPhone casi nunca hay zoom ni linterna).
   Enfoque continuo si el celular lo permite.
+- **Cola sin trabarse (2026-12-18, pedido de Jhordy):** con un corte breve de senal, un `fetch` de subida podia
+  quedar colgado hasta su tope (4 min foto, 15 min video) y la cola parecia trabada hasta recargar. Ahora fotos,
+  corregidas y videos suben por `subirVigilando` (`api/client.ts`, XHR con avance): 30 s sin avanzar (o 2 min
+  esperando la respuesta) corta con `SUBIDA_SIN_AVANCE` (status 0, reintentable). En la hoja y la ventana propia
+  (`useSubidaEvidencia`) se ve el motivo mientras reintenta, «Reintentar ahora» no espera el turno y el evento
+  `online` reintenta al instante; en la camara esa toma se marca con «!». La captura del modelo (`CapturaPanel`)
+  manda ahora el id de la foto (`foto_id`, sin duplicar al reintentar) y al volver la senal reintenta lo detenido.
+- **Control Packing UL como la ventana propia (2026-12-18):** en la vista del sistema la franja de cada tarjeta dice
+  si ya se reviso (`FRANJA_POR_REVISION`: PENDIENTE DE REVISION hasta guardar, SIN OBSERVACIONES / CON OBSERVACION),
+  ya no «LISTO» por tener 3 fotos; el resumen dice «X de N revisados» (el desglose de fotos, en pantallas anchas) y
+  el boton ⬇ (`MenuDescargar`) saca los tres informes con su vista previa. La hoja de la ventana propia conserva la
+  franja de fotos bajo su propio sello.
 - **Estilo C, "todo a una mano" (2026-12-18, elegido por Jhordy entre 3 maquetas):** arriba solo el modelo y «Listo»;
   la imagen usa todo el ancho (en 360x740 pasa de 324x432 a 360x480). Sobre la imagen: la regla en una linea (ⓘ la
   abre) y la foto de referencia. Abajo, de arriba a abajo: barra con linterna, zoom en pasos (.6/1/2/5/10, solo los

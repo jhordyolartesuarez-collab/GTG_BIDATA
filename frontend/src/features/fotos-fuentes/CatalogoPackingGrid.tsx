@@ -84,7 +84,14 @@ function Pasarela({ titulo, total, urlChica, onAbrir, altoImagen, cargaInmediata
   )
 }
 
-const ETIQUETA_VEREDICTO = { CONFORME: '✓ Sin observaciones', OBSERVACION: '⚠ Con observación' } as const
+/** Vista del sistema (pedido de Jhordy, 2026-12-18): la franja dice si ya se revisó, como el sello de la ventana
+ * propia -- pendiente hasta que se guarda sin observaciones o con observación. Antes decía «LISTO» con 3 fotos y
+ * no se veía qué faltaba revisar. Las fotos siguen en la fila MAN · ESPEC · ALLI · VID. */
+const FRANJA_POR_REVISION = {
+  CONFORME: { texto: '✓ SIN OBSERVACIONES', clase: 'bg-[var(--color-success-bg)] text-[var(--color-success)]', borde: 'card-surface--success' },
+  OBSERVACION: { texto: '⚠ CON OBSERVACIÓN', clase: 'bg-[var(--color-warning-bg)] text-[var(--color-warning)]', borde: 'card-surface--warning' },
+  PENDIENTE: { texto: 'PENDIENTE DE REVISIÓN', clase: 'bg-[var(--color-neutral-bg)] text-[var(--color-text-muted)]', borde: '' },
+}
 
 /** «Diferencia de Diseño (ID)» → «ID»: el área que tiene que resolverlo. */
 const areaDeChip = (chip: string) => /\(([^)]+)\)$/.exec(chip)?.[1] ?? chip
@@ -167,7 +174,13 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
   /** La hoja del visor ya pinta su propio sello de veredicto: ahí se apaga. */
   mostrarVeredicto?: boolean
 }) {
-  const franja = FRANJA_POR_ESTADO[t.estado]
+  const veredicto = t.observaciones.veredicto
+  const revision = FRANJA_POR_REVISION[veredicto ?? 'PENDIENTE']
+  // La hoja de la ventana propia pinta su propio sello: ahí la franja sigue contando las fotos.
+  const franja = mostrarVeredicto
+    ? { texto: `${revision.texto}${!veredicto && t.estado === 'rojo' ? ' · SIN FUENTES' : ''}`, clase: revision.clase }
+    : FRANJA_POR_ESTADO[t.estado]
+  const borde = mostrarVeredicto ? revision.borde : CLASE_POR_ESTADO[t.estado]
   // Un backend sin reiniciar no manda las listas: entonces hay a lo sumo la foto de siempre.
   const totalReferencia = t.referencia_vs?.length ?? (t.tiene_referencia ? 1 : 0)
   const totalLlegada = t.llegada_vs?.length ?? (t.tiene_llegada ? 1 : 0)
@@ -175,7 +188,6 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
   const versionLlegada = (i: number) => t.llegada_vs?.[i] ?? (i === 0 ? t.llegada_v : null)
   const referenciaChica = (i: number) => api.fotoReferenciaUrl(t.modelo, false, versionReferencia(i), false, i)
   const llegadaChica = (i: number) => api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, versionLlegada(i), false, i)
-  const veredicto = t.observaciones.veredicto
   // Todas las fotos del modelo en una sola lista para el visor: primero Referencia, luego Llegó.
   const items: ItemVisor[] = [
     ...Array.from({ length: totalReferencia }, (_, i) => ({
@@ -190,7 +202,7 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
     })),
   ]
   return (
-    <div className={`card-surface tarjeta-fuente flex flex-col gap-2 p-2 ${CLASE_POR_ESTADO[t.estado]}`}>
+    <div className={`card-surface tarjeta-fuente flex flex-col gap-2 p-2 ${borde}`}>
       <p className={`tarjeta-fuente__franja ${franja.clase}`}>{franja.texto}</p>
       {/* Sin foto de referencia: "Llegó" y la ficha, nada más. */}
       <div className={`grid gap-2 ${totalReferencia > 0 ? 'grid-cols-3' : 'grid-cols-2'}`}>
@@ -213,10 +225,8 @@ export function TarjetaComparacion({ t, prefijo, numero, mostrarBadgeNew, onAbri
           👁 Revisando ahora: {revisando.join(', ')}
         </p>
       )}
-      {mostrarVeredicto && veredicto && (
-        <p className={`text-xs ${veredicto === 'OBSERVACION' ? 'font-semibold text-[var(--color-warning)]' : 'text-[var(--color-text-muted)]'}`}>
-          {ETIQUETA_VEREDICTO[veredicto]}{t.observaciones.revisado_por && ` · ${t.observaciones.revisado_por}`}
-        </p>
+      {mostrarVeredicto && veredicto && t.observaciones.revisado_por && (
+        <p className="text-xs text-[var(--color-text-muted)]">Revisó {t.observaciones.revisado_por}</p>
       )}
       <Abrible onAbrir={onAbrir && (() => onAbrir(t.modelo))}>
         <p className="text-base font-semibold">
@@ -414,8 +424,10 @@ export function CatalogoPackingGrid({
             className="input-field w-full text-base sm:max-w-xs"
           />
           {mostrarResumen && (
+            // Como la ventana propia: lo que importa es cuántos faltan revisar; el desglose de fotos, en pantallas anchas.
             <p className="text-sm text-[var(--color-text-muted)]">
-              {listos} listos · {parciales} parciales · {sinFuentes} sin fuentes
+              <span className="font-medium text-[var(--color-text)]">{tarjetas.length - pendientes} de {tarjetas.length} revisados</span>
+              <span className="hidden sm:inline">{' · '}{listos} listos · {parciales} parciales · {sinFuentes} sin fuentes</span>
             </p>
           )}
           {onHojas && (
