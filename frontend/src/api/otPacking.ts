@@ -55,6 +55,8 @@ export interface PreparacionOT {
   mi_usuario: MiUsuarioGarantias
   /** A quiénes se puede avisar (2026-12-04); sin él, el servidor todavía no se reinició. */
   mencionables?: string[]
+  /** Para elegir SF o IE cuando importaciones no lo dice (2026-12-18); sin él, servidor anterior. */
+  empresas?: Record<'SF' | 'IE', { ruc: string; razon_social: string }>
 }
 
 const P = '/api/ot-packing'
@@ -75,6 +77,7 @@ export const urlCollage = (prefijo: string, numero: number, modelo: string) => {
 
 export const crearOT = (body: {
   prefijo: string; numero: number; modelo: string; codigo: string; cantidad: number; problema: string; mencionados?: string[]
+  empresa?: 'SF' | 'IE'
 }) =>
   apiRequest<{ pedido: PedidoOT; nuevo: boolean }>(P, { method: 'POST', body })
 

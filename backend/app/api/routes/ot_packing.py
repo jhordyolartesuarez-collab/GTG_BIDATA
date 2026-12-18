@@ -5,6 +5,8 @@ plano: la pantalla consulta `/pedidos/{id}` hasta que termina (el proxy de Netli
 """
 from __future__ import annotations
 
+from typing import Literal, Optional
+
 from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -37,6 +39,7 @@ class CrearOTRequest(BaseModel):
     cantidad: int = Field(ge=1, le=99999)
     problema: str = Field(min_length=1, max_length=1500)
     mencionados: list[str] = Field(default_factory=list, max_length=svc.MAX_MENCIONADOS)
+    empresa: Optional[Literal["SF", "IE"]] = None  # solo si importaciones no la dice
 
 
 @router.get("/mi-usuario", dependencies=[_rate])
@@ -72,7 +75,7 @@ def crear(body: CrearOTRequest, background: BackgroundTasks, user=Depends(requir
           settings: Settings = Depends(get_settings)):
     pedido, nuevo = svc.crear(settings, user, body.prefijo, body.numero, body.modelo,
                               codigo=body.codigo, cantidad=body.cantidad, problema=body.problema,
-                              mencionados=body.mencionados)
+                              mencionados=body.mencionados, empresa=body.empresa)
     if nuevo:
         background.add_task(svc.ejecutar, settings, pedido["id"])
     return success_response({"pedido": pedido, "nuevo": nuevo})

@@ -92,6 +92,8 @@ def test_sin_usuario_o_sin_empresa_clara_no_se_pide_nada(s, monkeypatch):
     monkeypatch.setattr(svc.dc, "contenedores", lambda st, p: [{"emp": "SF"}, {"emp": "IE"}])
     with pytest.raises(svc.OTPackingError, match="SF o de IE"):
         _crear(s)
+    with pytest.raises(svc.OTPackingError, match="SF o de IE"):
+        _crear(s, empresa="XX")
     with pytest.raises(svc.OTPackingError):
         svc.preparar(s, MLUIS, *PACKING, "M99999")  # sin observación
 
@@ -304,3 +306,16 @@ def test_una_ot_de_antes_sin_estado_se_anota_sin_avisar(s, monkeypatch):
     monkeypatch.setattr(garantias_service, "consultar", lambda st, t, n: {"sku": "1", "estado": "Anulado"})
     assert svc.leer_estados(s) == 1
     assert svc.pedido(s, pid)["estado"] == "ANULADA" and empujados == []
+
+
+def test_sin_empresa_en_importaciones_va_la_que_se_elige_y_si_la_dice_manda_importaciones(s, monkeypatch):
+    svc.guardar_mi_usuario(s, MLUIS, "mluis", "secreta-1")
+    assert svc.preparar(s, MLUIS, *PACKING, "M00001")["empresas"]["IE"] == {
+        "ruc": "20509622451", "razon_social": "IMPORT EXPORT SAFARI S.A.C."}
+    monkeypatch.setattr(svc.dc, "contenedores", lambda st, p: [])
+    assert _crear(s, empresa="IE")[0]["empresa"] == "IE"
+
+
+def test_si_importaciones_dice_la_empresa_no_se_cambia_a_mano(s):
+    svc.guardar_mi_usuario(s, MLUIS, "mluis", "secreta-1")
+    assert _crear(s, empresa="IE")[0]["empresa"] == "SF"
