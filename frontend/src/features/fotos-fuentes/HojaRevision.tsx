@@ -16,12 +16,14 @@ import type {
   CapturaParams, ChipObservacion, EstadoCaptura, Observaciones, TarjetaCatalogo, TipoFuente, Veredicto,
 } from '../../api/fotosFuentes'
 import { CameraCapture } from '../../components/camera/CameraCapture'
-import { GRUPOS_CAMARA, GRUPOS_CON_ESCANER, RECOMENDACION_ETIQUETAS } from './reglasFotos'
+import { GRUPOS_CAMARA, GRUPOS_CON_ESCANER } from './reglasFotos'
 import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { girarMahoraga } from '../../components/feedback/mahoraga'
 import { TarjetaComparacion } from './CatalogoPackingGrid'
 import { FichaCamara } from './FichaPacking'
 import type { ItemVisor } from '../../components/images/VisorImagen'
+import { HistorialObservaciones } from './HistorialObservaciones'
+import { MedidasProducto } from './MedidasProducto'
 import { ObservacionChips } from './ObservacionChips'
 import type { SubidaEvidencia } from './useSubidaEvidencia'
 import { useAvisarRevisando } from './usePackingEnVivo'
@@ -94,58 +96,6 @@ function textoImportacion(i: NonNullable<TarjetaCatalogo['importacion']>) {
   ].filter(Boolean).join(' · ')
 }
 
-// Peso y medidas del modelo -> Excel del packing y Excel de importaciones (lo hace el servidor al guardar).
-function MedidasForm({ t, params, onError }: { t: TarjetaCatalogo; params: CapturaParams; onError: (modelo: string, error: unknown) => void }) {
-  const qc = useQueryClient()
-  // Sin medir en este packing pero sí en otro: se propone esa medida, calidad la confirma al guardar.
-  const previa = t.medidas?.registrado_por ? null : t.medidas_previas
-  const [peso, setPeso] = useState(String(t.medidas?.peso_kg ?? previa?.peso_kg ?? ''))
-  const [medidas, setMedidas] = useState(t.medidas?.medidas ?? previa?.medidas ?? '')
-  const guardar = useMutation({
-    meta: { visto: true },
-    mutationFn: () => api.guardarMedidas(params, t.modelo, { peso_kg: peso, medidas }),
-    onSuccess: (estado: EstadoCaptura) => {
-      qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) =>
-        c && { ...c, tarjetas: c.tarjetas.map((x) => (x.modelo === t.modelo ? { ...x, medidas: estado.medidas } : x)) })
-      girarMahoraga({ discreta: true })
-    },
-    onError: (error) => onError(t.modelo, error),
-  })
-  return (
-    <>
-    {t.importacion && (
-      <p className="text-sm"><span className="font-semibold">Importaciones:</span> {textoImportacion(t.importacion)}</p>
-    )}
-    <details className="visor-no-imprimir rounded-md border border-[var(--color-border)] p-3" open={Boolean(t.medidas?.registrado_por || previa)}>
-      <summary className="cursor-pointer text-sm font-semibold">
-        Pesos y medidas{t.medidas?.registrado_por ? ' ✓' : ''}
-      </summary>
-      {previa && (
-        <p className="mt-2 text-xs text-[var(--color-info)]">
-          Ya medido en {previa.origen}{previa.registrado_por ? ` (${previa.registrado_por})` : ''}. Revisá y guardá para confirmarlo.
-        </p>
-      )}
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <label className="flex flex-col gap-1 text-xs">
-          Peso (kg)
-          <input type="text" inputMode="decimal" className="input-field text-base" value={peso} onChange={(e) => setPeso(e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
-          Medidas (cm): largo x ancho x alto
-          <input
-            type="text" className="input-field text-base" placeholder="40 x 30 x 20" value={medidas}
-            onChange={(e) => setMedidas(e.target.value)}
-          />
-        </label>
-      </div>
-      <button type="button" className="btn-secondary mt-2" disabled={guardar.isPending} onClick={() => guardar.mutate()}>
-        {guardar.isPending ? 'Guardando…' : guardar.isSuccess ? 'Guardado ✓' : 'Guardar medidas'}
-      </button>
-    </details>
-    </>
-  )
-}
-
 export function HojaRevision({
   t, prefijo, numero, params, altoImagen, mostrarBadgeNew, subida, onAbrir, onVerGrande, onRevisado, onError, revisando,
 }: {
@@ -155,7 +105,7 @@ export function HojaRevision({
   onVerGrande: (items: ItemVisor[], inicio: number) => void
   /** Ya se guardó (o se está guardando) un veredicto de ESTE modelo: la página avanza a la siguiente pendiente. */
   onRevisado: (modelo: string) => void
-  onError: (modelo: string, error: unknown) => void
+  onError: (modelo: string, error: unknown, que?: string) => void
   /** Otros usuarios con este modelo abierto ahora (tiempo real). */
   revisando?: string[]
 }) {
@@ -169,6 +119,7 @@ export function HojaRevision({
   const [texto, setTexto] = useState(obs.texto)
   const [detalles, setDetalles] = useState<Partial<Record<ChipObservacion, string>>>(obs.detalles ?? {})
   const motivoFoto = useRef<ChipObservacion | undefined>(undefined)
+  const cajaFoto = useRef<string | undefined>(undefined)
   const [revisadas, setRevisadas] = useState(String(obs.cajas_revisadas ?? ''))
   const [conObs, setConObs] = useState(String(obs.cajas_con_observacion ?? ''))
   // Grupo con el que abre la cámara (null = cerrada); el input de respaldo sube al mismo.
@@ -187,6 +138,7 @@ export function HojaRevision({
       // Lo que devuelve el servidor manda: trae el revisor de la SESIÓN y la hora UTC.
       qc.setQueriesData<CatalogoCache>({ queryKey: CLAVE_CATALOGO }, (c) => conObservaciones(c, t.modelo, estado.observaciones))
       qc.setQueryData(['fotos-fuentes-estado', params.modo, t.modelo, params.prefijo, params.numero], estado)
+      void qc.invalidateQueries({ queryKey: ['fotos-fuentes-historial-observaciones'] })
       girarMahoraga({ discreta: true })
     },
     onError: (error, v) => {
@@ -240,9 +192,10 @@ export function HojaRevision({
     requestAnimationFrame(() => panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }))
   }
 
-  const abrirCamara = (grupo: TipoFuente, motivo?: ChipObservacion, video = false) => {
+  const abrirCamara = (grupo: TipoFuente, motivo?: ChipObservacion, video = false, caja?: string) => {
     grupoArchivo.current = grupo
     motivoFoto.current = motivo
+    cajaFoto.current = caja
     // Chequeo SÍNCRONO dentro del gesto del click (mismo motivo que en CapturaPanel).
     if (!navigator.mediaDevices?.getUserMedia) {
       setCamaraNoSoportada(true)
@@ -305,6 +258,8 @@ export function HojaRevision({
         {veredicto === 'OBSERVACION' && api.textoCajas(obs) && <p className="text-xs">En {api.textoCajas(obs)}</p>}
       </div>
 
+      <HistorialObservaciones params={params} modelo={t.modelo} />
+
       {/* 2026-12-01: la observación se vuelve una OT real en Garantías (reemplaza a los casos; docs/OT_GARANTIAS.md). */}
       <BotonOTObservacion t={t} prefijo={params.prefijo ?? prefijo} numero={params.numero ?? Number(numero)} />
 
@@ -333,14 +288,6 @@ export function HojaRevision({
         <p className="visor-no-imprimir text-sm text-[var(--color-warning)]">
           Faltan {faltan} foto{faltan === 1 ? '' : 's'} de Producto, Manual o Especificaciones para revisar este modelo
           (mínimo {api.MIN_FOTOS_VEREDICTO}).
-        </p>
-      )}
-
-      {/* Especificaciones es opcional, pero conviene tener la etiqueta del producto: se recomienda mientras no haya ninguna. */}
-      {t.espec === 0 && !enCola.some((f) => f.tipo === 'ESPEC') && (
-        <p className="visor-no-imprimir flex flex-wrap items-center gap-2 text-sm text-[var(--color-text-muted)]">
-          <span>{RECOMENDACION_ETIQUETAS}</span>
-          <button type="button" className="btn-secondary text-xs" onClick={() => abrirCamara('ESPEC')}>📷 Etiquetas</button>
         </p>
       )}
 
@@ -421,7 +368,13 @@ export function HojaRevision({
         </div>
       )}
 
-      <MedidasForm key={`${t.modelo}-${JSON.stringify(t.medidas ?? {})}`} t={t} params={params} onError={onError} />
+      {t.importacion && (
+        <p className="text-sm"><span className="font-semibold">Importaciones:</span> {textoImportacion(t.importacion)}</p>
+      )}
+      <MedidasProducto
+        t={t} params={params} onError={onError} onFotoCaja={(caja) => abrirCamara('ALLI', undefined, false, caja)}
+        urlFoto={(i) => api.fotoLlegadaUrl(prefijo, Number(numero), t.modelo, false, t.llegada_vs?.[i], false, i)}
+      />
 
       {enCola.length > 0 && (
         <div className="visor-no-imprimir flex flex-wrap items-center gap-2 text-sm" role="status" aria-label="Fotos en camino">
@@ -456,10 +409,11 @@ export function HojaRevision({
           const files = Array.from(e.target.files ?? [])
           const grupo = grupoArchivo.current
           const motivo = grupo === 'OBS' ? motivoFoto.current : undefined
+          const caja = grupo === 'ALLI' ? cajaFoto.current : undefined
           e.target.value = ''
           void (async () => {
             // De a una y en orden, cada una reducida antes de entrar a la cola (ver `reducirFoto`).
-            for (const file of files) subida.encolar(t.modelo, Math.random().toString(36).slice(2), await reducirFoto(file), grupo, motivo)
+            for (const file of files) subida.encolar(t.modelo, Math.random().toString(36).slice(2), await reducirFoto(file), grupo, motivo, false, caja)
           })()
         }}
       />
@@ -469,7 +423,7 @@ export function HojaRevision({
           grupos={GRUPOS_CAMARA} grupoInicial={camara.grupo} escaneable={GRUPOS_CON_ESCANER} empezarEnVideo={camara.video}
           onCerrar={() => setCamara(null)}
           onNoSoportado={() => { setCamara(null); setCamaraNoSoportada(true); archivoRef.current?.click() }}
-          onCaptura={({ id, file, grupo, esperaCorregida }) => subida.encolar(t.modelo, id, file, grupo, grupo === 'OBS' ? motivoFoto.current : undefined, esperaCorregida)}
+          onCaptura={({ id, file, grupo, esperaCorregida }) => subida.encolar(t.modelo, id, file, grupo, grupo === 'OBS' ? motivoFoto.current : undefined, esperaCorregida, grupo === 'ALLI' ? cajaFoto.current : undefined)}
           onCorregida={subida.adjuntarCorregida}
           onVideo={({ id, blob, grupo }) => subida.encolarVideo(t.modelo, id, blob, grupo)}
           estadoPorId={subida.estadoPorId(t.modelo)}

@@ -51,6 +51,3 @@ export const GRUPOS_CAMARA: GrupoCamara<TipoFuente>[] = [
 ]
 
 export const GRUPOS_CON_ESCANER: TipoFuente[] = ['MAN', 'ESPEC']
-
-/** La frase que recomienda las etiquetas cuando todavía no hay ninguna foto de Especificaciones. */
-export const RECOMENDACION_ETIQUETAS = 'Recomendado: foto de la etiqueta del producto (Especificaciones).'

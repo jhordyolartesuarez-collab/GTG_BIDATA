@@ -55,8 +55,11 @@ function TarjetaUsuario({ u, lista, ocupado, onRol, onActivo, onPermiso }: {
         <h3 className="text-base font-semibold">{u.username}</h3>
         <StatusBadge label={legible(u.role)} tone={u.role === 'ADMINISTRADOR' ? 'info' : 'neutral'} />
         <StatusBadge label={u.activo ? 'Activo' : 'Desactivado'} tone={u.activo ? 'success' : 'danger'} />
+        {u.en_linea !== undefined && <StatusBadge label={u.en_linea ? '● En línea' : '○ Offline'} tone={u.en_linea ? 'success' : 'neutral'} />}
       </div>
-      <p className="mt-2 text-sm text-[var(--color-text-muted)]">Último ingreso: {fecha(u.ultimo_ingreso)}</p>
+      <p className="mt-2 text-sm text-[var(--color-text-muted)]">
+        Último ingreso: {fecha(u.ultimo_ingreso)}{!u.en_linea && u.visto && ` · Visto: ${fecha(u.visto)}`}
+      </p>
       <p className="text-sm text-[var(--color-text-muted)]">
         Permisos: {u.permisos.length ? u.permisos.map(legible).join(', ') : 'ninguno'}
       </p>
@@ -151,7 +154,9 @@ export function UsuariosPage() {
   const [pendiente, setPendiente] = useState<Pendiente | null>(null)
   const [aviso, setAviso] = useState<{ texto: string; alerta?: boolean } | null>(null)
 
-  const query = useQuery({ queryKey: ['usuarios'], queryFn: ({ signal }) => api.listarUsuarios(signal) })
+  const query = useQuery({
+    queryKey: ['usuarios'], queryFn: ({ signal }) => api.listarUsuarios(signal), refetchInterval: 30_000, // quién está en línea
+  })
   const refrescar = () => void queryClient.invalidateQueries({ queryKey: ['usuarios'] })
   const listo = (texto: string) => (r: api.Cambio) => {
     setPendiente(null)
@@ -206,6 +211,10 @@ export function UsuariosPage() {
         </p>
       )}
       {permiso.isError && <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(permiso.error)}</p>}
+
+      {lista.usuarios.some((u) => u.en_linea) && (
+        <p className="text-sm"><strong>En línea ahora:</strong> {lista.usuarios.filter((u) => u.en_linea).map((u) => u.username).join(', ')}</p>
+      )}
 
       <ListaViva className="space-y-3">
         {lista.usuarios.map((u) => (

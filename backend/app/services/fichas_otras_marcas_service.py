@@ -174,7 +174,8 @@ def lista(settings: Settings, prefijo: str, numero: int) -> dict[str, Any]:
 def _medido_por_cca(root: Path, leer: Leer) -> dict[str, Optional[str]]:
     m = leer(root)["medidas"]
     peso = m.get("peso_kg")
-    return {"peso": f"{peso:g}" if peso else None, "medida": m.get("medidas")}
+    cajas = [c["medidas"] for c in m.get("cajas") or [] if c.get("medidas")]  # viene en varias: todas las medidas
+    return {"peso": f"{peso:g}" if peso else None, "medida": m.get("medidas") or " / ".join(cajas) or None}
 
 
 def detalle(settings: Settings, prefijo: str, numero: int, modelo: str) -> dict[str, Any]:

@@ -481,6 +481,28 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
     mutationFn: (indice: number) => api.eliminarFoto(params, modelo, tipo, indice),
     onSuccess: onCambio,
   })
+  // Elegir varias y quitarlas juntas (2026-12-12). Se guarda la VERSIÓN de cada foto, no su lugar: si otro
+  // celular sube, quita u ordena mientras tanto, nunca se borra una que no se eligió.
+  const [elegidas, setElegidas] = useState<ReadonlySet<string> | null>(null) // null = sin elegir
+  const alternarElegida = (version: string | null) => setElegidas((prev) => {
+    const nuevas = new Set(prev)
+    if (version && !nuevas.delete(version)) nuevas.add(version)
+    return nuevas
+  })
+  const eliminarVarias = useMutation({
+    mutationFn: async (versiones: string[]) => {
+      let ultimo = await api.verEstado(params, modelo)
+      try {
+        for (const version of versiones) {
+          const indice = (ultimo[tipo] ?? SIN_FOTOS).versiones.indexOf(version)
+          if (indice >= 0) ultimo = await api.eliminarFoto(params, modelo, tipo, indice)
+        }
+      } finally {
+        onCambio(ultimo) // si una falla, se ve lo que sí se quitó
+      }
+    },
+    onSuccess: () => setElegidas(null),
+  })
   // Arrastrar una foto (2026-12-01) reemplaza "Mover antes/después". El servidor solo intercambia
   // vecinas: N lugares son N pasos, de a uno y en orden. Lo que se ve es el orden provisional hasta
   // el último paso; si uno falla, queda a la vista lo que el servidor sí hizo.
@@ -497,7 +519,7 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
       }
     },
   })
-  const arrastre = useArrastrarParaOrdenar(cantidad, (desde, hasta) => reordenar.mutate({ desde, hasta }), !reordenar.isPending)
+  const arrastre = useArrastrarParaOrdenar(cantidad, (desde, hasta) => reordenar.mutate({ desde, hasta }), !reordenar.isPending && !elegidas)
   // Fase 4: reclasificar una foto ya subida a otro grupo.
   const moverAGrupo = useMutation({
     mutationFn: ({ indice, destino }: { indice: number; destino: TipoFuente }) =>
@@ -530,28 +552,60 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
         </p>
       ) : (
         <>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-[var(--color-text-muted)]">{cantidad} foto(s)</span>
-            <button
-              type="button" className="text-xs underline disabled:opacity-40" disabled={eliminar.isPending}
-              onClick={() => eliminar.mutate(cantidad - 1)}
-            >
-              Deshacer última
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--color-text-muted)]" role="status">
+              {elegidas ? `${elegidas.size} de ${cantidad} elegida(s)` : `${cantidad} foto(s)`}
+            </span>
+            {elegidas ? (
+              <span className="flex items-center gap-2 whitespace-nowrap">
+                <button
+                  type="button" className="btn-secondary text-xs" disabled={eliminarVarias.isPending}
+                  onClick={() => setElegidas(new Set(elegidas.size === cantidad ? [] : grupo.versiones.filter((v): v is string => v !== null)))}
+                >
+                  {elegidas.size === cantidad ? 'Ninguna' : 'Todas'}
+                </button>
+                <button
+                  type="button" className="btn-danger text-xs" disabled={elegidas.size === 0 || eliminarVarias.isPending}
+                  onClick={async () => {
+                    const n = elegidas.size
+                    if (await confirm(`¿Quitar ${n} foto${n === 1 ? '' : 's'}? No se pueden recuperar.`, { tono: 'danger', textoConfirmar: 'Quitar' })) {
+                      eliminarVarias.mutate([...elegidas])
+                    }
+                  }}
+                >
+                  {eliminarVarias.isPending ? 'Quitando…' : `🗑 Quitar${elegidas.size ? ` ${elegidas.size}` : ''}`}
+                </button>
+                <button type="button" className="btn-secondary text-xs" disabled={eliminarVarias.isPending} onClick={() => setElegidas(null)}>Listo</button>
+              </span>
+            ) : (
+              <span className="flex items-center gap-3">
+                <button type="button" className="text-xs underline" onClick={() => { setMenu(null); setElegidas(new Set()) }}>Elegir varias</button>
+                <button
+                  type="button" className="text-xs underline disabled:opacity-40" disabled={eliminar.isPending}
+                  onClick={() => eliminar.mutate(cantidad - 1)}
+                >
+                  Deshacer última
+                </button>
+              </span>
+            )}
           </div>
-          <ExportarPdf params={params} modelo={modelo} tipo={tipo} />
-          {cantidad > 1 && (
+          {!elegidas && <ExportarPdf params={params} modelo={modelo} tipo={tipo} />}
+          {cantidad > 1 && !elegidas && (
             <p className="text-xs text-[var(--color-text-muted)]">Mantén presionada una foto y arrástrala para cambiarla de lugar.</p>
           )}
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-            {arrastre.orden.map((i, pos) => (
+            {arrastre.orden.map((i, pos) => {
+              const elegida = Boolean(elegidas?.has(grupo.versiones[i] ?? ''))
+              return (
               <li
                 key={i} {...arrastre.props(i)}
                 className={`relative ${arrastre.arrastrando === i ? 'z-10 scale-105 rounded-md ring-2 ring-[var(--color-accent-gold)]' : ''} ${reordenar.isPending ? 'opacity-70' : ''}`}
               >
                 <button
-                  type="button" onClick={() => onVerGrande(itemsDelGrupo, i)} aria-label={`Ver foto ${i + 1} en grande`}
-                  className="block aspect-square w-full overflow-hidden rounded-md border border-[var(--color-border)]"
+                  type="button" onClick={() => (elegidas ? alternarElegida(grupo.versiones[i]) : onVerGrande(itemsDelGrupo, i))}
+                  aria-label={elegidas ? `Elegir la foto ${i + 1}` : `Ver foto ${i + 1} en grande`} aria-pressed={elegidas ? elegida : undefined}
+                  disabled={eliminarVarias.isPending}
+                  className={`block aspect-square w-full overflow-hidden rounded-md border border-[var(--color-border)] ${elegida ? 'ring-4 ring-[var(--color-info)]' : ''}`}
                 >
                   <ImagenCargando src={itemsDelGrupo[i].srcInicial} alt="" className="h-full w-full object-cover" />
                 </button>
@@ -559,13 +613,22 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
                 <span className="pointer-events-none absolute bottom-1 left-1 whitespace-nowrap rounded bg-black/65 px-1 text-xs text-white">
                   {tipo === 'ALLI' && pos === 0 ? '★ completo' : pos + 1}
                 </span>
-                <button
-                  type="button" aria-label={`Opciones de la foto ${i + 1}`} aria-haspopup="menu" aria-expanded={menu === i} data-no-arrastrar
-                  className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white"
-                  onClick={() => setMenu(menu === i ? null : i)}
-                >
-                  ⋯
-                </button>
+                {elegidas ? (
+                  <span
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-white ${elegida ? 'bg-[var(--color-info)]' : 'bg-black/45'}`}
+                  >
+                    {elegida ? '✓' : ''}
+                  </span>
+                ) : (
+                  <button
+                    type="button" aria-label={`Opciones de la foto ${i + 1}`} aria-haspopup="menu" aria-expanded={menu === i} data-no-arrastrar
+                    className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white"
+                    onClick={() => setMenu(menu === i ? null : i)}
+                  >
+                    ⋯
+                  </button>
+                )}
                 {menu === i && (
                   <>
                     {/* Tocar fuera cierra el menú. */}
@@ -610,11 +673,13 @@ function FotosDelGrupo({ params, modelo, tipo, estado, onCambio, onVerGrande }: 
                   </>
                 )}
               </li>
-            ))}
+              )
+            })}
           </ul>
         </>
       )}
       {eliminar.error && <ErrorBanner error={eliminar.error} />}
+      {eliminarVarias.error && <ErrorBanner error={eliminarVarias.error} />}
       {reordenar.error && <ErrorBanner error={reordenar.error} />}
       {moverAGrupo.error && <ErrorBanner error={moverAGrupo.error} />}
       {categoria.error && <ErrorBanner error={categoria.error} />}
@@ -1211,7 +1276,7 @@ export function FotosFuentesPage() {
       {modo === 'historial' ? (
         <PantallaInterna key="historial" ruta="/historial">
           <HistorialLlegadas
-            key={historialQ} q={historialQ} onAbrir={abrirLlegada}
+            q={historialQ} onAbrir={abrirLlegada}
             onBuscar={(q) => setSearchParams({ modo: 'historial', q }, { replace: true })}
           />
         </PantallaInterna>

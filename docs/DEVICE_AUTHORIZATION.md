@@ -12,6 +12,22 @@
 > sesión) y la recuperación del principal. `DEVICE_APPROVAL_REQUIRED=true` en el `.env` devuelve el flujo descrito
 > abajo, sin cambios.
 
+> **2026-12-12 — «Es mi celular» (como GitHub).** Cada persona puede marcar un celular como suyo. Desde ahí, entrar con
+> su usuario desde un dispositivo sin confirmar exige decir que sí en ese celular, escribiendo el número de dos cifras
+> que muestra la otra pantalla. Se **suma** a la contraseña; quien no lo marca entra como siempre, así que está apagado
+> hasta que cada uno lo usa. Reglas en `mi_celular_service`, rutas `/api/mi-celular`, tablas `mi_celular` e
+> `ingresos_por_confirmar`, pantalla `MiCelular.tsx` (aviso en toda la app y tarjeta en «Cuenta y tema»).
+>
+> - `login` llama a `exigir_confirmacion` después de la contraseña y del dispositivo: sin confirmar responde 403
+>   `CONFIRMA_EN_TU_CELULAR`, descarta la sesión y manda un aviso push. El número nunca viaja en el aviso ni al celular.
+> - Un dispositivo confirmado no se vuelve a preguntar. La solicitud vale 10 minutos.
+> - «No fui yo» frena 10 minutos a **todo** dispositivo sin confirmar de esa persona y ofrece cambiar la contraseña.
+> - Un segundo celular no reemplaza al primero: se quita desde el celular marcado o lo quita JOLARTE en «Dispositivos».
+> - **Nadie queda afuera para siempre**: celular perdido → JOLARTE lo quita (y conviene revocarlo). Si el perdido es el
+>   de JOLARTE, el código local de recuperación (sección 5) también lo quita. Revocar el celular marcado apaga el paso.
+> - **Límites**: las sesiones ya abiertas siguen; quien tenga la contraseña de alguien que aún no marcó su celular podría
+>   marcar el suyo primero (JOLARTE lo ve en «Dispositivos»); no cubre la lectura por Supabase con la PC apagada.
+
 ## 1. Qué resuelve
 
 Desde esta fase, credenciales correctas ya **no bastan** para operar: cada dispositivo nuevo (identificado por una cookie `HttpOnly` opaca, `secrets.token_urlsafe(32)`, nunca IP/User-Agent) queda `PENDIENTE` hasta que el administrador lo aprueba **desde su propio dispositivo principal**. Estados: `PENDIENTE`, `APROBADO` (vence a los `DEVICE_APPROVAL_DAYS` días, 7 por defecto, fijado al aprobar y no renovado por actividad), `RECHAZADO`, `VENCIDO`, `REVOCADO`.

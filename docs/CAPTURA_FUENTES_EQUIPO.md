@@ -354,8 +354,7 @@ Pedido del usuario (Jhordy), cuatro frentes + interfaz mas compacta:
 - **Reglas de cada tipo** (`features/fotos-fuentes/reglasFotos.ts`, una sola fuente para la camara de la hoja
   y la de la captura): *Producto* = buen estado, sin observaciones, **foto o video** (lo que muestra un defecto
   va en Evidencia); *Manual* = **solo hojas legibles**; *Especificaciones* = opcional, **se recomienda la
-  etiqueta del producto** (la hoja del visor lo dice mientras el modelo no tenga ninguna, con un boton que abre
-  la camara en ese tipo). La regla se ve sobre la imagen en vivo (con ⓘ para el detalle) y bajo cada opcion del
+  etiqueta del producto** (la hoja del visor lo decia con un boton; Jhordy lo quito el 2026-12-12). La regla se ve sobre la imagen en vivo (con ⓘ para el detalle) y bajo cada opcion del
   desplegable de tipos.
 - **Manual con escaner guiado** (`evaluarHoja.ts` + `deteccionHoja.ts`): el disparador **espera** a que el
   escaner vea la hoja entera (4 esquinas a 1,5 % del borde o mas), llenando >= 80 % de lo que cabe, de frente
@@ -526,3 +525,38 @@ Pedido de Jhordy, con vista previa aprobada.
 - Con el backend viejo (antes de reiniciar) la ficha no carga y la cámara dice «No se pudo cargar la
   ficha»; el resto funciona.
 - Requiere reiniciar el backend (ruta nueva). Sin cambios en la base.
+
+## Fase 13 (2026-12-12): medidas solas, varias fotos y la hoja en el celular
+
+Pedido de Jhordy. Solo pantalla, sin reiniciar el backend.
+
+- **Medidas y peso** (`MedidasProducto.tsx`): primero las medidas, después el peso, sin botón. Se guarda
+  solo 0,8 s después de dejar de escribir o al salir del campo, y nunca a medio escribir. Si falla, lo escrito se queda
+  con «Reintentar»; no reintenta solo. Lo medido en otro packing se propone y hay que confirmarlo.
+- **Barra de página y zoom** (`PildoraVisor`): fija al pie, ya no flota encima de los campos.
+- **Elegir varias** fotos y quitarlas juntas (`FotosDelGrupo`): se borran por **versión**, no por número, porque otro
+  celular puede estar moviéndolas a la vez.
+- **Etiquetas**: se quitó la recomendación de la hoja. El tipo Especificaciones sigue igual.
+- **Celular**: la hoja mide lo que su contenido, barra con botones de 38 px y sin desborde a 360 px. Con un modelo
+  abierto, «Descargar» queda solo en la vista de páginas.
+- **Historial**: busca al escribir.
+
+## Fase 14 (2026-12-12): varias cajas, historial y NEW de verdad
+
+Pedido de Jhordy. Pantalla y servidor: exige reiniciar (tabla nueva, se crea sola).
+
+- **Varias cajas** («📦 Viene en varias cajas», `MedidasProducto`): cada caja con nombre, fotos, medidas y peso
+  (`medidas.json` → `cajas`, hasta 30). El peso del modelo es la suma, y queda vacío mientras falte pesar una
+  (`_peso_total`): una suma a medias engaña. Las fotos van a Producto como siempre; la caja solo recuerda su versión
+  (`_vincular_foto_a_caja`), así que reordenar o borrar no la confunde. El Excel de pesos lleva una fila por caja y la
+  columna final `CAJA`. Una pantalla vieja no puede pisar las cajas: el servidor le pide actualizar la página.
+- **Historial de observaciones** (`historial_observaciones`, tabla `observaciones_historial`): quién puso, cambió,
+  confirmó (otra persona, lo mismo) o quitó, con fecha. No se edita ni se borra (triggers). Lo anterior al historial se
+  anota la primera vez que alguien cambia esa observación. `observaciones.json` sigue siendo el estado actual.
+- **«Data nueva (BIDATA)»**: motivo nuevo en `OBSERVACIONES_CHIPS`.
+- **NEW** (`listar_modelos_packing_con_new`): lo marca el Excel de contenedores **o** el modelo no existe en
+  BD_PRODUCTOS. Los repuestos no cuentan. Si la base no se puede leer, vale solo el Excel. Medido ese día: P2026-127
+  pasa de 0 a 5 y P2026-112 de 0 a 1; los demás no cambian.
+- **Control de packings y «Otras marcas»**: la lista tardaba 15-20 s porque leía de la red el `observaciones.json` de
+  cada modelo, uno tras otro. `_leer_revision` lo lee en paralelo y queda en memoria (`_red`): 13 s la primera vez tras
+  encender el servidor y 0,2 s después. Cada revisión guardada en la app la refresca al instante.

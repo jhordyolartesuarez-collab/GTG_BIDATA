@@ -18,6 +18,8 @@ Pedido de Jhordy, 2026-12-03. En Fichas TOGroup hay dos pestañas: **TOTAL y JAD
 4. **Vista previa** de lo que recibe la IA y envío. Mínimo: una foto de Producto **y** (nota o una foto de
    Especificaciones). Sin peso o medida solo se avisa.
 5. La ficha se revisa y va a la grilla (`useEnviarAGrilla`) o al alta desde ZK si no está en la base. Nunca guarda sola.
+   **Varias de una vez** (2026-12-12): «Elegir todas las fichas listas» y «Enviar a grilla o alta». Las que están en la
+   base van a la grilla, las que no al alta, y si hay de los dos, a Packing revisión completa.
 
 ## Decisiones
 

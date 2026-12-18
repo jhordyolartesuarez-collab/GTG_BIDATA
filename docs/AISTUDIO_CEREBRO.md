@@ -12,6 +12,18 @@ de AI Studio (`GEMINI_API_KEY`, ya en el `.env`), con `GeminiApiDriver` (sin nav
   `MODELOS_GEMINI` (Flash Lite para horas pico, Hydrogen fuera de ellas), guardado en `ia_gemini_modelo`; sin elegir,
   `GEMINI_MODEL` del `.env` (por defecto `gemini-3.5-flash-lite`). El cambio vale desde el siguiente modelo enviado:
   `_abrir_driver` recrea el driver si cambió (sin navegador, es instantáneo).
+- **Cadena de modelos** (2026-12-12, `GeminiApiDriver._generar`): responde el elegido y, si no puede, `MODELO_RESPALDO`
+  (Flash Lite). Con Flash Lite elegido no cambia nada. Cuota DIARIA agotada (`_es_cuota_del_dia`, lee `quotaId` del
+  429): pasa al instante y ese día no se le vuelve a preguntar (`_sin_cuota`, en memoria; el día es el del Pacífico,
+  `_dia_cuota`). Límite por MINUTO: espera hasta 60 s. Saturado (503): un reintento de 15 s y solo esa ficha pasa al
+  respaldo. La cola se pausa solo si fallan los dos. Cambiar de modelo a mitad de conversación es seguro: el historial
+  guarda texto, no firmas de pensamiento. `perfil_copilot` guarda quién la escribió y la pantalla dice «Escrita por».
+  Sin comprobar con Google: el texto exacto de `quotaId` al agotar el día; si fuera otro, espera 60 s y pasa igual.
+- **Fichas a la vez** (2026-12-12): `GEMINI_COORDINATOR_WORKERS` en el `.env` (1 por defecto; recomendado 2, porque
+  Hydrogen acepta 5 por minuto). Los que pasan de `COPILOT_COORDINATOR_WORKERS` son `solo_gemini`: con Copilot elegido
+  quedan quietos y no reanudan conversaciones de Copilot. Los PDF se comprimen de a uno (`_compresion_lock`, 8 GB).
+  Varias claves del mismo proyecto no suman cuota, y varios proyectos para sumarla van contra los términos de Google.
+- **Prueba real 2026-12-12**: dos envíos a la vez a Hydrogen con la clave de las fichas, respuestas en 4 y 6 s.
 - **Prueba real 2026-11-24**: Hydrogen y `gemini-flash-latest` respondieron 503 «high demand» tras 3 reintentos;
   Flash Lite respondió bien con imagen + PDF, y con `TT4506_UNIDO.pdf` comprimido (26,5 → 8 MB) dijo 34 páginas,
   TOTAL TT4506 y citó la última página. **Ficha real** de TAGLI215132 (prompt de producción de 26 mil caracteres +
@@ -30,7 +42,7 @@ de AI Studio (`GEMINI_API_KEY`, ya en el `.env`), con `GeminiApiDriver` (sin nav
   reanudando la misma conversación (`DATA_DIR/gemini_chats`, que guarda los adjuntos ya comprimidos). Cada envío
   reenvía toda la conversación, así que los adjuntos previos cuentan para el tope de ~14 MB: si las fotos no entran,
   se rechazan antes de enviar y la auditoría vuelve a la persona.
-- **429 o 503 que persisten** tras ~2,5 min de reintentos pausan la cola igual que el límite de Copilot (el item
+- **429 o 503 que persisten** en el último modelo de la cadena (tras ~2,5 min de reintentos; al instante si es la cuota del día) pausan la cola igual que el límite de Copilot (el item
   queda para "Reintentar manualmente").
 - **Conexión colgada** (2026-12-03): abrir la conexión espera 15 s (`_ESPERA_CONEXION_S`), no los 480 s de una respuesta,
   y se reintenta porque todavía no salió nada. Si no vuelve, pausa la cola. Caso real: `JX-232008-L` quedó de 17:45:55 a

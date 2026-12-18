@@ -6,7 +6,7 @@
 // Tanda D (2026-09-24) le agregó mecánicas de visor de PDF; 2026-09-25, pedido
 // de Jhordy: "hazla tal cual un PDF en Google Drive es, con todas las
 // herramientas": marco gris oscuro + barra oscura, cada modelo es una HOJA
-// blanca con sombra apilada en scroll vertical continuo, píldora flotante
+// blanca con sombra apilada en scroll vertical continuo, barra al pie con
 // "Página N / M" + zoom, panel de miniaturas y teclado. Abrir una hoja (clic
 // o Enter) entra al modelo con CapturaPanel completo; Esc vuelve a las hojas
 // en la misma posición de scroll.
@@ -16,7 +16,7 @@
 // el scroll siempre mide lo que se ve), con el mismo `useZoom`/`usePinchZoom`
 // de la ficha técnica. La hoja tiene un tamaño nominal fijo (HOJA_*_PX) como
 // una página de PDF -- de ahí salen "ajustar al ancho" y "ajustar a la página".
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { CapturaPanel } from './FotosFuentesPage'
 import { CatalogoErrorBlock, useResumenCatalogo } from './CatalogoPackingGrid'
@@ -55,10 +55,11 @@ const HOJA_ANCHO_PX = 640
 const HOJA_ANCHO_COMPACTA_PX = 420
 const RELACION_HOJA = 760 / 640
 const MARGEN_PX = 16
+const MARGEN_COMPACTO_PX = 8
 // "Página actual" = la hoja que cruza una franja delgada al 10% desde arriba
 // del área -- una hoja recién saltada (arriba de todo) siempre la cruza.
 const FRANJA_PAGINA = '-10% 0px -89% 0px'
-// Tras un salto explícito (píldora/miniatura/teclado) se ignora al observador
+// Tras un salto explícito (barra del pie/miniatura/teclado) se ignora al observador
 // este rato: cerca del final del scroll, o con hojas chicas, la franja puede
 // caer en OTRA hoja distinta a la pedida.
 const IGNORAR_OBSERVADOR_MS = 500
@@ -86,21 +87,6 @@ function hayUnModalAbierto(): boolean {
   return document.querySelector('[aria-modal="true"], dialog[open]') !== null
 }
 
-/** La píldora aparece al mover el mouse/scroll/tocar y se oculta sola a los
- * ~2 s (como Drive); `retener` la deja fija mientras el puntero está encima. */
-function usePildoraVisible(ms = 2000) {
-  const [visible, setVisible] = useState(true)
-  const timer = useRef<number | undefined>(undefined)
-  const programar = useCallback(() => {
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setVisible(false), ms)
-  }, [ms])
-  const mostrar = useCallback(() => { setVisible(true); programar() }, [programar])
-  const retener = useCallback(() => { window.clearTimeout(timer.current); setVisible(true) }, [])
-  useEffect(() => { programar(); return () => window.clearTimeout(timer.current) }, [programar])
-  return { visible, mostrar, retener }
-}
-
 function Aviso({ children }: { children: ReactNode }) {
   return <div className="mx-auto my-6 max-w-md rounded bg-[var(--color-surface)] p-4 text-[var(--color-text)]">{children}</div>
 }
@@ -121,7 +107,7 @@ export function FotosFuentesPlantillaPage() {
   )
 
   // QC-A: filtro "Solo pendientes" (sin veredicto) o "Solo observaciones" (de cualquier motivo, 2026-11-28).
-  // Afecta a las HOJAS (lista, miniaturas, píldora, búsqueda); la navegación de un modelo abierto sigue
+  // Afecta a las HOJAS (lista, miniaturas, barra del pie, búsqueda); la navegación de un modelo abierto sigue
   // recorriendo el packing completo.
   const hojas: FiltroHojas = searchParams.get('pendientes') === '1' ? 'pendientes'
     : searchParams.get('observaciones') === '1' ? 'observaciones' : 'todas'
@@ -138,6 +124,7 @@ export function FotosFuentesPlantillaPage() {
   const totalModelos = resumen.modelos.length
   const revisados = todasLasTarjetas.filter((t) => t.observaciones.veredicto).length
   const indice = modelo ? resumen.modelos.indexOf(modelo) : -1
+  const posicion = `${indice >= 0 ? indice + 1 : '—'} de ${resumen.modelos.length}`
   const anterior = indice > 0 ? resumen.modelos[indice - 1] : null
   const siguiente = indice >= 0 && indice < totalModelos - 1 ? resumen.modelos[indice + 1] : null
   const params: CapturaParams = { modo: 'packing', prefijo, numero: Number(numero) }
@@ -155,6 +142,7 @@ export function FotosFuentesPlantillaPage() {
   const compacto = angosta || apaisada
   const hojaAncho = compacto ? HOJA_ANCHO_COMPACTA_PX : HOJA_ANCHO_PX
   const hojaAlto = Math.round(hojaAncho * RELACION_HOJA)
+  const margen = compacto ? MARGEN_COMPACTO_PX : MARGEN_PX
   const [miniaturasAbiertas, setMiniaturasAbiertas] = useState(!compacto)
   const [paginaActual, setPaginaActual] = useState(0)
   const [ajusteSiguiente, setAjusteSiguiente] = useState<'ancho' | 'pagina'>('ancho')
@@ -172,7 +160,6 @@ export function FotosFuentesPlantillaPage() {
   const [pantallaCompleta, setPantallaCompleta] = useState(false)
   const [atajosAbiertos, setAtajosAbiertos] = useState(false)
   const [vistaPrevia, setVistaPrevia] = useState<{ items: ItemVisor[]; inicio: number } | null>(null)
-  const { visible: pildoraVisible, mostrar: mostrarPildora, retener } = usePildoraVisible()
 
   const marcoRef = useRef<HTMLDivElement>(null)
   const buscadorRef = useRef<HTMLInputElement>(null)
@@ -266,9 +253,9 @@ export function FotosFuentesPlantillaPage() {
     if (!destino) { setAvisoFin(true); return }
     requestAnimationFrame(() => irAModelo(destino.modelo))
   }
-  const fallaRevision = (nombre: string, error: unknown) => {
+  const fallaRevision = (nombre: string, error: unknown, que = 'el veredicto') => {
     setAvisoFin(false)
-    setErrorRevision(`No se pudo guardar el veredicto de ${nombre}: ${error instanceof Error ? error.message : 'error desconocido'}`)
+    setErrorRevision(`No se pudo guardar ${que} de ${nombre}: ${error instanceof Error ? error.message : 'error desconocido'}`)
   }
 
   // Buscar (Ctrl+F propio): resalta las hojas que coinciden y salta entre ellas.
@@ -341,13 +328,13 @@ export function FotosFuentesPlantillaPage() {
     else void marcoRef.current?.requestFullscreen?.()?.catch(() => undefined)
   }
 
-  const anchoUtil = () => (areaRef.current?.clientWidth ?? 0) - 2 * MARGEN_PX
+  const anchoUtil = () => (areaRef.current?.clientWidth ?? 0) - 2 * margen
   // `useZoom` redondea a 2 decimales: redondeando ACÁ hacia abajo, la hoja
   // nunca queda unos px más ancha que el área (scroll horizontal fantasma).
   const abajo2 = (z: number) => Math.floor(z * 100) / 100
   const ajustar = () => {
     const ancho = anchoUtil()
-    const alto = (areaRef.current?.clientHeight ?? 0) - 2 * MARGEN_PX
+    const alto = (areaRef.current?.clientHeight ?? 0) - 2 * margen
     if (ancho <= 0) return
     if (ajusteSiguiente === 'pagina') alinearTrasZoom.current = paginaActual
     setZoomClamped(abajo2(ajusteSiguiente === 'ancho' ? ancho / hojaAncho : Math.min(ancho / hojaAncho, alto / hojaAlto)))
@@ -471,7 +458,6 @@ export function FotosFuentesPlantillaPage() {
       const destino = DESTINO_POR_TECLA[e.key] as Destino | undefined
       if (destino) {
         e.preventDefault()
-        mostrarPildora()
         navegar(destino)
       } else if (e.key === 'Escape' && buscando && !modelo) {
         cerrarBuscador()
@@ -511,9 +497,9 @@ export function FotosFuentesPlantillaPage() {
         </button>
         <span className="hidden text-[var(--color-info)] sm:block"><Icono nombre="documento" /></span>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{modelo ?? `Packing ${prefijo}-${numero}`}</p>
+          <p className="truncate text-sm font-medium">{modelo ?? (angosta ? `${prefijo}-${numero}` : `Packing ${prefijo}-${numero}`)}</p>
           {modelo
-            ? <p className="truncate text-xs text-[var(--color-text-muted)]">Packing {prefijo}-{numero}</p>
+            ? <p className="truncate text-xs text-[var(--color-text-muted)]">{angosta ? posicion : `Packing ${prefijo}-${numero}`}</p>
             : totalModelos > 0 && (
               <p className="truncate text-xs text-[var(--color-text-muted)]">
                 <span className="font-medium text-[var(--color-text)]">{revisados} de {totalModelos} revisados</span>
@@ -523,10 +509,8 @@ export function FotosFuentesPlantillaPage() {
             )}
         </div>
         {modelo && totalModelos > 0 && (
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-[var(--color-text-muted)] tabular-nums">
-              {indice >= 0 ? `${indice + 1} de ${totalModelos}` : `— de ${totalModelos}`}
-            </span>
+          <div className="flex items-center gap-1 text-sm sm:gap-2">
+            {!angosta && <span className="text-[var(--color-text-muted)] tabular-nums">{posicion}</span>}
             <button type="button" aria-label="Modelo anterior" disabled={!anterior} onClick={() => anterior && abrirModelo(anterior)} className="btn-secondary">
               ←
             </button>
@@ -545,7 +529,9 @@ export function FotosFuentesPlantillaPage() {
                 ))}
               </select>
             </label>
-            <button type="button" className="btn-secondary" onClick={volverAPaginas}>Ver páginas</button>
+            <button type="button" className="btn-secondary" aria-label="Ver páginas" onClick={volverAPaginas}>
+              {angosta ? <Icono nombre="documento" /> : 'Ver páginas'}
+            </button>
           </div>
         )}
         {!modelo && total > 0 && (
@@ -567,7 +553,8 @@ export function FotosFuentesPlantillaPage() {
             onIrAModelo={(m) => (modelo ? abrirModelo(m) : irAModelo(m))}
           />
         )}
-        {totalModelos > 0 && (
+        {/* En el celular, con un modelo abierto no entra: los informes son del packing y se bajan desde las páginas. */}
+        {totalModelos > 0 && !(modelo && angosta) && (
           <MenuDescargar
             abierto={menu === 'descargar'} onCambiar={(v) => setMenu(v ? 'descargar' : null)}
             onInforme={(areas) => sacarInforme(areas)}
@@ -665,18 +652,18 @@ export function FotosFuentesPlantillaPage() {
             />
           </>
         )}
-        <div className="relative min-w-0 flex-1" onMouseMove={mostrarPildora} onTouchStart={mostrarPildora}>
+        <div className="relative flex min-w-0 flex-1 flex-col">
           <div
-            ref={areaRef} tabIndex={-1} onScroll={mostrarPildora}
-            className="visor-area h-full overflow-auto overscroll-contain px-4"
+            ref={areaRef} tabIndex={-1}
+            className={`visor-area min-h-0 flex-1 overflow-auto overscroll-contain ${compacto ? 'px-2' : 'px-4'}`}
             // El foco es solo para que ↑/↓/Espacio scrolleen: sin anillo. Inline
             // porque el `:focus-visible` global (sin @layer) le gana a la
             // utilidad `outline-none`.
             style={{ outline: 'none' }}
           >
             {modelo ? (
-              <div className="mx-auto my-4 flex max-w-xl flex-col gap-3 rounded bg-[var(--color-surface)] p-4 text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
-                <h1 className="page-title">Control Packing UL -- {modelo}</h1>
+              <div className="mx-auto my-2 flex max-w-xl flex-col gap-3 rounded bg-[var(--color-surface)] p-3 sm:my-4 sm:p-4 text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
+                <h1 className="page-title">{angosta ? modelo : `Control Packing UL -- ${modelo}`}</h1>
                 <CapturaPanel params={params} modelo={modelo} onCerrar={volverAPaginas} />
               </div>
             ) : (
@@ -701,7 +688,7 @@ export function FotosFuentesPlantillaPage() {
                 )}
                 {total > 0 && (
                   <div
-                    className="visor-columna mx-auto flex flex-col gap-4 py-4"
+                    className={`visor-columna mx-auto flex flex-col ${compacto ? 'gap-3 py-2' : 'gap-4 py-4'}`}
                     // `--visor-zoom`: los campos de la hoja compensan el zoom para no bajar de 16 px reales (index.css).
                     style={{ width: hojaAncho, zoom, '--visor-zoom': zoom } as CSSProperties}
                   >
@@ -713,14 +700,15 @@ export function FotosFuentesPlantillaPage() {
                         key={t.modelo} data-pagina={i} data-modelo={t.modelo} aria-label={`Página ${i + 1} de ${total}`}
                         // Colores fijos: el marco es siempre oscuro, sea cual sea el tema.
                         data-coincidencia={esActual ? 'actual' : coincide ? 'si' : undefined}
-                        className={`visor-hoja bg-[var(--color-surface)] text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)] ${compacto ? 'p-4' : 'p-6'} ${
+                        className={`visor-hoja bg-[var(--color-surface)] text-[var(--color-text)] shadow-[0_2px_10px_rgba(0,0,0,0.55)] ${compacto ? 'p-3' : 'p-6'} ${
                           esActual ? 'ring-4 ring-[#ff9f1c]' : coincide ? 'ring-2 ring-[#f9c74f]/70' : ''
                         }`}
-                        style={{ aspectRatio: `${hojaAncho} / ${hojaAlto}` }}
+                        // En el celular la hoja mide lo que su contenido: la proporción de página solo dejaba aire abajo.
+                        style={compacto ? undefined : { aspectRatio: `${hojaAncho} / ${hojaAlto}` }}
                       >
                         <HojaRevision
                           t={t} prefijo={prefijo} numero={numero} params={params} mostrarBadgeNew={todos}
-                          altoImagen={compacto ? 'h-48' : 'h-72'} subida={subida} onAbrir={abrirModelo}
+                          altoImagen={compacto ? 'h-40' : 'h-72'} subida={subida} onAbrir={abrirModelo}
                           onVerGrande={(items, inicio) => setVistaPrevia({ items, inicio })}
                           onRevisado={avanzarTrasRevisar} onError={fallaRevision} revisando={resumen.revisando[t.modelo]}
                         />
@@ -743,7 +731,6 @@ export function FotosFuentesPlantillaPage() {
               pagina={paginaActual} total={total} onIrA={irAPagina}
               zoom={zoom} canZoomIn={canZoomIn} canZoomOut={canZoomOut} onZoomIn={zoomIn} onZoomOut={zoomOut}
               ajusteSiguiente={ajusteSiguiente} onAjustar={ajustar}
-              visible={pildoraVisible} onRetener={retener} onSoltar={mostrarPildora}
             />
           )}
         </div>

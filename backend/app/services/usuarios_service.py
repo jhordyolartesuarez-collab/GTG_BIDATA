@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Iterator, Optional
 
 from app.core.config import Settings
@@ -26,6 +26,8 @@ from app.services import auth_service, history_db, permisos_service
 
 ADMIN = "ADMINISTRADOR"
 MAX_EVENTOS = 100
+#: La app abierta pregunta algo cada 15 s y la sesión lo anota una vez por minuto.
+EN_LINEA = timedelta(minutes=3)
 
 
 #: Los permisos que ofrece la pantalla, en palabras simples. Todo permiso vigente va aquí (hay una prueba).
@@ -47,9 +49,12 @@ def _bloqueo(username: str, actor: str) -> Optional[str]:
 
 def _publico(conn: sqlite3.Connection, fila: sqlite3.Row, actor: str) -> dict[str, Any]:
     """Nunca la contraseña, su hash ni su sal."""
+    visto = conn.execute("SELECT MAX(last_access_at) FROM sessions WHERE username = ?", (fila["username"],)).fetchone()[0]
     return {
         "username": fila["username"], "role": fila["role"], "activo": bool(fila["active"]),
-        "ultimo_ingreso": fila["last_login_at"], "creado_at": fila["created_at"],
+        "ultimo_ingreso": fila["last_login_at"], "visto": visto,
+        "en_linea": visto is not None and visto > (datetime.now() - EN_LINEA).isoformat(),
+        "creado_at": fila["created_at"],
         "permisos": [p for p in permisos_service.de_usuario(conn, fila["username"]) if p in PERMISOS_VISIBLES],
         "bloqueo": _bloqueo(fila["username"], actor),
     }

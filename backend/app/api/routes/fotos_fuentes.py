@@ -512,19 +512,29 @@ async def guardar_medidas(modo: str, modelo: str, request: Request, prefijo: str
     return success_response(await run_in_threadpool(
         fotos.guardar_medidas, settings, _modo(modo), modelo,
         peso_kg=body.get("peso_kg"), medidas=body.get("medidas"), usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
+        cajas=body.get("cajas"),
     ))
 
 
 @router.post("/{modo}/{modelo}/observaciones", dependencies=[_rate])
 async def guardar_observaciones(modo: str, modelo: str, request: Request, prefijo: str | None = None,
                                  numero: int | None = None, device_id: str = Depends(get_current_device_id),
-                                 settings: Settings = Depends(get_settings)):
+                                 user=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
     body = await request.json()
     return success_response(await run_in_threadpool(
         fotos.guardar_observaciones, settings, _modo(modo), modelo,
         chips=[str(c) for c in (body.get("chips") or [])], texto=str(body.get("texto") or ""),
-        prefijo=prefijo, numero=numero, device_id=device_id,
+        usuario=user["username"], prefijo=prefijo, numero=numero, device_id=device_id,
     ))
+
+
+@router.get("/{modo}/{modelo}/observaciones/historial", dependencies=[_rate])
+def historial_observaciones(modo: str, modelo: str, prefijo: str | None = None, numero: int | None = None,
+                             device_id: str = Depends(get_current_device_id),
+                             _=Depends(require_ver_packing), settings: Settings = Depends(get_settings)):
+    """Quién puso, cambió o quitó las observaciones de esta captura (solo lectura)."""
+    return success_response(fotos.historial_observaciones(
+        settings, _modo(modo), modelo, prefijo=prefijo, numero=numero, device_id=device_id))
 
 
 @router.post("/{modo}/{modelo}/VIDEO", dependencies=[_rate])
@@ -577,7 +587,7 @@ def ver_video(modo: str, modelo: str, indice: int, grupo: str = "VIDEO", v: str 
 @router.post("/{modo}/{modelo}/{tipo}", dependencies=[_rate])
 async def agregar(modo: str, modelo: str, tipo: str, request: Request, categoria: str | None = None,
                    motivo: str | None = None, prefijo: str | None = None, numero: int | None = None,
-                   foto_id: str | None = None,
+                   foto_id: str | None = None, caja: str | None = None,
                    device_id: str = Depends(get_current_device_id), settings: Settings = Depends(get_settings)):
     if int(request.headers.get("content-length") or 0) > _MAX_BYTES:
         raise FotoFuenteError("Foto demasiado grande.")
@@ -585,7 +595,7 @@ async def agregar(modo: str, modelo: str, tipo: str, request: Request, categoria
     # handler async frenaba al servidor ENTERO -- a todos los usuarios -- mientras duraba.
     return success_response(await run_in_threadpool(
         fotos.agregar, settings, _modo(modo), modelo, tipo, await request.body(),
-        prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria, motivo=motivo, foto_id=foto_id,
+        prefijo=prefijo, numero=numero, device_id=device_id, categoria=categoria, motivo=motivo, foto_id=foto_id, caja=caja,
     ))
 
 

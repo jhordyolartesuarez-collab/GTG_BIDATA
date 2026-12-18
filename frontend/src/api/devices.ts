@@ -17,6 +17,8 @@ export interface Device {
   expira_at: string | null
   ultimo_acceso_at: string | null
   es_este_dispositivo: boolean
+  /** Quién lo marcó como «Es mi celular». Un servidor sin reiniciar no lo manda. */
+  celular_de?: string | null
 }
 
 export interface DeviceList {
@@ -52,6 +54,11 @@ export function revocarDispositivo(deviceId: string) {
  * recuperación, que sustituye). Solo la puede usar quien ya es principal. */
 export function promoverPrincipal(deviceId: string) {
   return apiRequest<Device>(`/api/devices/${encodeURIComponent(deviceId)}/promover-principal`, { method: 'POST' })
+}
+
+/** Celular perdido o cambiado: su dueño vuelve a entrar solo con la contraseña. */
+export function quitarCelular(deviceId: string) {
+  return apiRequest<Device>(`/api/devices/${encodeURIComponent(deviceId)}/quitar-celular`, { method: 'POST' })
 }
 
 export function renombrarDispositivo(deviceId: string, nombre: string) {

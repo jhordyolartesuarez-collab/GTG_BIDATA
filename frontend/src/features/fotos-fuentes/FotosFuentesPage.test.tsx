@@ -487,8 +487,8 @@ describe('FotosFuentesPage -- captura del modelo compacta (pestañas por tipo)',
     }
   }
 
-  async function abrirCaptura(user: ReturnType<typeof userEvent.setup>) {
-    vi.mocked(api.verEstado).mockResolvedValue(estadoConFotos())
+  async function abrirCaptura(user: ReturnType<typeof userEvent.setup>, estado: EstadoCaptura = estadoConFotos()) {
+    vi.mocked(api.verEstado).mockResolvedValue(estado)
     renderPage()
     await user.click(screen.getByRole('tab', { name: 'Independiente' }))
     await user.type(screen.getByPlaceholderText('Modelo o SKU'), '99999')
@@ -580,6 +580,28 @@ describe('FotosFuentesPage -- captura del modelo compacta (pestañas por tipo)',
     await user.click(await screen.findByRole('button', { name: 'Quitar' }))
 
     await waitFor(() => expect(api.eliminarFoto).toHaveBeenCalledWith({ modo: 'independiente' }, 'MOD-9', 'ALLI', 0))
+  })
+
+  it('"Elegir varias": quita juntas las elegidas, por su versión aunque hayan cambiado de lugar', async () => {
+    const user = userEvent.setup()
+    const con = (versiones: string[]) => ({ ...estadoVacio(), ALLI: { fotos: versiones.length, importado: false, versiones } })
+    vi.mocked(api.eliminarFoto).mockResolvedValueOnce(con(['n', 'b', 'c'])).mockResolvedValueOnce(con(['n', 'b']))
+    await abrirCaptura(user, con(['a', 'b', 'c']))
+
+    await user.click(screen.getByRole('button', { name: 'Elegir varias' }))
+    await user.click(screen.getByRole('button', { name: 'Elegir la foto 1' }))
+    await user.click(screen.getByRole('button', { name: 'Elegir la foto 2' }))
+    await user.click(screen.getByRole('button', { name: 'Elegir la foto 2' })) // se arrepiente
+    await user.click(screen.getByRole('button', { name: 'Elegir la foto 3' }))
+    expect(screen.getByText('2 de 3 elegida(s)')).toBeInTheDocument()
+    // Mientras tanto otro celular puso una foto primero: 'a' ya no es la 0.
+    vi.mocked(api.verEstado).mockResolvedValue(con(['n', 'a', 'b', 'c']))
+    await user.click(screen.getByRole('button', { name: '🗑 Quitar 2' }))
+    expect(api.eliminarFoto).not.toHaveBeenCalled() // antes hay que confirmar
+    await user.click(await screen.findByRole('button', { name: 'Quitar' }))
+
+    await waitFor(() => expect(vi.mocked(api.eliminarFoto).mock.calls.map((c) => c[3])).toEqual([1, 2]))
+    expect(await screen.findByRole('button', { name: 'Elegir varias' })).toBeInTheDocument()
   })
 
   it('"Deshacer última" quita la última foto del tipo activo', async () => {

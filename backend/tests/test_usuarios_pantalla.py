@@ -246,3 +246,18 @@ def test_el_registro_no_se_edita_ni_se_borra(escena):
 def test_la_mascota_no_lee_la_lista_de_usuarios(escena):
     tc, _ = escena
     assert URL not in catalogo_lecturas(tc.app.openapi())
+
+
+def test_en_linea_segun_la_ultima_actividad(escena):
+    tc, settings = escena
+
+    def ana():
+        return next(u for u in tc.get(URL).json()["data"]["usuarios"] if u["username"] == "ANA")
+
+    assert ana()["en_linea"] is True
+    with history_db.session(settings.META_DB_PATH) as conn:
+        usuarios = {u["username"]: u for u in usuarios_service.listar(conn, "ANA")["usuarios"]}
+        assert usuarios["BETO"]["en_linea"] is False and usuarios["BETO"]["visto"] is None
+        conn.execute("UPDATE sessions SET last_access_at = '2026-01-01T10:00:00'")
+        [vieja] = [u for u in usuarios_service.listar(conn, "ANA")["usuarios"] if u["username"] == "ANA"]
+        assert vieja["en_linea"] is False and vieja["visto"] == "2026-01-01T10:00:00"

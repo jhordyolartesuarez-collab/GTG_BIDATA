@@ -19,7 +19,7 @@ from app.api.deps import (
     require_admin, require_almacen, require_calidad_o_admin, require_usuario, require_ver_packing, require_ver_productos,
 )
 from app.api.routes import (
-    actualizar_data, almacen_repuestos, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, mis_avisos, ot_packing, usuarios, zk_import,
+    actualizar_data, almacen_repuestos, audit, auth, dashboard, devices, drafts, exports, fotos_fuentes, global_migration, health, lectura_diseno, mascota, mi_celular, mis_avisos, ot_packing, usuarios, zk_import,
     history, metadata, notifications, products, reconciliation, save, status, togroup_pipeline,
 )
 from app.api.routes import validation as validation_routes
@@ -103,10 +103,13 @@ async def lifespan(app: FastAPI):
     # `togroup_copilot_coordinator.py` (hay items reales en ESPERANDO_COPILOT
     # que un coordinador activo enviaría sin autorización).
     if settings.COPILOT_COORDINATOR_ENABLED:
-        togroup_copilot_coordinator.iniciar(settings, n_workers=settings.COPILOT_COORDINATOR_WORKERS)
+        togroup_copilot_coordinator.iniciar(
+            settings, n_workers=settings.COPILOT_COORDINATOR_WORKERS, n_gemini=settings.GEMINI_COORDINATOR_WORKERS,
+        )
         logger.warning(
             "Copilot: coordinador de cola no bloqueante INICIADO (COPILOT_COORDINATOR_ENABLED=true, "
-            "workers=%d).", settings.COPILOT_COORDINATOR_WORKERS,
+            "workers=%d, con Gemini=%d).", settings.COPILOT_COORDINATOR_WORKERS,
+            togroup_copilot_coordinator.n_workers_corriendo(),
         )
     else:
         # Respuestas ya dadas por el usuario que el reinicio dejó sin enviar.
@@ -253,6 +256,8 @@ app.include_router(devices.router)
 app.include_router(usuarios.router, dependencies=[Depends(require_admin)])
 # «Mis avisos»: cada ruta exige `require_usuario` y solo toca lo de esa persona.
 app.include_router(mis_avisos.router)
+# «Es mi celular»: cualquier rol, cada uno sobre su propio celular.
+app.include_router(mi_celular.router)
 app.include_router(health.public_router)
 app.include_router(health.router, dependencies=[Depends(require_admin)])
 app.include_router(metadata.router, dependencies=[Depends(require_admin)])

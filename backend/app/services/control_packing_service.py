@@ -14,8 +14,12 @@ Solo lectura salvo `elegir_estado` (base auxiliar). Nunca toca el XLSM ni el ZK.
 """
 from __future__ import annotations
 
+import functools
+import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Optional
 
 from app.core.config import Settings
@@ -37,26 +41,40 @@ def _partes(packing_id: str) -> Optional[tuple[str, int]]:
     return (f"P{m.group(1)}", int(m.group(2))) if m else None
 
 
+@functools.lru_cache(maxsize=1)
+def _hilos() -> ThreadPoolExecutor:
+    """Propios: releer todos los packings no puede dejar esperando a los del catálogo (`ff._hilos`)."""
+    return ThreadPoolExecutor(8, thread_name_prefix="control-red")
+
+
+def _leer_revision(base: Path) -> tuple[dict[str, dict], Optional[str]]:
+    """Lo que la red dice de un packing: {MODELO: su observación con veredicto} y cuándo se creó la carpeta."""
+    try:
+        with os.scandir(base) as entradas:
+            carpetas = [Path(e.path) for e in entradas if e.is_dir()]
+        fecha = datetime.fromtimestamp(base.stat().st_ctime).date().isoformat()
+    except OSError:
+        return {}, None
+    leidas = zip(carpetas, _hilos().map(ff._leer_observaciones, carpetas))
+    return {c.name.upper(): obs for c, obs in leidas if obs.get("veredicto")}, fecha
+
+
 def _revision_sistema(settings: Settings, prefijo: str, numero: int) -> dict:
-    """Veredictos de ESTE packing: cuántos modelos (sin repuestos) y quiénes revisaron."""
+    """Veredictos de ESTE packing: cuántos modelos (sin repuestos) y quiénes revisaron.
+
+    2026-12-12: abrir «Otras marcas» tardaba 15-20 s cada vez, porque se leía de la red el
+    `observaciones.json` de cada modelo de cada packing, uno tras otro. Ahora sale de lo último leído
+    (`ff._red`), que cada revisión guardada en la app olvida, y la primera lectura va en paralelo."""
     try:
         modelos = ff.sin_repuestos(
             settings, [m for m, _ in ff.listar_modelos_packing_con_new(settings, prefijo, numero, solo_new=False)])
     except DomainError:
         modelos = []
     base = settings.BIGDATA_DIR / "PACKING" / ff._packing_carpeta_id(prefijo, numero)
-    revisados, revisores = 0, set()
-    for m in modelos:
-        obs = ff._leer_observaciones(base / m)
-        if obs.get("veredicto"):
-            revisados += 1
-            if obs.get("revisado_por"):
-                revisores.add(str(obs["revisado_por"]))
-    try:
-        fecha = datetime.fromtimestamp(base.stat().st_ctime).date().isoformat()
-    except OSError:
-        fecha = None
-    return {"total": len(modelos), "revisados": revisados, "supervisor": "/".join(sorted(revisores)) or None,
+    con_veredicto, fecha = ff._red(ff._clave_red("revision", base), lambda: _leer_revision(base))
+    obs = [con_veredicto[m.upper()] for m in modelos if m.upper() in con_veredicto]
+    revisores = {str(o["revisado_por"]) for o in obs if o.get("revisado_por")}
+    return {"total": len(modelos), "revisados": len(obs), "supervisor": "/".join(sorted(revisores)) or None,
             "fecha_descarga": fecha}
 
 

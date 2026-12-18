@@ -32,6 +32,7 @@ function DeviceCard({
   onRevocar,
   onRenombrar,
   onPromoverPrincipal,
+  onQuitarCelular,
   ocupado,
 }: {
   device: Device
@@ -40,6 +41,7 @@ function DeviceCard({
   onRevocar: (id: string) => void
   onRenombrar: (id: string, nombre: string) => void
   onPromoverPrincipal: (id: string) => void
+  onQuitarCelular: (id: string) => void
   ocupado: boolean
 }) {
   const [editando, setEditando] = useState(false)
@@ -51,6 +53,7 @@ function DeviceCard({
         <StatusBadge label={device.estado} tone={ESTADO_TONO[device.estado]} />
         {device.es_principal && <StatusBadge label="Principal" tone="success" />}
         {device.es_este_dispositivo && <StatusBadge label="Este dispositivo" tone="neutral" />}
+        {device.celular_de && <StatusBadge label={`📱 Celular de ${device.celular_de}`} tone="info" />}
       </div>
 
       {editando ? (
@@ -174,6 +177,11 @@ function DeviceCard({
             Revocar acceso
           </button>
         )}
+        {device.celular_de && (
+          <button type="button" disabled={ocupado} onClick={() => onQuitarCelular(device.device_id)} className="btn-secondary">
+            Quitar como celular de {device.celular_de}
+          </button>
+        )}
         {device.es_principal && (
           <p className="text-sm text-[var(--color-text-muted)]">
             Dispositivo principal: puede administrar otros dispositivos. Revocar el último principal
@@ -209,6 +217,7 @@ export function DevicesPage() {
       if (tipo === 'rechazar') return devicesApi.rechazarDispositivo(id)
       if (tipo === 'revocar') return devicesApi.revocarDispositivo(id)
       if (tipo === 'promover-principal') return devicesApi.promoverPrincipal(id)
+      if (tipo === 'quitar-celular') return devicesApi.quitarCelular(id)
       return devicesApi.renombrarDispositivo(id, nombre ?? '')
     },
     onSuccess: (_d, vars) => {
@@ -221,7 +230,9 @@ export function DevicesPage() {
               ? 'Acceso revocado. El dispositivo pierde el acceso de inmediato.'
               : vars.tipo === 'promover-principal'
                 ? 'Dispositivo promovido a principal: ya puede administrar dispositivos.'
-                : 'Nombre actualizado.',
+                : vars.tipo === 'quitar-celular'
+                  ? 'Listo: esa persona ya no confirma sus ingresos en ese celular y puede marcar otro.'
+                  : 'Nombre actualizado.',
       )
       void refrescar()
     },
@@ -245,6 +256,14 @@ export function DevicesPage() {
     ) {
       return
     }
+    if (
+      tipo === 'quitar-celular' &&
+      !(await confirm('Esa persona volverá a entrar solo con su contraseña hasta que marque otro celular. Si lo perdió, revoca también su acceso.', {
+        textoConfirmar: 'Quitar celular', tono: 'danger',
+      }))
+    ) {
+      return
+    }
     setAviso(null)
     accion.mutate({ tipo, id, nombre })
   }
@@ -261,7 +280,8 @@ export function DevicesPage() {
 
       <p className="text-sm text-[var(--color-text-muted)]">
         Con la contraseña correcta, cada dispositivo queda autorizado al iniciar sesión, sin esperar
-        aprobación. Aquí se ve quién entra desde dónde; revocar uno le cierra la sesión de inmediato.
+        aprobación. Aquí se ve quién entra desde dónde; revocar uno le cierra la sesión de inmediato. Quien marcó
+        su celular («Es mi celular», en Cuenta y tema) confirma ahí cada ingreso con su usuario desde otro dispositivo.
       </p>
 
       {aviso && (
@@ -291,6 +311,7 @@ export function DevicesPage() {
                 onRevocar={manejar('revocar')}
                 onRenombrar={(id, nombre) => manejar('renombrar')(id, nombre)}
                 onPromoverPrincipal={manejar('promover-principal')}
+                onQuitarCelular={manejar('quitar-celular')}
               />
             ))}
           </ListaViva>
@@ -317,6 +338,7 @@ export function DevicesPage() {
                 onRevocar={manejar('revocar')}
                 onRenombrar={(id, nombre) => manejar('renombrar')(id, nombre)}
                 onPromoverPrincipal={manejar('promover-principal')}
+                onQuitarCelular={manejar('quitar-celular')}
               />
             ))}
           </ListaViva>

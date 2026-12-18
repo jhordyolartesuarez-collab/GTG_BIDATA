@@ -16,7 +16,7 @@ export const PASOS_CALIDAD: Paso[] = [
   { icono: '📷', titulo: '1. Elige el packing', texto: 'Entra a "Control Packing UL", escribe el prefijo y el número del packing y toca "Buscar modelos" (o tócalo en el control de packings de abajo). Siempre se muestran todos los modelos.' },
   { icono: '🪟', titulo: '2. Abre la ventana propia', texto: 'Toca "Abrir en ventana propia": verás una hoja por modelo con la foto de referencia y la que llegó. Baja con el dedo o con las flechas. Con 💬 (arriba) hablas con el equipo del packing; si el mensaje va sobre el modelo que estás viendo, tocar su nombre lleva a esa hoja. Toca "Activar avisos en este celular" una vez y te llega cada mensaje aunque tengas la app cerrada.' },
   { icono: '✅', titulo: '3. Da el veredicto', texto: '"Sin observaciones" con un toque. Si algo no coincide, "Observación": marca uno o varios motivos (CCA, BIDATA o ID). Cada motivo tiene su línea de detalle y su 📷: la foto queda como evidencia de ese motivo y cada área ve solo lo suyo en su informe. Lo último que escribiste para un motivo aparece como sugerencia (↺) en el siguiente modelo. Si revisaste varias cajas, anota cuántas y en cuántas estaba el problema. Si una foto no alcanza, "Grabar video" en la captura del modelo.' },
-  { icono: '⚖️', titulo: '4. Peso y medidas', texto: 'Abre "Pesos y medidas" en la hoja: el peso en kg y las medidas como largo x ancho x alto, por ejemplo 40 x 30 x 20. Toca "Guardar medidas".' },
+  { icono: '⚖️', titulo: '4. Peso y medidas', texto: 'Abre "Medidas y peso" en la hoja: las medidas como largo x ancho x alto, por ejemplo 40 x 30 x 20, y el peso en kg. Se guardan solos. Si el producto llega en varias cajas, toca "Viene en varias cajas": cada una con su 📷, sus medidas y su peso.' },
   { icono: '📄', titulo: '5. Saca los informes', texto: 'En el botón de descarga (⬇) están los tres informes, una página por modelo y con las fotos en su calidad original: el completo, el de ID (marketing) y el de CCA y BIDATA. Cada uno abre primero una vista previa con las hojas tal cual saldrán: toca un título, un encabezado o una nota para cambiarlo y luego "Descargar este PDF". Lo que cambies solo va en ese PDF (no cambia las observaciones) y se recuerda en el equipo hasta que toques "Restaurar". En el menú ⋮ ("Más") quedan el resumen de calidad y el Excel de pesos y medidas del packing.' },
   { icono: '🔑', titulo: '6. Cuida tu cuenta', texto: 'Cambia tu contraseña o el tema visual (por ejemplo "Cristal") cuando quieras desde "Cuenta y tema" en el menú. Lo que escribes se guarda solo: si se recarga la app, no pierdes nada.' },
 ]
@@ -32,7 +32,7 @@ export const ITEMS_CALIDAD: HelpItem[] = [
   },
   {
     question: '¿Qué significan CCA, BIDATA e ID?',
-    answer: 'Son las áreas a las que va cada observación: CCA (producto roto o golpeado, calidad del producto, caja rota, observación de caja como doble cinta o caja chancada, accesorio faltante), BIDATA (cambio de descripción) e ID (diferencia de diseño, o algo del producto que la web no muestra: "Agregar a la web"). Solo BIDATA e ID llegan a la ficha TOGroup; lo de CCA es del envío y queda en los informes. Los informes las ponen en la nota de cada hoja, y en el botón de descarga (⬇) se baja el de ID (marketing) o el de CCA y BIDATA por separado.',
+    answer: 'Son las áreas a las que va cada observación: CCA (producto roto o golpeado, calidad del producto, caja rota, observación de caja como doble cinta o caja chancada, accesorio faltante), BIDATA (cambio de descripción, data nueva) e ID (diferencia de diseño, o algo del producto que la web no muestra: "Agregar a la web"). Solo BIDATA e ID llegan a la ficha TOGroup; lo de CCA es del envío y queda en los informes. Los informes las ponen en la nota de cada hoja, y en el botón de descarga (⬇) se baja el de ID (marketing) o el de CCA y BIDATA por separado.',
   },
   {
     question: 'Las imágenes tardan en aparecer, ¿qué hago?',
@@ -49,6 +49,10 @@ export const ITEMS_CALIDAD: HelpItem[] = [
   {
     question: '¿Cómo creo una Orden de Trabajo en Garantías desde una observación?',
     answer: 'En la hoja del modelo con "Observación", toca "Crear OT en Garantías". La primera vez te pide tu usuario y contraseña de Garantías (se prueban y se guardan cifrados): la OT queda a tu nombre. Revisa el código, escribe la cantidad y el problema y confirma. El cliente (SF o IE), el vendedor y el estado los pone el sistema; las fotos de la observación van en un collage y los videos también se suben. Al terminar ves el número de la OT. Si sale «incierta», revisa en Garantías antes de pedir otra.',
+  },
+  {
+    question: '¿Para qué sirve «Es mi celular»?',
+    answer: 'Para que nadie más entre con tu usuario. Al marcar tu celular, cada vez que alguien ponga tu usuario y contraseña en otro dispositivo, la app te pregunta ahí si eres tú: escribe el número que muestra la otra pantalla y listo. Si no fuiste tú, toca "No fui yo" y cambia tu contraseña. Si cambias de celular o lo pierdes, quítalo en "Cuenta y tema" o pídeselo al administrador.',
   },
   {
     question: '¿Cómo busco un producto?',
