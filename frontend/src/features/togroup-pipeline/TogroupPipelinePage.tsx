@@ -70,7 +70,12 @@ export function TogroupPipelinePage() {
   const [panelReprocesar, setPanelReprocesar] = useState<string | null>(null)
   const [seleccionados, setSeleccionados] = useState<Set<string>>(new Set())
   const queryClient = useQueryClient()
-  const [abierto, setAbierto] = useState(leerPestana)
+  // `?otras=P2026-128` (Control Packing UL): abre ese packing en «Otras marcas»; `?packing=`, en la de siempre.
+  const [abierto, setAbierto] = useState(() => {
+    const otras = searchParams.get('otras')
+    if (otras) return { pestana: 'otras' as Pestana, destino: { packing_id: otras, modelo: null } }
+    return searchParams.get('packing') ? { ...leerPestana(), pestana: 'togroup' as Pestana } : leerPestana()
+  })
   const enOtras = abierto.pestana === 'otras'
   useEffect(() => {
     try {

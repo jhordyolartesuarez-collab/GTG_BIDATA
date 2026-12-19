@@ -582,3 +582,20 @@ Pedido de Jhordy. Pantalla y servidor: exige reiniciar (tabla nueva, se crea sol
 - **Control de packings y «Otras marcas»**: la lista tardaba 15-20 s porque leía de la red el `observaciones.json` de
   cada modelo, uno tras otro. `_leer_revision` lo lee en paralelo y queda en memoria (`_red`): 13 s la primera vez tras
   encender el servidor y 0,2 s después. Cada revisión guardada en la app la refresca al instante.
+
+## Fase 15 (2026-12-19): qué se descargó, cuándo se terminó y qué fichas faltan
+
+Pedido de Jhordy. Tablero de Control Packing UL (`control_packing_service.tablero`, `ControlPackingTablero`).
+
+- **Descargados por hoy, semana, mes o año**, con flechas para ir hacia atrás (`rango`, la semana empieza el lunes). La
+  fecha es la de [[OPERACIONES]] (`fechas_descarga`: lo que registró operaciones, si no Calidad, si no importaciones), no
+  la de la carpeta, que se crea con solo abrir el packing. «Sin confirmar»: ya pasó la fecha prevista, pero nadie lo
+  registró ni lo revisó; se ve en la lista y no se cuenta como descargado.
+- **Revisión:** cuándo empezó y, cuando ya no falta ningún modelo, cuándo terminó: el día del último veredicto.
+  Corregir un veredicto después mueve esa fecha.
+- **Fichas que faltan** (solo administrador, `_fichas_faltantes`): los modelos del packing, sin repuestos, que no están en
+  BD_PRODUCTOS o no tienen especificaciones (misma regla que «Otras marcas», `_motivo_sin_ficha`) y en qué quedó cada uno
+  en Fichas TOGroup. «Generada, falta guardarla» sigue contando como faltante. «Generar» abre Fichas TOGroup con el
+  packing escrito (`?packing=`) o «Otras marcas» (`?otras=`, solo si Calidad ya lo terminó). Si la base no se puede leer
+  muestra «—», nunca «Completas».
+- En el celular cada packing es una tarjeta; ya no hay que deslizar la tabla de costado.

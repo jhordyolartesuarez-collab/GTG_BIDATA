@@ -699,6 +699,26 @@ export interface PackingControl {
   /** Hoja del año del Excel de importaciones (fechas referenciales). Opcional: backend viejo. */
   llegada_callao?: string | null
   descarga_importaciones?: string | null
+  /** Para cuándo se espera, si todavía no se descargó. Desde aquí, opcional: backend viejo. */
+  descarga_prevista?: string | null
+  /** false: solo se sabe que ya pasó la fecha prevista; nadie la registró ni la revisó. */
+  descarga_confirmada?: boolean
+  inicio_revision?: string | null
+  /** El día del último veredicto, cuando ya no falta ninguno. */
+  fin_revision?: string | null
+  /** Modelos del packing (sin repuestos) y cuáles no tienen ficha en la base. null: no se sabe o no aplica. */
+  fichas?: { total: number; faltan: FichaFaltante[] } | null
+}
+
+export interface FichaFaltante {
+  modelo: string
+  marca: string | null
+  /** No es TOTAL ni JADEVER: su ficha se hace en «Otras marcas». */
+  otra_marca: boolean
+  motivo: 'NO_ESTA' | 'SIN_ESPECIFICACIONES'
+  estado: 'FALTA' | 'LISTO_PARA_ENVIAR' | 'EN_IA' | 'DECIDE' | 'LISTA' | 'ERROR'
+  /** El último lote donde se trabajó; null si hay que empezar. */
+  batch_id: string | null
 }
 
 /** Un contenedor/factura del packing según la hoja del año ("2026"). */
@@ -746,6 +766,8 @@ export interface ImportacionExcel {
   filas: number
   packings: number
   contenedores: number
+  /** Líneas NEW; null: el Excel no trae esa columna (ni sin título). Ausente en las importaciones viejas. */
+  nuevos?: number | null
   cambios: Record<string, CambiosPacking>
 }
 

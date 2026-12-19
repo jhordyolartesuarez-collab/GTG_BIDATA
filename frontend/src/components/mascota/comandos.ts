@@ -51,7 +51,7 @@ const SINONIMOS: Record<string, string[]> = {
   '/operaciones/agenda': ['agenda', 'por descargar', 'vencimiento', 'sobre estadia'],
   '/operaciones/calidad': ['calidad de datos', 'datos que no cuadran', 'cajas pesadas'],
   '/administracion/fichas-togroup': ['togroup', 'fichas togroup', 'copilot', 'otras marcas', 'fichas de otras marcas'],
-  '/fotos-fuentes': ['control packing', 'packing', 'packings', 'fotos de fuentes', 'fotos'],
+  '/fotos-fuentes': ['control packing', 'packing', 'packings', 'fotos de fuentes', 'fotos', 'packings descargados', 'excel de packings', 'fichas que faltan'],
   '/almacen': ['almacen', 'repuestos', 'stock'],
   '/almacen/solicitudes': ['solicitudes', 'pedidos de repuestos'],
   '/almacen/io': ['kardex', 'movimientos', 'ingresos', 'salidas'],

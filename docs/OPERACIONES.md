@@ -42,8 +42,8 @@ chats (`ROLES_CHAT_PACKING`). El administrador lo revisa con «Ver como OPERACIO
 - **GTG reemplaza el Excel de JCORTEZ (2026-12-19, decisión de Jhordy):** sus 5 descargas de noviembre (108, 98, 100,
   101, 109) se cargaron con `operaciones_service.guardar`, firmadas «JCORTEZ (su Excel)». Comprobado con una copia de
   los datos reales: 280 SKUs, 79 nuevos, 71 063 unidades, 7 343 cajas, 112 257 kg y 627,6 cajas por hora, igual que él.
-- **SKUs nuevos:** salen de la columna NEW de GNRL. El Excel a veces llega sin ese título (celda X4; pasó el 14/11 y el
-  07/12): entonces GTG muestra «—», nunca 0. Se arregla escribiendo NEW en X4 antes de subirlo.
+- **SKUs nuevos:** salen de la columna NEW de GNRL. El Excel suele llegar sin ese título (celda X4; pasó el 14/11 y el
+  07/12): GTG la reconoce igual (`columna_new`, ver [[DESCARGA_CONTENEDORES]]). Si no hay ninguna, muestra «—», nunca 0.
 - **Kilos imposibles:** si los de GNRL no entran en los contenedores (P2026-97: 253 t en uno), el packing usa los de la
   hoja del año y no cuenta en «Peso por marca».
 - **El Excel de contenedores lo sube Jhordy** (2026-12-19: no por correo ni por importaciones). El tablero dice de qué

@@ -79,6 +79,7 @@ from app.services import history_db, notification_service, zk_consulta_service
 from app.services import repuestos_total_recolector, repuestos_total_service
 from app.services import togroup_prompt_builder, togroup_prompt_templates
 from app.services.copilot_url_utils import es_url_conversacion_especifica
+from app.services.descarga_contenedores_service import columna_new
 from app.utils.normalization import normalize_modelo, normalize_sku
 
 #: Identifica esta CORRIDA del proceso backend -- constante mientras el
@@ -258,6 +259,8 @@ def obtener_ruta_packing(settings: Settings) -> dict[str, Any]:
     return {
         "ruta": ruta,
         "existe": existe,
+        # De cuándo es el archivo, se haya subido desde la web o reemplazado a mano en la PC.
+        "archivo_de": datetime.fromtimestamp(Path(ruta).stat().st_mtime).date().isoformat() if existe else None,
         "actualizado_at": packings.get("source_excel_actualizado_at"),
         "actualizado_por": packings.get("source_excel_actualizado_por"),
     }
@@ -502,17 +505,16 @@ def _leer_filas_packing_cacheado(
         faltantes = [c for c in ("Nª PCK", modelo_col) if c not in idx]
         if faltantes:
             raise TogroupPackingInvalidoError(f"Faltan columnas {faltantes} en la hoja '{sheet}'. Encontradas: {sorted(idx)}.")
-        tiene_columna_new = "NEW" in idx
+        filas_crudas = [f for f in rows_iter if f]
+        idx_new = columna_new(encabezados, filas_crudas)
+        tiene_columna_new = idx_new is not None
         idx_pck = idx["Nª PCK"]
         idx_desc_pck = idx.get("Nª DESC PCK")  # opcional, igual que en el script original
-        idx_new = idx.get("NEW")
         idx_modelo = idx[modelo_col]
         idx_emp, idx_prov = idx.get("EMP"), idx.get("PROVEE")
 
         filas: list[_FilaPacking] = []
-        for fila in rows_iter:
-            if fila is None:
-                continue
+        for fila in filas_crudas:
             pck_valor = fila[idx_pck] if idx_pck < len(fila) else None
             try:
                 pck = int(pck_valor)

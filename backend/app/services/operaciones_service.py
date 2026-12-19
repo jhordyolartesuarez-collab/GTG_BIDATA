@@ -332,6 +332,23 @@ def tablero(settings: Settings, anio: Optional[int] = None) -> dict:
             "excel_de": _fecha_excel(settings), "packings": filas}
 
 
+def fechas_descarga(settings: Settings) -> dict[str, dict]:
+    """Para Control Packing: de cada packing, cuándo se descargó (o para cuándo se espera), con la misma regla que el
+    tablero de operaciones. `confirmada`: lo registró operaciones o Calidad ya lo fotografió; si no, solo se sabe que
+    pasó la fecha prevista."""
+    lib, regs, hoy = dc.libro(settings), _registros(settings), _ahora().date().isoformat()
+    calidad = _fechas_calidad(settings, lib, hoy)
+    out = {}
+    for i in {*lib.contenedores, *regs}:
+        imp = _importaciones(lib.contenedores[i]) if i in lib.contenedores else None
+        reg = regs.get(i)
+        prevista = (reg or {}).get("fecha_programada") or (imp or {}).get("fecha_descarga")
+        e = _estado(reg, prevista, imp, calidad.get(i), hoy)
+        out[i] = {"fecha": e["fecha_descarga"], "prevista": prevista if e["estado"] == "PENDIENTE" else None,
+                  "confirmada": e["estado"] != "SIN_REGISTRO" or i in calidad}
+    return out
+
+
 def detalle(settings: Settings, packing_id: str) -> dict:
     """Un packing con sus cajas más pesadas (para planear personas y equipo)."""
     _validar_id(packing_id)
