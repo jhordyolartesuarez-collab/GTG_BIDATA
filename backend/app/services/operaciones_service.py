@@ -7,18 +7,25 @@ Ver docs/OPERACIONES.md.
 - De operaciones, en la base auxiliar (`descargas_operaciones`), nunca en un Excel: fecha programada y real, horas,
   pausas, personas, cuadrilla, cajas contadas y dañadas, precinto, equipo y observaciones. El reloj de la descarga
   usa la hora del servidor.
+- De Calidad, solo lectura (`_fechas_calidad`): cuándo empezó a fotografiar los productos. No se fotografía lo que no
+  se descargó, así que esa fecha corrige la de importaciones cuando es anterior (2026-12-19, caso P2026-125).
 - Calidad de datos (`_alertas`): lo que no cuadra entre la hoja del año, GNRL y lo contado. Nunca corrige nada:
   solo lo señala para que se corrija en el Excel de importaciones.
 """
 from __future__ import annotations
 
+import math
+import os
 import re
-from datetime import date, datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Optional
 
 from app.core.config import Settings
 from app.core.exceptions import DomainError
 from app.services import descarga_contenedores_service as dc
+from app.services import foto_fuentes_service as ff
 from app.services import history_db
 
 #: Referencia de carga manual por persona (RM 375-2008-TR): una caja más pesada pide dos personas o equipo.
@@ -116,6 +123,64 @@ def _gnrl(filas) -> dict[str, dict]:
     return out
 
 
+# --- Lo de Calidad ----------------------------------------------------------------------------------------------
+
+#: Calidad solo se mira en los packings con descarga prevista desde hace estos días (o sin fecha): los anteriores ya
+#: pasaron y leer todas sus carpetas de la red crece sin fin.
+DIAS_CALIDAD = 30
+#: Fechas ya encontradas: no cambian, no se vuelven a leer de la red.
+_CALIDAD: dict[Path, str] = {}
+
+
+def _fecha_calidad(fechas: list[str], modelos: int) -> Optional[str]:
+    """El día en que Calidad ya tenía fotos de 1 de cada 10 modelos: una foto suelta o de prueba no descarga un packing."""
+    minimo = max(1, math.ceil(modelos * 0.1))
+    return sorted(fechas)[minimo - 1] if len(fechas) >= minimo else None
+
+
+def _leer_calidad(carpeta: Path, modelos: int) -> Optional[str]:
+    """Cuándo se creó la carpeta de fotos del producto (ALLI) de cada modelo. La del modelo sola no sirve: se crea
+    con solo abrirlo (el P2026-97 se abrió 26 días antes de llegar)."""
+    if carpeta not in _CALIDAD:
+        fechas = []
+        try:
+            with os.scandir(carpeta) as entradas:
+                for e in entradas:
+                    try:
+                        fechas.append(datetime.fromtimestamp(os.stat(os.path.join(e.path, "ALLI")).st_ctime).date().isoformat())
+                    except OSError:
+                        continue  # abierto y todavía sin fotos del producto
+        except OSError:
+            return None
+        fecha = _fecha_calidad(fechas, modelos)
+        if fecha is None:
+            return None
+        _CALIDAD[carpeta] = fecha
+    return _CALIDAD[carpeta]
+
+
+def _fechas_calidad(settings: Settings, lib, hoy: str) -> dict[str, str]:
+    """{packing: fecha en que Calidad lo fotografió}. Sale de lo último leído de la red (`ff._red`); con la red caída,
+    el tablero sigue con lo de importaciones."""
+    base = settings.BIGDATA_DIR / "PACKING"
+
+    def leer() -> dict[str, str]:
+        desde = (date.fromisoformat(hoy) - timedelta(days=DIAS_CALIDAD)).isoformat()
+        modelos: dict[str, set] = {}
+        for f in lib.filas:
+            modelos.setdefault(f.packing_id, set()).add(f.codigo)
+        try:
+            carpetas = [n for n in os.listdir(base) if n in lib.contenedores
+                        and (_importaciones(lib.contenedores[n])["fecha_descarga"] or hoy) >= desde]
+        except OSError:
+            return {}
+        with ThreadPoolExecutor(8, thread_name_prefix="operaciones-red") as hilos:
+            fechas = hilos.map(lambda n: _leer_calidad(base / n, len(modelos.get(n, ()))), carpetas)
+            return {n: f for n, f in zip(carpetas, fechas) if f}
+
+    return ff._red(ff._clave_red("operaciones", base), leer)
+
+
 # --- Lo que se calcula ------------------------------------------------------------------------------------------
 
 def _minutos(hora: str) -> int:
@@ -131,28 +196,29 @@ def _horas_efectivas(reg: dict) -> Optional[float]:
     return round(minutos / 60, 2) if minutos > 0 else None
 
 
-def _estado(reg: Optional[dict], programada: Optional[str], imp: Optional[dict], hoy: str) -> dict:
-    """PENDIENTE, EN_CURSO, DESCARGADO (lo registró operaciones) o SIN_REGISTRO (importaciones dice que ya se
-    descargó y operaciones no lo registró). Puntualidad frente a lo programado y si pasó el vencimiento."""
+def _estado(reg: Optional[dict], programada: Optional[str], imp: Optional[dict], calidad: Optional[str], hoy: str) -> dict:
+    """PENDIENTE, EN_CURSO, DESCARGADO (lo registró operaciones) o SIN_REGISTRO (ya pasó la fecha prevista o Calidad ya
+    lo fotografió, y operaciones no lo registró). Reprogramarlo para hoy o después lo devuelve a PENDIENTE. Puntualidad
+    solo frente a la fecha que programó operaciones: la de importaciones se corrige después de descargar."""
     reg, imp = reg or {}, imp or {}
     vence, real = imp.get("vencimiento"), reg.get("fecha_real")
     if real and reg.get("hora_inicio") and not reg.get("hora_fin"):
         estado = "EN_CURSO"
     elif real:
         estado = "DESCARGADO"
-    elif imp.get("fecha_descarga") and imp["fecha_descarga"] < hoy:
-        estado, real = "SIN_REGISTRO", imp["fecha_descarga"]
     else:
-        estado = "PENDIENTE"
+        pasada = programada if _es_fecha(programada) and programada < hoy else None
+        real = min(filter(None, (pasada, calidad)), default=None)
+        estado = "SIN_REGISTRO" if real else "PENDIENTE"
     hecho = estado in ("DESCARGADO", "SIN_REGISTRO")
-    dif = _dias(programada, real) if estado == "DESCARGADO" else None
+    dif = _dias(reg.get("fecha_programada"), real) if estado == "DESCARGADO" else None
     return {"estado": estado, "fecha_descarga": real if estado != "PENDIENTE" else None, "dias_vs_programada": dif,
             "puntualidad": None if dif is None else "ANTES" if dif < 0 else "A_TIEMPO" if dif == 0 else "TARDE",
             "margen_vencimiento": None if hecho else _dias(hoy, vence),
             "sobre_estadia": bool(_es_fecha(vence) and (real if hecho else hoy) > vence)}
 
 
-def _alertas(imp: Optional[dict], g: Optional[dict], reg: Optional[dict]) -> list[dict]:
+def _alertas(imp: Optional[dict], g: Optional[dict], reg: Optional[dict], calidad: Optional[str] = None) -> list[dict]:
     """Calidad de datos de UN packing. `nivel`: error (no cuadra) o aviso (revisar)."""
     out: list[dict] = []
     add = lambda codigo, nivel, texto: out.append({"codigo": codigo, "nivel": nivel, "texto": texto})  # noqa: E731
@@ -161,6 +227,11 @@ def _alertas(imp: Optional[dict], g: Optional[dict], reg: Optional[dict]) -> lis
             add("CAJAS_NO_CUADRAN", "error", f"Cajas: la hoja del año dice {imp['cajas']:,.0f} y GNRL suma {g['cajas']:,.0f}.")
         if imp["kilos"] and g["kilos"] and abs(imp["kilos"] - g["kilos"]) > 0.1 * max(imp["kilos"], g["kilos"]):
             add("KILOS_NO_CUADRAN", "error", f"Kilos: la hoja del año dice {imp['kilos']:,.0f} y GNRL suma {g['kilos']:,.0f}.")
+    prevista, real = (imp or {}).get("fecha_descarga"), (reg or {}).get("fecha_real")
+    if prevista and (real or calidad) and prevista > (real or calidad):
+        dia = lambda f: f"{f[8:]}/{f[5:7]}"  # noqa: E731
+        add("FECHA_ATRASADA", "error", f"Importaciones tiene la descarga el {dia(prevista)}, pero " + (
+            f"operaciones la registró el {dia(real)}." if real else f"Calidad ya fotografió los productos el {dia(calidad)}."))
     contenedores = (imp or {}).get("contenedores")
     for fuente, kilos in (("GNRL", (g or {}).get("kilos")), ("la hoja del año", (imp or {}).get("kilos"))):
         if contenedores and kilos and kilos / contenedores > KG_MAX_CONTENEDOR:
@@ -190,7 +261,7 @@ def _alertas(imp: Optional[dict], g: Optional[dict], reg: Optional[dict]) -> lis
     return out
 
 
-def _fila(packing_id: str, imp: Optional[dict], g: Optional[dict], reg: Optional[dict], hoy: str) -> dict:
+def _fila(packing_id: str, imp: Optional[dict], g: Optional[dict], reg: Optional[dict], calidad: Optional[str], hoy: str) -> dict:
     programada = (reg or {}).get("fecha_programada") or (imp or {}).get("fecha_descarga")
     horas = _horas_efectivas(reg or {})
     cajas = (reg or {}).get("cajas_contadas") or (imp or {}).get("cajas") or (g or {}).get("cajas")
@@ -205,8 +276,8 @@ def _fila(packing_id: str, imp: Optional[dict], g: Optional[dict], reg: Optional
     return {
         "packing_id": packing_id, "importaciones": sin_crudas, "gnrl": g, "registro": reg,
         "fecha_programada": programada, "programada_de_importaciones": not (reg or {}).get("fecha_programada") and bool(programada),
-        "productividad": prod, "alertas": _alertas(imp, g, reg),
-        **_estado(reg, programada, imp, hoy),
+        "fecha_calidad": calidad, "productividad": prod, "alertas": _alertas(imp, g, reg, calidad),
+        **_estado(reg, programada, imp, calidad, hoy),
     }
 
 
@@ -223,9 +294,11 @@ def tablero(settings: Settings, anio: Optional[int] = None) -> dict:
     anio = anio or ahora.year
     regs = _registros(settings)
     gnrl = _gnrl(lib.filas)
+    calidad = _fechas_calidad(settings, lib, hoy)
     ids = {i for i in (*lib.contenedores, *regs) if _orden(i)[0] == anio}
     anios = sorted({_orden(i)[0] for i in (*lib.contenedores, *regs) if _orden(i)[0]}, reverse=True)
-    filas = [_fila(i, _importaciones(lib.contenedores[i]) if i in lib.contenedores else None, gnrl.get(i), regs.get(i), hoy)
+    filas = [_fila(i, _importaciones(lib.contenedores[i]) if i in lib.contenedores else None, gnrl.get(i), regs.get(i),
+                   calidad.get(i), hoy)
              for i in sorted(ids, key=_orden, reverse=True)]
     return {"anio": anio, "anios": anios, "hoy": hoy, "ahora": ahora.isoformat(), "caja_pesada_kg": CAJA_PESADA_KG,
             "packings": filas}
@@ -248,8 +321,8 @@ def detalle(settings: Settings, packing_id: str) -> dict:
             pesadas.append({"codigo": f.codigo, "descripcion": dc._texto(f.valores.get("descripcion")),
                             "cajas": round(cajas, 2), "kg_caja": round(peso, 1)})
     pesadas.sort(key=lambda p: -p["kg_caja"])
-    return {**_fila(packing_id, imp, _gnrl(lineas).get(packing_id), reg,
-                    ahora.date().isoformat()),
+    hoy = ahora.date().isoformat()
+    return {**_fila(packing_id, imp, _gnrl(lineas).get(packing_id), reg, _fechas_calidad(settings, lib, hoy).get(packing_id), hoy),
             "ahora": ahora.isoformat(), "caja_pesada_kg": CAJA_PESADA_KG, "pesadas": pesadas[:12],
             "total_pesadas": len(pesadas)}
 

@@ -5,6 +5,7 @@ Una linea por cambio, **la mas reciente arriba**: `- AAAA-MM-DD · que cambio ·
 «Desplegado: NO» es lo que valia el dia en que se escribio la linea. Para saber que corre hoy: `git log -1` en la
 carpeta de produccion y la hora de arranque del backend.
 
+- 2026-12-19 · Operaciones: si Calidad ya fotografió un packing cuenta como descargado (`_fechas_calidad`, caso P2026-125); Agenda «Por confirmar» con fecha editable, reprogramar y confirmar en bloque · Desplegado: NO · ACTUALIZAR + reinicio
 - 2026-12-19 · «Ver como» otro rol desde Usuarios, solo lectura (`deps._ver_como`); OPERACIONES: campana y Mis avisos funcionan, sin chat de packings, barras de toneladas a escala real · Desplegado: NO · ACTUALIZAR + reinicio
 - 2026-12-18 · Rol OPERACIONES: tablero, agenda, registro de descargas con reloj y calidad de datos (docs/OPERACIONES.md); lectura de la hoja del año con su año real ("25-22" ya no es P2026-22) · Desplegado: NO · ACTUALIZAR + reinicio; crear JCORTEZ con --rol OPERACIONES
 - 2026-12-18 · Cola de fotos y videos: una subida que no avanza 30 s se corta sola y se reintenta, con su motivo, «Reintentar ahora» y reintento al volver la señal (`subirVigilando`, `useSubidaEvidencia`); Control Packing UL: franja PENDIENTE hasta guardar la revisión, «X de N revisados» e informes desde la vista. Ver [[CAPTURA_FUENTES_EQUIPO]] · Desplegado: NO · Pendiente: fusionar; probar con cortes de señal reales

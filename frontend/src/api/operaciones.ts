@@ -72,7 +72,9 @@ export interface PackingOperaciones {
   } | null
   alertas: Alerta[]
   estado: EstadoDescarga
-  /** La real (operaciones) o, sin registro, la de importaciones; null si falta descargar. */
+  /** Desde cuándo Calidad tiene fotos de los productos (solo se busca en lo previsto desde hace 30 días). */
+  fecha_calidad: string | null
+  /** La real (operaciones) o, sin registro, la primera entre la prevista que ya pasó y la de Calidad; null si falta descargar. */
   fecha_descarga: string | null
   dias_vs_programada: number | null
   puntualidad: Puntualidad | null
@@ -108,7 +110,10 @@ export const tablero = (anio: number | undefined, signal?: AbortSignal) =>
 export const detalle = (packingId: string, signal?: AbortSignal) =>
   apiRequest<DetalleOperaciones>(`${P}/packing/${encodeURIComponent(packingId)}`, { signal })
 /** `base`: el `actualizado_at` que se vio al abrir; si otro guardó antes, el servidor responde 409 y no pisa nada. */
-export const guardar = (packingId: string, campos: CamposRegistro, base: string | null) =>
+export const guardar = (packingId: string, campos: Partial<CamposRegistro>, base: string | null) =>
   apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}`, { method: 'POST', body: { ...campos, base: base ?? '' } })
+/** Solo una fecha, con lo demás del registro como está (el servidor guarda todo junto). */
+export const ponerFecha = (p: PackingOperaciones, campo: 'fecha_real' | 'fecha_programada', fecha: string) =>
+  guardar(p.packing_id, { ...p.registro, [campo]: fecha }, p.registro?.actualizado_at ?? '')
 export const reloj = (packingId: string, accion: AccionReloj) =>
   apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}/reloj`, { method: 'POST', body: { accion } })

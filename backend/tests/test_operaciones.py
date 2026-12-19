@@ -49,3 +49,36 @@ def test_reloj_cuenta_las_pausas(s, monkeypatch):  # noqa: F811
     assert (r["hora_inicio"], r["hora_fin"], r["pausa_min"], r["pausa_desde"]) == ("09:00", "11:30", 20, None)
     with pytest.raises(op.OperacionesError):
         op.reloj(s, "P2026-105", "iniciar", "OPS1")  # ya terminó
+
+
+def test_calidad_dice_que_ya_se_descargo(s, monkeypatch):  # noqa: F811
+    """P2026-125: importaciones lo tenía para el 21 y Calidad ya lo había fotografiado el 16."""
+    fila = lambda reg=None, prevista="2026-11-12", calidad=None: op._fila(  # noqa: E731
+        "P2026-1", {"fecha_descarga": prevista, "vencimiento": "2026-11-20", "cajas": None, "kilos": None, "_crudas": []},
+        None, reg, calidad, "2026-11-08")
+    assert fila()["estado"] == "PENDIENTE"
+    p = fila(calidad="2026-11-07")
+    assert (p["estado"], p["fecha_descarga"]) == ("SIN_REGISTRO", "2026-11-07")
+    assert "FECHA_ATRASADA" in {a["codigo"] for a in p["alertas"]}
+    # Calidad revisa después de descargar: una fecha suya posterior no cambia la de importaciones.
+    p = fila(prevista="2026-11-05", calidad="2026-11-07")
+    assert p["fecha_descarga"] == "2026-11-05" and "FECHA_ATRASADA" not in {a["codigo"] for a in p["alertas"]}
+    # Pasó la fecha y no se descargó: reprogramarlo lo devuelve a pendiente.
+    assert fila({"fecha_programada": "2026-11-10"}, prevista="2026-11-05")["estado"] == "PENDIENTE"
+    # Confirmar con la fecha de importaciones no cuenta como «a tiempo».
+    p = fila({"fecha_real": "2026-11-05"}, prevista="2026-11-05")
+    assert (p["estado"], p["puntualidad"]) == ("DESCARGADO", None)
+
+
+def test_fecha_calidad_sale_de_las_fotos_del_producto(s):  # noqa: F811
+    assert op._fecha_calidad(["2026-10-23"], 49) is None  # una foto suelta de 49 modelos
+    assert op._fecha_calidad(["2026-11-18"] * 14 + ["2026-10-23"], 135) == "2026-11-18"
+
+    codigos = {f.codigo for f in op.dc.libro(s).filas if f.packing_id == "P2026-104"}
+    raiz = s.BIGDATA_DIR / "PACKING" / "P2026-104"
+    for c in codigos:
+        (raiz / c).mkdir(parents=True)  # abiertos, sin fotos
+    assert op._leer_calidad(raiz, len(codigos)) is None
+    for c in codigos:
+        (raiz / c / "ALLI").mkdir()
+    assert op._fechas_calidad(s, op.dc.libro(s), "2026-11-08") == {"P2026-104": datetime.now().date().isoformat()}

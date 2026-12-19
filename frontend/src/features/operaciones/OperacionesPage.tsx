@@ -5,15 +5,17 @@
 // todo queda en su estado final de una vez (bloque data-movimiento de index.css).
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/operaciones'
 import { ListaViva } from '../../components/common/ListaViva'
 import { Numero } from '../../components/common/Numero'
 import { StatusBadge } from '../../components/common/StatusBadge'
-import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
+import { describeApiError, EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useToast } from '../../components/feedback/ToastProvider'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { usePersistente } from '../almacen/comun'
-import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, toneladas } from './comun'
+import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, origenFecha, toneladas } from './comun'
 
 export type Vista = 'tablero' | 'agenda' | 'calidad'
 const TITULOS: Record<Vista, string> = { tablero: 'Tablero', agenda: 'Agenda de descargas', calidad: 'Calidad de datos' }
@@ -140,7 +142,7 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
         <Kpi titulo="Packings" detalle={`${numero(contenedores)} contenedores`}><Numero n={periodo.length} /></Kpi>
         <Kpi titulo="Toneladas" detalle={`${numero(cajas)} cajas`}><Numero n={Math.round(t)} /></Kpi>
         <Kpi titulo="Cumplimiento" tone={conFecha.length && cumplen / conFecha.length >= 0.9 ? 'success' : undefined}
-          detalle={conFecha.length ? `${cumplen} de ${conFecha.length} en fecha` : 'Sin descargas registradas'}>
+          detalle={conFecha.length ? `${cumplen} de ${conFecha.length} en fecha` : 'Sin fechas programadas'}>
           {conFecha.length ? `${Math.round((cumplen / conFecha.length) * 100)} %` : '—'}
         </Kpi>
         <Kpi titulo="Cajas por persona·hora" detalle={medidos.length ? `${medidos.length} descargas medidas` : 'Falta registrar horas'}>
@@ -150,7 +152,7 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
           detalle={sobre.length ? sobre.slice(0, 4).map((p) => corto(p.packing_id)).join(', ') : 'Ninguno pasó el vencimiento'}>
           <Numero n={sobre.length} />
         </Kpi>
-        <Kpi titulo="Sin registro" detalle="Según importaciones"><Numero n={sinRegistro} /></Kpi>
+        <Kpi titulo="Sin registro" detalle="Falta confirmarlos"><Numero n={sinRegistro} /></Kpi>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
@@ -289,28 +291,74 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
   const hace30 = new Date(Date.parse(datos.hoy) - 30 * 86_400_000).toISOString().slice(0, 10)
   const sinRegistro = datos.packings.filter((p) => p.estado === 'SIN_REGISTRO' && (p.fecha_descarga ?? '') >= hace30)
   const [todos, setTodos] = useState(false)
+  const { hoy } = datos
+  // Lo que se cambió en cada fila y todavía no se guardó: «Confirmar todos» usa la fecha que se ve.
+  const [fechas, setFechas] = useState<Record<string, string>>({})
+  const fechaDe = (p: api.PackingOperaciones) => fechas[p.packing_id] ?? p.fecha_descarga ?? p.fecha_programada ?? ''
+  const conFotos = sinRegistro.filter((p) => p.fecha_calidad && fechaDe(p) && fechaDe(p) <= hoy)
+  const qc = useQueryClient()
+  const toast = useToast()
+  const confirmar = useConfirm()
+  const guardar = useMutation({
+    mutationFn: async (filas: api.PackingOperaciones[]) => {
+      for (const p of filas) await api.ponerFecha(p, fechaDe(p) > hoy ? 'fecha_programada' : 'fecha_real', fechaDe(p))
+    },
+    onSuccess: (_, filas) => {
+      const [p] = filas
+      toast.show('success', filas.length > 1 ? `${filas.length} descargas confirmadas.`
+        : `${p.packing_id}: ${fechaDe(p) > hoy ? 'reprogramado para el' : 'descargado el'} ${fechaCorta(fechaDe(p))}.`)
+      setFechas((f) => Object.fromEntries(Object.entries(f).filter(([id]) => !filas.some((x) => x.packing_id === id))))
+    },
+    onError: (e) => toast.show('error', describeApiError(e)),
+    onSettled: () => qc.invalidateQueries({ queryKey: api.CLAVE }),
+  })
+  const poner = (p: api.PackingOperaciones) => (
+    <PonerFecha p={p} hoy={hoy} fecha={fechaDe(p)} onFecha={(v) => setFechas((f) => ({ ...f, [p.packing_id]: v }))}
+      ocupado={guardar.isPending} onGuardar={() => guardar.mutate([p])} />
+  )
   return (
     <>
       <section aria-labelledby="ops-por-descargar" className="flex flex-col gap-2">
         <h2 id="ops-por-descargar" className="text-sm font-semibold">Por descargar <span className="font-normal text-[var(--color-text-muted)]">· {pendientes.length}</span></h2>
         {!pendientes.length ? <EmptyState title="Nada por descargar" description="Cuando importaciones agregue un contenedor, aparece aquí." /> : (
           <ListaViva className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {pendientes.map((p) => <TarjetaAgenda key={p.packing_id} p={p} pesadaKg={datos.caja_pesada_kg} />)}
+            {pendientes.map((p) => <TarjetaAgenda key={p.packing_id} p={p} pesadaKg={datos.caja_pesada_kg} fecha={poner(p)} />)}
           </ListaViva>
         )}
       </section>
       <section aria-labelledby="ops-sin-registro" className="flex flex-col gap-2">
-        <h2 id="ops-sin-registro" className="text-sm font-semibold">
-          Descargados sin registrar <span className="font-normal text-[var(--color-text-muted)]">· últimos 30 días · {sinRegistro.length}</span>
-        </h2>
-        {!sinRegistro.length ? <p className="text-sm text-[var(--color-text-muted)]">Todo lo descargado en los últimos 30 días está registrado.</p> : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="ops-sin-registro" className="text-sm font-semibold">
+            Por confirmar <span className="font-normal text-[var(--color-text-muted)]">· últimos 30 días · {sinRegistro.length}</span>
+          </h2>
+          {conFotos.length > 1 && (
+            <button type="button" className="btn-primary !min-h-9 !py-1.5 text-sm" disabled={guardar.isPending} aria-busy={guardar.isPending}
+              onClick={async () => {
+                const lista = conFotos.map((p) => `${corto(p.packing_id)} (${fechaCorta(fechaDe(p))})`).join(', ')
+                if (await confirmar(`¿Confirmar ${conFotos.length} descargas con la fecha que se ve en cada una? ${lista}. Después puedes corregirlas una por una.`,
+                  { textoConfirmar: 'Confirmar' })) guardar.mutate(conFotos)
+              }}>
+              Confirmar los {conFotos.length} que Calidad ya fotografió
+            </button>
+          )}
+        </div>
+        {sinRegistro.length > 0 && (
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Ya pasó su fecha o Calidad ya los fotografió. Corrige la fecha si hace falta; si todavía no se descarga, pon una futura.
+          </p>
+        )}
+        {!sinRegistro.length ? <p className="text-sm text-[var(--color-text-muted)]">Nada por confirmar de los últimos 30 días.</p> : (
           <ListaViva className="table-shell divide-y divide-[var(--color-border)]">
             {(todos ? sinRegistro : sinRegistro.slice(0, 6)).map((p) => (
               <li key={p.packing_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm">
-                <span className="w-24 font-medium">{p.packing_id}</span>
-                <span className="flex-1 whitespace-nowrap text-[var(--color-text-muted)]">{p.importaciones?.proveedor} · {fechaCorta(p.fecha_descarga)}<span className="hidden sm:inline"> según importaciones</span></span>
+                <Link to={`/operaciones/${p.packing_id}`} title="Abrir para registrar horas, personas y cajas"
+                  className="w-24 font-medium text-[var(--color-info)] hover:underline">{p.packing_id}</Link>
+                <span className="min-w-0 flex-[1_1_12rem] text-[var(--color-text-muted)]">
+                  {p.importaciones?.proveedor} · {fechaCorta(p.fecha_descarga)}, {origenFecha(p)}
+                  {p.fecha_calidad === null && p.programada_de_importaciones && <span className="text-[var(--color-warning)]"> · sin fotos de Calidad</span>}
+                </span>
                 {p.sobre_estadia && <StatusBadge label="Sobre estadía" tone="danger" />}
-                <Link to={`/operaciones/${p.packing_id}`} className="text-xs font-medium text-[var(--color-info)] hover:underline">Registrar</Link>
+                {poner(p)}
               </li>
             ))}
           </ListaViva>
@@ -321,7 +369,24 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
   )
 }
 
-function TarjetaAgenda({ p, pesadaKg }: { p: api.PackingOperaciones; pesadaKg: number }) {
+/** Una fecha y un botón: hasta hoy, «Se descargó»; si es futura, «Reprogramar». */
+function PonerFecha({ p, hoy, fecha, onFecha, ocupado, onGuardar }: {
+  p: api.PackingOperaciones; hoy: string; fecha: string; onFecha: (v: string) => void; ocupado: boolean; onGuardar: () => void
+}) {
+  const futura = fecha > hoy
+  return (
+    <form className="flex gap-1.5 max-sm:w-full" onSubmit={(e) => { e.preventDefault(); onGuardar() }}>
+      <input type="date" required aria-label={`Fecha de descarga de ${p.packing_id}`} className="input-field min-w-0 flex-1 py-1 text-sm"
+        value={fecha} onChange={(e) => onFecha(e.target.value)} />
+      <button type="submit" disabled={ocupado || !fecha || (futura && fecha === p.fecha_programada)}
+        className="btn-secondary w-28 !min-h-9 whitespace-nowrap !px-2 !py-1 text-sm">
+        {futura ? 'Reprogramar' : '✓ Se descargó'}
+      </button>
+    </form>
+  )
+}
+
+function TarjetaAgenda({ p, pesadaKg, fecha }: { p: api.PackingOperaciones; pesadaKg: number; fecha: ReactNode }) {
   const m = margen(p.margen_vencimiento)
   const imp = p.importaciones
   const enCurso = p.estado === 'EN_CURSO'
@@ -345,7 +410,8 @@ function TarjetaAgenda({ p, pesadaKg }: { p: api.PackingOperaciones; pesadaKg: n
         {numero(imp?.cajas ?? p.gnrl?.cajas)} cajas · {numero(toneladas(p), 1)} t
         {p.gnrl?.pesadas ? <> · <span className="text-[var(--color-warning)]">{numero(p.gnrl.pesadas)} cajas de más de {pesadaKg} kg (la mayor, {numero(p.gnrl.caja_max, 1)} kg)</span></> : null}
       </p>
-      <Link to={`/operaciones/${p.packing_id}`} className={`${enCurso ? 'btn-primary' : 'btn-secondary'} !min-h-9 text-center !py-1.5`}>
+      {!enCurso && fecha}
+      <Link to={`/operaciones/${p.packing_id}`} className={`${enCurso ? 'btn-primary' : 'btn-secondary'} mt-auto !min-h-9 text-center !py-1.5`}>
         {enCurso ? 'Seguir la descarga' : 'Registrar descarga'}
       </Link>
     </li>

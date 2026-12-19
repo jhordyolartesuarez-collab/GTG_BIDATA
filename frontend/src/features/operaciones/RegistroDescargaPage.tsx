@@ -12,7 +12,7 @@ import { describeApiError, ErrorBanner, LoadingBlock } from '../../components/fe
 import { useToast } from '../../components/feedback/ToastProvider'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { usePersistente } from '../almacen/comun'
-import { ALERTA, ESTADO, PUNTUALIDAD, cajasDe, fechaCorta, margen, numero, toneladas } from './comun'
+import { ALERTA, ESTADO, PUNTUALIDAD, cajasDe, fechaCorta, margen, numero, origenFecha, toneladas } from './comun'
 
 type Campo = keyof api.CamposRegistro
 const NUMEROS: Campo[] = ['pausa_min', 'personas', 'cajas_contadas', 'cajas_danadas']
@@ -104,6 +104,15 @@ function Registro({ packingId }: { packingId: string }) {
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div className="flex flex-col gap-3">
+          {d.estado === 'SIN_REGISTRO' && valor('fecha_real') === '' && (
+            <section className="card-surface section-enter flex flex-wrap items-center gap-2 !p-3" aria-label="Por confirmar">
+              <p className="min-w-0 flex-[1_1_14rem] text-sm">
+                Parece que se descargó el <b>{fechaCorta(d.fecha_descarga)}</b> ({origenFecha(d)}).
+                <span className="block text-xs text-[var(--color-text-muted)]">Si todavía no se descarga, pon una fecha futura en «Programada».</span>
+              </p>
+              <button type="button" className="btn-secondary" onClick={() => poner('fecha_real', d.fecha_descarga!)}>Usar esa fecha</button>
+            </section>
+          )}
           <Reloj d={d} onAccion={(a) => reloj.mutate(a)} ocupado={reloj.isPending} />
 
           <section className="card-surface section-enter !p-3" style={{ background: 'var(--color-calculated-bg)', borderColor: 'transparent' }}
@@ -154,7 +163,7 @@ function Registro({ packingId }: { packingId: string }) {
               <input type="date" className="input-field w-full py-1.5" value={valor('fecha_programada')}
                 onChange={(ev) => poner('fecha_programada', ev.target.value)} />
             </Campo>
-            <Campo t="Fecha real"><input type="date" className="input-field w-full py-1.5" value={valor('fecha_real')} max={d.ahora.slice(0, 10)}
+            <Campo t="Fecha real" pista={d.fecha_calidad ? `Fotos de Calidad: ${fechaCorta(d.fecha_calidad)}` : undefined}><input type="date" className="input-field w-full py-1.5" value={valor('fecha_real')} max={d.ahora.slice(0, 10)}
               onChange={(ev) => poner('fecha_real', ev.target.value)} /></Campo>
             <Campo t="Hora inicio"><input type="time" className="input-field w-full py-1.5" value={valor('hora_inicio')}
               onChange={(ev) => poner('hora_inicio', ev.target.value)} /></Campo>
