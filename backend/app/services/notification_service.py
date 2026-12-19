@@ -288,6 +288,9 @@ PUSH_PRESUPUESTO_S = 10
 # Cuánto guarda Google/Apple un aviso para un celular sin conexión. Sin `ttl`, pywebpush manda 0 y RFC 8030 §5.2 dice
 # que entonces el aviso se descarta y nunca llega (así se perdían). Apple rechaza un 0.
 PUSH_TTL_S = 24 * 3600
+# Quién manda el aviso (RFC 8292 §2.1). Con un dominio que no existe (antes, `@gtg-bidata.local`) Apple contesta 403
+# BadJwtToken y ningún aviso llega a un iPhone; Google no lo mira.
+PUSH_REMITENTE = "https://app.gtgbidata.org"
 
 
 def _push(settings: Settings, conn: sqlite3.Connection, subs: list,
@@ -307,7 +310,7 @@ def _push(settings: Settings, conn: sqlite3.Connection, subs: list,
                 },
                 data=payload(sub) if callable(payload) else payload,
                 vapid_private_key=settings.VAPID_PRIVATE_KEY,
-                vapid_claims={"sub": "mailto:admin@gtg-bidata.local"},
+                vapid_claims={"sub": PUSH_REMITENTE},
                 timeout=PUSH_TIMEOUT_S,
                 ttl=PUSH_TTL_S,
                 headers={"Urgency": urgencia},  # high: llega al momento aunque el celular esté en reposo

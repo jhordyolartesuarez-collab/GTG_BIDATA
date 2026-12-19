@@ -53,6 +53,7 @@ def test_el_aviso_espera_al_celular_sin_conexion_y_dice_quien_y_donde_responder(
     envio = envios[0]
     # ttl 0 (lo que pone pywebpush solo) = se pierde si el celular no tiene conexion; el tope de 4 s no se toca.
     assert (envio["ttl"], envio["headers"], envio["timeout"]) == (86400, {"Urgency": "high"}, 4)
+    assert envio["vapid_claims"] == {"sub": "https://app.gtgbidata.org"}  # Apple rechaza un remitente que no existe
     assert len(envio["data"].encode("utf-8")) < 3500  # un push cifrado no admite mas de ~4 KB
     datos = json.loads(envio["data"])
     assert datos["titulo"].startswith("💬 Packing")  # un service worker anterior sigue mostrando lo de siempre
