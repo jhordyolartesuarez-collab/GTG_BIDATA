@@ -402,6 +402,11 @@ rol, activar o desactivar, y dar o quitar permisos. Reglas en `usuarios_service.
 
 - **En línea / Offline** (2026-12-12): en línea = una sesión suya pidió algo en los últimos 3 minutos (`EN_LINEA`, sale de
   `sessions.last_access_at`). Con la app minimizada pasa a Offline. Se actualiza cada 30 s.
+- **Ver como** (2026-12-19): el botón de cada tarjeta abre el sistema con los permisos reales de ese rol, sin guardar
+  nada. Pone la cookie `gtg_ver_como` en ese navegador y la aplica el servidor (`deps._ver_como`): solo al
+  administrador y solo para bajar permisos; toda escritura responde 423 `VIENDO_COMO`. Vale para todas las pestañas de
+  ese navegador; se sale con «Salir de la vista», al cerrar sesión o al cerrar el navegador. Muestra los permisos del
+  rol, no los datos de la persona: la campana, los chats y la autoridad de almacén siguen siendo los del administrador.
 - Cambiar el rol, activar y desactivar piden la contraseña de quien lo hace (`auth_service.reautenticar`; fallarla
   cuenta para el mismo bloqueo del login). Los permisos solo piden confirmar.
 - Siempre queda al menos un administrador activo, aunque dos se quiten el rol a la vez (`BEGIN IMMEDIATE`).

@@ -1,4 +1,4 @@
-import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_OPERACIONES, ROLES_PACKING, ROLES_PRODUCTOS } from '../../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_AVISOS, ROLES_CHATS, ROLES_CUENTA, ROLES_OPERACIONES, ROLES_PACKING, ROLES_PRODUCTOS } from '../../features/auth/rutas'
 
 export interface NavItem {
   to: string
@@ -57,7 +57,7 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/usuarios', label: 'Usuarios', icon: '👥', grupo: 'Avanzado' },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'Avanzado' },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'Avanzado' },
-  { to: '/mis-avisos', label: 'Mis avisos', icon: '🔔', roles: ROLES_CHATS },
+  { to: '/mis-avisos', label: 'Mis avisos', icon: '🔔', roles: ROLES_AVISOS },
   { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_CUENTA },
   { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
 ]

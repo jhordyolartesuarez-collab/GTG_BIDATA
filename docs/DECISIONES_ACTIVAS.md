@@ -22,7 +22,12 @@ veredicto, fotos, informes, tablero, historial). `deps.require_ver_packing` (rou
 escritura salvo los dos POST del informe de marketing, que no guardan nada; sin campana, casos, independiente ni chat.
 Se crea con `crear_usuario.py USUARIO_REAL --rol MARKETING --temporal`.
 
-**Rol OPERACIONES (2026-12-18, pedido de Jhordy), pendiente de desplegar.** Descargas de contenedores: tablero,
+**«Ver como» otro rol (2026-12-19, pedido de Jhordy).** El administrador mira el sistema con los permisos reales de un
+rol y sin guardar. Se decide en el servidor (`deps._ver_como`, cookie `gtg_ver_como`) y no solo en la pantalla: así se
+ven también los 403 que vería esa persona, y el «no se guarda» vale para fotos y descargas. Nunca sube permisos ni
+muestra los chats o avisos de otro. Manual §11.
+
+**Rol OPERACIONES (2026-12-18, pedido de Jhordy), desplegado ese día.** Descargas de contenedores: tablero,
 agenda, registro con reloj y calidad de datos ([[OPERACIONES]]). Lo de importaciones se lee del Excel; lo de
 operaciones va a `descargas_operaciones`. Candados: `require_operaciones`, y en lectura `require_ver_packing` y
 `require_ver_productos`. Sin almacén ni chats. Se crea con `crear_usuario.py USUARIO --rol OPERACIONES --temporal`.

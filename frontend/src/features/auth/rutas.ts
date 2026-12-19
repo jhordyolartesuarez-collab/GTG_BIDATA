@@ -15,8 +15,14 @@ export const ROLES_ALMACEN = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'SOLICITANTE',
 /** IMPORTACIONES (2026-12-03): contenedores y packings en lectura, productos y chats; sin almacén. */
 export const ROLES_CHATS = [...ROLES_ALMACEN, 'IMPORTACIONES']
 
-/** Roles que buscan productos, abren la ficha en lectura y conversan en los packings. */
-export const ROLES_PRODUCTOS = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'IMPORTACIONES', 'OPERACIONES']
+/** Todos menos MARKETING, que no recibe avisos. */
+export const ROLES_AVISOS = [...ROLES_CHATS, 'OPERACIONES']
+
+/** Los que conversan en los packings (espejo de `auth_service.ROLES_CHAT_PACKING`). */
+export const ROLES_CHAT_PACKING = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'IMPORTACIONES']
+
+/** Roles que buscan productos y abren la ficha en lectura. */
+export const ROLES_PRODUCTOS = [...ROLES_CHAT_PACKING, 'OPERACIONES']
 
 /** Roles que ven Control Packing UL. */
 export const ROLES_PACKING = ['ADMINISTRADOR', 'CONTROL_CALIDAD', 'MARKETING', 'GARANTIAS', 'IMPORTACIONES', 'OPERACIONES']
@@ -30,7 +36,7 @@ export const esSoloLectura = (role: string | undefined) =>
   role === 'MARKETING' || role === 'GARANTIAS' || role === 'IMPORTACIONES' || role === 'OPERACIONES'
 
 /** Cuenta y contraseña: todos los roles (una contraseña temporal hay que poder cambiarla). */
-export const ROLES_CUENTA = [...ROLES_CHATS, 'MARKETING', 'OPERACIONES']
+export const ROLES_CUENTA = [...ROLES_AVISOS, 'MARKETING']
 
 /** Única pantalla alcanzable con contraseña temporal (Fase 3, 2026-10-06). */
 export const RUTA_CAMBIO_PASSWORD = '/cuenta/contrasena'

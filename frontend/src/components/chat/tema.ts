@@ -1,7 +1,7 @@
 // Cómo se ve un chat (docs/CHATS.md). El servidor guarda solo estos nombres, por persona y por chat.
 import type { CSSProperties } from 'react'
 import { urlFoto, type AjustesChat, type ColorChat, type FondoChat, type LetraChat } from '../../api/misAvisos'
-import { ROLES_ALMACEN, ROLES_PRODUCTOS } from '../../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_CHAT_PACKING, ROLES_PRODUCTOS } from '../../features/auth/rutas'
 
 export type TipoChat = 'packing' | 'solicitud'
 
@@ -35,7 +35,8 @@ export const estiloDelChat = (tipo: TipoChat, a: AjustesChat | undefined) => ({
   } as CSSProperties,
 })
 
-/** Los roles que conversan en los packings son los que entran a la ficha de un producto. */
+export const conversaEnPackings = (rol: string | undefined) => ROLES_CHAT_PACKING.includes(rol ?? '')
+
 export const veProductos = (rol: string | undefined) => ROLES_PRODUCTOS.includes(rol ?? '')
 
 export const veAlmacen = (rol: string | undefined) => ROLES_ALMACEN.includes(rol ?? '')

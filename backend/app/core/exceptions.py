@@ -134,6 +134,13 @@ class AuthorizationError(DomainError):
     status_code = 403
 
 
+class ViendoComoError(DomainError):
+    """El administrador está en «Ver como» otro rol (2026-12-19): se mira, no se guarda. 423 y no 403: la pantalla
+    muestra este mensaje tal cual, y una foto en cola espera en el celular en vez de perderse."""
+    codigo = "VIENDO_COMO"
+    status_code = 423
+
+
 class PasswordChangeRequiredError(DomainError):
     """Sesión válida con contraseña TEMPORAL (Fase 3, 2026-10-06): no alcanza
     ningún endpoint salvo /api/auth/me, /api/auth/change-password y

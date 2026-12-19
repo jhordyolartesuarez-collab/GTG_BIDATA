@@ -197,6 +197,8 @@ y en el documento que cada línea nombra.
   docs/DESCARGA_CONTENEDORES.md.
 - **Usuarios** (`/usuarios`): rol, acceso y permisos desde la web; reglas solo en `usuarios_service`, registro en
   `usuario_eventos`. Siempre queda un administrador activo; JOLARTE no se cambia desde la web. Manual §11.
+- **Ver como** (botón en `/usuarios`, 2026-12-19): el administrador mira con los permisos de otro rol; lo aplica el
+  servidor (`deps._ver_como`), solo baja permisos y toda escritura da 423. Manual §11.
 - **Dispositivos**: `DEVICE_APPROVAL_REQUIRED=false`; credenciales correctas aprueban el dispositivo. «Es mi celular»
   (2026-12-12): opcional por persona, se suma a la contraseña y nunca la reemplaza. docs/DEVICE_AUTHORIZATION.md.
 - **Mascota**: nunca guarda, envía ni borra (`FINALES` en `pantalla.ts` + candado de `api/client.ts`, 423
@@ -221,8 +223,8 @@ y en el documento que cada línea nombra.
 **Cerrado, solo historia:** plan mega UX, auditoría visual, ficha en celular, conexión de ventanas, TG10911576, preview
 `32387a88` (huérfano, sin acción).
 
-**Pendiente:** rol OPERACIONES (docs/OPERACIONES.md): falta ACTUALIZAR + reinicio, crear JCORTEZ y que Jhordy diga qué
-datos escribe operaciones; flujo completo cola -> varios ítems reales de Copilot con el candado; notificación inmediata al fallar un
+**Pendiente:** rol OPERACIONES (docs/OPERACIONES.md): que Jhordy diga qué datos escribe operaciones;
+flujo completo cola -> varios ítems reales de Copilot con el candado; notificación inmediata al fallar un
 ítem; detalle con anterior/siguiente en ACTUALIZAR DATA; exportar «Solo en ZK»; pruebas intermitentes
 `AppShell.test.tsx` (aviso de modo de prueba) y `test_dashboard_service.py` (fixture `bd.xlsm`).
 

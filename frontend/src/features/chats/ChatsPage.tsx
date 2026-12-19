@@ -8,7 +8,7 @@ import type { ChatDeLista } from '../../api/misAvisos'
 import { ApiClientError } from '../../api/client'
 import { AvatarDelChat } from '../../components/chat/AvatarDelChat'
 import { IconoChat } from '../../components/chat/IconoChat'
-import { colorDe, cuandoTexto, veAlmacen, veProductos } from '../../components/chat/tema'
+import { colorDe, cuandoTexto, veAlmacen, conversaEnPackings } from '../../components/chat/tema'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { itemsVisibles } from '../../components/layout/navItems'
 import { useChats } from '../../hooks/useAjustesChat'
@@ -118,7 +118,7 @@ export function ChatsPage() {
   const query = useChats(true, 5_000)
   const chats = query.data?.chats ?? []
   const menu = itemsVisibles(user?.role)
-  const puedePacking = veProductos(user?.role)
+  const puedePacking = conversaEnPackings(user?.role)
   const puedeRepuestos = veAlmacen(user?.role)
   const visibles = chats.filter((c) => filtro !== 'destacados' && FILTROS[filtro].pasa(c) && (!buscado
     || normalizar([c.nombre, c.titulo, estado(c.detalle), c.ultimo.usuario, c.ultimo.texto].filter(Boolean).join(' ')).includes(buscado)))

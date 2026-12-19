@@ -19,7 +19,7 @@ from fastapi import Depends, Request
 from app.core.config import Settings, get_settings, horario_laboral
 from app.core.exceptions import (
     AuthorizationError, DeviceNotAuthorizedError, FueraDeHorarioError, NotAuthenticatedError,
-    PasswordChangeRequiredError,
+    PasswordChangeRequiredError, ViendoComoError,
 )
 from app.services import almacen_repuestos_service, auth_service, device_service, history_db, permisos_service
 
@@ -43,11 +43,29 @@ def comprobar_horario(settings: Settings, username: str, ahora: datetime | None 
         )
 
 
+#: «Ver como» (2026-12-19, manual §11): la pone la pantalla Usuarios en el navegador del administrador.
+COOKIE_VER_COMO = "gtg_ver_como"
+
+
+def _ver_como(request: Request, user):
+    """El administrador mira el sistema con los permisos reales de otro rol y sin guardar nada. Solo BAJA
+    permisos: a cualquier otro rol la cookie no le hace nada, y un rol desconocido se ignora. Vive aquí, donde
+    se resuelve la sesión, para que valga en todas las rutas, incluidas fotos y descargas."""
+    rol = request.cookies.get(COOKIE_VER_COMO)
+    if user is None or user["role"] != "ADMINISTRADOR" or rol == "ADMINISTRADOR" or rol not in auth_service.ROLES:
+        return user
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        raise ViendoComoError(
+            f"Estás viendo el sistema como {rol.replace('_', ' ')}: no se guarda nada. Sal de la vista para guardar."
+        )
+    return {**dict(user), "role": rol, "viendo_como": rol}
+
+
 def get_current_user(request: Request, settings: Settings = Depends(get_settings)):
     if not settings.AUTH_ENABLED:
         return _BYPASS_USER
     token = request.cookies.get(settings.AUTH_COOKIE_NAME)
-    return auth_service.resolve_session(settings, token)
+    return _ver_como(request, auth_service.resolve_session(settings, token))
 
 
 def verify_device(
@@ -162,12 +180,12 @@ _POST_DE_MARKETING = (
 #: Roles que solo VEN los packings. GARANTIAS (2026-11-27): igual que MARKETING
 #: en los packings y, además, pide repuestos en el almacén (ver ROLES_TODOS).
 #: IMPORTACIONES (2026-12-03): además conversa en el chat y recibe sus avisos.
-#: OPERACIONES (2026-12-18): solo lectura, como MARKETING.
+#: OPERACIONES (2026-12-18): solo lectura; además activa los avisos en su celular.
 _ROLES_SOLO_VER_PACKING = ("MARKETING", "GARANTIAS", "IMPORTACIONES", "OPERACIONES")
-_POST_DE_IMPORTACIONES = (
-    "/api/fotos-fuentes/packing/{prefijo}/{numero}/chat",
-    "/api/fotos-fuentes/push/suscripcion",
-)
+_POST_POR_ROL = {
+    "IMPORTACIONES": ("/api/fotos-fuentes/packing/{prefijo}/{numero}/chat", "/api/fotos-fuentes/push/suscripcion"),
+    "OPERACIONES": ("/api/fotos-fuentes/push/suscripcion",),
+}
 
 
 def require_ver_packing(request: Request, user=Depends(require_authenticated_user)):
@@ -177,7 +195,7 @@ def require_ver_packing(request: Request, user=Depends(require_authenticated_use
     if user["role"] not in _ROLES_SOLO_VER_PACKING:
         return require_calidad_o_admin(user)
     plantilla = getattr(request.scope.get("route"), "path", "")
-    escribe = _POST_DE_MARKETING + (_POST_DE_IMPORTACIONES if user["role"] == "IMPORTACIONES" else ())
+    escribe = _POST_DE_MARKETING + _POST_POR_ROL.get(user["role"], ())
     if request.method in ("GET", "HEAD") or (request.method == "POST" and plantilla in escribe):
         return user
     raise AuthorizationError("Tu usuario solo puede ver los packings.")

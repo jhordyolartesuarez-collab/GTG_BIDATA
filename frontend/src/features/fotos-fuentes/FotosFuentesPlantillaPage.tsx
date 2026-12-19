@@ -44,7 +44,7 @@ import { VistaPreviaInforme } from './VistaPreviaInforme'
 import { tituloInforme } from './informeTextos'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { useAuth } from '../auth/AuthContext'
-import { veProductos } from '../../components/chat/tema'
+import { conversaEnPackings } from '../../components/chat/tema'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
 // scroll. Con `aspect-ratio` la hoja NUNCA es más baja que esto, pero crece si
@@ -94,7 +94,7 @@ function Aviso({ children }: { children: ReactNode }) {
 export function FotosFuentesPlantillaPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   // MARKETING: mira las hojas y saca informes; sin chat del equipo.
-  const conversa = veProductos(useAuth().user?.role)
+  const conversa = conversaEnPackings(useAuth().user?.role)
   const prefijo = searchParams.get('prefijo') ?? ''
   const numero = searchParams.get('numero') ?? ''
   const modelo = searchParams.get('modelo')

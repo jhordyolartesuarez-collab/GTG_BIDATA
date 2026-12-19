@@ -11,6 +11,7 @@ import { ReconciliationBanner } from './ReconciliationBanner'
 import { MiCelularAvisos } from '../../features/mi-celular/MiCelular'
 import { Logo } from '../brand/Logo'
 import { ROLES_CHATS } from '../../features/auth/rutas'
+import { salirDeVerComo } from '../../features/auth/verComo'
 import { Mascota } from '../mascota/Mascota'
 import { useDraftsSync } from '../../features/search/useDraftsSync'
 import * as statusApi from '../../api/status'
@@ -27,12 +28,15 @@ import { sincronizarAvisos } from '../../utils/sincronizarAvisos'
  * nunca escribe, así que ni consulta el endpoint (evita el 403 en bucle) y ve
  * una pastilla neutra en vez del aviso de producción/prueba.
  */
-function useWriteModeBanner(esAdministrador: boolean) {
+function useWriteModeBanner(esAdministrador: boolean, viendoComo: string | null | undefined) {
   const query = useQuery({
     queryKey: ['status', 'technical'],
     queryFn: ({ signal }) => statusApi.technicalStatus(signal),
     enabled: esAdministrador,
   })
+  if (viendoComo) {
+    return { text: `VIENDO COMO ${viendoComo.replaceAll('_', ' ')} — NO SE GUARDA NADA`, tone: 'warning' as const }
+  }
   if (!esAdministrador) {
     return { text: 'SOLO LECTURA', tone: 'neutral' as const }
   }
@@ -167,13 +171,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   anotarRuta(location.pathname)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const esAdministrador = user?.role === 'ADMINISTRADOR'
-  const banner = useWriteModeBanner(esAdministrador)
+  const banner = useWriteModeBanner(esAdministrador, user?.viendo_como)
   useDraftsSync(esAdministrador)
   const username = user?.username
   const role = user?.role
+  const viendoComo = user?.viendo_como
   useEffect(() => {
-    if (username && role) void sincronizarAvisos({ username, role }).catch(() => undefined)
-  }, [username, role])
+    // Viendo como otro rol, los avisos de este dispositivo siguen siendo del administrador: no se tocan.
+    if (username && role && !viendoComo) void sincronizarAvisos({ username, role }).catch(() => undefined)
+  }, [username, role, viendoComo])
   const bannerToneClass =
     banner.tone === 'danger'
       ? 'bg-[var(--color-danger-bg)] text-[var(--color-danger)]'
@@ -211,10 +217,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           )}
           <button
             type="button"
-            onClick={() => void logout()}
-            className="btn-secondary"
+            onClick={() => (viendoComo ? salirDeVerComo() : void logout())}
+            className={viendoComo ? 'btn-primary' : 'btn-secondary'}
           >
-            Cerrar sesión
+            {viendoComo ? <>Salir<span className="sr-only sm:not-sr-only"> de la vista</span></> : 'Cerrar sesión'}
           </button>
         </div>
       </header>
