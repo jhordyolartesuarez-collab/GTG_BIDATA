@@ -1,7 +1,7 @@
-"""Rol MARKETING (2026-11-24): ve los packings de fotos-fuentes y nunca escribe.
+"""Rol MARKETING (2026-11-24): ve los packings de fotos-fuentes y solo escribe en su chat (2026-12-19, todas las áreas).
 
 GARANTIAS (2026-11-27): igual en los packings y, además, pide repuestos.
-IMPORTACIONES (2026-12-03): igual en los packings y, además, conversa en su chat y busca productos.
+IMPORTACIONES (2026-12-03): igual en los packings y, además, busca productos.
 OPERACIONES (2026-12-19): lo mismo que IMPORTACIONES, más sus descargas.
 
 Solo se mira la AUTORIZACIÓN (403 o no): sin datos reales, las rutas que pasan
@@ -62,15 +62,20 @@ def test_marketing_nunca_escribe(api, quien):
                  "/api/fotos-fuentes/packing/TX1234/chat", "/api/fotos-fuentes/control/P2026-88/estado",
                  "/api/fotos-fuentes/importaciones/excel"):
         assert api(quien).post(ruta, json={}).status_code == 403, ruta
-    for ruta in (f"{PACKING}/chat", "/api/fotos-fuentes/push/suscripcion"):
-        assert (api(quien).post(ruta, json={}).status_code == 403) is (quien not in ("IMP", "OPE")), ruta
 
 
 @pytest.mark.parametrize("quien", ["IMP", "OPE"])
-def test_importaciones_y_operaciones_productos_y_chat(api, quien):
-    for ruta in (f"{PACKING}/importacion", "/api/fotos-fuentes/importaciones/excel", "/api/products?q=TX1", f"{PACKING}/chat",
-                 "/api/products/by-model?modelo=TX1", "/api/mis-avisos/chats", "/api/notifications"):
+def test_importaciones_y_operaciones_buscan_productos(api, quien):
+    for ruta in (f"{PACKING}/importacion", "/api/fotos-fuentes/importaciones/excel", "/api/products?q=TX1",
+                 "/api/products/by-model?modelo=TX1", "/api/mis-avisos/tarjetas?tipo=modelo&q=TX1"):
         assert api(quien).get(ruta).status_code != 403, ruta
+
+
+@SOLO_VEN
+def test_quien_ve_los_packings_conversa(api, quien):
+    for ruta in (f"{PACKING}/chat", "/api/mis-avisos/chats", "/api/mis-avisos", "/api/notifications"):
+        assert api(quien).get(ruta).status_code != 403, ruta
+    assert api(quien).post("/api/fotos-fuentes/push/suscripcion", json={}).status_code != 403
     assert api(quien).post(f"{PACKING}/chat", json={"texto": "¿Cuándo llega?"}).status_code == 200
     assert [c["chat"] for c in api(quien).get("/api/mis-avisos/chats").json()["data"]["chats"]] == ["packing:P2026-88"]
 
@@ -102,7 +107,8 @@ def test_importaciones_no_ve_las_solicitudes_que_pidio_con_otro_rol(api):
 
 
 def test_marketing_no_alcanza_nada_mas(api):
-    for ruta in ("/api/ot-packing/mi-usuario", "/api/products", "/api/notifications", "/api/almacen/repuestos", "/api/drafts"):
+    for ruta in ("/api/ot-packing/mi-usuario", "/api/products", "/api/almacen/repuestos", "/api/drafts",
+                 "/api/mis-avisos/tarjetas?tipo=modelo&q=TX1"):
         assert api("MKT").get(ruta).status_code == 403, ruta
 
 

@@ -73,7 +73,7 @@ export function ConversacionPacking({ prefijo, numero, modeloActual, onIrAModelo
   })
   useAvisosDelChat(chatId, { visible: true, ultimoId, alRecuperar: envio.alRecuperar })
   return (
-    <MarcoChat tipo="packing" chat={chatId} titulo={`Packing ${prefijo}-${numero}`} detalle="Equipo de calidad" {...marco}>
+    <MarcoChat tipo="packing" chat={chatId} titulo={`Packing ${prefijo}-${numero}`} detalle="Todas las áreas" {...marco}>
       <ActivarAvisos />
       <Mensajes
         chat={chatId} mensajes={mensajes} yo={user?.username} cargando={chat.isLoading} error={chat.error}

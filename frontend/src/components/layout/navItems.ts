@@ -1,4 +1,4 @@
-import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_OPERACIONES, ROLES_PACKING, ROLES_PRODUCTOS } from '../../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_OPERACIONES, ROLES_PACKING, ROLES_PRODUCTOS, ROLES_TODOS } from '../../features/auth/rutas'
 
 export interface NavItem {
   to: string
@@ -16,8 +16,6 @@ export interface NavItem {
   roles?: string[]
 }
 
-const ROLES_TODOS = ['ADMINISTRADOR', 'CONTROL_CALIDAD']
-
 /** Orden de los grupos en el menú. */
 export const GRUPOS = ['Operaciones', 'Productos', 'Control de calidad', 'Repuestos', 'Avanzado'] as const
 export type Grupo = (typeof GRUPOS)[number]
@@ -26,7 +24,7 @@ export type Grupo = (typeof GRUPOS)[number]
 // orden de GRUPOS, y abajo Cuenta y Ayuda (ver NavList en AppShell.tsx).
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: '📊' },
-  { to: '/chats', label: 'Chats', icon: '💬', roles: ROLES_CHATS },
+  { to: '/chats', label: 'Chats', icon: '💬', roles: ROLES_TODOS },
   // Suelto: en un grupo plegaría «Control Packing UL», la pantalla principal de calidad.
   { to: '/ot-garantias', label: 'OT en Garantías', icon: '🛠️', roles: ROLES_PACKING },
   { to: '/operaciones', label: 'Tablero de descargas', icon: '🚚', roles: ROLES_OPERACIONES, grupo: 'Operaciones' },
@@ -57,9 +55,9 @@ export const NAV_ITEMS: NavItem[] = [
   { to: '/usuarios', label: 'Usuarios', icon: '👥', grupo: 'Avanzado' },
   { to: '/dispositivos', label: 'Dispositivos', icon: '📱', grupo: 'Avanzado' },
   { to: '/estado', label: 'Estado técnico', icon: '⚙️', grupo: 'Avanzado' },
-  { to: '/mis-avisos', label: 'Mis avisos', icon: '🔔', roles: ROLES_CHATS },
-  { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_CUENTA },
-  { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ROLES_TODOS },
+  { to: '/mis-avisos', label: 'Mis avisos', icon: '🔔', roles: ROLES_TODOS },
+  { to: '/cuenta/contrasena', label: 'Cuenta y tema', icon: '🔑', roles: ROLES_TODOS },
+  { to: '/ayuda', label: 'Ayuda', icon: '❓', roles: ['ADMINISTRADOR', 'CONTROL_CALIDAD'] },
 ]
 
 /** Lo que ese rol ve en el menú (sin `roles`: solo ADMINISTRADOR). Lo usan el menú y el bot de la mascota. */

@@ -59,7 +59,7 @@ ESTADOS = ("ENVIADA", "APROBADA", "RECHAZADA", "ENTREGADA", "CANCELADA")
 _ABIERTAS = ("ENVIADA", "APROBADA")
 
 _MAX_TEXTO = 1000
-#: Roles que alcanzan el almacén (y `deps.ROLES_TODOS`): solo a ellos se los puede mencionar.
+#: Roles que alcanzan el almacén: solo a ellos se los puede mencionar.
 ROLES_CON_ALMACEN = ("ADMINISTRADOR", "CONTROL_CALIDAD", "SOLICITANTE", "GARANTIAS")
 _MENCION = re.compile(r"@([A-Za-z0-9_.\-]{2,40})")  # mismo patrón que los casos
 _MAX_LINEAS = 30

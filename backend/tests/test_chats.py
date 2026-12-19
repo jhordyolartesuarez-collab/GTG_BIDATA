@@ -23,9 +23,9 @@ def test_cada_quien_ve_solo_sus_chats(s):  # noqa: F811
     assert set(_chats(s, "JOLARTE")) == set(_chats(s, "JSERNA")) == {packing, solicitud}
     assert set(_chats(s, "MLUIS")) == {packing}  # calidad sin el almacén: no es su solicitud
     assert set(_chats(s, "TECNICO1")) == {solicitud}  # nunca los packings
-    assert _chats(s, "RDIAZ") == {}  # GARANTIAS mira packings, pero no su chat
+    assert set(_chats(s, "RDIAZ")) == set(_chats(s, "MKT")) == {packing}  # quien ve los packings conversa en ellos
     alm.enviar_mensaje(s, u("JSERNA"), sid, "@RDIAZ mira esto")
-    assert set(_chats(s, "RDIAZ")) == {solicitud}
+    assert set(_chats(s, "RDIAZ")) == {packing, solicitud}
 
 
 def test_sin_leer_ultimo_mensaje_y_orden(s):  # noqa: F811
@@ -80,7 +80,6 @@ def test_personalizar_rechaza_lo_que_no_existe(api):  # noqa: F811
     for cuerpo in ({"color": "#fff"}, {"fondo": "url(x)"}, {"letra": "99px"}, {"nombre": "x" * 41}):
         assert tc.post(f"{URL}/packing:P2026-88/personalizar", json=cuerpo).status_code == 422
     assert tc.post(f"{URL}/otro:1/personalizar", json={"color": "tinta"}).status_code == 400
-    assert api("MKT").get(URL).status_code == 403
 
 
 def test_pasado_el_tope_se_ven_los_mensajes_nuevos(s, monkeypatch):  # noqa: F811

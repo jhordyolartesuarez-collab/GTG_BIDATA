@@ -43,8 +43,6 @@ import { ElegirPesoInforme } from './ElegirPesoInforme'
 import { VistaPreviaInforme } from './VistaPreviaInforme'
 import { tituloInforme } from './informeTextos'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { useAuth } from '../auth/AuthContext'
-import { conversaEnPackings } from '../../components/chat/tema'
 
 // Tamaño nominal de una hoja a zoom 100% (px CSS) y margen del área de
 // scroll. Con `aspect-ratio` la hoja NUNCA es más baja que esto, pero crece si
@@ -93,8 +91,6 @@ function Aviso({ children }: { children: ReactNode }) {
 
 export function FotosFuentesPlantillaPage() {
   const [searchParams, setSearchParams] = useSearchParams()
-  // MARKETING: mira las hojas y saca informes; sin chat del equipo.
-  const conversa = conversaEnPackings(useAuth().user?.role)
   const prefijo = searchParams.get('prefijo') ?? ''
   const numero = searchParams.get('numero') ?? ''
   const modelo = searchParams.get('modelo')
@@ -543,7 +539,7 @@ export function FotosFuentesPlantillaPage() {
             <Icono nombre="imprimir" />
           </button>
         )}
-        {conversa && prefijo && Number(numero) > 0 && (
+        {prefijo && Number(numero) > 0 && (
           <ChatPacking
             prefijo={prefijo} numero={Number(numero)} modeloActual={modeloActual}
             onIrAModelo={(m) => (modelo ? abrirModelo(m) : irAModelo(m))}

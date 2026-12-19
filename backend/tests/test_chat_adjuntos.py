@@ -87,8 +87,9 @@ def test_solo_quien_conversa_en_el_chat_sube_y_ve(s, api):  # noqa: F811
     assert {q: api(q).get(ver).status_code for q in ("TECNICO1", "JSERNA")} == {"TECNICO1": 200, "JSERNA": 200}
     assert api("MLUIS").get(ver).status_code in (403, 404)  # no es su solicitud
     assert api("MLUIS").post(_url(chat), params={"nombre": "a.pdf"}, content=b"x").status_code in (403, 404)
-    for quien in ("TECNICO1", "RDIAZ"):  # no conversan en los packings
-        assert api(quien).post(_url(PACKING), params={"nombre": "a.pdf"}, content=b"x").status_code == 403
+    # Conversa en los packings quien los ve: garantías sí, un técnico no.
+    assert {q: api(q).post(_url(PACKING), params={"nombre": "a.pdf"}, content=b"x").status_code
+            for q in ("TECNICO1", "RDIAZ")} == {"TECNICO1": 403, "RDIAZ": 200}
     assert api("TECNICO1").post(_url("packing:../x-1"), params={"nombre": "a.pdf"}, content=b"x").status_code in (400, 404)
     sin_mandar = _subir(s, "MLUIS")
     assert api("JSERNA").get(f"/api/mis-avisos/adjuntos/{sin_mandar['id']}").status_code == 404

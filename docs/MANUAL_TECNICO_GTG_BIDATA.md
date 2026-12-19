@@ -434,8 +434,8 @@ Lo demás se hace en la PC servidora, desde la carpeta del proyecto (crear usuar
   - `ADMINISTRADOR`: todo.
   - `CONTROL_CALIDAD`: Control Packing UL, OT en Garantías, Buscar, ficha en lectura, almacén y Ayuda.
   - `SOLICITANTE`: solo el almacén de repuestos.
-  - `MARKETING`: solo **ve** los packings de Control Packing UL y descarga el informe de marketing.
-  - `GARANTIAS`: ve los packings como MARKETING y pide repuestos como SOLICITANTE.
+  - `MARKETING`: **ve** los packings de Control Packing UL, descarga el informe de marketing y conversa en los chats de los packings.
+  - `GARANTIAS`: ve los packings y conversa en ellos como MARKETING, y pide repuestos como SOLICITANTE.
   - `IMPORTACIONES`: ve los packings como MARKETING (con los datos de los contenedores), busca productos, abre la ficha en
     lectura y conversa en los chats de los packings. Sin almacén.
   - `OPERACIONES` (2026-12-18): sus descargas de contenedores (tablero, agenda, registro con reloj, calidad de datos;
@@ -534,8 +534,8 @@ flowchart LR
 | Repuestos › Almacén / Solicitudes / Kardex e I/O / Hoja | `/almacen`, `/almacen/solicitudes`, `/almacen/io`, `/almacen/hoja` | ADMIN, CALIDAD, SOLICITANTE, GARANTIAS | Stock, pedidos, movimientos y hoja tipo Excel |
 | Repuestos › Guía de repuestos | `/almacen/guia` | En el menú: ADMIN, CALIDAD. Exige `ALMACEN_REPUESTOS` | Salidas del kardex en la plantilla del almacén |
 | Avanzado › Modo híbrido, Actualizar DATA, Importar ZK, Conciliación, Migración CJ/CK/CL, Usuarios, Dispositivos, Estado técnico | `/hibrido`, `/administracion/...`, `/usuarios`, `/dispositivos`, `/estado` | ADMIN | Herramientas administrativas |
-| Chats | `/chats` | todos menos MARKETING | Los chats de packings y solicitudes juntos, con lo que falta leer; mandar fotos, archivos (10 MB) y tarjetas de repuesto o modelo; responder, reaccionar, reenviar, destacar y ver quién leyó; personalizar cada uno (docs/CHATS.md) |
-| Mis avisos | `/mis-avisos` | todos menos MARKETING | Qué llega al celular, chats silenciados y foto |
+| Chats | `/chats` | todos (SOLICITANTE, solo los de sus solicitudes) | Los chats de packings y solicitudes juntos, con lo que falta leer; mandar fotos, archivos (10 MB) y tarjetas de repuesto o modelo; responder, reaccionar, reenviar, destacar y ver quién leyó; personalizar cada uno (docs/CHATS.md) |
+| Mis avisos | `/mis-avisos` | todos | Qué llega al celular, chats silenciados y foto |
 | Cuenta y tema | `/cuenta/contrasena` | los 6 roles | Contraseña, tema y animaciones |
 | Ayuda | `/ayuda` | ADMIN, CALIDAD | Ayuda para el usuario |
 
@@ -560,9 +560,9 @@ quitaron el 2026-12-01: `/fotos-fuentes/casos` lleva a Control Packing UL. Una r
   - `GET /api/health/live|ready`.
 - **Token propio:** `/api/lectura/productos`, para el Excel de diseño con `Bearer LECTURA_DISENO_TOKEN`. Sin token configurado responde 404.
 - **Calidad o administrador:** `/api/products` (IMPORTACIONES: solo buscar y ver la ficha, `require_ver_productos`) y `/api/ot-packing` (OT en Garantías).
-- **Packings:** `/api/fotos-fuentes`: calidad y administrador completo; MARKETING, GARANTIAS, IMPORTACIONES y OPERACIONES solo lectura, más los dos POST del informe de marketing; IMPORTACIONES y OPERACIONES además escriben en el chat del packing.
+- **Packings:** `/api/fotos-fuentes`: calidad y administrador completo; MARKETING, GARANTIAS, IMPORTACIONES y OPERACIONES solo lectura, más los dos POST del informe de marketing y el chat del packing.
 - **ADMIN y OPERACIONES:** `/api/operaciones` (`require_operaciones`); escribe solo en `descargas_operaciones`.
-- **ADMIN, CALIDAD, SOLICITANTE y GARANTIAS:** `/api/almacen` (las acciones del encargado exigen `ALMACEN_REPUESTOS`, candado `require_almacen`). Los mismos, IMPORTACIONES y OPERACIONES: `/api/mis-avisos`, `/api/notifications` y `/api/mascota`.
+- **ADMIN, CALIDAD, SOLICITANTE y GARANTIAS:** `/api/almacen` (las acciones del encargado exigen `ALMACEN_REPUESTOS`, candado `require_almacen`). Todos los roles: `/api/mis-avisos`, `/api/notifications` y `/api/mascota`.
 - **Administrador:**
   - productos y guardado: `/api/dashboard`, `/api/audit`, `/api/save`, `/api/history`, `/api/drafts`, `/api/exports`;
   - usuarios: `/api/admin/usuarios` (§11);

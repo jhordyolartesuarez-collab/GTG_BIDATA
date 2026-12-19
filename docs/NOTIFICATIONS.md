@@ -116,7 +116,7 @@ mostraría «Leído en otro equipo.»: se actualiza solo al abrir la app.
 
 ## «Mis avisos», fase 2 (2026-12-02)
 
-Pantalla `/mis-avisos` (todos los roles menos MARKETING; también desde la campana). Servidor: `mis_avisos_service.py`
+Pantalla `/mis-avisos` (todos los roles; también desde la campana). Servidor: `mis_avisos_service.py`
 y `/api/mis-avisos`; cada persona solo toca lo suyo (el usuario es siempre el de la sesión).
 
 - **Un solo lugar decide:** todo push pasa por `notification_service._empujar`, que usa `mis_avisos_service.filtrar`.

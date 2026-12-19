@@ -15,7 +15,7 @@ administrador). Relacionado: [[DESCARGA_CONTENEDORES]], [[OT_GARANTIAS]].
 
 Además: Control Packing UL y Buscar productos en lectura, como IMPORTACIONES, y «Mis avisos» para activar los de su
 celular (2026-12-19: antes la campana daba error). Desde el 2026-12-19 conversa en los chats de los packings
-(`ROLES_CHAT_PACKING`, pedido de Jhordy): escribe, lo mencionan con @ y recibe sus avisos. Sin almacén. El
+(`ROLES_CHAT_PACKING`, como todas las áreas, [[CHATS]]): escribe, lo mencionan con @ y recibe sus avisos. Sin almacén. El
 administrador lo revisa con «Ver como OPERACIONES» (pantalla Usuarios, manual §11).
 
 ## De dónde sale cada dato

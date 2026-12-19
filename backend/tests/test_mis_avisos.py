@@ -27,7 +27,7 @@ def escena(auth_client, monkeypatch):
     tc, settings = auth_client
     with history_db.session(settings.META_DB_PATH) as conn:
         for nombre, rol in (("ANA", "ADMINISTRADOR"), ("CALI", "CONTROL_CALIDAD"), ("BETO", "CONTROL_CALIDAD"),
-                            ("MARK", "MARKETING")):
+                            ("TEC", "SOLICITANTE")):
             auth_service.create_user(conn, username=nombre, password=CLAVE, role=rol)
             conn.execute("INSERT INTO web_push_subscriptions VALUES (?, 'p', 'a', 'x', ?, ?)", (f"e-{nombre}", nombre, rol))
         conn.execute("INSERT INTO web_push_subscriptions VALUES ('e-vieja', 'p', 'a', 'x', NULL, NULL)")
@@ -193,7 +193,5 @@ def test_aviso_de_prueba_ignora_lo_apagado(escena):
     assert set(escena.enviados) == {"ANA"}
 
 
-def test_marketing_no_entra_y_la_mascota_no_lo_lee(escena):
-    assert login_con_dispositivo_autorizado(escena.tc, escena.settings, "MARK", CLAVE).status_code == 200
-    assert escena.tc.get(URL).status_code == 403
+def test_la_mascota_no_lee_mis_avisos(escena):
     assert "mis-avisos" not in catalogo_lecturas(escena.tc.app.openapi())

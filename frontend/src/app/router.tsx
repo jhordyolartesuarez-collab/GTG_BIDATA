@@ -27,7 +27,7 @@ import { StatusPage } from '../features/settings/StatusPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { LoadingBlock } from '../components/feedback/StateViews'
 import { guardarRuta, volverALaUltimaRuta } from './ultimaRuta'
-import { ROLES_ALMACEN, ROLES_CHATS, ROLES_CUENTA, ROLES_OPERACIONES, ROLES_PACKING, ROLES_PRODUCTOS } from '../features/auth/rutas'
+import { ROLES_ALMACEN, ROLES_OPERACIONES, ROLES_PACKING, ROLES_PRODUCTOS, ROLES_TODOS } from '../features/auth/rutas'
 
 // Cargadas de forma diferida (React.lazy): son las 3 únicas páginas que
 // importan AG Grid Community (~460 KB gzip) -- así el bundle principal
@@ -323,9 +323,9 @@ const router = createBrowserRouter([
     ['/almacen/io', <IOPage />],
     ['/almacen/hoja', <HojaPage />],
     ['/almacen/guia', <GuiaPage />],
-    ['/chats', <ChatsPage />, ROLES_CHATS],
+    ['/chats', <ChatsPage />, ROLES_TODOS],
     ['/ot-garantias', <OTGarantiasPage />, ROLES_PACKING], // solo lectura; crearla sigue en la hoja del packing
-    ['/mis-avisos', <MisAvisosPage />, ROLES_CHATS],
+    ['/mis-avisos', <MisAvisosPage />, ROLES_TODOS],
     // Operaciones (2026-12-18, docs/OPERACIONES.md): descargas de contenedores.
     ['/operaciones', <OperacionesPage vista="tablero" />, ROLES_OPERACIONES],
     ['/operaciones/agenda', <OperacionesPage vista="agenda" />, ROLES_OPERACIONES],
@@ -342,7 +342,7 @@ const router = createBrowserRouter([
   {
     path: '/cuenta/contrasena',
     element: (
-      <ProtectedRoute roles={ROLES_CUENTA}>
+      <ProtectedRoute roles={ROLES_TODOS}>
         <ChangePasswordPage />
       </ProtectedRoute>
     ),

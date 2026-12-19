@@ -163,48 +163,32 @@ def require_calidad_o_admin(user=Depends(require_authenticated_user)):
 def require_ver_productos(request: Request, user=Depends(require_authenticated_user)):
     """Router de productos: calidad y administración como siempre; IMPORTACIONES (2026-12-03)
     busca y abre la ficha, solo con GET (lo que ya es de administrador sigue siéndolo)."""
-    if user["role"] in ("IMPORTACIONES", "OPERACIONES") and request.method in ("GET", "HEAD"):
+    if user["role"] in auth_service.ROLES_PRODUCTOS and request.method in ("GET", "HEAD"):
         return user
     return require_calidad_o_admin(user)
 
 
-#: MARKETING (2026-11-24): solo VE los packings de fotos-fuentes, nunca escribe.
-#: Pasa con GET y con los dos POST del informe de marketing, que arman el PDF
-#: con los textos editados sin guardar nada (ver `informe_marketing_service`).
-_POST_DE_MARKETING = (
+#: Lo único que escriben los roles que solo VEN los packings (MARKETING, GARANTIAS, IMPORTACIONES y OPERACIONES): el
+#: informe de marketing, que arma el PDF con los textos editados sin guardar nada (ver `informe_marketing_service`), y,
+#: desde el 2026-12-19, el chat del packing y los avisos en su celular.
+_POST_DE_QUIEN_SOLO_VE = (
     "/api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing",
     "/api/fotos-fuentes/packing/{prefijo}/{numero}/informe-marketing/vista-previa",
+    "/api/fotos-fuentes/packing/{prefijo}/{numero}/chat",
+    "/api/fotos-fuentes/push/suscripcion",
 )
 
 
-#: Roles que solo VEN los packings. GARANTIAS (2026-11-27): igual que MARKETING
-#: en los packings y, además, pide repuestos en el almacén (ver ROLES_TODOS).
-#: IMPORTACIONES (2026-12-03): además conversa en el chat y recibe sus avisos.
-#: OPERACIONES (2026-12-18): igual que IMPORTACIONES (el chat, desde el 2026-12-19).
-_ROLES_SOLO_VER_PACKING = ("MARKETING", "GARANTIAS", "IMPORTACIONES", "OPERACIONES")
-_POST_DEL_CHAT = ("/api/fotos-fuentes/packing/{prefijo}/{numero}/chat", "/api/fotos-fuentes/push/suscripcion")
-_POST_POR_ROL = {"IMPORTACIONES": _POST_DEL_CHAT, "OPERACIONES": _POST_DEL_CHAT}
-
-
 def require_ver_packing(request: Request, user=Depends(require_authenticated_user)):
-    """Router de fotos-fuentes: calidad y administración como siempre; MARKETING
-    y GARANTIAS solo lectura; IMPORTACIONES y OPERACIONES, lectura y el chat. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
+    """Router de fotos-fuentes: calidad y administración como siempre; el resto de `ROLES_CHAT_PACKING`, lectura y el
+    chat. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
     cruda (`/{modo}/{modelo}/{tipo}` calzaría con cualquier texto)."""
-    if user["role"] not in _ROLES_SOLO_VER_PACKING:
+    if user["role"] in _ROLES_CALIDAD_O_ADMIN or user["role"] not in auth_service.ROLES_CHAT_PACKING:
         return require_calidad_o_admin(user)
     plantilla = getattr(request.scope.get("route"), "path", "")
-    escribe = _POST_DE_MARKETING + _POST_POR_ROL.get(user["role"], ())
-    if request.method in ("GET", "HEAD") or (request.method == "POST" and plantilla in escribe):
+    if request.method in ("GET", "HEAD") or (request.method == "POST" and plantilla in _POST_DE_QUIEN_SOLO_VE):
         return user
     raise AuthorizationError("Tu usuario solo puede ver los packings.")
-
-
-#: SOLICITANTE (2026-10-22): técnicos y personal de otras áreas. Solo alcanza el
-#: almacén de repuestos (consultar y pedir) y su campana -- ningún otro router.
-#: GARANTIAS: lo mismo que SOLICITANTE, más ver los packings (require_ver_packing).
-#: IMPORTACIONES: sin almacén (`require_almacen`), pero con chats y avisos propios.
-#: OPERACIONES: lo mismo que IMPORTACIONES.
-ROLES_TODOS = (*almacen_repuestos_service.ROLES_CON_ALMACEN, "IMPORTACIONES", "OPERACIONES")
 
 
 def require_operaciones(user=Depends(require_authenticated_user)):
@@ -222,8 +206,8 @@ def require_almacen(user=Depends(require_authenticated_user)):
 
 
 def require_usuario(user=Depends(require_authenticated_user)):
-    """Cualquier rol menos MARKETING: chats, notificaciones propias y mascota."""
-    if user["role"] not in ROLES_TODOS:
+    """Cualquier rol: chats, notificaciones propias y mascota. Qué chats ve cada uno lo decide `chats_service`."""
+    if user["role"] not in auth_service.ROLES:
         raise AuthorizationError("Tu usuario no tiene un rol válido para este recurso.")
     return user
 
