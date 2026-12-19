@@ -344,7 +344,7 @@ def test_el_chat_del_packing_nunca_avisa_a_un_solicitante(s, monkeypatch):
                              ("MLUIS", "CONTROL_CALIDAD"), ("JOLARTE", "ADMINISTRADOR")):
             notification_service.guardar_suscripcion(conn, f"https://push/{usuario}", "p", "a", usuario, rol)
         notification_service.push_equipo(s, conn, "Packing", "hola", "/x", excluir_usuario="JOLARTE")
-    assert sorted(enviados) == ["IMPORTA", "MLUIS"]
+    assert sorted(enviados) == ["IMPORTA", "MKT", "MLUIS"]
 
 
 def test_linea_mal_formada_es_400_no_500(s):

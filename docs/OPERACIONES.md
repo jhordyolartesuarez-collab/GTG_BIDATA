@@ -14,8 +14,9 @@ administrador). Relacionado: [[DESCARGA_CONTENEDORES]], [[OT_GARANTIAS]].
 | Registrar descarga | `/operaciones/P2026-108` | Lo de importaciones (se llena solo), el reloj (empezar, pausar, terminar), el formulario, las cajas pesadas y el contenido del packing de mayor a menor peso |
 
 Además: Control Packing UL y Buscar productos en lectura, como IMPORTACIONES, y «Mis avisos» para activar los de su
-celular (2026-12-19: antes la campana daba error). Hoy solo le llegan «¿Eres tú?» y el aviso de prueba. Sin almacén ni
-chats (`ROLES_CHAT_PACKING`). El administrador lo revisa con «Ver como OPERACIONES» (pantalla Usuarios, manual §11).
+celular (2026-12-19: antes la campana daba error). Desde el 2026-12-19 conversa en los chats de los packings
+(`ROLES_CHAT_PACKING`, como todas las áreas, [[CHATS]]): escribe, lo mencionan con @ y recibe sus avisos. Sin almacén. El
+administrador lo revisa con «Ver como OPERACIONES» (pantalla Usuarios, manual §11).
 
 ## De dónde sale cada dato
 
@@ -73,5 +74,5 @@ chats (`ROLES_CHAT_PACKING`). El administrador lo revisa con «Ver como OPERACIO
 - Qué datos escribe de verdad operaciones: los campos sin equivalente en su Excel (pausas, cuadrilla, cajas contadas y
   dañadas, precinto, equipo) son opcionales y se pueden quitar.
 - Significado de las columnas K y B de la hoja del año, y si F. VENC es el vencimiento de la sobre estadía.
-- Fotos del precinto y del contenedor, aviso diario de lo que vence y chat en los packings: no están, a propósito.
+- Fotos del precinto y del contenedor, aviso diario de lo que vence: no están, a propósito.
 - Descargar el tablero a Excel: no está; agregarlo si operaciones tiene que enviarlo.

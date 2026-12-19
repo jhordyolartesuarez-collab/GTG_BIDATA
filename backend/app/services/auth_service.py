@@ -44,17 +44,21 @@ ROLES: dict[str, str] = {
     # 2026-10-22: técnicos y otras áreas.
     "SOLICITANTE": "Solo el almacén de repuestos: consultar y pedir.",
     # 2026-11-24
-    "MARKETING": "Solo ve los packings de Control Packing UL.",
+    "MARKETING": "Ve los packings de Control Packing UL y conversa en ellos.",
     # 2026-11-27
-    "GARANTIAS": "Ve los packings y pide repuestos del almacén.",
+    "GARANTIAS": "Ve los packings, conversa en ellos y pide repuestos del almacén.",
     # 2026-12-03
     "IMPORTACIONES": "Ve los contenedores y los packings, busca productos, ficha en lectura y conversa en los packings.",
     # 2026-12-18
-    "OPERACIONES": "Descargas de contenedores: tablero, agenda, registro y calidad de datos; packings y productos en lectura.",
+    "OPERACIONES": "Descargas de contenedores: tablero, agenda, registro y calidad de datos; packings y productos en lectura, y conversa en los packings.",
 }
 
-#: Quiénes conversan en los packings (y reciben sus avisos). IMPORTACIONES, desde el 2026-12-03.
-ROLES_CHAT_PACKING = ("ADMINISTRADOR", "CONTROL_CALIDAD", "IMPORTACIONES")
+#: Quiénes conversan en los packings (y reciben sus avisos): todos los que los ven (2026-12-19, pedido de Jhordy).
+#: SOLICITANTE no los ve; conversa en sus solicitudes de repuestos.
+ROLES_CHAT_PACKING = tuple(r for r in ROLES if r != "SOLICITANTE")
+
+#: Quiénes buscan productos y abren la ficha.
+ROLES_PRODUCTOS = ("ADMINISTRADOR", "CONTROL_CALIDAD", "IMPORTACIONES", "OPERACIONES")
 
 
 class AuthError(RuntimeError):

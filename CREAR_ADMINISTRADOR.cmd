@@ -14,7 +14,7 @@ set "ROOT=%~dp0"
 if "%ROOT:~-1%"=="\" set "ROOT=%ROOT:~0,-1%"
 
 if not exist "%ROOT%\backend\.venv\Scripts\python.exe" (
-  echo ERROR: no existe backend\.venv. Crealo primero (ver README.md).
+  echo ERROR: no existe backend\.venv. Crealo primero ^(ver README.md^).
   exit /b 1
 )
 

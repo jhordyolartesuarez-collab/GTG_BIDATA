@@ -8,7 +8,6 @@ import type { MisAvisos, Preferencias } from '../../api/misAvisos'
 import { ApiClientError } from '../../api/client'
 import { useAuth } from '../auth/AuthContext'
 import { conversaEnPackings, veAlmacen } from '../../components/chat/tema'
-import { ROLES_CHATS } from '../auth/rutas'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { Avatar } from '../../components/common/Avatar'
 import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
@@ -135,7 +134,6 @@ export function MisAvisosPage() {
 
   const { preferencias: p, silenciados, foto } = query.data!
   const esAdmin = user?.role === 'ADMINISTRADOR'
-  const chatea = ROLES_CHATS.includes(user?.role ?? '') // OPERACIONES: avisos sí, chats no
   const cambiar = (c: Partial<Preferencias>) => guardar.mutate(c)
   return (
     <div className="page-shell space-y-4">
@@ -172,7 +170,7 @@ export function MisAvisosPage() {
         {guardado && <p role="status" className="text-sm">Guardado.</p>}
       </Seccion>
 
-      {chatea && <Seccion titulo="Chats silenciados">
+      <Seccion titulo="Chats silenciados">
         {silenciados.length === 0
           ? <p className="text-sm text-[var(--color-text-muted)]">Ninguno. Para silenciar uno, abre el chat y toca 🔔.</p>
           : (
@@ -190,9 +188,9 @@ export function MisAvisosPage() {
             </ListaViva>
           )}
         {quitarSilencio.error && <ErrorBanner error={quitarSilencio.error} />}
-      </Seccion>}
+      </Seccion>
 
-      {chatea && <Foto usuario={user?.username ?? ''} foto={foto} />}
+      <Foto usuario={user?.username ?? ''} foto={foto} />
     </div>
   )
 }

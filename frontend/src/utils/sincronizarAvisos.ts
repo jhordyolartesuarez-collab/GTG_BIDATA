@@ -16,10 +16,6 @@ export function apiDeAvisos(esAdministrador: boolean, esSolicitante: boolean) {
 export async function sincronizarAvisos({ username, role }: { username: string; role: string }): Promise<void> {
   if (!PUSH_SOPORTADO) return
   const sub = await suscripcionActual()
-  if (role === 'MARKETING') {  // sin campana ni chats: no recibe avisos
-    await sub?.unsubscribe()
-    return
-  }
   const api = apiDeAvisos(role === 'ADMINISTRADOR', role === 'SOLICITANTE' || role === 'GARANTIAS')
   if (sub) await api.registrar(sub.toJSON())
   else if (queriaAvisos(username) && Notification.permission === 'granted') {

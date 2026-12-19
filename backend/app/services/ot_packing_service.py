@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 ENLACE_CONTROL = "/ot-garantias"
 RAZON_SOCIAL = {"SF": "SAFARI IMPORT S.A.C", "IE": "IMPORT EXPORT SAFARI S.A.C."}
 _INCIERTA_TRAS = timedelta(minutes=10)
-#: Quienes reciben avisos y ven los packings (MARKETING no recibe avisos).
+#: Quienes intervienen en las OT (MARKETING y OPERACIONES no).
 ROLES_MENCIONABLES = ("ADMINISTRADOR", "CONTROL_CALIDAD", "GARANTIAS", "IMPORTACIONES")
 MAX_MENCIONADOS = 10
 _MAX_LISTA = 300

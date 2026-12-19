@@ -10,7 +10,6 @@ import { NotificationBell } from './NotificationBell'
 import { ReconciliationBanner } from './ReconciliationBanner'
 import { MiCelularAvisos } from '../../features/mi-celular/MiCelular'
 import { Logo } from '../brand/Logo'
-import { ROLES_CHATS } from '../../features/auth/rutas'
 import { salirDeVerComo } from '../../features/auth/verComo'
 import { Mascota } from '../mascota/Mascota'
 import { useDraftsSync } from '../../features/search/useDraftsSync'
@@ -209,8 +208,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </span>
         </div>
         <div className="flex items-center gap-1 sm:gap-3">
-          <BotonChats enabled={ROLES_CHATS.includes(role ?? '')} />
-          <NotificationBell enabled={Boolean(user) && user?.role !== 'MARKETING'} esAdministrador={esAdministrador} esSolicitante={user?.role === 'SOLICITANTE' || user?.role === 'GARANTIAS'} />
+          <BotonChats enabled={Boolean(user)} />
+          <NotificationBell enabled={Boolean(user)} esAdministrador={esAdministrador} esSolicitante={user?.role === 'SOLICITANTE' || user?.role === 'GARANTIAS'} />
           <InstallPwaButton />
           {user && (
             <span className="hidden text-sm text-[var(--color-text-muted)] sm:inline">{user.username}</span>

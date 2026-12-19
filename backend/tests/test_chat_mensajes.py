@@ -80,7 +80,6 @@ def test_una_reaccion_por_persona_se_cambia_y_se_quita(s, api):  # noqa: F811
     assert api("JOLARTE").post(ruta, json={"emoji": "💣"}).status_code == 422
     assert api("JOLARTE").post(_url("packing:P2026-89", f"mensajes/{m['id']}/reaccion"), json={"emoji": "👍"}).status_code == 404
     assert api("TECNICO1").post(ruta, json={"emoji": "👍"}).status_code == 403
-    assert api("RDIAZ").post(ruta, json={"emoji": "👍"}).status_code == 403  # mira el packing, pero no conversa
 
 
 def test_destacados_son_de_cada_uno_y_solo_de_chats_que_todavia_ve(s, api):  # noqa: F811
@@ -138,8 +137,9 @@ def test_reenviar_exige_entrar_a_los_dos_chats_y_un_arroba_no_abre_la_solicitud(
 def test_leido_por_es_la_gente_del_chat(s, api):  # noqa: F811
     m, sid = _escribir(s), _pedir(s)["id"]
     api("JSERNA").post(f"/api/mis-avisos/leido/{PACKING}/{m['id']}")
-    api("MKT").post(f"/api/mis-avisos/leido/{PACKING}/{m['id']}")  # mira packings, pero no es del chat
-    assert api("MLUIS").get(CHAT_PACKING).json()["data"]["leidos"] == {"JOLARTE": 0, "JSERNA": m["id"], "MLUIS": 0}
+    api("TECNICO1").post(f"/api/mis-avisos/leido/{PACKING}/{m['id']}")  # no ve los packings: no es del chat
+    assert api("MLUIS").get(CHAT_PACKING).json()["data"]["leidos"] == {
+        "JOLARTE": 0, "JSERNA": m["id"], "MLUIS": 0, "RDIAZ": 0, "MKT": 0}
     ruta = f"/api/almacen/solicitudes/{sid}/mensajes"
     assert api("TECNICO1").get(ruta).json()["data"]["leidos"] == {"JSERNA": 0, "TECNICO1": 0}
     alm.enviar_mensaje(s, u("JSERNA"), sid, "@RDIAZ mira")

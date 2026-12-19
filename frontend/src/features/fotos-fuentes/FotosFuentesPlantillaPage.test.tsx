@@ -493,14 +493,14 @@ describe('FotosFuentesPlantillaPage -- veredicto de calidad en la hoja (QC-A)', 
     screen.getByText('1 de 3 revisados')
   })
 
-  it('MARKETING mira las hojas con su veredicto, sin botones de revisión ni chat del equipo', async () => {
+  it('MARKETING mira las hojas con su veredicto, sin botones de revisión, y conversa en el chat', async () => {
     sesion.role = 'MARKETING'
     try {
       await abrir({ 'MOD-B': { chips: [], texto: '', veredicto: 'CONFORME', revisado_por: 'MLUIS' } })
       expect(within(hoja(2)).getByText(/MLUIS/)).toBeInTheDocument()
       expect(screen.queryByRole('status', { name: 'Veredicto de calidad' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /Conforme/ })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /Chat del packing/ })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Chat del packing/ })).toBeInTheDocument()
       expect(within(hoja(1)).queryByRole('button', { name: /MOD-A/ })).not.toBeInTheDocument()
     } finally {
       sesion.role = 'CONTROL_CALIDAD'

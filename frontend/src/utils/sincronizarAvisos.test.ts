@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const unsubscribe = vi.fn()
 const registrarChat = vi.fn()
 const suscribir = vi.fn()
 const actual = vi.fn()
@@ -14,7 +13,7 @@ vi.mock('./pushSuscripcion', async (original) => ({
 }))
 import { sincronizarAvisos } from './sincronizarAvisos'
 
-const SUB = { toJSON: () => ({ endpoint: 'cel' }), unsubscribe }
+const SUB = { toJSON: () => ({ endpoint: 'cel' }) }
 
 describe('sincronizarAvisos', () => {
   beforeEach(() => {
@@ -27,13 +26,6 @@ describe('sincronizarAvisos', () => {
     actual.mockResolvedValue(SUB)
     await sincronizarAvisos({ username: 'JSERNA', role: 'CONTROL_CALIDAD' })
     expect(registrarChat).toHaveBeenCalledWith({ endpoint: 'cel' })
-  })
-
-  it('MARKETING no recibe avisos: se apaga el del usuario anterior', async () => {
-    actual.mockResolvedValue(SUB)
-    await sincronizarAvisos({ username: 'MKT', role: 'MARKETING' })
-    expect(unsubscribe).toHaveBeenCalled()
-    expect(registrarChat).not.toHaveBeenCalled()
   })
 
   it('quien los tenía y cerró sesión los recupera al volver; otra persona no', async () => {

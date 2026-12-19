@@ -673,7 +673,7 @@ export const enviarChat = (prefijo: string, numero: number, texto: string, model
     method: 'POST', body: { texto, modelo, cliente_id: clienteId, ...con },
   })
 
-/** Avisos del chat en este dispositivo (equipo de calidad y administradores). */
+/** Avisos del chat en este dispositivo (quienes conversan en los packings). */
 export const obtenerClavePush = () => apiRequest<{ public_key: string }>('/api/fotos-fuentes/push/clave')
 
 export const registrarPushChat = (subscription: PushSubscriptionJSON) =>

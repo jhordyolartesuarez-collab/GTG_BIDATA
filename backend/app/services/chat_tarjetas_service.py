@@ -9,8 +9,7 @@ from typing import Any, Optional
 
 from app.core.config import Settings
 from app.core.exceptions import AuthorizationError, DomainError
-from app.services import almacen_repuestos_service as almacen, history_db, zk_consulta_service
-from app.services.chats_service import ROLES_CHAT_PACKING
+from app.services import almacen_repuestos_service as almacen, auth_service, history_db, zk_consulta_service
 from app.utils.normalization import normalize_modelo
 
 TIPOS = ("repuesto", "modelo")
@@ -42,7 +41,7 @@ def _modelo(settings: Settings, filas: list) -> dict[str, Any]:
 
 
 def _modelos_del_zk(settings: Settings, user: dict) -> dict:
-    if user["role"] not in ROLES_CHAT_PACKING:
+    if user["role"] not in auth_service.ROLES_PRODUCTOS:
         raise AuthorizationError("Tu usuario no consulta los modelos.")
     modelos = almacen._zk(settings)[1]
     if not modelos:

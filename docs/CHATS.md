@@ -5,7 +5,9 @@ dorado) entre tres vistas previas. Los avisos del celular son otro tema: [[NOTIF
 
 ## Qué chats hay
 
-- **Packing** (`packing:P2026-88`): lo escriben ADMINISTRADOR, CONTROL_CALIDAD e IMPORTACIONES (`ROLES_CHAT_PACKING`). MARKETING y GARANTIAS no lo ven.
+- **Packing** (`packing:P2026-88`): conversan todas las áreas que ven los packings, es decir, todos los roles menos SOLICITANTE
+  (`ROLES_CHAT_PACKING`; 2026-12-19, pedido de Jhordy: antes MARKETING, GARANTIAS y OPERACIONES no tenían chat). Cada uno
+  elige en «Mis avisos» qué le llega al celular. Las tarjetas de modelo, solo quien busca productos (`ROLES_PRODUCTOS`).
 - **Solicitud de repuestos** (`solicitud:39`): quien la pidió, los mencionados, el almacén y los administradores. Ver
   [[ALMACEN_REPUESTOS]].
 
