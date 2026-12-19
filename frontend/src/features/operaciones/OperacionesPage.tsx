@@ -5,15 +5,17 @@
 // todo queda en su estado final de una vez (bloque data-movimiento de index.css).
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/operaciones'
 import { ListaViva } from '../../components/common/ListaViva'
 import { Numero } from '../../components/common/Numero'
 import { StatusBadge } from '../../components/common/StatusBadge'
-import { EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
+import { describeApiError, EmptyState, ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
+import { useToast } from '../../components/feedback/ToastProvider'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { usePersistente } from '../almacen/comun'
-import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, toneladas } from './comun'
+import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, origenFecha, toneladas } from './comun'
 
 export type Vista = 'tablero' | 'agenda' | 'calidad'
 const TITULOS: Record<Vista, string> = { tablero: 'Tablero', agenda: 'Agenda de descargas', calidad: 'Calidad de datos' }
@@ -48,7 +50,7 @@ export function OperacionesPage({ vista }: { vista: Vista }) {
         <div className="min-w-0">
           <h1 className="page-title">Operaciones</h1>
           <p className="text-sm text-[var(--color-text-muted)]">
-            Descargas de contenedores: lo de importaciones se llena solo; lo de la descarga lo registras tú.
+            Lo de importaciones se llena solo{datos?.excel_de ? ` (Excel del ${fechaCorta(datos.excel_de)})` : ''}; lo de la descarga lo registras tú.
           </p>
         </div>
         <nav aria-label="Vistas de operaciones" className="flex gap-1 rounded-lg bg-[var(--color-neutral-bg)] p-1 text-sm max-sm:w-full">
@@ -121,9 +123,13 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
   const cajas = periodo.reduce((s, p) => s + cajasDe(p), 0)
   const conFecha = periodo.filter((p) => p.puntualidad)
   const cumplen = conFecha.filter((p) => p.puntualidad !== 'TARDE').length
-  const medidos = periodo.filter((p) => p.productividad?.cajas_persona_hora && p.registro?.personas)
-  const horasPersona = medidos.reduce((s, p) => s + p.productividad!.horas * p.registro!.personas!, 0)
-  const cph = horasPersona ? medidos.reduce((s, p) => s + cajasDe(p), 0) / horasPersona : null
+  const medidos = periodo.filter((p) => horasPersona(p))
+  const hp = medidos.reduce((s, p) => s + horasPersona(p), 0)
+  const cph = hp ? medidos.reduce((s, p) => s + cajasDe(p), 0) / hp : null
+  const conHoras = periodo.filter((p) => horas(p))
+  const h = conHoras.reduce((s, p) => s + horas(p), 0)
+  const conNuevos = periodo.some((p) => p.gnrl?.nuevos != null)
+  const de = (k: 'unidades' | 'lineas' | 'nuevos') => periodo.reduce((s, p) => s + (p.gnrl?.[k] ?? 0), 0)
   const sobre = periodo.filter((p) => p.sobre_estadia)
   const sinRegistro = periodo.filter((p) => p.estado === 'SIN_REGISTRO').length
 
@@ -136,12 +142,16 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
 
   return (
     <>
-      <div className="stagger-in grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="stagger-in grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Kpi titulo="Packings" detalle={`${numero(contenedores)} contenedores`}><Numero n={periodo.length} /></Kpi>
         <Kpi titulo="Toneladas" detalle={`${numero(cajas)} cajas`}><Numero n={Math.round(t)} /></Kpi>
+        <Kpi titulo="Unidades" detalle={`${numero(de('lineas'))} SKUs${conNuevos ? `, ${numero(de('nuevos'))} nuevos` : ''}`}><Numero n={de('unidades')} /></Kpi>
         <Kpi titulo="Cumplimiento" tone={conFecha.length && cumplen / conFecha.length >= 0.9 ? 'success' : undefined}
-          detalle={conFecha.length ? `${cumplen} de ${conFecha.length} en fecha` : 'Sin descargas registradas'}>
+          detalle={conFecha.length ? `${cumplen} de ${conFecha.length} en fecha` : 'Sin fechas programadas'}>
           {conFecha.length ? `${Math.round((cumplen / conFecha.length) * 100)} %` : '—'}
+        </Kpi>
+        <Kpi titulo="Cajas por hora" detalle={h ? `En ${numero(h, 1)} h de descarga` : 'Falta registrar horas'}>
+          {h ? numero(conHoras.reduce((s, p) => s + cajasDe(p), 0) / h, 1) : '—'}
         </Kpi>
         <Kpi titulo="Cajas por persona·hora" detalle={medidos.length ? `${medidos.length} descargas medidas` : 'Falta registrar horas'}>
           {cph ? numero(cph, 1) : '—'}
@@ -150,7 +160,7 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
           detalle={sobre.length ? sobre.slice(0, 4).map((p) => corto(p.packing_id)).join(', ') : 'Ninguno pasó el vencimiento'}>
           <Numero n={sobre.length} />
         </Kpi>
-        <Kpi titulo="Sin registro" detalle="Según importaciones"><Numero n={sinRegistro} /></Kpi>
+        <Kpi titulo="Sin registro" detalle="Falta confirmarlos"><Numero n={sinRegistro} /></Kpi>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
@@ -179,42 +189,169 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
             })}
           </div>
         </section>
-        <Productividad periodo={periodo} promedio={cph} />
+        <Comparar periodo={periodo} />
       </div>
-
-      <TablaPackings filas={periodo} />
+      <Marcas periodo={periodo} />
+      <Tablas filas={periodo} />
     </>
   )
 }
 
-function Productividad({ periodo, promedio }: { periodo: api.PackingOperaciones[]; promedio: number | null }) {
-  const filas = periodo.filter((p) => p.productividad?.cajas_persona_hora)
-    .sort((a, b) => b.productividad!.cajas_persona_hora! - a.productividad!.cajas_persona_hora!)
-  const max = Math.max(1, ...filas.map((p) => p.productividad!.cajas_persona_hora!))
+type Medida = { etiqueta: string; valor: (p: api.PackingOperaciones) => number | null | undefined; decimales: number
+  /** Cuánto pesa cada packing en el promedio (horas, u horas por persona): el promedio es total entre total. */
+  peso: (p: api.PackingOperaciones) => number }
+const horas = (p: api.PackingOperaciones) => p.productividad?.horas ?? 0
+const horasPersona = (p: api.PackingOperaciones) => horas(p) * (p.registro?.personas ?? 0)
+const MEDIDAS: Record<string, Medida> = {
+  cajas_persona: { etiqueta: 'Cajas por persona·hora', valor: (p) => p.productividad?.cajas_persona_hora, decimales: 1, peso: horasPersona },
+  cajas: { etiqueta: 'Cajas por hora', valor: (p) => p.productividad?.cajas_hora, decimales: 1, peso: horas },
+  unidades_persona: { etiqueta: 'Unidades por persona·hora', valor: (p) => p.productividad?.unidades_persona_hora, decimales: 0, peso: horasPersona },
+  kilos_persona: { etiqueta: 'Kilos por persona·hora', valor: (p) => p.productividad?.kilos_persona_hora, decimales: 0, peso: horasPersona },
+  toneladas: { etiqueta: 'Toneladas', valor: toneladas, decimales: 1, peso: () => 1 },
+  nuevos: { etiqueta: 'SKUs nuevos', valor: (p) => p.gnrl?.nuevos, decimales: 0, peso: () => 1 },
+}
+
+function Comparar({ periodo }: { periodo: api.PackingOperaciones[] }) {
+  const [clave, setClave] = usePersistente('operaciones.comparar', 'cajas_persona')
+  const m = MEDIDAS[clave] ?? MEDIDAS.cajas_persona
+  const filas = periodo.filter((p) => m.valor(p)).sort((a, b) => m.valor(b)! - m.valor(a)!)
+  const max = Math.max(1, ...filas.map((p) => m.valor(p)!))
+  const peso = filas.reduce((s, p) => s + m.peso(p), 0)
+  const promedio = peso ? filas.reduce((s, p) => s + m.valor(p)! * m.peso(p), 0) / peso : null
   return (
-    <section className="card-surface section-enter !p-3" aria-labelledby="ops-prod">
-      <h2 id="ops-prod" className="mb-2 text-sm font-semibold">Cajas por persona·hora</h2>
+    <section className="card-surface section-enter !p-3" aria-label="Comparar packings">
+      <select aria-label="Qué comparar" value={clave} onChange={(e) => setClave(e.target.value)} className="input-field mb-2 w-full py-1 text-sm font-semibold">
+        {Object.entries(MEDIDAS).map(([k, v]) => <option key={k} value={k}>{v.etiqueta}</option>)}
+      </select>
       {!filas.length ? (
         <p className="py-6 text-center text-sm text-[var(--color-text-muted)]">
-          Aparece cuando registres la hora de inicio, la de fin y cuántas personas descargaron.
+          {clave === 'nuevos' ? 'El Excel de importaciones no trae el título de la columna NEW (hoja GNRL, celda X4).' : clave === 'toneladas' ? 'Nada que comparar en este periodo.'
+            : 'Aparece cuando registres la hora de inicio, la de fin y cuántas personas descargaron.'}
         </p>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {filas.slice(0, 8).map((p) => (
-            <li key={p.packing_id} className="grid grid-cols-[3rem_1fr_3rem] items-center gap-2 text-xs"
-              title={`${p.packing_id}: ${numero(p.productividad!.horas, 1)} h, ${p.registro?.personas} personas`}>
+            <li key={p.packing_id} className="grid grid-cols-[3rem_1fr_3.5rem] items-center gap-2 text-xs"
+              title={p.productividad ? `${p.packing_id}: ${numero(p.productividad.horas, 1)} h, ${p.registro?.personas ?? '?'} personas` : p.packing_id}>
               <Link to={`/operaciones/${p.packing_id}`} className="font-medium hover:underline">{corto(p.packing_id)}</Link>
               <span className="alm-barra relative !h-2.5">
-                <span className="bg-[var(--color-info)]" style={{ width: `${(p.productividad!.cajas_persona_hora! / max) * 100}%` }} />
+                <span className="bg-[var(--color-info)]" style={{ width: `${(m.valor(p)! / max) * 100}%` }} />
                 {promedio && <i aria-hidden className="absolute inset-y-0 w-0.5 bg-[var(--color-text)]" style={{ left: `${(promedio / max) * 100}%` }} />}
               </span>
-              <span className="text-right tabular-nums">{numero(p.productividad!.cajas_persona_hora, 1)}</span>
+              <span className="text-right tabular-nums">{numero(m.valor(p), m.decimales)}</span>
             </li>
           ))}
-          {promedio && <li className="mt-1 text-[11px] text-[var(--color-text-muted)]">La raya es el promedio: {numero(promedio, 1)} cajas por persona·hora.</li>}
+          <li className="mt-1 text-[11px] text-[var(--color-text-muted)]">
+            La raya es el promedio: {numero(promedio, m.decimales)}.{filas.length > 8 ? ` Los 8 mayores de ${filas.length}.` : ''}
+          </li>
         </ul>
       )}
     </section>
+  )
+}
+
+function Marcas({ periodo }: { periodo: api.PackingOperaciones[] }) {
+  const kilos = new Map<string, number>()
+  const imposibles = periodo.filter((p) => p.alertas.some((a) => a.codigo === 'KILOS_IMPOSIBLES'))
+  for (const p of periodo) if (!imposibles.includes(p)) for (const [m, k] of Object.entries(p.gnrl?.marcas ?? {})) kilos.set(m, (kilos.get(m) ?? 0) + k)
+  const orden = [...kilos].sort((a, b) => b[1] - a[1])
+  const total = orden.reduce((s, [, k]) => s + k, 0)
+  if (!total) return null
+  const filas = orden.length > 6 ? [...orden.slice(0, 5), ['Otras', orden.slice(5).reduce((s, [, k]) => s + k, 0)] as [string, number]] : orden
+  return (
+    <section className="card-surface section-enter !p-3" aria-labelledby="ops-marcas">
+      <h2 id="ops-marcas" className="mb-2 text-sm font-semibold">Peso por marca</h2>
+      <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {filas.map(([m, k]) => (
+          <li key={m} className="grid grid-cols-[6rem_1fr_7rem] items-center gap-2 text-xs">
+            <span className="truncate font-medium" title={m}>{m}</span>
+            <span className="alm-barra !h-2.5"><span className="bg-[var(--color-info)]" style={{ width: `${(k / filas[0][1]) * 100}%` }} /></span>
+            <span className="text-right tabular-nums">{numero(k / 1000, 1)} t · {numero((k / total) * 100)} %</span>
+          </li>
+        ))}
+      </ul>
+      {imposibles.length > 0 && (
+        <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">
+          Sin contar {imposibles.map((p) => p.packing_id).join(', ')}: sus kilos no entran en los contenedores. <Link to="/operaciones/calidad" className="text-[var(--color-info)] hover:underline">Ver</Link>
+        </p>
+      )}
+    </section>
+  )
+}
+
+/** Las dos tablas del periodo: la de importaciones y la de las descargas registradas (el detalle del Excel de operaciones). */
+function Tablas({ filas }: { filas: api.PackingOperaciones[] }) {
+  const [vista, setVista] = usePersistente<'packings' | 'descargas'>('operaciones.tabla', 'packings')
+  const registradas = filas.filter((p) => p.estado === 'DESCARGADO')
+  return (
+    <>
+      <div role="group" aria-label="Qué tabla ver" className="flex gap-1 self-start rounded-lg bg-[var(--color-neutral-bg)] p-1 text-sm max-sm:w-full">
+        {([['packings', 'Packings', filas.length], ['descargas', 'Descargas registradas', registradas.length]] as const).map(([v, l, n]) => (
+          <button key={v} type="button" aria-pressed={vista === v} onClick={() => setVista(v)}
+            className={`min-h-9 flex-1 whitespace-nowrap rounded-md px-3 font-medium transition-colors ${vista === v
+              ? 'bg-[var(--color-surface)] shadow-sm' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}>{l} · {n}</button>
+        ))}
+      </div>
+      {vista === 'packings' ? <TablaPackings filas={filas} /> : <TablaDescargas filas={registradas} />}
+    </>
+  )
+}
+
+function TablaDescargas({ filas }: { filas: api.PackingOperaciones[] }) {
+  if (!filas.length) return <EmptyState title="Sin descargas registradas en este periodo" description="Regístralas o confírmalas en Agenda." />
+  const suma = (v: (p: api.PackingOperaciones) => number | null | undefined, de = filas) => de.reduce((s, p) => s + (v(p) ?? 0), 0)
+  const kilos = (p: api.PackingOperaciones) => p.kilos ?? p.importaciones?.kilos ?? 0
+  const unidades = (p: api.PackingOperaciones) => p.gnrl?.unidades
+  const h = suma(horas), hp = suma(horasPersona)
+  const conHoras = filas.filter((p) => horas(p)), conPersonas = filas.filter((p) => horasPersona(p))
+  const entre = (v: (p: api.PackingOperaciones) => number | null | undefined, divisor: number, de: api.PackingOperaciones[]) => (divisor ? suma(v, de) / divisor : null)
+  const n = 'px-2 text-right tabular-nums'
+  return (
+    <div className="table-shell section-enter relative overflow-x-auto">
+      <table className="w-full min-w-[1180px] whitespace-nowrap text-sm">
+        <thead className="bg-[var(--color-neutral-bg)] text-left text-xs text-[var(--color-text-muted)]">
+          <tr>
+            {['Packing', 'Programada', 'Real', 'Estado'].map((t, i) => <th key={t} className={`${i ? 'px-2' : 'px-3 py-2'} font-medium`}>{t}</th>)}
+            {[['Desvío', 'Días entre la fecha programada y la real'], ['SKUs'], ['Nuevos'], ['Unidades'], ['Cajas'], ['Kilos'], ['Inicio'], ['Fin'],
+              ['Horas', 'Horas efectivas, sin las pausas'], ['Pers.', 'Personas en la descarga'], ['Cajas/h'], ['Und/h'], ['Kg/h'],
+              ['Cajas/p·h', 'Cajas por persona y hora'], ['Und/p·h', 'Unidades por persona y hora'], ['Kg/p·h', 'Kilos por persona y hora']].map(([t, ayuda]) => (
+              <th key={t} title={ayuda} className="px-2 text-right font-medium">{t}</th>
+            ))}
+          </tr>
+        </thead>
+        <ListaViva como="tbody">
+          {filas.map((p) => {
+            const q = p.productividad
+            const r = p.registro
+            return (
+              <tr key={p.packing_id} className="border-t border-[var(--color-border)] hover:bg-[var(--color-neutral-bg)]/60">
+                <td className="px-3 py-1.5"><Link to={`/operaciones/${p.packing_id}`} className="font-medium text-[var(--color-info)] hover:underline">{p.packing_id}</Link></td>
+                <td className="px-2 tabular-nums">{fechaCorta(r?.fecha_programada)}</td>
+                <td className="px-2 tabular-nums">{fechaCorta(r?.fecha_real)}</td>
+                <td className="px-2">{p.puntualidad ? <StatusBadge {...PUNTUALIDAD[p.puntualidad]} /> : <StatusBadge {...ESTADO[p.estado]} />}</td>
+                <td className={n}>{p.dias_vs_programada == null ? '—' : `${p.dias_vs_programada > 0 ? '+' : ''}${p.dias_vs_programada} d`}</td>
+                <td className={n}>{numero(p.gnrl?.lineas)}</td><td className={n}>{numero(p.gnrl?.nuevos)}</td>
+                <td className={n}>{numero(unidades(p))}</td><td className={n}>{numero(cajasDe(p))}</td><td className={n}>{numero(kilos(p))}</td>
+                <td className={n}>{r?.hora_inicio ?? '—'}</td><td className={n}>{r?.hora_fin ?? '—'}</td>
+                <td className={n}>{numero(q?.horas, 1)}</td><td className={n}>{numero(r?.personas)}</td>
+                <td className={n}>{numero(q?.cajas_hora, 1)}</td><td className={n}>{numero(q?.unidades_hora)}</td><td className={n}>{numero(q?.kilos_hora)}</td>
+                <td className={n}>{numero(q?.cajas_persona_hora, 1)}</td><td className={n}>{numero(q?.unidades_persona_hora)}</td><td className={n}>{numero(q?.kilos_persona_hora)}</td>
+              </tr>
+            )
+          })}
+        </ListaViva>
+        <tfoot className="border-t-2 border-[var(--color-border)] bg-[var(--color-neutral-bg)] font-semibold">
+          <tr title="Las productividades son total entre total, solo con las descargas que tienen horas y personas">
+            <td className="px-3 py-2" colSpan={5}>Total · {filas.length} descarga{filas.length === 1 ? '' : 's'}</td>
+            <td className={n}>{numero(suma((p) => p.gnrl?.lineas))}</td><td className={n}>{filas.some((p) => p.gnrl?.nuevos != null) ? numero(suma((p) => p.gnrl?.nuevos)) : '—'}</td>
+            <td className={n}>{numero(suma(unidades))}</td><td className={n}>{numero(suma(cajasDe))}</td><td className={n}>{numero(suma(kilos))}</td>
+            <td colSpan={2} /><td className={n}>{numero(h || null, 1)}</td><td />
+            <td className={n}>{numero(entre(cajasDe, h, conHoras), 1)}</td><td className={n}>{numero(entre(unidades, h, conHoras))}</td><td className={n}>{numero(entre(kilos, h, conHoras))}</td>
+            <td className={n}>{numero(entre(cajasDe, hp, conPersonas), 1)}</td><td className={n}>{numero(entre(unidades, hp, conPersonas))}</td><td className={n}>{numero(entre(kilos, hp, conPersonas))}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   )
 }
 
@@ -289,28 +426,74 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
   const hace30 = new Date(Date.parse(datos.hoy) - 30 * 86_400_000).toISOString().slice(0, 10)
   const sinRegistro = datos.packings.filter((p) => p.estado === 'SIN_REGISTRO' && (p.fecha_descarga ?? '') >= hace30)
   const [todos, setTodos] = useState(false)
+  const { hoy } = datos
+  // Lo que se cambió en cada fila y todavía no se guardó: «Confirmar todos» usa la fecha que se ve.
+  const [fechas, setFechas] = useState<Record<string, string>>({})
+  const fechaDe = (p: api.PackingOperaciones) => fechas[p.packing_id] ?? p.fecha_descarga ?? p.fecha_programada ?? ''
+  const conFotos = sinRegistro.filter((p) => p.fecha_calidad && fechaDe(p) && fechaDe(p) <= hoy)
+  const qc = useQueryClient()
+  const toast = useToast()
+  const confirmar = useConfirm()
+  const guardar = useMutation({
+    mutationFn: async (filas: api.PackingOperaciones[]) => {
+      for (const p of filas) await api.ponerFecha(p, fechaDe(p) > hoy ? 'fecha_programada' : 'fecha_real', fechaDe(p))
+    },
+    onSuccess: (_, filas) => {
+      const [p] = filas
+      toast.show('success', filas.length > 1 ? `${filas.length} descargas confirmadas.`
+        : `${p.packing_id}: ${fechaDe(p) > hoy ? 'reprogramado para el' : 'descargado el'} ${fechaCorta(fechaDe(p))}.`)
+      setFechas((f) => Object.fromEntries(Object.entries(f).filter(([id]) => !filas.some((x) => x.packing_id === id))))
+    },
+    onError: (e) => toast.show('error', describeApiError(e)),
+    onSettled: () => qc.invalidateQueries({ queryKey: api.CLAVE }),
+  })
+  const poner = (p: api.PackingOperaciones) => (
+    <PonerFecha p={p} hoy={hoy} fecha={fechaDe(p)} onFecha={(v) => setFechas((f) => ({ ...f, [p.packing_id]: v }))}
+      ocupado={guardar.isPending} onGuardar={() => guardar.mutate([p])} />
+  )
   return (
     <>
       <section aria-labelledby="ops-por-descargar" className="flex flex-col gap-2">
         <h2 id="ops-por-descargar" className="text-sm font-semibold">Por descargar <span className="font-normal text-[var(--color-text-muted)]">· {pendientes.length}</span></h2>
         {!pendientes.length ? <EmptyState title="Nada por descargar" description="Cuando importaciones agregue un contenedor, aparece aquí." /> : (
           <ListaViva className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {pendientes.map((p) => <TarjetaAgenda key={p.packing_id} p={p} pesadaKg={datos.caja_pesada_kg} />)}
+            {pendientes.map((p) => <TarjetaAgenda key={p.packing_id} p={p} pesadaKg={datos.caja_pesada_kg} fecha={poner(p)} />)}
           </ListaViva>
         )}
       </section>
       <section aria-labelledby="ops-sin-registro" className="flex flex-col gap-2">
-        <h2 id="ops-sin-registro" className="text-sm font-semibold">
-          Descargados sin registrar <span className="font-normal text-[var(--color-text-muted)]">· últimos 30 días · {sinRegistro.length}</span>
-        </h2>
-        {!sinRegistro.length ? <p className="text-sm text-[var(--color-text-muted)]">Todo lo descargado en los últimos 30 días está registrado.</p> : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="ops-sin-registro" className="text-sm font-semibold">
+            Por confirmar <span className="font-normal text-[var(--color-text-muted)]">· últimos 30 días · {sinRegistro.length}</span>
+          </h2>
+          {conFotos.length > 1 && (
+            <button type="button" className="btn-primary !min-h-9 !py-1.5 text-sm" disabled={guardar.isPending} aria-busy={guardar.isPending}
+              onClick={async () => {
+                const lista = conFotos.map((p) => `${corto(p.packing_id)} (${fechaCorta(fechaDe(p))})`).join(', ')
+                if (await confirmar(`¿Confirmar ${conFotos.length} descargas con la fecha que se ve en cada una? ${lista}. Después puedes corregirlas una por una.`,
+                  { textoConfirmar: 'Confirmar' })) guardar.mutate(conFotos)
+              }}>
+              Confirmar los {conFotos.length} que Calidad ya fotografió
+            </button>
+          )}
+        </div>
+        {sinRegistro.length > 0 && (
+          <p className="text-xs text-[var(--color-text-muted)]">
+            Ya pasó su fecha o Calidad ya los fotografió. Corrige la fecha si hace falta; si todavía no se descarga, pon una futura.
+          </p>
+        )}
+        {!sinRegistro.length ? <p className="text-sm text-[var(--color-text-muted)]">Nada por confirmar de los últimos 30 días.</p> : (
           <ListaViva className="table-shell divide-y divide-[var(--color-border)]">
             {(todos ? sinRegistro : sinRegistro.slice(0, 6)).map((p) => (
               <li key={p.packing_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm">
-                <span className="w-24 font-medium">{p.packing_id}</span>
-                <span className="flex-1 whitespace-nowrap text-[var(--color-text-muted)]">{p.importaciones?.proveedor} · {fechaCorta(p.fecha_descarga)}<span className="hidden sm:inline"> según importaciones</span></span>
+                <Link to={`/operaciones/${p.packing_id}`} title="Abrir para registrar horas, personas y cajas"
+                  className="w-24 font-medium text-[var(--color-info)] hover:underline">{p.packing_id}</Link>
+                <span className="min-w-0 flex-[1_1_12rem] text-[var(--color-text-muted)]">
+                  {p.importaciones?.proveedor} · {fechaCorta(p.fecha_descarga)}, {origenFecha(p)}
+                  {p.fecha_calidad === null && p.programada_de_importaciones && <span className="text-[var(--color-warning)]"> · sin fotos de Calidad</span>}
+                </span>
                 {p.sobre_estadia && <StatusBadge label="Sobre estadía" tone="danger" />}
-                <Link to={`/operaciones/${p.packing_id}`} className="text-xs font-medium text-[var(--color-info)] hover:underline">Registrar</Link>
+                {poner(p)}
               </li>
             ))}
           </ListaViva>
@@ -321,7 +504,24 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
   )
 }
 
-function TarjetaAgenda({ p, pesadaKg }: { p: api.PackingOperaciones; pesadaKg: number }) {
+/** Una fecha y un botón: hasta hoy, «Se descargó»; si es futura, «Reprogramar». */
+function PonerFecha({ p, hoy, fecha, onFecha, ocupado, onGuardar }: {
+  p: api.PackingOperaciones; hoy: string; fecha: string; onFecha: (v: string) => void; ocupado: boolean; onGuardar: () => void
+}) {
+  const futura = fecha > hoy
+  return (
+    <form className="flex gap-1.5 max-sm:w-full" onSubmit={(e) => { e.preventDefault(); onGuardar() }}>
+      <input type="date" required aria-label={`Fecha de descarga de ${p.packing_id}`} className="input-field min-w-0 flex-1 py-1 text-sm"
+        value={fecha} onChange={(e) => onFecha(e.target.value)} />
+      <button type="submit" disabled={ocupado || !fecha || (futura && fecha === p.fecha_programada)}
+        className="btn-secondary w-28 !min-h-9 whitespace-nowrap !px-2 !py-1 text-sm">
+        {futura ? 'Reprogramar' : '✓ Se descargó'}
+      </button>
+    </form>
+  )
+}
+
+function TarjetaAgenda({ p, pesadaKg, fecha }: { p: api.PackingOperaciones; pesadaKg: number; fecha: ReactNode }) {
   const m = margen(p.margen_vencimiento)
   const imp = p.importaciones
   const enCurso = p.estado === 'EN_CURSO'
@@ -345,7 +545,8 @@ function TarjetaAgenda({ p, pesadaKg }: { p: api.PackingOperaciones; pesadaKg: n
         {numero(imp?.cajas ?? p.gnrl?.cajas)} cajas · {numero(toneladas(p), 1)} t
         {p.gnrl?.pesadas ? <> · <span className="text-[var(--color-warning)]">{numero(p.gnrl.pesadas)} cajas de más de {pesadaKg} kg (la mayor, {numero(p.gnrl.caja_max, 1)} kg)</span></> : null}
       </p>
-      <Link to={`/operaciones/${p.packing_id}`} className={`${enCurso ? 'btn-primary' : 'btn-secondary'} !min-h-9 text-center !py-1.5`}>
+      {!enCurso && fecha}
+      <Link to={`/operaciones/${p.packing_id}`} className={`${enCurso ? 'btn-primary' : 'btn-secondary'} mt-auto !min-h-9 text-center !py-1.5`}>
         {enCurso ? 'Seguir la descarga' : 'Registrar descarga'}
       </Link>
     </li>

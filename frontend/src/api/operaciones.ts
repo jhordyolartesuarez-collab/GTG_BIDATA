@@ -29,6 +29,8 @@ export interface Gnrl {
   caja_max: number
   sin_peso: number
   decimales: number
+  /** Líneas marcadas NEW; null: el Excel vino sin el título de esa columna. */
+  nuevos: number | null
   marcas: Record<string, number>
 }
 
@@ -61,18 +63,24 @@ export interface PackingOperaciones {
   importaciones: Importaciones | null
   gnrl: Gnrl | null
   registro: Registro | null
+  /** Los de GNRL o, si son imposibles, los de la hoja del año. */
+  kilos: number | null
   fecha_programada: string | null
   programada_de_importaciones: boolean
   productividad: {
     horas: number
     cajas_hora: number
+    unidades_hora: number | null
     kilos_hora: number | null
     cajas_persona_hora: number | null
+    unidades_persona_hora: number | null
     kilos_persona_hora: number | null
   } | null
   alertas: Alerta[]
   estado: EstadoDescarga
-  /** La real (operaciones) o, sin registro, la de importaciones; null si falta descargar. */
+  /** Desde cuándo Calidad tiene fotos de los productos (solo se busca en lo previsto desde hace 30 días). */
+  fecha_calidad: string | null
+  /** La real (operaciones) o, sin registro, la primera entre la prevista que ya pasó y la de Calidad; null si falta descargar. */
   fecha_descarga: string | null
   dias_vs_programada: number | null
   puntualidad: Puntualidad | null
@@ -87,6 +95,8 @@ export interface TableroOperaciones {
   hoy: string
   ahora: string
   caja_pesada_kg: number
+  /** De cuándo es el Excel de importaciones que lee GTG. */
+  excel_de: string
   packings: PackingOperaciones[]
 }
 
@@ -95,6 +105,8 @@ export interface DetalleOperaciones extends PackingOperaciones {
   caja_pesada_kg: number
   pesadas: { codigo: string; descripcion: string | null; cajas: number; kg_caja: number }[]
   total_pesadas: number
+  /** Las líneas de GNRL, de la que más pesa a la que menos. */
+  contenido: { codigo: string; descripcion: string | null; marca: string | null; nuevo: boolean; unidades: number; cajas: number; kg_caja: number; kilos: number }[]
 }
 
 export type CamposRegistro = Omit<Registro, 'pausa_desde' | 'actualizado_por' | 'actualizado_at'>
@@ -108,7 +120,10 @@ export const tablero = (anio: number | undefined, signal?: AbortSignal) =>
 export const detalle = (packingId: string, signal?: AbortSignal) =>
   apiRequest<DetalleOperaciones>(`${P}/packing/${encodeURIComponent(packingId)}`, { signal })
 /** `base`: el `actualizado_at` que se vio al abrir; si otro guardó antes, el servidor responde 409 y no pisa nada. */
-export const guardar = (packingId: string, campos: CamposRegistro, base: string | null) =>
+export const guardar = (packingId: string, campos: Partial<CamposRegistro>, base: string | null) =>
   apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}`, { method: 'POST', body: { ...campos, base: base ?? '' } })
+/** Solo una fecha, con lo demás del registro como está (el servidor guarda todo junto). */
+export const ponerFecha = (p: PackingOperaciones, campo: 'fecha_real' | 'fecha_programada', fecha: string) =>
+  guardar(p.packing_id, { ...p.registro, [campo]: fecha }, p.registro?.actualizado_at ?? '')
 export const reloj = (packingId: string, accion: AccionReloj) =>
   apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}/reloj`, { method: 'POST', body: { accion } })
