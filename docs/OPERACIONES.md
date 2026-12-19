@@ -8,10 +8,10 @@ administrador). Relacionado: [[DESCARGA_CONTENEDORES]], [[OT_GARANTIAS]].
 
 | Pantalla | Ruta | Para qué |
 |---|---|---|
-| Tablero | `/operaciones` | Año, mes, empresa y búsqueda. Cifras: packings, toneladas, cumplimiento, cajas por persona·hora, sobre estadía, sin registro. Toneladas por mes (tocar un mes filtra), productividad por packing, tabla del periodo |
+| Tablero | `/operaciones` | Año, mes, empresa y búsqueda. Cifras: packings, toneladas, unidades y SKUs, cumplimiento, cajas por hora y por persona·hora, sobre estadía, sin registro. Toneladas por mes (tocar un mes filtra), comparar packings por la medida que se elija, peso por marca. Dos tablas: «Packings» y «Descargas registradas» (todas las columnas del «Detalle por packing» de su Excel, con totales) |
 | Agenda | `/operaciones/agenda` | Lo que falta descargar, ordenado por margen hasta el vencimiento de la sobre estadía; «Por confirmar»: lo de los últimos 30 días que ya se habría descargado, con su fecha editable y un botón. «Confirmar los N que Calidad ya fotografió» pone al día todo junto |
 | Calidad de datos | `/operaciones/calidad` | Lo que no cuadra entre la hoja del año, GNRL y lo contado; cajas pesadas para planear personas y equipo |
-| Registrar descarga | `/operaciones/P2026-108` | Lo de importaciones (se llena solo), el reloj (empezar, pausar, terminar) y el formulario |
+| Registrar descarga | `/operaciones/P2026-108` | Lo de importaciones (se llena solo), el reloj (empezar, pausar, terminar), el formulario, las cajas pesadas y el contenido del packing de mayor a menor peso |
 
 Además: Control Packing UL y Buscar productos en lectura, como IMPORTACIONES, y «Mis avisos» para activar los de su
 celular (2026-12-19: antes la campana daba error). Hoy solo le llegan «¿Eres tú?» y el aviso de prueba. Sin almacén ni
@@ -39,6 +39,15 @@ chats (`ROLES_CHAT_PACKING`). El administrador lo revisa con «Ver como OPERACIO
   fotografió el 16/12. No se fotografía lo que no se descargó, así que vale la fecha más temprana de las dos
   (`operaciones_service._estado`). Con los datos reales, 2026 solo difería en el 125. La carpeta del modelo no sirve de
   señal: se crea con solo abrirlo (el P2026-97 se abrió 26 días antes de llegar).
+- **GTG reemplaza el Excel de JCORTEZ (2026-12-19, decisión de Jhordy):** sus 5 descargas de noviembre (108, 98, 100,
+  101, 109) se cargaron con `operaciones_service.guardar`, firmadas «JCORTEZ (su Excel)». Comprobado con una copia de
+  los datos reales: 280 SKUs, 79 nuevos, 71 063 unidades, 7 343 cajas, 112 257 kg y 627,6 cajas por hora, igual que él.
+- **SKUs nuevos:** salen de la columna NEW de GNRL. El Excel a veces llega sin ese título (celda X4; pasó el 14/11 y el
+  07/12): entonces GTG muestra «—», nunca 0. Se arregla escribiendo NEW en X4 antes de subirlo.
+- **Kilos imposibles:** si los de GNRL no entran en los contenedores (P2026-97: 253 t en uno), el packing usa los de la
+  hoja del año y no cuenta en «Peso por marca».
+- **El Excel de contenedores lo sube Jhordy** (2026-12-19: no por correo ni por importaciones). El tablero dice de qué
+  día es el archivo que lee GTG (`operaciones_service._fecha_excel`).
 - **Nada se confirma solo:** GTG propone la fecha y operaciones la confirma o la corrige. Hasta hoy, el botón dice «Se
   descargó»; con una fecha futura, «Reprogramar», y el packing vuelve a «Por descargar».
 - **Cumplimiento solo con fecha propia:** se mide frente a la que programó operaciones. La de importaciones se corrige
@@ -65,4 +74,4 @@ chats (`ROLES_CHAT_PACKING`). El administrador lo revisa con «Ver como OPERACIO
   dañadas, precinto, equipo) son opcionales y se pueden quitar.
 - Significado de las columnas K y B de la hoja del año, y si F. VENC es el vencimiento de la sobre estadía.
 - Fotos del precinto y del contenedor, aviso diario de lo que vence y chat en los packings: no están, a propósito.
-- Los 5 registros de noviembre del Excel de operaciones no se importan: se escriben en el formulario.
+- Descargar el tablero a Excel: no está; agregarlo si operaciones tiene que enviarlo.

@@ -3,6 +3,7 @@ test_descarga_contenedores); lo de operaciones va a la base auxiliar aislada en 
 from __future__ import annotations
 
 from datetime import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -82,3 +83,22 @@ def test_fecha_calidad_sale_de_las_fotos_del_producto(s):  # noqa: F811
     for c in codigos:
         (raiz / c / "ALLI").mkdir()
     assert op._fechas_calidad(s, op.dc.libro(s), "2026-11-08") == {"P2026-104": datetime.now().date().isoformat()}
+
+
+def test_cifras_del_excel_de_operaciones():
+    """P2026-98 en su Excel: 57 SKUs, 1308 cajas, de 11:41 a 14:30 con 5 personas = 464,4 cajas por hora."""
+    linea = lambda codigo, nuevo, ctns: SimpleNamespace(packing_id="P2026-98", codigo=codigo, valores={  # noqa: E731
+        "nuevo": nuevo, "ctns": ctns, "peso_ctn": 10, "cant": ctns * 2, "marca": "JADEVER"})
+    lineas = [linea("A", " ", 308), linea("B", "NEW", 1000)]
+    g = op._gnrl(lineas)["P2026-98"]
+    assert (g["lineas"], g["nuevos"], g["cajas"]) == (2, 1, 1308)
+    p = op._fila("P2026-98", None, g, {"hora_inicio": "11:41", "hora_fin": "14:30", "personas": 5}, None, "2026-11-08")
+    assert p["productividad"] == {"horas": 2.8167, "cajas_hora": 464.4, "unidades_hora": 929, "kilos_hora": 4644,
+                                  "cajas_persona_hora": 92.9, "unidades_persona_hora": 186, "kilos_persona_hora": 929}
+    # Sin la columna NEW (encabezado vacío en el Excel) no se inventa un 0; kilos imposibles: los de la hoja del año.
+    del lineas[0].valores["nuevo"], lineas[1].valores["nuevo"]
+    assert op._gnrl(lineas)["P2026-98"]["nuevos"] is None
+    imp = {"contenedores": 1, "kilos": 14505, "cajas": None, "_crudas": []}
+    assert op._fila("P2026-98", imp, {**g, "kilos": 253_000}, None, None, "2026-11-08")["kilos"] == 14505
+    lineas[1].valores["nuevo"] = "NEW"
+    assert [(x["codigo"], x["nuevo"], x["kilos"]) for x in op._contenido(lineas)] == [("B", True, 10000), ("A", False, 3080)]

@@ -132,7 +132,8 @@ function Registro({ packingId }: { packingId: string }) {
                 <Dato t="Almacén">{imp.almacen ?? '—'}</Dato>
                 <Dato t="Cajas">{numero(imp.cajas)}</Dato>
                 <Dato t="Kilos">{numero(imp.kilos)}</Dato>
-                {d.gnrl && <Dato t="Líneas · unidades">{numero(d.gnrl.lineas)} · {numero(d.gnrl.unidades)}</Dato>}
+                {d.gnrl && <Dato t="SKUs · nuevos">{numero(d.gnrl.lineas)} · {numero(d.gnrl.nuevos)}</Dato>}
+                {d.gnrl && <Dato t="Unidades">{numero(d.gnrl.unidades)}</Dato>}
               </dl>
             )}
           </section>
@@ -240,7 +241,50 @@ function Registro({ packingId }: { packingId: string }) {
           </table>
         </section>
       )}
+      <Contenido lineas={d.contenido ?? []} />
     </div>
+  )
+}
+
+/** Todo lo que trae el packing, de lo que más pesa a lo que menos. */
+function Contenido({ lineas }: { lineas: api.DetalleOperaciones['contenido'] }) {
+  const [todas, setTodas] = useState(false)
+  if (!lineas.length) return null
+  const total = lineas.reduce((s, l) => s + l.kilos, 0) || 1
+  const max = lineas[0].kilos || 1
+  return (
+    <section className="table-shell section-enter relative overflow-x-auto" aria-labelledby="ops-contenido">
+      <h2 id="ops-contenido" className="px-3 pt-3 text-sm font-semibold">
+        Contenido <span className="font-normal text-[var(--color-text-muted)]">· {lineas.length} SKU{lineas.length === 1 ? '' : 's'}, de mayor a menor peso</span>
+      </h2>
+      <table className="mt-2 w-full min-w-[680px] text-sm">
+        <thead className="bg-[var(--color-neutral-bg)] text-left text-xs text-[var(--color-text-muted)]">
+          <tr><th className="px-3 py-2 font-medium">Código</th><th className="px-2 font-medium">Descripción</th><th className="px-2 font-medium">Marca</th>
+            <th className="px-2 text-right font-medium">Unidades</th><th className="px-2 text-right font-medium">Cajas</th>
+            <th className="px-2 text-right font-medium">kg/caja</th><th className="px-2 text-right font-medium">Kilos</th><th className="w-32 px-3 font-medium">% del peso</th></tr>
+        </thead>
+        <tbody>
+          {(todas ? lineas : lineas.slice(0, 10)).map((l, i) => (
+            <tr key={l.codigo + i} className="border-t border-[var(--color-border)]">
+              <td className="whitespace-nowrap px-3 py-1.5 font-medium">{l.codigo}{l.nuevo && <span className="ml-1.5"><StatusBadge label="Nuevo" tone="info" /></span>}</td>
+              <td className="max-w-72 truncate px-2" title={l.descripcion ?? ''}>{l.descripcion}</td>
+              <td className="px-2">{l.marca ?? '—'}</td>
+              <td className="px-2 text-right tabular-nums">{numero(l.unidades)}</td><td className="px-2 text-right tabular-nums">{numero(l.cajas)}</td>
+              <td className="px-2 text-right tabular-nums">{numero(l.kg_caja, 1)}</td><td className="px-2 text-right tabular-nums">{numero(l.kilos)}</td>
+              <td className="px-3"><span className="flex items-center gap-2 text-xs tabular-nums">
+                <span className="alm-barra !h-2 flex-1"><span className="bg-[var(--color-info)]" style={{ width: `${(l.kilos / max) * 100}%` }} /></span>
+                {numero((l.kilos / total) * 100, 1)}
+              </span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {lineas.length > 10 && (
+        <button type="button" onClick={() => setTodas(!todas)} className="min-h-11 px-3 text-xs font-medium text-[var(--color-info)] hover:underline">
+          {todas ? 'Ver menos' : `Ver los ${lineas.length}`}
+        </button>
+      )}
+    </section>
   )
 }
 
@@ -287,7 +331,10 @@ function Calculado({ d }: { d: api.DetalleOperaciones }) {
         <dl className="grid grid-cols-2 gap-1 text-sm sm:grid-cols-4">
           <Dato t="Horas efectivas">{numero(p.horas, 1)} h</Dato>
           <Dato t="Cajas por hora">{numero(p.cajas_hora, 1)}</Dato>
+          <Dato t="Unidades por hora">{numero(p.unidades_hora)}</Dato>
+          <Dato t="Kilos por hora">{numero(p.kilos_hora)}</Dato>
           <Dato t="Cajas por persona·hora">{numero(p.cajas_persona_hora, 1)}</Dato>
+          <Dato t="Unidades por persona·hora">{numero(p.unidades_persona_hora)}</Dato>
           <Dato t="Kilos por persona·hora">{numero(p.kilos_persona_hora)}</Dato>
         </dl>
       )}

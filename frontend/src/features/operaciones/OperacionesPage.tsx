@@ -50,7 +50,7 @@ export function OperacionesPage({ vista }: { vista: Vista }) {
         <div className="min-w-0">
           <h1 className="page-title">Operaciones</h1>
           <p className="text-sm text-[var(--color-text-muted)]">
-            Descargas de contenedores: lo de importaciones se llena solo; lo de la descarga lo registras tú.
+            Lo de importaciones se llena solo{datos?.excel_de ? ` (Excel del ${fechaCorta(datos.excel_de)})` : ''}; lo de la descarga lo registras tú.
           </p>
         </div>
         <nav aria-label="Vistas de operaciones" className="flex gap-1 rounded-lg bg-[var(--color-neutral-bg)] p-1 text-sm max-sm:w-full">
@@ -123,9 +123,13 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
   const cajas = periodo.reduce((s, p) => s + cajasDe(p), 0)
   const conFecha = periodo.filter((p) => p.puntualidad)
   const cumplen = conFecha.filter((p) => p.puntualidad !== 'TARDE').length
-  const medidos = periodo.filter((p) => p.productividad?.cajas_persona_hora && p.registro?.personas)
-  const horasPersona = medidos.reduce((s, p) => s + p.productividad!.horas * p.registro!.personas!, 0)
-  const cph = horasPersona ? medidos.reduce((s, p) => s + cajasDe(p), 0) / horasPersona : null
+  const medidos = periodo.filter((p) => horasPersona(p))
+  const hp = medidos.reduce((s, p) => s + horasPersona(p), 0)
+  const cph = hp ? medidos.reduce((s, p) => s + cajasDe(p), 0) / hp : null
+  const conHoras = periodo.filter((p) => horas(p))
+  const h = conHoras.reduce((s, p) => s + horas(p), 0)
+  const conNuevos = periodo.some((p) => p.gnrl?.nuevos != null)
+  const de = (k: 'unidades' | 'lineas' | 'nuevos') => periodo.reduce((s, p) => s + (p.gnrl?.[k] ?? 0), 0)
   const sobre = periodo.filter((p) => p.sobre_estadia)
   const sinRegistro = periodo.filter((p) => p.estado === 'SIN_REGISTRO').length
 
@@ -138,12 +142,16 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
 
   return (
     <>
-      <div className="stagger-in grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="stagger-in grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Kpi titulo="Packings" detalle={`${numero(contenedores)} contenedores`}><Numero n={periodo.length} /></Kpi>
         <Kpi titulo="Toneladas" detalle={`${numero(cajas)} cajas`}><Numero n={Math.round(t)} /></Kpi>
+        <Kpi titulo="Unidades" detalle={`${numero(de('lineas'))} SKUs${conNuevos ? `, ${numero(de('nuevos'))} nuevos` : ''}`}><Numero n={de('unidades')} /></Kpi>
         <Kpi titulo="Cumplimiento" tone={conFecha.length && cumplen / conFecha.length >= 0.9 ? 'success' : undefined}
           detalle={conFecha.length ? `${cumplen} de ${conFecha.length} en fecha` : 'Sin fechas programadas'}>
           {conFecha.length ? `${Math.round((cumplen / conFecha.length) * 100)} %` : '—'}
+        </Kpi>
+        <Kpi titulo="Cajas por hora" detalle={h ? `En ${numero(h, 1)} h de descarga` : 'Falta registrar horas'}>
+          {h ? numero(conHoras.reduce((s, p) => s + cajasDe(p), 0) / h, 1) : '—'}
         </Kpi>
         <Kpi titulo="Cajas por persona·hora" detalle={medidos.length ? `${medidos.length} descargas medidas` : 'Falta registrar horas'}>
           {cph ? numero(cph, 1) : '—'}
@@ -181,42 +189,169 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
             })}
           </div>
         </section>
-        <Productividad periodo={periodo} promedio={cph} />
+        <Comparar periodo={periodo} />
       </div>
-
-      <TablaPackings filas={periodo} />
+      <Marcas periodo={periodo} />
+      <Tablas filas={periodo} />
     </>
   )
 }
 
-function Productividad({ periodo, promedio }: { periodo: api.PackingOperaciones[]; promedio: number | null }) {
-  const filas = periodo.filter((p) => p.productividad?.cajas_persona_hora)
-    .sort((a, b) => b.productividad!.cajas_persona_hora! - a.productividad!.cajas_persona_hora!)
-  const max = Math.max(1, ...filas.map((p) => p.productividad!.cajas_persona_hora!))
+type Medida = { etiqueta: string; valor: (p: api.PackingOperaciones) => number | null | undefined; decimales: number
+  /** Cuánto pesa cada packing en el promedio (horas, u horas por persona): el promedio es total entre total. */
+  peso: (p: api.PackingOperaciones) => number }
+const horas = (p: api.PackingOperaciones) => p.productividad?.horas ?? 0
+const horasPersona = (p: api.PackingOperaciones) => horas(p) * (p.registro?.personas ?? 0)
+const MEDIDAS: Record<string, Medida> = {
+  cajas_persona: { etiqueta: 'Cajas por persona·hora', valor: (p) => p.productividad?.cajas_persona_hora, decimales: 1, peso: horasPersona },
+  cajas: { etiqueta: 'Cajas por hora', valor: (p) => p.productividad?.cajas_hora, decimales: 1, peso: horas },
+  unidades_persona: { etiqueta: 'Unidades por persona·hora', valor: (p) => p.productividad?.unidades_persona_hora, decimales: 0, peso: horasPersona },
+  kilos_persona: { etiqueta: 'Kilos por persona·hora', valor: (p) => p.productividad?.kilos_persona_hora, decimales: 0, peso: horasPersona },
+  toneladas: { etiqueta: 'Toneladas', valor: toneladas, decimales: 1, peso: () => 1 },
+  nuevos: { etiqueta: 'SKUs nuevos', valor: (p) => p.gnrl?.nuevos, decimales: 0, peso: () => 1 },
+}
+
+function Comparar({ periodo }: { periodo: api.PackingOperaciones[] }) {
+  const [clave, setClave] = usePersistente('operaciones.comparar', 'cajas_persona')
+  const m = MEDIDAS[clave] ?? MEDIDAS.cajas_persona
+  const filas = periodo.filter((p) => m.valor(p)).sort((a, b) => m.valor(b)! - m.valor(a)!)
+  const max = Math.max(1, ...filas.map((p) => m.valor(p)!))
+  const peso = filas.reduce((s, p) => s + m.peso(p), 0)
+  const promedio = peso ? filas.reduce((s, p) => s + m.valor(p)! * m.peso(p), 0) / peso : null
   return (
-    <section className="card-surface section-enter !p-3" aria-labelledby="ops-prod">
-      <h2 id="ops-prod" className="mb-2 text-sm font-semibold">Cajas por persona·hora</h2>
+    <section className="card-surface section-enter !p-3" aria-label="Comparar packings">
+      <select aria-label="Qué comparar" value={clave} onChange={(e) => setClave(e.target.value)} className="input-field mb-2 w-full py-1 text-sm font-semibold">
+        {Object.entries(MEDIDAS).map(([k, v]) => <option key={k} value={k}>{v.etiqueta}</option>)}
+      </select>
       {!filas.length ? (
         <p className="py-6 text-center text-sm text-[var(--color-text-muted)]">
-          Aparece cuando registres la hora de inicio, la de fin y cuántas personas descargaron.
+          {clave === 'nuevos' ? 'El Excel de importaciones no trae el título de la columna NEW (hoja GNRL, celda X4).' : clave === 'toneladas' ? 'Nada que comparar en este periodo.'
+            : 'Aparece cuando registres la hora de inicio, la de fin y cuántas personas descargaron.'}
         </p>
       ) : (
         <ul className="flex flex-col gap-1.5">
           {filas.slice(0, 8).map((p) => (
-            <li key={p.packing_id} className="grid grid-cols-[3rem_1fr_3rem] items-center gap-2 text-xs"
-              title={`${p.packing_id}: ${numero(p.productividad!.horas, 1)} h, ${p.registro?.personas} personas`}>
+            <li key={p.packing_id} className="grid grid-cols-[3rem_1fr_3.5rem] items-center gap-2 text-xs"
+              title={p.productividad ? `${p.packing_id}: ${numero(p.productividad.horas, 1)} h, ${p.registro?.personas ?? '?'} personas` : p.packing_id}>
               <Link to={`/operaciones/${p.packing_id}`} className="font-medium hover:underline">{corto(p.packing_id)}</Link>
               <span className="alm-barra relative !h-2.5">
-                <span className="bg-[var(--color-info)]" style={{ width: `${(p.productividad!.cajas_persona_hora! / max) * 100}%` }} />
+                <span className="bg-[var(--color-info)]" style={{ width: `${(m.valor(p)! / max) * 100}%` }} />
                 {promedio && <i aria-hidden className="absolute inset-y-0 w-0.5 bg-[var(--color-text)]" style={{ left: `${(promedio / max) * 100}%` }} />}
               </span>
-              <span className="text-right tabular-nums">{numero(p.productividad!.cajas_persona_hora, 1)}</span>
+              <span className="text-right tabular-nums">{numero(m.valor(p), m.decimales)}</span>
             </li>
           ))}
-          {promedio && <li className="mt-1 text-[11px] text-[var(--color-text-muted)]">La raya es el promedio: {numero(promedio, 1)} cajas por persona·hora.</li>}
+          <li className="mt-1 text-[11px] text-[var(--color-text-muted)]">
+            La raya es el promedio: {numero(promedio, m.decimales)}.{filas.length > 8 ? ` Los 8 mayores de ${filas.length}.` : ''}
+          </li>
         </ul>
       )}
     </section>
+  )
+}
+
+function Marcas({ periodo }: { periodo: api.PackingOperaciones[] }) {
+  const kilos = new Map<string, number>()
+  const imposibles = periodo.filter((p) => p.alertas.some((a) => a.codigo === 'KILOS_IMPOSIBLES'))
+  for (const p of periodo) if (!imposibles.includes(p)) for (const [m, k] of Object.entries(p.gnrl?.marcas ?? {})) kilos.set(m, (kilos.get(m) ?? 0) + k)
+  const orden = [...kilos].sort((a, b) => b[1] - a[1])
+  const total = orden.reduce((s, [, k]) => s + k, 0)
+  if (!total) return null
+  const filas = orden.length > 6 ? [...orden.slice(0, 5), ['Otras', orden.slice(5).reduce((s, [, k]) => s + k, 0)] as [string, number]] : orden
+  return (
+    <section className="card-surface section-enter !p-3" aria-labelledby="ops-marcas">
+      <h2 id="ops-marcas" className="mb-2 text-sm font-semibold">Peso por marca</h2>
+      <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        {filas.map(([m, k]) => (
+          <li key={m} className="grid grid-cols-[6rem_1fr_7rem] items-center gap-2 text-xs">
+            <span className="truncate font-medium" title={m}>{m}</span>
+            <span className="alm-barra !h-2.5"><span className="bg-[var(--color-info)]" style={{ width: `${(k / filas[0][1]) * 100}%` }} /></span>
+            <span className="text-right tabular-nums">{numero(k / 1000, 1)} t · {numero((k / total) * 100)} %</span>
+          </li>
+        ))}
+      </ul>
+      {imposibles.length > 0 && (
+        <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">
+          Sin contar {imposibles.map((p) => p.packing_id).join(', ')}: sus kilos no entran en los contenedores. <Link to="/operaciones/calidad" className="text-[var(--color-info)] hover:underline">Ver</Link>
+        </p>
+      )}
+    </section>
+  )
+}
+
+/** Las dos tablas del periodo: la de importaciones y la de las descargas registradas (el detalle del Excel de operaciones). */
+function Tablas({ filas }: { filas: api.PackingOperaciones[] }) {
+  const [vista, setVista] = usePersistente<'packings' | 'descargas'>('operaciones.tabla', 'packings')
+  const registradas = filas.filter((p) => p.estado === 'DESCARGADO')
+  return (
+    <>
+      <div role="group" aria-label="Qué tabla ver" className="flex gap-1 self-start rounded-lg bg-[var(--color-neutral-bg)] p-1 text-sm max-sm:w-full">
+        {([['packings', 'Packings', filas.length], ['descargas', 'Descargas registradas', registradas.length]] as const).map(([v, l, n]) => (
+          <button key={v} type="button" aria-pressed={vista === v} onClick={() => setVista(v)}
+            className={`min-h-9 flex-1 whitespace-nowrap rounded-md px-3 font-medium transition-colors ${vista === v
+              ? 'bg-[var(--color-surface)] shadow-sm' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text)]'}`}>{l} · {n}</button>
+        ))}
+      </div>
+      {vista === 'packings' ? <TablaPackings filas={filas} /> : <TablaDescargas filas={registradas} />}
+    </>
+  )
+}
+
+function TablaDescargas({ filas }: { filas: api.PackingOperaciones[] }) {
+  if (!filas.length) return <EmptyState title="Sin descargas registradas en este periodo" description="Regístralas o confírmalas en Agenda." />
+  const suma = (v: (p: api.PackingOperaciones) => number | null | undefined, de = filas) => de.reduce((s, p) => s + (v(p) ?? 0), 0)
+  const kilos = (p: api.PackingOperaciones) => p.kilos ?? p.importaciones?.kilos ?? 0
+  const unidades = (p: api.PackingOperaciones) => p.gnrl?.unidades
+  const h = suma(horas), hp = suma(horasPersona)
+  const conHoras = filas.filter((p) => horas(p)), conPersonas = filas.filter((p) => horasPersona(p))
+  const entre = (v: (p: api.PackingOperaciones) => number | null | undefined, divisor: number, de: api.PackingOperaciones[]) => (divisor ? suma(v, de) / divisor : null)
+  const n = 'px-2 text-right tabular-nums'
+  return (
+    <div className="table-shell section-enter relative overflow-x-auto">
+      <table className="w-full min-w-[1180px] whitespace-nowrap text-sm">
+        <thead className="bg-[var(--color-neutral-bg)] text-left text-xs text-[var(--color-text-muted)]">
+          <tr>
+            {['Packing', 'Programada', 'Real', 'Estado'].map((t, i) => <th key={t} className={`${i ? 'px-2' : 'px-3 py-2'} font-medium`}>{t}</th>)}
+            {[['Desvío', 'Días entre la fecha programada y la real'], ['SKUs'], ['Nuevos'], ['Unidades'], ['Cajas'], ['Kilos'], ['Inicio'], ['Fin'],
+              ['Horas', 'Horas efectivas, sin las pausas'], ['Pers.', 'Personas en la descarga'], ['Cajas/h'], ['Und/h'], ['Kg/h'],
+              ['Cajas/p·h', 'Cajas por persona y hora'], ['Und/p·h', 'Unidades por persona y hora'], ['Kg/p·h', 'Kilos por persona y hora']].map(([t, ayuda]) => (
+              <th key={t} title={ayuda} className="px-2 text-right font-medium">{t}</th>
+            ))}
+          </tr>
+        </thead>
+        <ListaViva como="tbody">
+          {filas.map((p) => {
+            const q = p.productividad
+            const r = p.registro
+            return (
+              <tr key={p.packing_id} className="border-t border-[var(--color-border)] hover:bg-[var(--color-neutral-bg)]/60">
+                <td className="px-3 py-1.5"><Link to={`/operaciones/${p.packing_id}`} className="font-medium text-[var(--color-info)] hover:underline">{p.packing_id}</Link></td>
+                <td className="px-2 tabular-nums">{fechaCorta(r?.fecha_programada)}</td>
+                <td className="px-2 tabular-nums">{fechaCorta(r?.fecha_real)}</td>
+                <td className="px-2">{p.puntualidad ? <StatusBadge {...PUNTUALIDAD[p.puntualidad]} /> : <StatusBadge {...ESTADO[p.estado]} />}</td>
+                <td className={n}>{p.dias_vs_programada == null ? '—' : `${p.dias_vs_programada > 0 ? '+' : ''}${p.dias_vs_programada} d`}</td>
+                <td className={n}>{numero(p.gnrl?.lineas)}</td><td className={n}>{numero(p.gnrl?.nuevos)}</td>
+                <td className={n}>{numero(unidades(p))}</td><td className={n}>{numero(cajasDe(p))}</td><td className={n}>{numero(kilos(p))}</td>
+                <td className={n}>{r?.hora_inicio ?? '—'}</td><td className={n}>{r?.hora_fin ?? '—'}</td>
+                <td className={n}>{numero(q?.horas, 1)}</td><td className={n}>{numero(r?.personas)}</td>
+                <td className={n}>{numero(q?.cajas_hora, 1)}</td><td className={n}>{numero(q?.unidades_hora)}</td><td className={n}>{numero(q?.kilos_hora)}</td>
+                <td className={n}>{numero(q?.cajas_persona_hora, 1)}</td><td className={n}>{numero(q?.unidades_persona_hora)}</td><td className={n}>{numero(q?.kilos_persona_hora)}</td>
+              </tr>
+            )
+          })}
+        </ListaViva>
+        <tfoot className="border-t-2 border-[var(--color-border)] bg-[var(--color-neutral-bg)] font-semibold">
+          <tr title="Las productividades son total entre total, solo con las descargas que tienen horas y personas">
+            <td className="px-3 py-2" colSpan={5}>Total · {filas.length} descarga{filas.length === 1 ? '' : 's'}</td>
+            <td className={n}>{numero(suma((p) => p.gnrl?.lineas))}</td><td className={n}>{filas.some((p) => p.gnrl?.nuevos != null) ? numero(suma((p) => p.gnrl?.nuevos)) : '—'}</td>
+            <td className={n}>{numero(suma(unidades))}</td><td className={n}>{numero(suma(cajasDe))}</td><td className={n}>{numero(suma(kilos))}</td>
+            <td colSpan={2} /><td className={n}>{numero(h || null, 1)}</td><td />
+            <td className={n}>{numero(entre(cajasDe, h, conHoras), 1)}</td><td className={n}>{numero(entre(unidades, h, conHoras))}</td><td className={n}>{numero(entre(kilos, h, conHoras))}</td>
+            <td className={n}>{numero(entre(cajasDe, hp, conPersonas), 1)}</td><td className={n}>{numero(entre(unidades, hp, conPersonas))}</td><td className={n}>{numero(entre(kilos, hp, conPersonas))}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   )
 }
 

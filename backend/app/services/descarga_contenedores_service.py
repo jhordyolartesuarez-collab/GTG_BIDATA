@@ -66,6 +66,7 @@ _GNRL = {
     "anio": lambda k: k == "ANO",
     "nota": lambda k: k == "NOTA",
     "marca": lambda k: k == "MARCA",  # operaciones_service: kilos por marca
+    "nuevo": lambda k: k == "NEW",  # operaciones_service: SKUs nuevos por packing
 }
 _CONTENEDOR = {
     "emp": lambda k: k == "EMP",

@@ -29,6 +29,8 @@ export interface Gnrl {
   caja_max: number
   sin_peso: number
   decimales: number
+  /** Líneas marcadas NEW; null: el Excel vino sin el título de esa columna. */
+  nuevos: number | null
   marcas: Record<string, number>
 }
 
@@ -61,13 +63,17 @@ export interface PackingOperaciones {
   importaciones: Importaciones | null
   gnrl: Gnrl | null
   registro: Registro | null
+  /** Los de GNRL o, si son imposibles, los de la hoja del año. */
+  kilos: number | null
   fecha_programada: string | null
   programada_de_importaciones: boolean
   productividad: {
     horas: number
     cajas_hora: number
+    unidades_hora: number | null
     kilos_hora: number | null
     cajas_persona_hora: number | null
+    unidades_persona_hora: number | null
     kilos_persona_hora: number | null
   } | null
   alertas: Alerta[]
@@ -89,6 +95,8 @@ export interface TableroOperaciones {
   hoy: string
   ahora: string
   caja_pesada_kg: number
+  /** De cuándo es el Excel de importaciones que lee GTG. */
+  excel_de: string
   packings: PackingOperaciones[]
 }
 
@@ -97,6 +105,8 @@ export interface DetalleOperaciones extends PackingOperaciones {
   caja_pesada_kg: number
   pesadas: { codigo: string; descripcion: string | null; cajas: number; kg_caja: number }[]
   total_pesadas: number
+  /** Las líneas de GNRL, de la que más pesa a la que menos. */
+  contenido: { codigo: string; descripcion: string | null; marca: string | null; nuevo: boolean; unidades: number; cajas: number; kg_caja: number; kilos: number }[]
 }
 
 export type CamposRegistro = Omit<Registro, 'pausa_desde' | 'actualizado_por' | 'actualizado_at'>

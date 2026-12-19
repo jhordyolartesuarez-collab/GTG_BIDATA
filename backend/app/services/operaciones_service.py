@@ -96,16 +96,22 @@ def _importaciones(filas: list[dict]) -> dict:
     }
 
 
+def _es_nuevo(f) -> bool:
+    return (dc._texto(f.valores.get("nuevo")) or "").upper() == "NEW"
+
+
 def _gnrl(filas) -> dict[str, dict]:
     """Por packing, lo que suman sus líneas de GNRL (una sola pasada por las ~21 000 filas)."""
     out: dict[str, dict] = {}
     for f in filas:
         r = out.setdefault(f.packing_id, {"lineas": 0, "unidades": 0.0, "cajas": 0.0, "kilos": 0.0, "pesadas": 0.0,
-                                          "caja_max": 0.0, "sin_peso": 0, "decimales": 0, "marcas": {}})
+                                          "caja_max": 0.0, "sin_peso": 0, "decimales": 0, "nuevos": None, "marcas": {}})
         cajas = dc._num(f.valores.get("ctns")) or 0
         peso = dc._num(f.valores.get("peso_ctn")) or 0
         kilos = cajas * peso
         r["lineas"] += 1
+        if "nuevo" in f.valores:  # sin la columna NEW en el Excel no se sabe cuántos son: None, nunca 0
+            r["nuevos"] = (r["nuevos"] or 0) + _es_nuevo(f)
         r["unidades"] += dc._num(f.valores.get("cant")) or 0
         r["cajas"] += cajas
         r["kilos"] += kilos
@@ -193,7 +199,7 @@ def _horas_efectivas(reg: dict) -> Optional[float]:
     if not (reg.get("hora_inicio") and reg.get("hora_fin")):
         return None
     minutos = (_minutos(reg["hora_fin"]) - _minutos(reg["hora_inicio"])) % (24 * 60) - (reg.get("pausa_min") or 0)
-    return round(minutos / 60, 2) if minutos > 0 else None
+    return minutos / 60 if minutos > 0 else None
 
 
 def _estado(reg: Optional[dict], programada: Optional[str], imp: Optional[dict], calidad: Optional[str], hoy: str) -> dict:
@@ -265,16 +271,21 @@ def _fila(packing_id: str, imp: Optional[dict], g: Optional[dict], reg: Optional
     programada = (reg or {}).get("fecha_programada") or (imp or {}).get("fecha_descarga")
     horas = _horas_efectivas(reg or {})
     cajas = (reg or {}).get("cajas_contadas") or (imp or {}).get("cajas") or (g or {}).get("cajas")
-    kilos = (g or {}).get("kilos") or (imp or {}).get("kilos")
+    kilos, contenedores = (g or {}).get("kilos"), (imp or {}).get("contenedores")
+    if not kilos or (contenedores and kilos / contenedores > KG_MAX_CONTENEDOR):  # P2026-97: GNRL suma 253 t
+        kilos = (imp or {}).get("kilos")
+    unidades = (g or {}).get("unidades")
     personas = (reg or {}).get("personas")
     prod = None
     if horas and cajas:
-        prod = {"horas": horas, "cajas_hora": round(cajas / horas, 1), "kilos_hora": round(kilos / horas) if kilos else None,
-                "cajas_persona_hora": round(cajas / (horas * personas), 1) if personas else None,
-                "kilos_persona_hora": round(kilos / (horas * personas)) if personas and kilos else None}
+        por = lambda n, divisor, dec=0: round(n / divisor, dec) if n and divisor else None  # noqa: E731
+        hp = horas * personas if personas else None
+        prod = {"horas": round(horas, 4), "cajas_hora": por(cajas, horas, 1), "unidades_hora": por(unidades, horas),
+                "kilos_hora": por(kilos, horas), "cajas_persona_hora": por(cajas, hp, 1),
+                "unidades_persona_hora": por(unidades, hp), "kilos_persona_hora": por(kilos, hp)}
     sin_crudas = {k: v for k, v in (imp or {}).items() if k != "_crudas"} if imp else None
     return {
-        "packing_id": packing_id, "importaciones": sin_crudas, "gnrl": g, "registro": reg,
+        "packing_id": packing_id, "importaciones": sin_crudas, "gnrl": g, "registro": reg, "kilos": kilos,
         "fecha_programada": programada, "programada_de_importaciones": not (reg or {}).get("fecha_programada") and bool(programada),
         "fecha_calidad": calidad, "productividad": prod, "alertas": _alertas(imp, g, reg, calidad),
         **_estado(reg, programada, imp, calidad, hoy),
@@ -284,6 +295,23 @@ def _fila(packing_id: str, imp: Optional[dict], g: Optional[dict], reg: Optional
 def _registros(settings: Settings) -> dict[str, dict]:
     with history_db.session(settings.META_DB_PATH) as conn:
         return {f["packing_id"]: dict(f) for f in conn.execute("SELECT * FROM descargas_operaciones")}
+
+
+def _fecha_excel(settings: Settings) -> str:
+    """De cuándo es el Excel de importaciones que GTG está leyendo (se suba con el botón o se reemplace el archivo)."""
+    return datetime.fromtimestamp(Path(dc._config(settings)["source_excel"]).stat().st_mtime).date().isoformat()
+
+
+def _contenido(lineas) -> list[dict]:
+    """Las líneas del packing en GNRL, de la que más pesa a la que menos."""
+    out = []
+    for f in lineas:
+        cajas, peso = dc._num(f.valores.get("ctns")) or 0, dc._num(f.valores.get("peso_ctn")) or 0
+        out.append({"codigo": f.codigo, "descripcion": dc._texto(f.valores.get("descripcion")),
+                    "marca": dc._texto(f.valores.get("marca")), "nuevo": _es_nuevo(f),
+                    "unidades": round(dc._num(f.valores.get("cant")) or 0), "cajas": round(cajas, 2),
+                    "kg_caja": round(peso, 1), "kilos": round(cajas * peso, 1)})
+    return sorted(out, key=lambda x: -x["kilos"])
 
 
 def tablero(settings: Settings, anio: Optional[int] = None) -> dict:
@@ -301,7 +329,7 @@ def tablero(settings: Settings, anio: Optional[int] = None) -> dict:
                    calidad.get(i), hoy)
              for i in sorted(ids, key=_orden, reverse=True)]
     return {"anio": anio, "anios": anios, "hoy": hoy, "ahora": ahora.isoformat(), "caja_pesada_kg": CAJA_PESADA_KG,
-            "packings": filas}
+            "excel_de": _fecha_excel(settings), "packings": filas}
 
 
 def detalle(settings: Settings, packing_id: str) -> dict:
@@ -324,7 +352,7 @@ def detalle(settings: Settings, packing_id: str) -> dict:
     hoy = ahora.date().isoformat()
     return {**_fila(packing_id, imp, _gnrl(lineas).get(packing_id), reg, _fechas_calidad(settings, lib, hoy).get(packing_id), hoy),
             "ahora": ahora.isoformat(), "caja_pesada_kg": CAJA_PESADA_KG, "pesadas": pesadas[:12],
-            "total_pesadas": len(pesadas)}
+            "total_pesadas": len(pesadas), "contenido": _contenido(lineas)}
 
 
 # --- Lo que escribe operaciones (solo la base auxiliar) ---------------------------------------------------------
