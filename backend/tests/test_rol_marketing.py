@@ -2,6 +2,7 @@
 
 GARANTIAS (2026-11-27): igual en los packings y, además, pide repuestos.
 IMPORTACIONES (2026-12-03): igual en los packings y, además, conversa en su chat y busca productos.
+OPERACIONES (2026-12-19): lo mismo que IMPORTACIONES, más sus descargas.
 
 Solo se mira la AUTORIZACIÓN (403 o no): sin datos reales, las rutas que pasan
 pueden fallar después por otra cosa, y eso no es asunto de esta prueba.
@@ -16,8 +17,8 @@ from app.core.config import Settings, get_settings
 from app.main import app as fastapi_app
 from app.services import history_db
 
-ROLES = {"MKT": "MARKETING", "GAR": "GARANTIAS", "MLUIS": "CONTROL_CALIDAD", "IMP": "IMPORTACIONES"}
-SOLO_VEN = pytest.mark.parametrize("quien", ["MKT", "GAR", "IMP"])
+ROLES = {"MKT": "MARKETING", "GAR": "GARANTIAS", "MLUIS": "CONTROL_CALIDAD", "IMP": "IMPORTACIONES", "OPE": "OPERACIONES"}
+SOLO_VEN = pytest.mark.parametrize("quien", ["MKT", "GAR", "IMP", "OPE"])
 PACKING = "/api/fotos-fuentes/packing/P2026/88"
 
 
@@ -62,15 +63,16 @@ def test_marketing_nunca_escribe(api, quien):
                  "/api/fotos-fuentes/importaciones/excel"):
         assert api(quien).post(ruta, json={}).status_code == 403, ruta
     for ruta in (f"{PACKING}/chat", "/api/fotos-fuentes/push/suscripcion"):
-        assert (api(quien).post(ruta, json={}).status_code == 403) is (quien != "IMP"), ruta
+        assert (api(quien).post(ruta, json={}).status_code == 403) is (quien not in ("IMP", "OPE")), ruta
 
 
-def test_importaciones_contenedores_productos_y_chat(api):
+@pytest.mark.parametrize("quien", ["IMP", "OPE"])
+def test_importaciones_y_operaciones_productos_y_chat(api, quien):
     for ruta in (f"{PACKING}/importacion", "/api/fotos-fuentes/importaciones/excel", "/api/products?q=TX1", f"{PACKING}/chat",
                  "/api/products/by-model?modelo=TX1", "/api/mis-avisos/chats", "/api/notifications"):
-        assert api("IMP").get(ruta).status_code != 403, ruta
-    assert api("IMP").post(f"{PACKING}/chat", json={"texto": "¿Cuándo llega?"}).status_code == 200
-    assert [c["chat"] for c in api("IMP").get("/api/mis-avisos/chats").json()["data"]["chats"]] == ["packing:P2026-88"]
+        assert api(quien).get(ruta).status_code != 403, ruta
+    assert api(quien).post(f"{PACKING}/chat", json={"texto": "¿Cuándo llega?"}).status_code == 200
+    assert [c["chat"] for c in api(quien).get("/api/mis-avisos/chats").json()["data"]["chats"]] == ["packing:P2026-88"]
 
 
 def test_importaciones_no_alcanza_nada_mas(api):

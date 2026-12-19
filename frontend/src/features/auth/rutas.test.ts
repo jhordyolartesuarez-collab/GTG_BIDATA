@@ -12,10 +12,10 @@ describe('rol IMPORTACIONES', () => {
 })
 
 describe('rol OPERACIONES', () => {
-  it('entra a sus descargas; packings y productos solo en lectura; nada del almacén ni chats', () => {
-    expect(itemsVisibles('OPERACIONES').map((i) => i.to)).toEqual(['/ot-garantias', '/operaciones', '/operaciones/agenda',
+  it('entra a sus descargas y conversa en los packings; packings y productos en lectura; nada del almacén', () => {
+    expect(itemsVisibles('OPERACIONES').map((i) => i.to)).toEqual(['/chats', '/ot-garantias', '/operaciones', '/operaciones/agenda',
       '/operaciones/calidad', '/buscar', '/fotos-fuentes', '/mis-avisos', '/cuenta/contrasena'])
-    expect(ROLES_CHAT_PACKING).not.toContain('OPERACIONES')
+    expect(ROLES_CHAT_PACKING).toContain('OPERACIONES')
     expect(rutaBasePorRol('OPERACIONES')).toBe('/operaciones')
     expect(esSoloLectura('OPERACIONES')).toBe(true)
   })

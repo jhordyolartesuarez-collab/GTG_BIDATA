@@ -50,11 +50,11 @@ ROLES: dict[str, str] = {
     # 2026-12-03
     "IMPORTACIONES": "Ve los contenedores y los packings, busca productos, ficha en lectura y conversa en los packings.",
     # 2026-12-18
-    "OPERACIONES": "Descargas de contenedores: tablero, agenda, registro y calidad de datos; packings y productos en lectura.",
+    "OPERACIONES": "Descargas de contenedores: tablero, agenda, registro y calidad de datos; packings y productos en lectura, y conversa en los packings.",
 }
 
-#: Quiénes conversan en los packings (y reciben sus avisos). IMPORTACIONES, desde el 2026-12-03.
-ROLES_CHAT_PACKING = ("ADMINISTRADOR", "CONTROL_CALIDAD", "IMPORTACIONES")
+#: Quiénes conversan en los packings (y reciben sus avisos). IMPORTACIONES, desde el 2026-12-03; OPERACIONES, 2026-12-19.
+ROLES_CHAT_PACKING = ("ADMINISTRADOR", "CONTROL_CALIDAD", "IMPORTACIONES", "OPERACIONES")
 
 
 class AuthError(RuntimeError):

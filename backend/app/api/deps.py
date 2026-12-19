@@ -180,17 +180,15 @@ _POST_DE_MARKETING = (
 #: Roles que solo VEN los packings. GARANTIAS (2026-11-27): igual que MARKETING
 #: en los packings y, además, pide repuestos en el almacén (ver ROLES_TODOS).
 #: IMPORTACIONES (2026-12-03): además conversa en el chat y recibe sus avisos.
-#: OPERACIONES (2026-12-18): solo lectura; además activa los avisos en su celular.
+#: OPERACIONES (2026-12-18): igual que IMPORTACIONES (el chat, desde el 2026-12-19).
 _ROLES_SOLO_VER_PACKING = ("MARKETING", "GARANTIAS", "IMPORTACIONES", "OPERACIONES")
-_POST_POR_ROL = {
-    "IMPORTACIONES": ("/api/fotos-fuentes/packing/{prefijo}/{numero}/chat", "/api/fotos-fuentes/push/suscripcion"),
-    "OPERACIONES": ("/api/fotos-fuentes/push/suscripcion",),
-}
+_POST_DEL_CHAT = ("/api/fotos-fuentes/packing/{prefijo}/{numero}/chat", "/api/fotos-fuentes/push/suscripcion")
+_POST_POR_ROL = {"IMPORTACIONES": _POST_DEL_CHAT, "OPERACIONES": _POST_DEL_CHAT}
 
 
 def require_ver_packing(request: Request, user=Depends(require_authenticated_user)):
     """Router de fotos-fuentes: calidad y administración como siempre; MARKETING
-    y GARANTIAS solo lectura; IMPORTACIONES, lectura y el chat. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
+    y GARANTIAS solo lectura; IMPORTACIONES y OPERACIONES, lectura y el chat. Se compara la PLANTILLA de la ruta que calzó, nunca la URL
     cruda (`/{modo}/{modelo}/{tipo}` calzaría con cualquier texto)."""
     if user["role"] not in _ROLES_SOLO_VER_PACKING:
         return require_calidad_o_admin(user)
@@ -205,7 +203,7 @@ def require_ver_packing(request: Request, user=Depends(require_authenticated_use
 #: almacén de repuestos (consultar y pedir) y su campana -- ningún otro router.
 #: GARANTIAS: lo mismo que SOLICITANTE, más ver los packings (require_ver_packing).
 #: IMPORTACIONES: sin almacén (`require_almacen`), pero con chats y avisos propios.
-#: OPERACIONES: sin almacén ni chats; su campana y sus avisos.
+#: OPERACIONES: lo mismo que IMPORTACIONES.
 ROLES_TODOS = (*almacen_repuestos_service.ROLES_CON_ALMACEN, "IMPORTACIONES", "OPERACIONES")
 
 

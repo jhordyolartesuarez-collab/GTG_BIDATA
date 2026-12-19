@@ -439,7 +439,7 @@ Lo demás se hace en la PC servidora, desde la carpeta del proyecto (crear usuar
   - `IMPORTACIONES`: ve los packings como MARKETING (con los datos de los contenedores), busca productos, abre la ficha en
     lectura y conversa en los chats de los packings. Sin almacén.
   - `OPERACIONES` (2026-12-18): sus descargas de contenedores (tablero, agenda, registro con reloj, calidad de datos;
-    docs/OPERACIONES.md); packings y productos en lectura. Sin almacén ni chats.
+    docs/OPERACIONES.md); packings y productos en lectura, y conversa en los chats de los packings. Sin almacén.
 - **Rol y permisos:** cada usuario tiene **un** rol (qué pantallas ve) y puede tener permisos funcionales (algo extra
   dentro de lo que su rol ya alcanza, §15.2). El servidor los lee en **cada petición** (`get_session_user`,
   `require_permiso`): un cambio corta al instante, aunque la persona tenga la sesión abierta.
@@ -560,7 +560,7 @@ quitaron el 2026-12-01: `/fotos-fuentes/casos` lleva a Control Packing UL. Una r
   - `GET /api/health/live|ready`.
 - **Token propio:** `/api/lectura/productos`, para el Excel de diseño con `Bearer LECTURA_DISENO_TOKEN`. Sin token configurado responde 404.
 - **Calidad o administrador:** `/api/products` (IMPORTACIONES: solo buscar y ver la ficha, `require_ver_productos`) y `/api/ot-packing` (OT en Garantías).
-- **Packings:** `/api/fotos-fuentes`: calidad y administrador completo; MARKETING, GARANTIAS e IMPORTACIONES solo lectura, más los dos POST del informe de marketing; IMPORTACIONES además escribe en el chat del packing.
+- **Packings:** `/api/fotos-fuentes`: calidad y administrador completo; MARKETING, GARANTIAS, IMPORTACIONES y OPERACIONES solo lectura, más los dos POST del informe de marketing; IMPORTACIONES y OPERACIONES además escriben en el chat del packing.
 - **ADMIN y OPERACIONES:** `/api/operaciones` (`require_operaciones`); escribe solo en `descargas_operaciones`.
 - **ADMIN, CALIDAD, SOLICITANTE y GARANTIAS:** `/api/almacen` (las acciones del encargado exigen `ALMACEN_REPUESTOS`, candado `require_almacen`). Los mismos, IMPORTACIONES y OPERACIONES: `/api/mis-avisos`, `/api/notifications` y `/api/mascota`.
 - **Administrador:**

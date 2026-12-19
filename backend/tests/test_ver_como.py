@@ -43,7 +43,7 @@ def test_la_cookie_nunca_sube_permisos(auth_client):
         assert client.get("/api/operaciones").status_code == 403
 
 
-def test_operaciones_activa_los_avisos_de_su_celular(auth_client):
+def test_operaciones_activa_sus_avisos_y_conversa(auth_client):
     client, settings = auth_client
     with history_db.session(settings.META_DB_PATH) as conn:
         auth_service.create_user(conn, username="OPERA", password=CLAVE, role="OPERACIONES")
@@ -52,4 +52,4 @@ def test_operaciones_activa_los_avisos_de_su_celular(auth_client):
                     json={"endpoint": "https://push.example/1", "keys": {"p256dh": "a", "auth": "b"}})
     assert r.status_code == 200
     r = client.post("/api/fotos-fuentes/packing/UL/1/chat", json={"texto": "hola", "cliente_id": "x"})
-    assert r.status_code == 403  # sigue sin chat
+    assert r.status_code == 200 and r.json()["data"]["usuario"] == "OPERA"
