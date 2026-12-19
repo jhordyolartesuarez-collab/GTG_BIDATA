@@ -5,6 +5,7 @@ Una linea por cambio, **la mas reciente arriba**: `- AAAA-MM-DD · que cambio ·
 «Desplegado: NO» es lo que valia el dia en que se escribio la linea. Para saber que corre hoy: `git log -1` en la
 carpeta de produccion y la hora de arranque del backend.
 
+- 2026-12-19 · Operaciones puede retirar una descarga registrada por error. Ver [[OPERACIONES]] · Solo pantallas: sale al fusionar, sin reinicio
 - 2026-12-19 · Los avisos llegan a los iPhone: Apple rechazaba al remitente inventado (`PUSH_REMITENTE`). Ver [[NOTIFICATIONS]] · Desplegado: NO · Pendiente: ACTUALIZAR + reinicio; que JSERNA confirme
 - 2026-12-19 · `CREAR_ADMINISTRADOR.cmd` nunca arrancaba («No se esperaba . en este momento»): un paréntesis sin `^` dentro del `if` · Desplegado: NO · Pendiente: ACTUALIZAR
 - 2026-12-19 · Todas las áreas que ven los packings conversan en sus chats y reciben avisos: se suman OPERACIONES, MARKETING y GARANTIAS (`ROLES_CHAT_PACKING`). Ver [[CHATS]] · Desplegado: NO · Pendiente: fusionar; ACTUALIZAR + reinicio

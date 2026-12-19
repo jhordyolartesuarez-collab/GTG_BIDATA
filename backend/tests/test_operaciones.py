@@ -43,6 +43,17 @@ def test_guardar_no_pisa_lo_que_otro_guardo_y_valida(s):  # noqa: F811
         op.guardar(s, "P2026-104", {"fecha_real": "2026-12-01"}, "OPS1")  # futura
 
 
+def test_retirar_deja_solo_la_fecha_programada(s):  # noqa: F811
+    """El botón «Retirar» manda solo la programada: todo lo demás se vacía y vuelve a estar sin registrar."""
+    r = op.guardar(s, "P2026-104", {"fecha_programada": "2026-11-05", "fecha_real": "2026-11-06", "hora_inicio": "08:00",
+                                    "personas": 3, "cajas_contadas": 9, "observaciones": "x"}, "OPS1", base="")
+    op.guardar(s, "P2026-104", {"fecha_programada": "2026-11-05"}, "OPS1", base=r["actualizado_at"])
+    p = op.detalle(s, "P2026-104")
+    assert p["estado"] == "SIN_REGISTRO" and p["productividad"] is None
+    assert {k: v for k, v in p["registro"].items() if v and not k.startswith("actualizado") and k != "packing_id"} == {
+        "fecha_programada": "2026-11-05"}
+
+
 def test_reloj_cuenta_las_pausas(s, monkeypatch):  # noqa: F811
     for hora, accion in (("09:00", "iniciar"), ("10:00", "pausar"), ("10:20", "reanudar"), ("11:30", "terminar")):
         monkeypatch.setattr(op, "_ahora", lambda h=hora: datetime(2026, 11, 8, *map(int, h.split(":"))))

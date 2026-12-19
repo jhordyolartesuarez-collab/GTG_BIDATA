@@ -12,7 +12,7 @@ import { describeApiError, ErrorBanner, LoadingBlock } from '../../components/fe
 import { useToast } from '../../components/feedback/ToastProvider'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { usePersistente } from '../almacen/comun'
-import { ALERTA, ESTADO, PUNTUALIDAD, cajasDe, fechaCorta, margen, numero, origenFecha, toneladas } from './comun'
+import { ALERTA, ESTADO, PUNTUALIDAD, cajasDe, fechaCorta, margen, numero, origenFecha, toneladas, useRetirarDescarga } from './comun'
 
 type Campo = keyof api.CamposRegistro
 const NUMEROS: Campo[] = ['pausa_min', 'personas', 'cajas_contadas', 'cajas_danadas']
@@ -73,6 +73,8 @@ function Registro({ packingId }: { packingId: string }) {
     onSuccess: (r) => { despues(r); setBorrador((b) => b && { ...b, base: r.actualizado_at ?? '' }) },
     onError: (e) => toast.show('error', describeApiError(e)),
   })
+
+  const { retirar, ocupado: retirando } = useRetirarDescarga()
 
   if (q.isPending) return <div className="page-shell"><LoadingBlock /></div>
   if (q.isError || !d) return <div className="page-shell flex flex-col gap-3"><Volver /><ErrorBanner error={q.error} onRetry={() => void q.refetch()} /></div>
@@ -212,6 +214,10 @@ function Registro({ packingId }: { packingId: string }) {
           <Calculado d={d} />
 
           <div className={`sticky bottom-0 -mx-3 -mb-3 flex items-center justify-end gap-2 rounded-b-lg border-t border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 ${sinGuardar ? 'max-sm:fixed max-sm:inset-x-0 max-sm:z-20 max-sm:mx-0 max-sm:mb-0 max-sm:rounded-none max-sm:shadow-lg' : ''}`}>
+            {reg?.fecha_real && !sinGuardar && (
+              <button type="button" className="btn-secondary mr-auto text-[var(--color-danger)]" disabled={retirando} aria-busy={retirando}
+                onClick={() => void retirar(d)}>Retirar descarga</button>
+            )}
             {sinGuardar && <button type="button" className="btn-secondary" onClick={() => setBorrador(null)}>Descartar cambios</button>}
             <button type="submit" className="btn-primary" disabled={!sinGuardar} aria-busy={guardar.isPending}>Guardar</button>
           </div>
