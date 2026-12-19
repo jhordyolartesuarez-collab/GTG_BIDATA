@@ -15,7 +15,7 @@ import { describeApiError, EmptyState, ErrorBanner, LoadingBlock } from '../../c
 import { useToast } from '../../components/feedback/ToastProvider'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { usePersistente } from '../almacen/comun'
-import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, origenFecha, toneladas, useRetirarDescarga } from './comun'
+import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, origenFecha, porConfirmar, toneladas, useRetirarDescarga, yaDescargado } from './comun'
 
 export type Vista = 'tablero' | 'agenda' | 'calidad'
 const TITULOS: Record<Vista, string> = { tablero: 'Tablero', agenda: 'Agenda de descargas', calidad: 'Calidad de datos' }
@@ -115,10 +115,66 @@ function Kpi({ titulo, children, detalle, tone }: { titulo: string; children: Re
   )
 }
 
+/** Lo primero que mira operaciones: cuántos packings se descargaron, en el periodo y en todo el año. */
+function Descargados({ datos, anio, periodo, mes }: {
+  datos: api.TableroOperaciones; anio: api.PackingOperaciones[]; periodo: api.PackingOperaciones[]; mes: string
+}) {
+  const hechos = periodo.filter((p) => yaDescargado(p, datos.hoy))
+  const faltaConfirmar = periodo.filter((p) => porConfirmar(p, datos.hoy)).length
+  const porDescargar = periodo.length - hechos.length - faltaConfirmar
+  const sinOperaciones = hechos.filter((p) => p.estado !== 'DESCARGADO').length
+  const contenedores = (filas: api.PackingOperaciones[]) => filas.reduce((s, p) => s + (p.importaciones?.contenedores ?? 0), 0)
+  const unMes = mes !== 'todos'
+  const partes = [
+    { n: hechos.length, texto: `descargado${hechos.length === 1 ? '' : 's'}`, color: 'bg-[var(--color-success)]' },
+    { n: faltaConfirmar, texto: 'por confirmar', color: 'bg-[var(--color-warning)]' },
+    { n: porDescargar, texto: 'por descargar', color: 'bg-[var(--color-text-muted)]' },
+  ].filter((x) => x.n)
+  return (
+    <section aria-labelledby="ops-descargados" className="card-surface col-span-2 flex min-w-0 flex-col gap-2 !p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="ops-descargados" className="text-sm font-semibold">
+            Packings descargados · {unMes ? `${MESES[Number(mes.slice(5, 7)) - 1]} ${datos.anio}` : datos.anio}
+          </h2>
+          <p className="tabular-nums">
+            <span className="text-4xl font-semibold text-[var(--color-success)]"><Numero n={hechos.length} /></span>
+            <span className="ml-1.5 text-sm text-[var(--color-text-muted)]">de {numero(periodo.length)}</span>
+          </p>
+          <p className="text-xs text-[var(--color-text-muted)]">{numero(contenedores(hechos))} de {numero(contenedores(periodo))} contenedores</p>
+        </div>
+        {unMes && (
+          <p className="shrink-0 text-right text-xs text-[var(--color-text-muted)]">
+            Todo {datos.anio}
+            <span className="block text-2xl font-semibold tabular-nums text-[var(--color-text)]"><Numero n={anio.filter((p) => yaDescargado(p, datos.hoy)).length} /></span>
+            de {numero(anio.length)}
+          </p>
+        )}
+      </div>
+      <div aria-hidden className="alm-barra !h-2 gap-0.5">
+        {partes.map((x) => <span key={x.texto} className={x.color} style={{ flexGrow: x.n }} />)}
+      </div>
+      <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+        {partes.map((x) => (
+          <li key={x.texto} className="flex items-center gap-1.5">
+            <i aria-hidden className={`size-2 shrink-0 rounded-full ${x.color}`} />
+            {x.texto === 'por confirmar'
+              ? <Link to="/operaciones/agenda" className="text-[var(--color-info)] hover:underline">{x.n} {x.texto}</Link> : <span>{numero(x.n)} {x.texto}</span>}
+          </li>
+        ))}
+      </ul>
+      {sinOperaciones > 0 && (
+        <p className="text-xs text-[var(--color-text-muted)]">
+          {numero(sinOperaciones)} de hace más de 30 días, según importaciones o las fotos de Calidad: operaciones no los registró.
+        </p>
+      )}
+    </section>
+  )
+}
+
 function Tablero({ datos, anio, periodo, mes, onMes }: {
   datos: api.TableroOperaciones; anio: api.PackingOperaciones[]; periodo: api.PackingOperaciones[]; mes: string; onMes: (m: string) => void
 }) {
-  const contenedores = periodo.reduce((s, p) => s + (p.importaciones?.contenedores ?? 0), 0)
   const t = periodo.reduce((s, p) => s + toneladas(p), 0)
   const cajas = periodo.reduce((s, p) => s + cajasDe(p), 0)
   const conFecha = periodo.filter((p) => p.puntualidad)
@@ -131,7 +187,6 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
   const conNuevos = periodo.some((p) => p.gnrl?.nuevos != null)
   const de = (k: 'unidades' | 'lineas' | 'nuevos') => periodo.reduce((s, p) => s + (p.gnrl?.[k] ?? 0), 0)
   const sobre = periodo.filter((p) => p.sobre_estadia)
-  const sinRegistro = periodo.filter((p) => p.estado === 'SIN_REGISTRO').length
 
   const porMes = MESES.map((m, i) => {
     const clave = `${datos.anio}-${String(i + 1).padStart(2, '0')}`
@@ -143,7 +198,7 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
   return (
     <>
       <div className="stagger-in grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Kpi titulo="Packings" detalle={`${numero(contenedores)} contenedores`}><Numero n={periodo.length} /></Kpi>
+        <Descargados datos={datos} anio={anio} periodo={periodo} mes={mes} />
         <Kpi titulo="Toneladas" detalle={`${numero(cajas)} cajas`}><Numero n={Math.round(t)} /></Kpi>
         <Kpi titulo="Unidades" detalle={`${numero(de('lineas'))} SKUs${conNuevos ? `, ${numero(de('nuevos'))} nuevos` : ''}`}><Numero n={de('unidades')} /></Kpi>
         <Kpi titulo="Cumplimiento" tone={conFecha.length && cumplen / conFecha.length >= 0.9 ? 'success' : undefined}
@@ -160,7 +215,6 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
           detalle={sobre.length ? sobre.slice(0, 4).map((p) => corto(p.packing_id)).join(', ') : 'Ninguno pasó el vencimiento'}>
           <Numero n={sobre.length} />
         </Kpi>
-        <Kpi titulo="Sin registro" detalle="Falta confirmarlos"><Numero n={sinRegistro} /></Kpi>
       </div>
 
       <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
@@ -423,8 +477,7 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
   const pendientes = datos.packings.filter((p) => p.estado === 'PENDIENTE' || p.estado === 'EN_CURSO')
     .sort((a, b) => (a.estado === 'EN_CURSO' ? -1 : 0) - (b.estado === 'EN_CURSO' ? -1 : 0)
       || (a.margen_vencimiento ?? 999) - (b.margen_vencimiento ?? 999))
-  const hace30 = new Date(Date.parse(datos.hoy) - 30 * 86_400_000).toISOString().slice(0, 10)
-  const sinRegistro = datos.packings.filter((p) => p.estado === 'SIN_REGISTRO' && (p.fecha_descarga ?? '') >= hace30)
+  const sinRegistro = datos.packings.filter((p) => porConfirmar(p, datos.hoy))
   const [todos, setTodos] = useState(false)
   const { hoy } = datos
   // Lo recién registrado sigue a la vista: si fue un toque sin querer, se retira desde aquí mismo.
