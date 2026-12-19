@@ -13,7 +13,9 @@ administrador). Relacionado: [[DESCARGA_CONTENEDORES]], [[OT_GARANTIAS]].
 | Calidad de datos | `/operaciones/calidad` | Lo que no cuadra entre la hoja del año, GNRL y lo contado; cajas pesadas para planear personas y equipo |
 | Registrar descarga | `/operaciones/P2026-108` | Lo de importaciones (se llena solo), el reloj (empezar, pausar, terminar) y el formulario |
 
-Además: Control Packing UL y Buscar productos en lectura, como IMPORTACIONES. Sin almacén ni chats (por ahora).
+Además: Control Packing UL y Buscar productos en lectura, como IMPORTACIONES, y «Mis avisos» para activar los de su
+celular (2026-12-19: antes la campana daba error). Hoy solo le llegan «¿Eres tú?» y el aviso de prueba. Sin almacén ni
+chats (`ROLES_CHAT_PACKING`). El administrador lo revisa con «Ver como OPERACIONES» (pantalla Usuarios, manual §11).
 
 ## De dónde sale cada dato
 

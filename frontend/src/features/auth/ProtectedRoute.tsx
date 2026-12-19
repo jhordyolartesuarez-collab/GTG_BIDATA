@@ -53,6 +53,7 @@ export function ProtectedRoute({ children, roles }: { children: ReactNode; roles
  * banners. Para rutas que se abren en una ventana propia y quieren todo el
  * espacio para su propio contenido. */
 export function ProtectedRouteSinShell({ children }: { children: ReactNode }) {
+  const viendoComo = useAuth().user?.viendo_como
   const sesion = useSesionVerificada()
   const location = useLocation()
 
@@ -70,5 +71,15 @@ export function ProtectedRouteSinShell({ children }: { children: ReactNode }) {
 
   if (sesion.debeCambiar) return <Navigate to={RUTA_CAMBIO_PASSWORD} replace />
 
-  return <>{children}</>
+  return (
+    <>
+      {viendoComo && (
+        // Flotante: la ventana del packing ocupa toda la pantalla y taparía una franja normal.
+        <p className="pointer-events-none fixed left-1/2 top-16 z-50 w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-full bg-[var(--color-warning-bg)] px-4 py-1 text-center text-xs font-medium text-[var(--color-warning)] shadow print:hidden">
+          VIENDO COMO {viendoComo.replaceAll('_', ' ')} — NO SE GUARDA NADA
+        </p>
+      )}
+      {children}
+    </>
+  )
 }

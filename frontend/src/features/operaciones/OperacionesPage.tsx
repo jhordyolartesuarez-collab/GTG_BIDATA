@@ -170,8 +170,9 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
                   <span className={`text-[10px] tabular-nums text-[var(--color-text-muted)] ${activo || m.valor === max ? '' : 'invisible group-hover:visible'}`}>
                     {m.valor ? numero(m.valor) : ''}
                   </span>
-                  <span className={`ops-sube w-full max-w-7 rounded-t ${activo ? 'bg-[var(--color-info)]' : 'bg-[var(--color-info)] opacity-45'}`}
-                    style={{ height: `${(m.valor / max) * 100}%`, minHeight: m.valor ? 2 : 0 }} />
+                  {/* 2.5rem: la cifra y el mes. Sin descontarlos, las barras altas se recortan todas al mismo alto. */}
+                  <span className={`ops-sube w-full max-w-7 shrink-0 rounded-t ${activo ? 'bg-[var(--color-info)]' : 'bg-[var(--color-info)] opacity-45'}`}
+                    style={{ height: `calc((100% - 2.5rem) * ${m.valor / max})`, minHeight: m.valor ? 2 : 0 }} />
                   <span className={`text-[11px] ${activo ? 'font-semibold' : 'text-[var(--color-text-muted)]'}`}>{m.etiqueta}</span>
                 </button>
               )
@@ -307,7 +308,7 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
             {(todos ? sinRegistro : sinRegistro.slice(0, 6)).map((p) => (
               <li key={p.packing_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-sm">
                 <span className="w-24 font-medium">{p.packing_id}</span>
-                <span className="min-w-0 flex-1 truncate text-[var(--color-text-muted)]">{p.importaciones?.proveedor} · descargado el {fechaCorta(p.fecha_descarga)} según importaciones</span>
+                <span className="flex-1 whitespace-nowrap text-[var(--color-text-muted)]">{p.importaciones?.proveedor} · {fechaCorta(p.fecha_descarga)}<span className="hidden sm:inline"> según importaciones</span></span>
                 {p.sobre_estadia && <StatusBadge label="Sobre estadía" tone="danger" />}
                 <Link to={`/operaciones/${p.packing_id}`} className="text-xs font-medium text-[var(--color-info)] hover:underline">Registrar</Link>
               </li>

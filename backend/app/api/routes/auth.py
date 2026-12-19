@@ -213,7 +213,10 @@ def logout(response: Response, http_request: Request, settings: Settings = Depen
 def me(user=Depends(require_sesion), settings: Settings = Depends(get_settings)):
     # `require_sesion` y no `require_authenticated_user`: con contraseña
     # temporal también hay que poder saber quién soy y que debo cambiarla.
-    return success_response(_usuario_publico(settings, user["username"], user["role"], debe_cambiar_password(user)))
+    publico = _usuario_publico(settings, user["username"], user["role"], debe_cambiar_password(user))
+    if isinstance(user, dict) and user.get("viendo_como"):
+        publico.viendo_como, publico.permisos = user["viendo_como"], []  # los permisos son del administrador, no del rol
+    return success_response(publico)
 
 
 @router.get("/status")

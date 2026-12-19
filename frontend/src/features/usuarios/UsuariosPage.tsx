@@ -12,6 +12,7 @@ import { useConfirm } from '../../components/feedback/ConfirmDialog'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { ListaViva } from '../../components/common/ListaViva'
 import { alIrse } from '../../utils/movimiento'
+import { verComo } from '../auth/verComo'
 
 /** Cambio que espera la contraseña de quien lo hace. */
 type Pendiente = { username: string; rolActual: string } & ({ rol: string } | { activo: boolean })
@@ -38,13 +39,14 @@ function textoEvento(e: EventoUsuario): string {
   }
 }
 
-function TarjetaUsuario({ u, lista, ocupado, onRol, onActivo, onPermiso }: {
+function TarjetaUsuario({ u, lista, ocupado, onRol, onActivo, onPermiso, onVerComo }: {
   u: Usuario
   lista: ListaUsuarios
   ocupado: boolean
   onRol: (rol: string) => void
   onActivo: () => void
   onPermiso: (permiso: string, otorgado: boolean) => void
+  onVerComo: () => void
 }) {
   // null = sin tocar: sigue al rol real aunque la lista se recargue tras un cambio.
   const [elegido, setElegido] = useState<string | null>(null)
@@ -56,6 +58,12 @@ function TarjetaUsuario({ u, lista, ocupado, onRol, onActivo, onPermiso }: {
         <StatusBadge label={legible(u.role)} tone={u.role === 'ADMINISTRADOR' ? 'info' : 'neutral'} />
         <StatusBadge label={u.activo ? 'Activo' : 'Desactivado'} tone={u.activo ? 'success' : 'danger'} />
         {u.en_linea !== undefined && <StatusBadge label={u.en_linea ? '● En línea' : '○ Offline'} tone={u.en_linea ? 'success' : 'neutral'} />}
+        {u.role !== 'ADMINISTRADOR' && (
+          <button type="button" className="btn-secondary ml-auto" disabled={ocupado} onClick={onVerComo}
+            title="Abre el sistema con los permisos de este rol, sin guardar nada">
+            👁 Ver como {legible(u.role)}
+          </button>
+        )}
       </div>
       <p className="mt-2 text-sm text-[var(--color-text-muted)]">
         Último ingreso: {fecha(u.ultimo_ingreso)}{!u.en_linea && u.visto && ` · Visto: ${fecha(u.visto)}`}
@@ -172,6 +180,7 @@ export function UsuariosPage() {
       listo('rol' in p ? `${p.username} ahora es ${legible(p.rol)}.` : `${p.username} quedó ${p.activo ? 'activo' : 'desactivado'}.`)(r),
     onError: refrescar, // pudo cambiarlo otro administrador: que se vea
   })
+  const mirar = useMutation({ mutationFn: verComo })
   const permiso = useMutation({
     mutationFn: ({ u, id, otorgado }: { u: string; id: string; otorgado: boolean }) => api.cambiarPermiso(u, id, otorgado),
     onSuccess: (r, { u, id, otorgado }) => listo(`${u} ${otorgado ? 'ahora tiene' : 'ya no tiene'} el permiso ${legible(id)}.`)(r),
@@ -211,6 +220,7 @@ export function UsuariosPage() {
         </p>
       )}
       {permiso.isError && <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(permiso.error)}</p>}
+      {mirar.isError && <p role="alert" className="text-sm text-[var(--color-danger)]">{mensajeError(mirar.error)}</p>}
 
       {lista.usuarios.some((u) => u.en_linea) && (
         <p className="text-sm"><strong>En línea ahora:</strong> {lista.usuarios.filter((u) => u.en_linea).map((u) => u.username).join(', ')}</p>
@@ -219,10 +229,10 @@ export function UsuariosPage() {
       <ListaViva className="space-y-3">
         {lista.usuarios.map((u) => (
           // `role` en la clave: tras cambiar el rol, la lista vuelve a mostrar el rol real.
-          <TarjetaUsuario key={`${u.username}:${u.role}`} u={u} lista={lista} ocupado={conClave.isPending || permiso.isPending}
+          <TarjetaUsuario key={`${u.username}:${u.role}`} u={u} lista={lista} ocupado={conClave.isPending || permiso.isPending || mirar.isPending}
             onRol={(rol) => pedir({ username: u.username, rolActual: u.role, rol })}
             onActivo={() => pedir({ username: u.username, rolActual: u.role, activo: !u.activo })}
-            onPermiso={(id, otorgado) => void cambiarPermiso(u, id, otorgado)} />
+            onPermiso={(id, otorgado) => void cambiarPermiso(u, id, otorgado)} onVerComo={() => mirar.mutate(u.role)} />
         ))}
       </ListaViva>
 

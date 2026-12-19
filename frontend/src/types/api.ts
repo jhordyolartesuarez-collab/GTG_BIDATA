@@ -24,6 +24,8 @@ export interface UserPublic {
   debe_cambiar_password?: boolean
   /** Permisos funcionales (p. ej. AUTORIDAD_CASOS): autoridades dentro de una función, no un rol. */
   permisos?: string[]
+  /** «Ver como»: el administrador está mirando con este rol, sin guardar (features/auth/verComo.ts). */
+  viendo_como?: string | null
 }
 
 export interface AuthStatus {

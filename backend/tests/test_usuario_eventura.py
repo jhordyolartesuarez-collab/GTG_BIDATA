@@ -108,7 +108,7 @@ def test_primer_ingreso_de_eventura_obliga_a_cambiar_la_contrasena(crear_usuario
     r = login_con_dispositivo_autorizado(client, settings, "EVENTURA", temporal)
     assert r.status_code == 200
     usuario = r.json()["data"]["user"]
-    assert usuario == {"username": "EVENTURA", "role": "CONTROL_CALIDAD", "debe_cambiar_password": True,
+    assert usuario == {"username": "EVENTURA", "role": "CONTROL_CALIDAD", "debe_cambiar_password": True, "viendo_como": None,
                        "permisos": ["AUTORIDAD_CASOS"]}
 
     me = client.get("/api/auth/me")

@@ -20,6 +20,8 @@ class UserPublic(BaseModel):
     debe_cambiar_password: bool = False
     #: Permisos funcionales (permisos_service.PERMISOS), p. ej. AUTORIDAD_CASOS.
     permisos: list[str] = Field(default_factory=list)
+    #: «Ver como»: el administrador está mirando con este rol, sin guardar (`deps._ver_como`).
+    viendo_como: Optional[str] = None
 
 
 class LoginResponse(BaseModel):

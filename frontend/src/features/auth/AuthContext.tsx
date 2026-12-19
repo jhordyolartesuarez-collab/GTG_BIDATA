@@ -8,6 +8,7 @@ import { ServerUnavailableScreen } from '../../components/pwa/ServerUnavailableS
 import { clearSearchWorkspace } from '../search/searchWorkspace'
 import { apagarAvisos } from '../../utils/pushSuscripcion'
 import { olvidarRuta } from '../../app/ultimaRuta'
+import { hayVerComo, quitarVerComo } from './verComo'
 import type { UserPublic } from '../../types/api'
 
 interface AuthContextValue {
@@ -97,6 +98,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  // «Ver como» terminado en otra pestaña: esta ya guardaría de verdad, así que no puede seguir diciendo que no.
+  const viendoComo = user?.viendo_como
+  useEffect(() => {
+    if (!viendoComo) return
+    const alVolver = () => { if (document.visibilityState === 'visible' && !hayVerComo()) location.reload() }
+    document.addEventListener('visibilitychange', alVolver)
+    return () => document.removeEventListener('visibilitychange', alVolver)
+  }, [viendoComo])
+
   const login = useCallback(async (username: string, password: string) => {
     const result = await authApi.login(username, password)
     setUser(result.user)
@@ -109,6 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Mejor esfuerzo: cerrar sesión nunca espera ni falla por los avisos.
       void apagarAvisos(user?.username).catch(() => undefined)
       olvidarRuta()
+      quitarVerComo()
       setUser(null)
       clearSearchWorkspace()
     }
