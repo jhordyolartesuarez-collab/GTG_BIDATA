@@ -46,6 +46,9 @@ suscripciones", no hay targeting por dispositivo hoy.
 
 ### Claves VAPID
 
+**Remitente** (`PUSH_REMITENTE`, 2026-12-19): tiene que ser una dirección real. Con `@gtg-bidata.local` Apple contestaba 403
+`BadJwtToken` y ningún iPhone recibía avisos; Google no lo mira, por eso en Android sí llegaban.
+
 `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` (`app/core/config.py`), mismo patrón
 que `SESSION_SECRET`: en `development`/`test` se genera un par efímero por
 proceso si falta; fuera de eso, `ConfigurationError` con el comando exacto
