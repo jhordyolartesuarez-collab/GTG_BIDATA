@@ -7,6 +7,7 @@ import { TogroupPipelinePage } from './TogroupPipelinePage'
 import { advertenciaWorkers } from './togroupPipelineShared'
 import { ConfirmProvider } from '../../components/feedback/ConfirmDialog'
 import * as api from '../../api/togroupPipeline'
+import { importarExcelImportaciones } from '../../api/fotosFuentes'
 import * as productsApi from '../../api/products'
 import { ApiClientError } from '../../api/client'
 import { clearSearchWorkspace, getSearchWorkspace } from '../search/searchWorkspace'
@@ -19,6 +20,7 @@ import type { TogroupBatchEstado, TogroupBatchItem, TogroupFuentes } from '../..
 // (ver styles/index.css), así que el texto del botón quedaba invisible desde
 // la carga inicial de la página, no solo mientras se envía.
 vi.mock('../../api/togroupPipeline')
+vi.mock('../../api/fotosFuentes', async (original) => ({ ...(await original<object>()), importarExcelImportaciones: vi.fn() }))
 // Fase 2026-09-09: "Enviar a grilla" reusa productsApi.busquedaMasiva.
 vi.mock('../../api/products')
 // PackingPrefijoNumero -> RutaConfigCard es admin-only (Tanda 5) -- esta
@@ -1072,6 +1074,21 @@ describe('TogroupPipelinePage', () => {
 
       expect(await screen.findByText('Archivo de packings')).toBeInTheDocument()
       expect(await screen.findByRole('button', { name: 'Cambiar ruta' })).toBeInTheDocument()
+    })
+
+    it('sube el Excel de packings desde cualquier equipo y dice qué trajo', async () => {
+      vi.mocked(importarExcelImportaciones).mockResolvedValue({
+        importado_por: 'JOLARTE', importado_at: '2026-12-19T12:00:00', filas: 10, packings: 412, contenedores: 1, nuevos: 5689,
+        cambios: { 'P2026-130': { entran: ['MOD-C'], salen: [], cantidad: [] } },
+      })
+      renderPage()
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('radio', { name: 'Packing' }))
+      const archivo = new File(['x'], 'DESCARGA CONTENEDORES.xlsx')
+      await user.upload(await screen.findByLabelText('Subir Excel'), archivo)
+
+      expect(importarExcelImportaciones).toHaveBeenCalledWith(archivo)
+      expect(await screen.findByText(/^Listo:/)).toHaveTextContent('Listo: 412 packings, 5689 productos NEW. Cambió 1 packing.')
     })
 
     it('guarda una ruta nueva y la sigue mostrando tras "Cambiar ruta" de nuevo', async () => {

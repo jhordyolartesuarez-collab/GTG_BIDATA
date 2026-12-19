@@ -3,7 +3,8 @@
 Archivo de importaciones. Servicio: `backend/app/services/descarga_contenedores_service.py`.
 
 ## Importar (deja de depender del archivo de la PC)
-- Control de packings -> "Importar Excel" (administrador): se sube el `.xlsx` desde cualquier
+- Tarjeta «Archivo de packings» (`ArchivoPackings`, administrador), en Control Packing UL y en Fichas TOGroup por
+  packing -> «Subir Excel», tambien desde el celular (2026-12-19; antes, un boton en el tablero): se sube el `.xlsx` desde cualquier
   dispositivo. El servidor lo valida con el mismo lector de la lista de modelos (si no lo
   entiende, no se importa), guarda su copia en `DATA_DIR/importaciones/` (ultimas 10, ignorada
   por git: son datos de la empresa) y apunta ahi `packings.source_excel` del config del pipeline.
@@ -14,6 +15,11 @@ Archivo de importaciones. Servicio: `backend/app/services/descarga_contenedores_
 - Cada importacion queda en `importaciones_excel` (quien, cuando, resumen) con lo que cambio por
   packing respecto de la anterior: modelos que entran, salen y cuya cantidad cambio. Se ve en el
   tablero y en la tarjeta del packing.
+
+- **La columna NEW sin titulo** (2026-12-19, pedido de Jhordy; antes habia que escribir NEW en X4): `columna_new` la
+  reconoce por su contenido, la unica columna sin titulo que casi solo dice NEW (comprobado: 5689 de 5689 celdas). El
+  archivo no se modifica. Si no hay ninguna o hay dos, no se adivina: la subida avisa que no trae NEW. La usan los dos
+  lectores, `_leer_gnrl` y `_leer_filas_packing_cacheado`.
 
 ## Lo que ve calidad (y, en solo lectura, el rol IMPORTACIONES)
 - GNRL: en la hoja de revision de cada modelo, "Importaciones: cantidad · cajas de CxC · L×A×H ·

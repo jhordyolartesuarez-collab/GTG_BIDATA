@@ -1173,6 +1173,8 @@ export interface TogroupPlantillaPersonalizada {
 export interface TogroupPackingRuta {
   ruta: string | null
   existe: boolean
+  /** De cuándo es el archivo (solo el de packings). Opcional: backend viejo. */
+  archivo_de?: string | null
   advertencia: string | null
   actualizado_at: string | null
   actualizado_por: string | null

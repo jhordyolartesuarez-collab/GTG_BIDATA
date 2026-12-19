@@ -27,12 +27,12 @@ def _fila(pck, i, codigo, cant):
             cant // 10, 20, 2, "TOTAL", pck, "ATEC", "TOTAL", "INV", 1, 40, "NEW", 2026, ""]
 
 
-def _excel(filas) -> bytes:
+def _excel(filas, titulo_new="NEW") -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "GNRL"
     ws.append([]); ws.append([]); ws.append([])
-    ws.append([None, *GNRL])
+    ws.append([None, *(titulo_new if h == "NEW" else h for h in GNRL)])
     for f in filas:
         ws.append(f)
     anio = wb.create_sheet("2026")
@@ -86,8 +86,10 @@ def test_importar_deja_vigente_la_copia_del_sistema_y_registra_los_cambios(s):
     antes = original.read_bytes()
     nueva = [_fila(104, 1, "MOD-A", 70), _fila(104, 2, "MOD-C", 5), _fila(105, 1, "MOD-A", 5)]  # MOD-B sale, MOD-C entra
 
-    resultado = d.importar(s, _excel(nueva), "JOLARTE")
+    # Como lo manda importaciones: la columna NEW sin título. El sistema la reconoce igual, no hay que escribirlo.
+    resultado = d.importar(s, _excel(nueva, titulo_new=" "), "JOLARTE")
 
+    assert resultado["nuevos"] == 3
     assert (resultado["importado_por"], resultado["filas"], resultado["packings"]) == ("JOLARTE", 3, 2)
     assert resultado["cambios"] == {"P2026-104": {"entran": ["MOD-C"], "salen": ["MOD-B"], "cantidad": ["MOD-A"]}}
     vigente = d._config(s)["source_excel"]
@@ -96,6 +98,16 @@ def test_importar_deja_vigente_la_copia_del_sistema_y_registra_los_cambios(s):
     # Todo lo que lee packings usa ya la copia: la lista de modelos del visor también.
     assert [m for m, _new in ff.listar_modelos_packing_con_new(s, "P2026", 104, solo_new=False)] == ["MOD-A", "MOD-C"]
     assert d.ultima_importacion(s)["cambios"] == resultado["cambios"]
+
+
+def test_reconoce_la_columna_new_aunque_venga_sin_titulo():
+    encabezados = [None, "CODIGO", " ", "NOTA"]
+    filas = [(None, "A", "NEW", "NEW"), (None, "B", "new ", None), (None, "C", None, "x")]
+    assert d.columna_new(encabezados, filas) == 2
+    assert d.columna_new([None, "CODIGO", "X", "NEW"], filas) == 3  # con título, manda el título
+    assert d.columna_new([None, "CODIGO", "X", "NOTA"], filas) is None  # no hay columna sin título
+    assert d.columna_new(encabezados, [("NEW", "A", "NEW", None)]) is None  # dos iguales: no se adivina
+    assert d.columna_new(encabezados, [(None, "A", "NEW", None), (None, "B", "ver nota", None)]) is None
 
 
 def test_importar_rechaza_lo_que_no_es_el_excel(s):

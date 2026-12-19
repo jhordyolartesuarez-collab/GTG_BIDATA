@@ -225,7 +225,7 @@ function Comparar({ periodo }: { periodo: api.PackingOperaciones[] }) {
       </select>
       {!filas.length ? (
         <p className="py-6 text-center text-sm text-[var(--color-text-muted)]">
-          {clave === 'nuevos' ? 'El Excel de importaciones no trae el título de la columna NEW (hoja GNRL, celda X4).' : clave === 'toneladas' ? 'Nada que comparar en este periodo.'
+          {clave === 'nuevos' ? 'El Excel de importaciones no trae la columna NEW.' : clave === 'toneladas' ? 'Nada que comparar en este periodo.'
             : 'Aparece cuando registres la hora de inicio, la de fin y cuántas personas descargaron.'}
         </p>
       ) : (

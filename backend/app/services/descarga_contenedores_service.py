@@ -66,7 +66,6 @@ _GNRL = {
     "anio": lambda k: k == "ANO",
     "nota": lambda k: k == "NOTA",
     "marca": lambda k: k == "MARCA",  # operaciones_service: kilos por marca
-    "nuevo": lambda k: k == "NEW",  # operaciones_service: SKUs nuevos por packing
 }
 _CONTENEDOR = {
     "emp": lambda k: k == "EMP",
@@ -96,6 +95,23 @@ def _indices(encabezados, mapa) -> dict[str, int]:
         if i is not None:
             out[logico] = i
     return out
+
+
+def columna_new(encabezados, filas) -> Optional[int]:
+    """La columna NEW (2026-12-19). Importaciones suele mandar el Excel con ese título vacío: entonces es la única
+    columna sin título que casi solo dice NEW (hoy, 5689 de 5689 celdas). Si ninguna o más de una cumple, None:
+    nunca se adivina. El archivo no se toca."""
+    titulos = [str(h or "").strip().upper() for h in encabezados]
+    if "NEW" in titulos:
+        return titulos.index("NEW")
+    candidatas = []
+    for i in range(max(map(len, filas), default=0)):
+        if i < len(titulos) and titulos[i]:
+            continue
+        textos = [t for f in filas if i < len(f) and f[i] is not None and (t := str(f[i]).strip().upper())]
+        if textos and textos.count("NEW") >= 0.9 * len(textos):
+            candidatas.append(i)
+    return candidatas[0] if len(candidatas) == 1 else None
 
 
 def _num(v) -> Optional[float]:
@@ -147,11 +163,15 @@ def _leer_gnrl(ws, fila_encabezado: int) -> tuple[list[FilaGnrl], dict]:
     filas_iter = ws.iter_rows(values_only=True)
     for _ in range(fila_encabezado - 1):
         next(filas_iter, None)
-    idx = _indices(next(filas_iter, ()) or (), _GNRL)
+    encabezados = next(filas_iter, ()) or ()
+    idx = _indices(encabezados, _GNRL)
     if "codigo" not in idx or "pck" not in idx:
         return [], {}
+    crudas = list(filas_iter)
+    if (nuevo := columna_new(encabezados, crudas)) is not None:
+        idx["nuevo"] = nuevo  # operaciones_service: SKUs nuevos por packing
     filas = []
-    for n, fila in enumerate(filas_iter, start=fila_encabezado + 1):
+    for n, fila in enumerate(crudas, start=fila_encabezado + 1):
         if not fila:
             continue
         codigo = _texto(_celda(fila, idx["codigo"]))
@@ -337,7 +357,10 @@ def importar(settings: Settings, datos: bytes, usuario: str) -> dict:
     for viejo in sorted(carpeta.glob("DESCARGA_CONTENEDORES_*.xlsx"))[:-MAX_COPIAS]:
         viejo.unlink(missing_ok=True)
     resumen = {"filas": len(nuevo.filas), "packings": len({f.packing_id for f in nuevo.filas}),
-               "contenedores": len(nuevo.contenedores)}
+               "contenedores": len(nuevo.contenedores),
+               # None: el Excel no trae la columna NEW (ni sin título).
+               "nuevos": sum(str(f.valores["nuevo"] or "").strip().upper() == "NEW" for f in nuevo.filas)
+               if "nuevo" in nuevo.columnas else None}
     with history_db.session(settings.META_DB_PATH) as conn:
         conn.execute(
             "INSERT INTO importaciones_excel (archivo, importado_por, importado_at, resumen, cambios) VALUES (?, ?, ?, ?, ?)",
