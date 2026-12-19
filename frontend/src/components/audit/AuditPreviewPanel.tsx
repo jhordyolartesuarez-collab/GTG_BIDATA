@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { StatusBadge } from '../common/StatusBadge'
 import type {
   AuditPreviewResponse,
@@ -43,6 +43,16 @@ const TIPO_CAMBIO_TONE: Record<TipoCambio, 'success' | 'danger' | 'warning' | 'n
   NUEVO_VALOR: 'success',
 }
 
+/** Casillas para elegir qué productos se guardan (ver `AuditSelectionPanel`). */
+export interface SeleccionAuditoria {
+  barra: ReactNode
+  marcados: ReadonlySet<number>
+  esElegible: (detail: ProductAuditDetail) => boolean
+  alternar: (detail: ProductAuditDetail) => void
+  /** Hay un guardado en curso o ya hecho: no se puede cambiar. */
+  fija: boolean
+}
+
 function SummaryTile({
   label,
   value,
@@ -72,6 +82,7 @@ function ProductDetailCard({
   detail,
   onFocusChange,
   onViewTechnicalSheet,
+  seleccion,
 }: {
   detail: ProductAuditDetail
   onFocusChange?: (detail: ProductAuditDetail, cambio?: ColumnChange) => void
@@ -79,13 +90,26 @@ function ProductDetailCard({
    * cuando hay información suficiente (Modelo o SKU presentes). Nunca
    * reemplaza este panel de auditoría, solo abre la vista previa aparte. */
   onViewTechnicalSheet?: (detail: ProductAuditDetail) => void
+  seleccion?: SeleccionAuditoria
 }) {
   const [open, setOpen] = useState(false)
+  const elegible = seleccion?.esElegible(detail) ?? false
   const cambiosReales = detail.cambios.filter((c) => c.tipo_cambio !== 'SIN_CAMBIO')
 
   return (
     <li className="rounded-md border border-[var(--color-border)]">
       <div className="flex w-full items-center justify-between gap-2 px-3 py-2.5">
+        {seleccion && (
+          <label className="-my-2.5 -ml-3 flex min-h-11 min-w-11 shrink-0 items-center justify-center">
+            <input
+              type="checkbox"
+              aria-label={`Guardar ${detail.modelo ?? '(sin Modelo)'}`}
+              checked={seleccion.marcados.has(detail.indice_original)}
+              disabled={!elegible || seleccion.fija}
+              onChange={() => seleccion.alternar(detail)}
+            />
+          </label>
+        )}
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -123,6 +147,10 @@ function ProductDetailCard({
         )}
         <span aria-hidden="true">{open ? '▲' : '▼'}</span>
       </div>
+
+      {seleccion && !open && detail.errores.length > 0 && (
+        <p className="px-3 pb-2 text-xs text-[var(--color-danger)]">{detail.errores[0]}</p>
+      )}
 
       {open && (
         <div className="border-t border-[var(--color-border)] p-3 text-sm">
@@ -222,6 +250,8 @@ export function AuditPreviewPanel({
   preview,
   onFocusChange,
   onViewTechnicalSheet,
+  seleccion,
+  titulo,
 }: {
   preview: AuditPreviewResponse
   /** Cuando se provee, agrega "Ver en grilla" y hace clicables los cambios --
@@ -232,12 +262,15 @@ export function AuditPreviewPanel({
   /** "Ver ficha propuesta" (sección 31 del encargo, vista previa de ficha
    * técnica) -- opcional, no rompe a quien no lo pasa. */
   onViewTechnicalSheet?: (detail: ProductAuditDetail) => void
+  /** Sin esto el panel es solo lectura, como siempre. */
+  seleccion?: SeleccionAuditoria
+  titulo?: string
 }) {
   const r = preview.resumen
   return (
     <div className="space-y-4 card-surface">
       <div className="flex items-center justify-between">
-        <h2 className="font-semibold">Auditoría previa ({preview.modo})</h2>
+        <h2 className="font-semibold">{titulo ?? `Auditoría previa (${preview.modo})`}</h2>
         <StatusBadge
           label={r.puede_guardarse ? 'Puede guardarse' : 'BLOQUEADO'}
           tone={r.puede_guardarse ? 'success' : 'danger'}
@@ -259,6 +292,8 @@ export function AuditPreviewPanel({
         <SummaryTile label="Celdas borradas" value={r.celdas_borradas} tone="danger" />
       </div>
 
+      {seleccion?.barra}
+
       <ul className="space-y-2">
         {preview.detalle.map((d) => (
           <ProductDetailCard
@@ -266,6 +301,7 @@ export function AuditPreviewPanel({
             detail={d}
             onFocusChange={onFocusChange}
             onViewTechnicalSheet={onViewTechnicalSheet}
+            seleccion={seleccion}
           />
         ))}
       </ul>

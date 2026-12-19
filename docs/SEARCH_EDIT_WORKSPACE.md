@@ -80,6 +80,22 @@ botón "Auditar los N cambio(s) acumulados" que llama a `POST /api/audit/preview
 editor individual. No hay guardado real: es la misma auditoría previa de siempre, en memoria, sin escribir el
 Excel.
 
+### Elegir qué se guarda al auditar (2026-12-19)
+
+Decisión de Jhordy: la auditoría previa tiene una casilla por producto (`AuditSelectionPanel`), en Agregar productos,
+Modo híbrido, Editar en grilla y los pendientes de Buscar. Antes un producto bloqueado impedía guardar a todo el lote.
+
+- **Por producto, no por celda:** guardar un Campo sin su Valor dejaría fichas a medias.
+- **Marcado de entrada:** lo que puede guardarse. Los bloqueados no se pueden marcar. Los bloqueados solo por Campo/Valor
+  vienen sin marcar, se pueden marcar y siguen exigiendo REVISADO (`CommitPanel`).
+- **El preview sigue siendo inmutable:** un subconjunto no se filtra al guardar. Se vuelve a auditar solo lo marcado y se
+  guarda ese preview. Con todo marcado se usa la auditoría original, sin paso extra. El backend no cambió.
+- **Lo no elegido no se pierde:** en Editar en grilla pasa a «Pendientes de auditar» (`saveLocalChanges`). En Buscar solo se
+  descartan los borradores que entraron en el guardado.
+- **El filtro de Modo híbrido** solo cambia lo que se ve, no lo que se guarda; la pantalla lo dice.
+- **Pendiente:** `CreateFromZkPage` también admite varios modelos y sigue siendo todo o nada: tras un guardado parcial, su
+  revalidación rechazaría los ya creados.
+
 ## Origen de navegación seguro
 
 No se implementó un parámetro `returnTo` de URL arbitraria: el retorno a resultados navega siempre a la ruta

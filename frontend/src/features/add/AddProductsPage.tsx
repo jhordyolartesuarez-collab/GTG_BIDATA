@@ -6,8 +6,7 @@ import * as metadataApi from '../../api/metadata'
 import { useAuth } from '../auth/AuthContext'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { TsvPasteForm } from '../../components/audit/TsvPasteForm'
-import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
-import { DryRunPanel } from '../../components/audit/DryRunPanel'
+import { AuditSelectionPanel } from '../../components/audit/AuditSelectionPanel'
 import { ProductExcelGrid, type ProductExcelGridHandle } from '../../components/grid/ProductExcelGrid'
 import { buildServerIssuesFromPreview, pastedRowToGridRow } from '../../components/grid/gridRowBuilders'
 import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from '../../components/technical-sheet/TechnicalSheetPreview'
@@ -27,20 +26,16 @@ export function AddProductsPage() {
     enabled: parsedRows.length > 0,
   })
 
+  const usuario = user?.username ?? 'desconocido'
+  const auditarFilas = (filas: Record<string, string | null>[]) => auditApi.previewAdd({ filas, usuario })
+
   const previewMutation = useMutation({
-    mutationFn: (textoPegado: string) =>
-      auditApi.previewAdd({ texto_pegado: textoPegado, usuario: user?.username ?? 'desconocido' }),
+    mutationFn: (textoPegado: string) => auditApi.previewAdd({ texto_pegado: textoPegado, usuario }),
   })
 
   const rows = useMemo(() => parsedRows.map((r, i) => pastedRowToGridRow(r, i)), [parsedRows])
 
-  const gridPreviewMutation = useMutation({
-    mutationFn: () =>
-      auditApi.previewAdd({
-        filas: gridRef.current?.getPayloadRows() ?? [],
-        usuario: user?.username ?? 'desconocido',
-      }),
-  })
+  const gridPreviewMutation = useMutation({ mutationFn: auditarFilas })
 
   const serverIssues = useMemo(
     () => (gridPreviewMutation.data ? buildServerIssuesFromPreview(gridPreviewMutation.data.data, rows) : undefined),
@@ -94,15 +89,11 @@ export function AddProductsPage() {
       {previewMutation.isError && <ErrorBanner error={previewMutation.error} />}
 
       {previewMutation.data && (
-        <>
-          <AuditPreviewPanel preview={previewMutation.data.data} />
-          <DryRunPanel
-            previewId={previewMutation.data.previewId}
-            puedeGuardarse={previewMutation.data.data.resumen.puede_guardarse}
-            productos={previewMutation.data.data.resumen.total_recibidos}
-            celdas={previewMutation.data.data.resumen.celdas_modificadas}
-          />
-        </>
+        <AuditSelectionPanel
+          auditoria={previewMutation.data}
+          obtenerFilas={async () => (await auditApi.parseTsv(previewMutation.variables)).filas}
+          auditar={auditarFilas}
+        />
       )}
 
       {parsedRows.length > 0 && (
@@ -138,7 +129,7 @@ export function AddProductsPage() {
                 <button
                   type="button"
                   disabled={gridPreviewMutation.isPending}
-                  onClick={() => gridPreviewMutation.mutate()}
+                  onClick={() => gridPreviewMutation.mutate(gridRef.current?.getPayloadRows() ?? [])}
                   aria-busy={gridPreviewMutation.isPending}
                   className="btn-primary"
                 >
@@ -149,22 +140,16 @@ export function AddProductsPage() {
               {gridPreviewMutation.isError && <ErrorBanner error={gridPreviewMutation.error} />}
 
               {gridPreviewMutation.data && (
-                <>
-                  <AuditPreviewPanel
-                    preview={gridPreviewMutation.data.data}
-                    onFocusChange={handleFocusChange}
-                    onViewTechnicalSheet={(detail) => {
-                      const row = rows[detail.indice_original - 1]
-                      if (row) abrirFichaTecnica(row.rowId)
-                    }}
-                  />
-                  <DryRunPanel
-                    previewId={gridPreviewMutation.data.previewId}
-                    puedeGuardarse={gridPreviewMutation.data.data.resumen.puede_guardarse}
-                    productos={gridPreviewMutation.data.data.resumen.total_recibidos}
-                    celdas={gridPreviewMutation.data.data.resumen.celdas_modificadas}
-                  />
-                </>
+                <AuditSelectionPanel
+                  auditoria={gridPreviewMutation.data}
+                  obtenerFilas={() => gridPreviewMutation.variables}
+                  auditar={auditarFilas}
+                  onFocusChange={handleFocusChange}
+                  onViewTechnicalSheet={(detail) => {
+                    const row = rows[detail.indice_original - 1]
+                    if (row) abrirFichaTecnica(row.rowId)
+                  }}
+                />
               )}
             </>
           )}

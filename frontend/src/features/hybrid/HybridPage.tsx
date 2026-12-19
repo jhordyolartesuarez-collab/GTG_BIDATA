@@ -7,8 +7,7 @@ import { useAuth } from '../auth/AuthContext'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
 import { TsvPasteForm } from '../../components/audit/TsvPasteForm'
 import { ImportPanel } from '../../components/export/ImportPanel'
-import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
-import { DryRunPanel } from '../../components/audit/DryRunPanel'
+import { AuditSelectionPanel } from '../../components/audit/AuditSelectionPanel'
 import { ProductExcelGrid, type ProductExcelGridHandle } from '../../components/grid/ProductExcelGrid'
 import { buildServerIssuesFromPreview, pastedRowToGridRow } from '../../components/grid/gridRowBuilders'
 import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from '../../components/technical-sheet/TechnicalSheetPreview'
@@ -39,9 +38,11 @@ export function HybridPage() {
     enabled: parsedRows.length > 0,
   })
 
+  const usuario = user?.username ?? 'desconocido'
+  const auditarFilas = (filas: Record<string, string | null>[]) => auditApi.previewHybrid({ filas, usuario })
+
   const previewMutation = useMutation({
-    mutationFn: (textoPegado: string) =>
-      auditApi.previewHybrid({ texto_pegado: textoPegado, usuario: user?.username ?? 'desconocido' }),
+    mutationFn: (textoPegado: string) => auditApi.previewHybrid({ texto_pegado: textoPegado, usuario }),
   })
 
   const baseRows = useMemo(() => parsedRows.map((r, i) => pastedRowToGridRow(r, i)), [parsedRows])
@@ -49,13 +50,7 @@ export function HybridPage() {
   // Un solo camino para las filas: vengan de la grilla o de un XLSX
   // reimportado, entran por el MISMO preview-hybrid. Si hubiera dos mutaciones
   // acabarian divergiendo, que es justo lo que la seccion pide evitar.
-  const gridPreviewMutation = useMutation({
-    mutationFn: (filas?: Record<string, string | null>[]) =>
-      auditApi.previewHybrid({
-        filas: filas ?? gridRef.current?.getPayloadRows() ?? [],
-        usuario: user?.username ?? 'desconocido',
-      }),
-  })
+  const gridPreviewMutation = useMutation({ mutationFn: auditarFilas })
 
   // Las filas resueltas de la reimportacion se vuelcan en `parsedRows`, el
   // MISMO estado que llena el texto pegado: a partir de aqui la grilla, la
@@ -80,15 +75,6 @@ export function HybridPage() {
     () => (gridPreviewMutation.data ? buildServerIssuesFromPreview(gridPreviewMutation.data.data, rows) : undefined),
     [gridPreviewMutation.data, rows],
   )
-
-  const previewFiltrado = useMemo(() => {
-    if (!previewMutation.data) return null
-    if (filtro === 'TODOS') return previewMutation.data.data
-    return {
-      ...previewMutation.data.data,
-      detalle: previewMutation.data.data.detalle.filter((d) => d.clasificacion === filtro),
-    }
-  }, [previewMutation.data, filtro])
 
   const puedeGuardarse = previewMutation.data?.data.resumen.puede_guardarse ?? false
 
@@ -180,7 +166,7 @@ export function HybridPage() {
       <h1 className="page-title">Modo híbrido</h1>
       <p className="text-sm text-[var(--color-text-muted)]">
         Pega una tabla que puede contener productos existentes, nuevos, conflictivos o duplicados dentro del
-        mismo lote. No se podrá continuar si la operación queda bloqueada.
+        mismo lote. Al auditar eliges cuáles guardar; los bloqueados no se pueden elegir.
       </p>
 
       <ImportPanel
@@ -208,8 +194,8 @@ export function HybridPage() {
               role="alert"
               className="rounded-md bg-[var(--color-danger-bg)] p-3 text-sm text-[var(--color-danger)]"
             >
-              Esta carga tiene registros bloqueantes (conflictivos, duplicados o inválidos) -- no se puede
-              continuar hasta resolverlos.
+              Esta carga tiene registros bloqueantes (conflictivos, duplicados o inválidos): no se guardan hasta
+              corregirlos. Los demás sí se pueden guardar.
             </div>
           )}
 
@@ -231,13 +217,11 @@ export function HybridPage() {
             </select>
           </div>
 
-          {previewFiltrado && <AuditPreviewPanel preview={previewFiltrado} />}
-          <DryRunPanel
-            previewId={previewMutation.data.previewId}
-            puedeGuardarse={puedeGuardarse}
-            requiereRevision={previewMutation.data.data.resumen.requiere_revision}
-            productos={previewMutation.data.data.resumen.total_recibidos}
-            celdas={previewMutation.data.data.resumen.celdas_modificadas}
+          <AuditSelectionPanel
+            auditoria={previewMutation.data}
+            obtenerFilas={async () => (await auditApi.parseTsv(previewMutation.variables)).filas}
+            auditar={auditarFilas}
+            visible={filtro === 'TODOS' ? undefined : (d) => d.clasificacion === filtro}
           />
         </>
       )}
@@ -275,7 +259,7 @@ export function HybridPage() {
                 <button
                   type="button"
                   disabled={gridPreviewMutation.isPending}
-                  onClick={() => gridPreviewMutation.mutate(undefined)}
+                  onClick={() => gridPreviewMutation.mutate(gridRef.current?.getPayloadRows() ?? [])}
                   aria-busy={gridPreviewMutation.isPending}
                   className="btn-primary"
                 >
@@ -295,23 +279,16 @@ export function HybridPage() {
       {gridPreviewMutation.isError && <ErrorBanner error={gridPreviewMutation.error} />}
 
       {gridPreviewMutation.data && (
-        <>
-          <AuditPreviewPanel
-            preview={gridPreviewMutation.data.data}
-            onFocusChange={handleFocusChange}
-            onViewTechnicalSheet={(detail) => {
-              const row = rows[detail.indice_original - 1]
-              if (row) abrirFichaTecnica(row.rowId)
-            }}
-          />
-          <DryRunPanel
-            previewId={gridPreviewMutation.data.previewId}
-            puedeGuardarse={gridPreviewMutation.data.data.resumen.puede_guardarse}
-            requiereRevision={gridPreviewMutation.data.data.resumen.requiere_revision}
-            productos={gridPreviewMutation.data.data.resumen.total_recibidos}
-            celdas={gridPreviewMutation.data.data.resumen.celdas_modificadas}
-          />
-        </>
+        <AuditSelectionPanel
+          auditoria={gridPreviewMutation.data}
+          obtenerFilas={() => gridPreviewMutation.variables}
+          auditar={auditarFilas}
+          onFocusChange={handleFocusChange}
+          onViewTechnicalSheet={(detail) => {
+            const row = rows[detail.indice_original - 1]
+            if (row) abrirFichaTecnica(row.rowId)
+          }}
+        />
       )}
       <p className="text-xs text-[var(--color-text-muted)]">
         {changeSummary.totalChangedCells > 0 &&

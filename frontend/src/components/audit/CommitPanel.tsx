@@ -128,6 +128,10 @@ function PanelArchivoBloqueado({ previewId, onVolverAAuditoria }: { previewId: s
   )
 }
 
+/** Deja saber a otros paneles que hay un guardado real en curso. */
+// eslint-disable-next-line react-refresh/only-export-components
+export const GUARDADO_REAL_KEY = ['guardado-real']
+
 /** Guardado REAL. Deliberadamente incómodo: dos confirmaciones separadas y el
  * detalle exacto de lo que se va a escribir. El backend rechaza igualmente si
  * sus interruptores están en false, así que esto es una barrera de interfaz
@@ -156,6 +160,7 @@ export function CommitPanel({
   const revisado = !puedeGuardarse && requiereRevision && textoRevisado.trim().toUpperCase() === 'REVISADO'
   const habilitado = puedeGuardarse || revisado
   const mutation = useMutation({
+    mutationKey: GUARDADO_REAL_KEY,
     meta: { visto: (r: { status: string }) => r.status === 'COMPLETED' },
     mutationFn: () =>
       revisado

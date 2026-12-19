@@ -3,17 +3,21 @@
 // respuestas obsoletas, funciona al borrar y al pegar, y respeta el selector
 // Modelo/SKU.
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { SearchPage } from './SearchPage'
 import * as productsApi from '../../api/products'
+import * as auditApi from '../../api/audit'
+import * as saveApi from '../../api/save'
 import { useAuth } from '../auth/AuthContext'
 import { clearSearchWorkspace, saveLocalChanges } from '../search/searchWorkspace'
 import type { BulkSearchResponse, PagedProductList, Product, ProductListItem, ZKIdentidadResultado } from '../../types/api'
 
 vi.mock('../../api/products')
+vi.mock('../../api/audit')
+vi.mock('../../api/save', async (original) => ({ ...(await original<typeof saveApi>()), REAL_SAVE_ENABLED: true, commit: vi.fn() }))
 vi.mock('../auth/AuthContext', () => ({ useAuth: vi.fn() }))
 
 function item(modelo: string, sku: string): ProductListItem {
@@ -572,6 +576,34 @@ describe('SearchPage — pendientes de auditar, sin búsqueda activa', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Pendientes de auditar (1)' })).toBeInTheDocument())
     expect(screen.queryByText('241208')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Auditar los 1 cambio(s) seleccionados' })).toBeInTheDocument()
+  })
+
+  it('tras guardar solo descarta lo auditado: un borrador que llegó después sigue pendiente', async () => {
+    const detalle = (i: number, modelo: string) => ({
+      indice_original: i, modelo, sku: modelo, clasificacion: 'EXISTENTE', excel_row: i, n_orden_actual: null,
+      n_orden_propuesto: null, cambios: [], errores: [], advertencias: [], avance_actual: null, avance_propuesto: null,
+      vigente_actual: null, vigente_propuesto: null, ft_web_actual: null, ft_web_propuesto: null, puede_guardarse: true,
+    })
+    vi.mocked(auditApi.previewEdit).mockResolvedValue({
+      previewId: 'p1', expiresAt: '',
+      data: { modo: 'EDIT', detalle: [detalle(1, 'AUDITADO')], manifest: {}, resumen: { total_recibidos: 1, celdas_modificadas: 1, puede_guardarse: true } },
+    } as never)
+    vi.mocked(saveApi.commit).mockResolvedValue({ status: 'COMPLETED', errors: [], warnings: [], transitions: [] } as never)
+    saveLocalChanges('AUDITADO', { modelo: 'AUDITADO' })
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Auditar los 1 cambio(s) seleccionados' }))
+    await screen.findByRole('heading', { name: 'Guardado real' })
+    act(() => saveLocalChanges('LLEGO_DESPUES', { modelo: 'LLEGO_DESPUES' }))
+
+    await user.click(screen.getByRole('checkbox', { name: /He revisado la auditoría previa/ }))
+    await user.type(screen.getByLabelText(/para habilitar el botón/), 'GUARDAR')
+    await user.click(screen.getByRole('button', { name: 'Guardar de verdad' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Pendientes de auditar (1)' })).toBeInTheDocument())
+    expect(screen.getByText('LLEGO_DESPUES')).toBeInTheDocument()
+    expect(screen.queryByText('AUDITADO')).not.toBeInTheDocument()
   })
 })
 
