@@ -117,6 +117,9 @@ function Kpi({ titulo, children, detalle, tone, className = '' }: {
   )
 }
 
+/** «dic 2026» o, con todo el año, «2026». */
+const tituloPeriodo = (mes: string, anio: number) => (mes === 'todos' ? String(anio) : `${MESES[Number(mes.slice(5, 7)) - 1]} ${anio}`)
+
 /** Lo primero que mira operaciones: cuánto se descargó, en el periodo y en todo el año. `de`: cuánto suma cada packing. */
 function Descargados({ titulo, de, nota, datos, anio, periodo, mes }: {
   titulo: string; de: (p: api.PackingOperaciones) => number; nota?: boolean
@@ -140,7 +143,7 @@ function Descargados({ titulo, de, nota, datos, anio, periodo, mes }: {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id={id} className="text-sm font-semibold">
-            {titulo} descargados · {unMes ? `${MESES[Number(mes.slice(5, 7)) - 1]} ${datos.anio}` : datos.anio}
+            {titulo} descargados · {tituloPeriodo(mes, datos.anio)}
           </h2>
           <p className="tabular-nums">
             <span className="text-4xl font-semibold text-[var(--color-success)]"><Numero n={descargados} /></span>
@@ -222,6 +225,8 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
         </Kpi>
       </div>
 
+      <Marcas periodo={periodo} hoy={datos.hoy} mes={mes} anio={datos.anio} />
+
       <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
         <section className="card-surface section-enter !p-3" aria-labelledby="ops-meses">
           <div className="mb-2 flex items-baseline justify-between gap-2">
@@ -250,7 +255,6 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
         </section>
         <Comparar periodo={periodo} />
       </div>
-      <Marcas periodo={periodo} />
       <Tablas filas={periodo} />
     </>
   )
@@ -309,26 +313,41 @@ function Comparar({ periodo }: { periodo: api.PackingOperaciones[] }) {
   )
 }
 
-function Marcas({ periodo }: { periodo: api.PackingOperaciones[] }) {
-  const kilos = new Map<string, number>()
-  const imposibles = periodo.filter((p) => p.alertas.some((a) => a.codigo === 'KILOS_IMPOSIBLES'))
-  for (const p of periodo) if (!imposibles.includes(p)) for (const [m, k] of Object.entries(p.gnrl?.marcas ?? {})) kilos.set(m, (kilos.get(m) ?? 0) + k)
-  const orden = [...kilos].sort((a, b) => b[1] - a[1])
-  const total = orden.reduce((s, [, k]) => s + k, 0)
-  if (!total) return null
-  const filas = orden.length > 6 ? [...orden.slice(0, 5), ['Otras', orden.slice(5).reduce((s, [, k]) => s + k, 0)] as [string, number]] : orden
+/** Top de marcas por el peso que trajeron los packings ya descargados del periodo. */
+function Marcas({ periodo, hoy, mes, anio }: { periodo: api.PackingOperaciones[]; hoy: string; mes: string; anio: number }) {
+  const [todas, setTodas] = useState(false)
+  const hechos = periodo.filter((p) => yaDescargado(p, hoy))
+  const imposibles = hechos.filter((p) => p.alertas.some((a) => a.codigo === 'KILOS_IMPOSIBLES'))
+  const marcas = new Map<string, { kilos: number; packings: number }>()
+  for (const p of hechos) if (!imposibles.includes(p)) for (const [m, k] of Object.entries(p.gnrl?.marcas ?? {})) {
+    const x = marcas.get(m) ?? { kilos: 0, packings: 0 }
+    marcas.set(m, { kilos: x.kilos + k, packings: x.packings + 1 })
+  }
+  const orden = [...marcas].sort((a, b) => b[1].kilos - a[1].kilos)
+  const total = orden.reduce((s, [, x]) => s + x.kilos, 0)
   return (
     <section className="card-surface section-enter !p-3" aria-labelledby="ops-marcas">
-      <h2 id="ops-marcas" className="mb-2 text-sm font-semibold">Peso por marca</h2>
-      <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
-        {filas.map(([m, k]) => (
-          <li key={m} className="grid grid-cols-[6rem_1fr_7rem] items-center gap-2 text-xs">
-            <span className="truncate font-medium" title={m}>{m}</span>
-            <span className="alm-barra !h-2.5"><span className="bg-[var(--color-info)]" style={{ width: `${(k / filas[0][1]) * 100}%` }} /></span>
-            <span className="text-right tabular-nums">{numero(k / 1000, 1)} t · {numero((k / total) * 100)} %</span>
-          </li>
-        ))}
-      </ul>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <h2 id="ops-marcas" className="text-sm font-semibold">Top de marcas descargadas · {tituloPeriodo(mes, anio)}</h2>
+        <span className="shrink-0 text-xs text-[var(--color-text-muted)]">Por peso</span>
+      </div>
+      {!total ? <p className="text-sm text-[var(--color-text-muted)]">Sin descargas en este periodo.</p> : (
+        <ol className="flex flex-col gap-2">
+          {(todas ? orden : orden.slice(0, 5)).map(([m, x], i) => (
+            <li key={m} className="grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 text-sm sm:grid-cols-[1.5rem_9rem_minmax(0,1fr)_13rem]">
+              <span className={`text-center font-semibold tabular-nums ${i ? 'text-[var(--color-text-muted)]' : 'text-[var(--color-success)]'}`}>{i + 1}</span>
+              <span className="truncate font-medium" title={m}>{m === 'S/M' ? 'Sin marca' : m}</span>
+              <span className="alm-barra !h-2.5 max-sm:col-span-2 max-sm:col-start-2 max-sm:row-start-2">
+                <span className="bg-[var(--color-info)]" style={{ width: `${(x.kilos / orden[0][1].kilos) * 100}%` }} />
+              </span>
+              <span className="text-right text-xs tabular-nums">
+                <b className="text-sm">{numero(x.kilos / 1000, 1)} t</b> · {numero((x.kilos / total) * 100)} % · {x.packings} packing{x.packings === 1 ? '' : 's'}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {orden.length > 5 && <VerTodos todos={todas} total={orden.length} onCambio={setTodas} los="las" />}
       {imposibles.length > 0 && (
         <p className="mt-2 text-[11px] text-[var(--color-text-muted)]">
           Sin contar {imposibles.map((p) => p.packing_id).join(', ')}: sus kilos no entran en los contenedores. <Link to="/operaciones/calidad" className="text-[var(--color-info)] hover:underline">Ver</Link>
@@ -779,10 +798,10 @@ function Calidad({ periodo, pesadaKg }: { periodo: api.PackingOperaciones[]; pes
   )
 }
 
-function VerTodos({ todos, total, onCambio }: { todos: boolean; total: number; onCambio: (v: boolean) => void }) {
+function VerTodos({ todos, total, onCambio, los = 'los' }: { todos: boolean; total: number; onCambio: (v: boolean) => void; los?: 'los' | 'las' }) {
   return (
     <button type="button" onClick={() => onCambio(!todos)} className="min-h-9 self-start text-xs font-medium text-[var(--color-info)] hover:underline">
-      {todos ? 'Ver menos' : `Ver los ${total}`}
+      {todos ? 'Ver menos' : `Ver ${los} ${total}`}
     </button>
   )
 }
