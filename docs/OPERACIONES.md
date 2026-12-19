@@ -8,7 +8,7 @@ administrador). Relacionado: [[DESCARGA_CONTENEDORES]], [[OT_GARANTIAS]].
 
 | Pantalla | Ruta | Para qué |
 |---|---|---|
-| Tablero | `/operaciones` | Año, mes, empresa y búsqueda. Primero, packings y contenedores descargados, cada uno en su cuadro (del periodo y de todo el año, con lo que falta confirmar y descargar). Cifras: toneladas, unidades y SKUs, cumplimiento, cajas por hora y por persona·hora, sobre estadía. Toneladas por mes (tocar un mes filtra), comparar packings por la medida que se elija, peso por marca. Dos tablas: «Packings» y «Descargas registradas» (todas las columnas del «Detalle por packing» de su Excel, con totales) |
+| Tablero | `/operaciones` | Año, mes, empresa y búsqueda. Primero, packings y contenedores descargados, cada uno en su cuadro (del periodo y de todo el año, con lo que falta confirmar y descargar). Cifras: toneladas, unidades y SKUs, cumplimiento, cajas por hora y por persona·hora, sobre estadía. Toneladas por mes (tocar un mes filtra), comparar packings por la medida que se elija, top de marcas descargadas (por peso, solo packings ya descargados). Dos tablas: «Packings» y «Descargas registradas» (todas las columnas del «Detalle por packing» de su Excel, con totales) |
 | Agenda | `/operaciones/agenda` | Lo que falta descargar, ordenado por margen hasta el vencimiento de la sobre estadía; «Por confirmar»: lo de los últimos 30 días que ya se habría descargado, con su fecha editable y un botón. «Confirmar los N que Calidad ya fotografió» pone al día todo junto |
 | Calidad de datos | `/operaciones/calidad` | Lo que no cuadra entre la hoja del año, GNRL y lo contado; cajas pesadas para planear personas y equipo |
 | Registrar descarga | `/operaciones/P2026-108` | Lo de importaciones (se llena solo), el reloj (empezar, pausar, terminar), el formulario, las cajas pesadas y el contenido del packing de mayor a menor peso |
@@ -46,7 +46,7 @@ administrador lo revisa con «Ver como OPERACIONES» (pantalla Usuarios, manual 
 - **SKUs nuevos:** salen de la columna NEW de GNRL. El Excel suele llegar sin ese título (celda X4; pasó el 14/11 y el
   07/12): GTG la reconoce igual (`columna_new`, ver [[DESCARGA_CONTENEDORES]]). Si no hay ninguna, muestra «—», nunca 0.
 - **Kilos imposibles:** si los de GNRL no entran en los contenedores (P2026-97: 253 t en uno), el packing usa los de la
-  hoja del año y no cuenta en «Peso por marca».
+  hoja del año y no cuenta en el top de marcas.
 - **El Excel de contenedores lo sube Jhordy** (2026-12-19: no por correo ni por importaciones). El tablero dice de qué
   día es el archivo que lee GTG (`operaciones_service._fecha_excel`).
 - **Nada se confirma solo:** GTG propone la fecha y operaciones la confirma o la corrige. Hasta hoy, el botón dice «Se
