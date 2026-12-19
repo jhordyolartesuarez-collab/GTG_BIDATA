@@ -52,6 +52,16 @@ export const cajasDe = (p: PackingOperaciones) => p.registro?.cajas_contadas ?? 
 export const mesDe = (p: PackingOperaciones) =>
   (p.fecha_descarga ?? p.fecha_programada ?? p.importaciones?.llegada_callao ?? '').slice(0, 7)
 
+/** Falta que operaciones diga si se descargó: solo lo de los últimos 30 días, lo mismo que pide la Agenda. */
+export function porConfirmar(p: PackingOperaciones, hoy: string): boolean {
+  const hace30 = new Date(Date.parse(hoy) - 30 * 86_400_000).toISOString().slice(0, 10)
+  return p.estado === 'SIN_REGISTRO' && (p.fecha_descarga ?? '') >= hace30
+}
+
+/** Ya se descargó: lo registró operaciones o su fecha pasó hace más de 30 días (los de antes de que operaciones usara GTG). */
+export const yaDescargado = (p: PackingOperaciones, hoy: string) =>
+  p.estado === 'DESCARGADO' || (p.estado === 'SIN_REGISTRO' && !porConfirmar(p, hoy))
+
 export const errores = (alertas: Alerta[]) => alertas.filter((a) => a.nivel === 'error')
 
 /** «P2026-108» -> «108». */
