@@ -17,7 +17,7 @@ export const PUNTUALIDAD: Record<Puntualidad, { label: string; tone: BadgeTone }
 
 /** Nombre corto de cada revisión de calidad de datos. */
 export const ALERTA: Record<string, string> = {
-  FECHA_ATRASADA: 'Fecha de descarga sin actualizar en importaciones',
+  FECHA_ATRASADA: 'Fecha de descarga sin actualizar en el Excel',
   CAJAS_NO_CUADRAN: 'Cajas que no cuadran (hoja del año / GNRL)',
   KILOS_NO_CUADRAN: 'Kilos que no cuadran (hoja del año / GNRL)',
   KILOS_IMPOSIBLES: 'Kilos que no entran en los contenedores',

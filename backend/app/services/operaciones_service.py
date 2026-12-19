@@ -230,7 +230,7 @@ def _alertas(imp: Optional[dict], g: Optional[dict], reg: Optional[dict], calida
     prevista, real = (imp or {}).get("fecha_descarga"), (reg or {}).get("fecha_real")
     if prevista and (real or calidad) and prevista > (real or calidad):
         dia = lambda f: f"{f[8:]}/{f[5:7]}"  # noqa: E731
-        add("FECHA_ATRASADA", "error", f"Importaciones tiene la descarga el {dia(prevista)}, pero " + (
+        add("FECHA_ATRASADA", "error", f"El Excel de importaciones que tiene GTG dice {dia(prevista)}, pero " + (
             f"operaciones la registró el {dia(real)}." if real else f"Calidad ya fotografió los productos el {dia(calidad)}."))
     contenedores = (imp or {}).get("contenedores")
     for fuente, kilos in (("GNRL", (g or {}).get("kilos")), ("la hoja del año", (imp or {}).get("kilos"))):
