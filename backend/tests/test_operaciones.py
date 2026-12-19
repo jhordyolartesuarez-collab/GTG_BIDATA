@@ -54,6 +54,19 @@ def test_retirar_deja_solo_la_fecha_programada(s):  # noqa: F811
         "fecha_programada": "2026-11-05"}
 
 
+def test_operaciones_agrega_un_packing_que_falta_en_el_excel_y_lo_quita(s):  # noqa: F811
+    en = lambda clave: [(p["packing_id"], p["estado"]) for p in op.tablero(s)[clave]]  # noqa: E731
+    antes = len(en("packings"))
+    r = op.guardar(s, "P2026-900", {"fecha_programada": "2026-11-20"}, "OPS1", base="")
+    op.guardar(s, "P2027-1", {"fecha_programada": "2027-01-05"}, "OPS1", base="")
+    assert ("P2026-900", "PENDIENTE") in en("packings") and len(en("packings")) == antes + 1
+    # El del año que viene también está en la agenda; en enero, los de este año tampoco desaparecen.
+    assert ("P2027-1", "PENDIENTE") in en("otros")
+    assert ("P2026-900", "PENDIENTE") in [(p["packing_id"], p["estado"]) for p in op.tablero(s, 2027)["otros"]]
+    op.guardar(s, "P2026-900", {}, "OPS1", base=r["actualizado_at"])  # «Quitar»: todo vacío
+    assert "P2026-900" not in dict(en("packings")) and "P2026-900" not in op.fechas_descarga(s)
+
+
 def test_reloj_cuenta_las_pausas(s, monkeypatch):  # noqa: F811
     for hora, accion in (("09:00", "iniciar"), ("10:00", "pausar"), ("10:20", "reanudar"), ("11:30", "terminar")):
         monkeypatch.setattr(op, "_ahora", lambda h=hora: datetime(2026, 11, 8, *map(int, h.split(":"))))

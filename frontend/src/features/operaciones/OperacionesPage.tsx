@@ -4,7 +4,7 @@
 // crecen (ops-sube, alm-crece) y cada acordeón se abre deslizando (alm-acordeon). Con «Animaciones: apagadas»
 // todo queda en su estado final de una vez (bloque data-movimiento de index.css).
 import { useMemo, useState, type ReactNode } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import * as api from '../../api/operaciones'
 import { ListaViva } from '../../components/common/ListaViva'
@@ -15,7 +15,7 @@ import { describeApiError, EmptyState, ErrorBanner, LoadingBlock } from '../../c
 import { useToast } from '../../components/feedback/ToastProvider'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { usePersistente } from '../almacen/comun'
-import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, origenFecha, porConfirmar, toneladas, useRetirarDescarga, yaDescargado } from './comun'
+import { ALERTA, ESTADO, MESES, PUNTUALIDAD, agregadoAMano, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, origenFecha, porConfirmar, toneladas, useRetirarDescarga, yaDescargado } from './comun'
 
 export type Vista = 'tablero' | 'agenda' | 'calidad'
 const TITULOS: Record<Vista, string> = { tablero: 'Tablero', agenda: 'Agenda de descargas', calidad: 'Calidad de datos' }
@@ -41,7 +41,7 @@ export function OperacionesPage({ vista }: { vista: Vista }) {
     && (!texto || [p.packing_id, corto(p.packing_id), p.importaciones?.proveedor].some((v) => v?.toLowerCase().includes(texto)))),
   [datos, f.emp, texto])
   const delPeriodo = mes === 'todos' ? delAnio : delAnio.filter((p) => mesDe(p) === mes)
-  const porDescargar = (datos?.packings ?? []).filter((p) => p.estado === 'PENDIENTE' || p.estado === 'EN_CURSO')
+  const porDescargar = [...(datos?.packings ?? []), ...(datos?.otros ?? [])].filter((p) => p.estado === 'PENDIENTE' || p.estado === 'EN_CURSO')
   const conErrores = delPeriodo.filter((p) => errores(p.alertas).length).length
 
   return (
@@ -104,10 +104,12 @@ export function OperacionesPage({ vista }: { vista: Vista }) {
 
 // --- Tablero --------------------------------------------------------------------------------------------------
 
-function Kpi({ titulo, children, detalle, tone }: { titulo: string; children: ReactNode; detalle?: ReactNode; tone?: 'danger' | 'success' }) {
+function Kpi({ titulo, children, detalle, tone, className = '' }: {
+  titulo: string; children: ReactNode; detalle?: ReactNode; tone?: 'danger' | 'success'; className?: string
+}) {
   const color = tone === 'danger' ? 'text-[var(--color-danger)]' : tone === 'success' ? 'text-[var(--color-success)]' : ''
   return (
-    <div className="card-surface flex min-w-0 flex-col gap-0.5 !p-3">
+    <div className={`card-surface flex min-w-0 flex-col gap-0.5 !p-3 ${className}`}>
       <span className="text-xs text-[var(--color-text-muted)]">{titulo}</span>
       <span className={`text-2xl font-semibold tabular-nums ${color}`}>{children}</span>
       {detalle && <span className="truncate text-xs text-[var(--color-text-muted)]">{detalle}</span>}
@@ -115,39 +117,41 @@ function Kpi({ titulo, children, detalle, tone }: { titulo: string; children: Re
   )
 }
 
-/** Lo primero que mira operaciones: cuántos packings se descargaron, en el periodo y en todo el año. */
-function Descargados({ datos, anio, periodo, mes }: {
+/** Lo primero que mira operaciones: cuánto se descargó, en el periodo y en todo el año. `de`: cuánto suma cada packing. */
+function Descargados({ titulo, de, nota, datos, anio, periodo, mes }: {
+  titulo: string; de: (p: api.PackingOperaciones) => number; nota?: boolean
   datos: api.TableroOperaciones; anio: api.PackingOperaciones[]; periodo: api.PackingOperaciones[]; mes: string
 }) {
+  const suma = (filas: api.PackingOperaciones[]) => filas.reduce((s, p) => s + de(p), 0)
   const hechos = periodo.filter((p) => yaDescargado(p, datos.hoy))
-  const faltaConfirmar = periodo.filter((p) => porConfirmar(p, datos.hoy)).length
-  const porDescargar = periodo.length - hechos.length - faltaConfirmar
-  const sinOperaciones = hechos.filter((p) => p.estado !== 'DESCARGADO').length
-  const contenedores = (filas: api.PackingOperaciones[]) => filas.reduce((s, p) => s + (p.importaciones?.contenedores ?? 0), 0)
+  const total = suma(periodo), descargados = suma(hechos)
+  const faltaConfirmar = suma(periodo.filter((p) => porConfirmar(p, datos.hoy)))
+  const porDescargar = total - descargados - faltaConfirmar
+  const sinOperaciones = nota ? hechos.filter((p) => p.estado !== 'DESCARGADO').length : 0
   const unMes = mes !== 'todos'
+  const id = `ops-${titulo.toLowerCase()}`
   const partes = [
-    { n: hechos.length, texto: `descargado${hechos.length === 1 ? '' : 's'}`, color: 'bg-[var(--color-success)]' },
+    { n: descargados, texto: `descargado${descargados === 1 ? '' : 's'}`, color: 'bg-[var(--color-success)]' },
     { n: faltaConfirmar, texto: 'por confirmar', color: 'bg-[var(--color-warning)]' },
     { n: porDescargar, texto: 'por descargar', color: 'bg-[var(--color-text-muted)]' },
   ].filter((x) => x.n)
   return (
-    <section aria-labelledby="ops-descargados" className="card-surface col-span-2 flex min-w-0 flex-col gap-2 !p-3">
+    <section aria-labelledby={id} className="card-surface col-span-2 flex sm:col-span-3 min-w-0 flex-col gap-2 !p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="ops-descargados" className="text-sm font-semibold">
-            Packings descargados · {unMes ? `${MESES[Number(mes.slice(5, 7)) - 1]} ${datos.anio}` : datos.anio}
+          <h2 id={id} className="text-sm font-semibold">
+            {titulo} descargados · {unMes ? `${MESES[Number(mes.slice(5, 7)) - 1]} ${datos.anio}` : datos.anio}
           </h2>
           <p className="tabular-nums">
-            <span className="text-4xl font-semibold text-[var(--color-success)]"><Numero n={hechos.length} /></span>
-            <span className="ml-1.5 text-sm text-[var(--color-text-muted)]">de {numero(periodo.length)}</span>
+            <span className="text-4xl font-semibold text-[var(--color-success)]"><Numero n={descargados} /></span>
+            <span className="ml-1.5 text-sm text-[var(--color-text-muted)]">de {numero(total)}</span>
           </p>
-          <p className="text-xs text-[var(--color-text-muted)]">{numero(contenedores(hechos))} de {numero(contenedores(periodo))} contenedores</p>
         </div>
         {unMes && (
           <p className="shrink-0 text-right text-xs text-[var(--color-text-muted)]">
             Todo {datos.anio}
-            <span className="block text-2xl font-semibold tabular-nums text-[var(--color-text)]"><Numero n={anio.filter((p) => yaDescargado(p, datos.hoy)).length} /></span>
-            de {numero(anio.length)}
+            <span className="block text-2xl font-semibold tabular-nums text-[var(--color-text)]"><Numero n={suma(anio.filter((p) => yaDescargado(p, datos.hoy)))} /></span>
+            de {numero(suma(anio))}
           </p>
         )}
       </div>
@@ -159,7 +163,7 @@ function Descargados({ datos, anio, periodo, mes }: {
           <li key={x.texto} className="flex items-center gap-1.5">
             <i aria-hidden className={`size-2 shrink-0 rounded-full ${x.color}`} />
             {x.texto === 'por confirmar'
-              ? <Link to="/operaciones/agenda" className="text-[var(--color-info)] hover:underline">{x.n} {x.texto}</Link> : <span>{numero(x.n)} {x.texto}</span>}
+              ? <Link to="/operaciones/agenda" className="text-[var(--color-info)] hover:underline">{numero(x.n)} {x.texto}</Link> : <span>{numero(x.n)} {x.texto}</span>}
           </li>
         ))}
       </ul>
@@ -197,21 +201,22 @@ function Tablero({ datos, anio, periodo, mes, onMes }: {
 
   return (
     <>
-      <div className="stagger-in grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Descargados datos={datos} anio={anio} periodo={periodo} mes={mes} />
-        <Kpi titulo="Toneladas" detalle={`${numero(cajas)} cajas`}><Numero n={Math.round(t)} /></Kpi>
-        <Kpi titulo="Unidades" detalle={`${numero(de('lineas'))} SKUs${conNuevos ? `, ${numero(de('nuevos'))} nuevos` : ''}`}><Numero n={de('unidades')} /></Kpi>
-        <Kpi titulo="Cumplimiento" tone={conFecha.length && cumplen / conFecha.length >= 0.9 ? 'success' : undefined}
+      <div className="stagger-in grid grid-cols-2 gap-2 sm:grid-cols-6">
+        <Descargados titulo="Packings" de={() => 1} nota datos={datos} anio={anio} periodo={periodo} mes={mes} />
+        <Descargados titulo="Contenedores" de={(p) => p.importaciones?.contenedores ?? 0} datos={datos} anio={anio} periodo={periodo} mes={mes} />
+        <Kpi className="sm:col-span-2" titulo="Toneladas" detalle={`${numero(cajas)} cajas`}><Numero n={Math.round(t)} /></Kpi>
+        <Kpi className="sm:col-span-2" titulo="Unidades" detalle={`${numero(de('lineas'))} SKUs${conNuevos ? `, ${numero(de('nuevos'))} nuevos` : ''}`}><Numero n={de('unidades')} /></Kpi>
+        <Kpi className="sm:col-span-2" titulo="Cumplimiento" tone={conFecha.length && cumplen / conFecha.length >= 0.9 ? 'success' : undefined}
           detalle={conFecha.length ? `${cumplen} de ${conFecha.length} en fecha` : 'Sin fechas programadas'}>
           {conFecha.length ? `${Math.round((cumplen / conFecha.length) * 100)} %` : '—'}
         </Kpi>
-        <Kpi titulo="Cajas por hora" detalle={h ? `En ${numero(h, 1)} h de descarga` : 'Falta registrar horas'}>
+        <Kpi className="sm:col-span-2" titulo="Cajas por hora" detalle={h ? `En ${numero(h, 1)} h de descarga` : 'Falta registrar horas'}>
           {h ? numero(conHoras.reduce((s, p) => s + cajasDe(p), 0) / h, 1) : '—'}
         </Kpi>
-        <Kpi titulo="Cajas por persona·hora" detalle={medidos.length ? `${medidos.length} descargas medidas` : 'Falta registrar horas'}>
+        <Kpi className="sm:col-span-2" titulo="Cajas por persona·hora" detalle={medidos.length ? `${medidos.length} descargas medidas` : 'Falta registrar horas'}>
           {cph ? numero(cph, 1) : '—'}
         </Kpi>
-        <Kpi titulo="Sobre estadía" tone={sobre.length ? 'danger' : 'success'}
+        <Kpi className="sm:col-span-2" titulo="Sobre estadía" tone={sobre.length ? 'danger' : 'success'}
           detalle={sobre.length ? sobre.slice(0, 4).map((p) => corto(p.packing_id)).join(', ') : 'Ninguno pasó el vencimiento'}>
           <Numero n={sobre.length} />
         </Kpi>
@@ -474,16 +479,18 @@ function TablaPackings({ filas }: { filas: api.PackingOperaciones[] }) {
 // --- Agenda ---------------------------------------------------------------------------------------------------
 
 function Agenda({ datos }: { datos: api.TableroOperaciones }) {
-  const pendientes = datos.packings.filter((p) => p.estado === 'PENDIENTE' || p.estado === 'EN_CURSO')
+  const packings = [...datos.packings, ...(datos.otros ?? [])]
+  const pendientes = packings.filter((p) => p.estado === 'PENDIENTE' || p.estado === 'EN_CURSO')
     .sort((a, b) => (a.estado === 'EN_CURSO' ? -1 : 0) - (b.estado === 'EN_CURSO' ? -1 : 0)
       || (a.margen_vencimiento ?? 999) - (b.margen_vencimiento ?? 999))
-  const sinRegistro = datos.packings.filter((p) => porConfirmar(p, datos.hoy))
+  const sinRegistro = packings.filter((p) => porConfirmar(p, datos.hoy))
   const [todos, setTodos] = useState(false)
   const { hoy } = datos
   // Lo recién registrado sigue a la vista: si fue un toque sin querer, se retira desde aquí mismo.
-  const deHoy = datos.packings.filter((p) => p.estado === 'DESCARGADO' && p.registro?.actualizado_at?.startsWith(hoy))
+  const deHoy = packings.filter((p) => p.estado === 'DESCARGADO' && p.registro?.actualizado_at?.startsWith(hoy))
     .sort((a, b) => b.registro!.actualizado_at!.localeCompare(a.registro!.actualizado_at!))
   const [todosHoy, setTodosHoy] = useState(false)
+  const [agregando, setAgregando] = useState(false)
   const { retirar, ocupado: retirando } = useRetirarDescarga()
   // Lo que se cambió en cada fila y todavía no se guardó: «Confirmar todos» usa la fecha que se ve.
   const [fechas, setFechas] = useState<Record<string, string>>({})
@@ -509,13 +516,23 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
     <PonerFecha p={p} hoy={hoy} fecha={fechaDe(p)} onFecha={(v) => setFechas((f) => ({ ...f, [p.packing_id]: v }))}
       ocupado={guardar.isPending} onGuardar={() => guardar.mutate([p])} />
   )
+  const quitar = (p: api.PackingOperaciones) => agregadoAMano(p) && (
+    <button type="button" disabled={retirando} onClick={() => void retirar(p)} aria-label={`Quitar ${p.packing_id} de la agenda`}
+      className="btn-secondary !min-h-9 !px-2 !py-1 text-sm text-[var(--color-danger)]">Quitar</button>
+  )
   return (
     <>
       <section aria-labelledby="ops-por-descargar" className="flex flex-col gap-2">
-        <h2 id="ops-por-descargar" className="text-sm font-semibold">Por descargar <span className="font-normal text-[var(--color-text-muted)]">· {pendientes.length}</span></h2>
-        {!pendientes.length ? <EmptyState title="Nada por descargar" description="Cuando importaciones agregue un contenedor, aparece aquí." /> : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="ops-por-descargar" className="text-sm font-semibold">Por descargar <span className="font-normal text-[var(--color-text-muted)]">· {pendientes.length}</span></h2>
+          <button type="button" aria-expanded={agregando} onClick={() => setAgregando(!agregando)} className="btn-secondary !min-h-9 !py-1.5 text-sm">
+            {agregando ? 'Cerrar' : '+ Agregar packing'}
+          </button>
+        </div>
+        {agregando && <AgregarPacking hoy={hoy} packings={packings} onListo={() => setAgregando(false)} />}
+        {!pendientes.length ? <EmptyState title="Nada por descargar" description="Cuando importaciones agregue un contenedor, aparece aquí. Si todavía no está en su Excel, agrégalo tú." /> : (
           <ListaViva className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {pendientes.map((p) => <TarjetaAgenda key={p.packing_id} p={p} pesadaKg={datos.caja_pesada_kg} fecha={poner(p)} />)}
+            {pendientes.map((p) => <TarjetaAgenda key={p.packing_id} p={p} pesadaKg={datos.caja_pesada_kg} fecha={poner(p)} quitar={quitar(p)} />)}
           </ListaViva>
         )}
       </section>
@@ -551,6 +568,7 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
                   {p.fecha_calidad === null && p.programada_de_importaciones && <span className="text-[var(--color-warning)]"> · sin fotos de Calidad</span>}
                 </span>
                 {p.sobre_estadia && <StatusBadge label="Sobre estadía" tone="danger" />}
+                {quitar(p)}
                 {poner(p)}
               </li>
             ))}
@@ -580,6 +598,50 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
   )
 }
 
+/** Un packing que falta descargar y que importaciones todavía no puso en su Excel: número y para cuándo. */
+function AgregarPacking({ hoy, packings, onListo }: { hoy: string; packings: api.PackingOperaciones[]; onListo: () => void }) {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const navigate = useNavigate()
+  const este = Number(hoy.slice(0, 4))
+  const [anio, setAnio] = useState(este)
+  const [numeroPacking, setNumeroPacking] = useState('')
+  const [fecha, setFecha] = useState('')
+  const id = `P${anio}-${Number(numeroPacking)}`
+  const agregar = useMutation({
+    mutationFn: () => api.agregar(id, fecha),
+    onSuccess: () => { toast.show('success', `${id} agregado para el ${fechaCorta(fecha)}.`); onListo() },
+    onError: (e) => toast.show('error', describeApiError(e)),
+    onSettled: () => qc.invalidateQueries({ queryKey: api.CLAVE }),
+  })
+  return (
+    <form className="card-surface section-enter flex flex-wrap items-end gap-2 !p-3" aria-label="Agregar un packing por descargar"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!packings.some((p) => p.packing_id === id)) return agregar.mutate()
+        toast.show('info', `${id} ya está en el sistema: aquí lo tienes.`)
+        navigate(`/operaciones/${id}`)
+      }}>
+      <label className="flex flex-col gap-0.5 text-xs text-[var(--color-text-muted)]">Año
+        <select className="input-field py-1.5 text-sm" value={anio} onChange={(e) => setAnio(Number(e.target.value))}>
+          {[este, este + 1].map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+      </label>
+      <label className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs text-[var(--color-text-muted)] sm:max-w-40">N.º de packing
+        <input type="number" inputMode="numeric" required min={1} max={9999} step={1} placeholder="131" className="input-field w-full py-1.5 text-sm"
+          value={numeroPacking} onChange={(e) => setNumeroPacking(e.target.value)} />
+      </label>
+      <label className="flex min-w-0 flex-col gap-0.5 text-xs text-[var(--color-text-muted)] max-sm:w-full">Se descargará el
+        <input type="date" required min={hoy} className="input-field w-full py-1.5 text-sm" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+      </label>
+      <button type="submit" className="btn-primary !min-h-9 !py-1.5 text-sm max-sm:w-full" disabled={agregar.isPending} aria-busy={agregar.isPending}>Agregar</button>
+      <p className="w-full text-xs text-[var(--color-text-muted)]">
+        Solo si todavía no está en el Excel de importaciones. Cuando llegue ese Excel, el proveedor, las cajas y los kilos se llenan solos.
+      </p>
+    </form>
+  )
+}
+
 /** Una fecha y un botón: hasta hoy, «Se descargó»; si es futura, «Reprogramar». */
 function PonerFecha({ p, hoy, fecha, onFecha, ocupado, onGuardar }: {
   p: api.PackingOperaciones; hoy: string; fecha: string; onFecha: (v: string) => void; ocupado: boolean; onGuardar: () => void
@@ -597,7 +659,7 @@ function PonerFecha({ p, hoy, fecha, onFecha, ocupado, onGuardar }: {
   )
 }
 
-function TarjetaAgenda({ p, pesadaKg, fecha }: { p: api.PackingOperaciones; pesadaKg: number; fecha: ReactNode }) {
+function TarjetaAgenda({ p, pesadaKg, fecha, quitar }: { p: api.PackingOperaciones; pesadaKg: number; fecha: ReactNode; quitar: ReactNode }) {
   const m = margen(p.margen_vencimiento)
   const imp = p.importaciones
   const enCurso = p.estado === 'EN_CURSO'
@@ -606,11 +668,14 @@ function TarjetaAgenda({ p, pesadaKg, fecha }: { p: api.PackingOperaciones; pesa
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-semibold">{p.packing_id} <span className="text-xs font-normal text-[var(--color-text-muted)]">{imp?.emp}</span></p>
-          <p className="truncate text-xs text-[var(--color-text-muted)]">{imp?.proveedor ?? 'Sin proveedor'} · {imp?.contenedores ?? '?'}×{imp?.tipo_contenedor ?? '?'}&apos;</p>
+          <p className="truncate text-xs text-[var(--color-text-muted)]">
+            {agregadoAMano(p) ? <>Agregado a mano · {p.registro?.actualizado_por}</>
+              : <>{imp?.proveedor ?? 'Sin proveedor'} · {imp?.contenedores ?? '?'}×{imp?.tipo_contenedor ?? '?'}&apos;</>}
+          </p>
         </div>
         {enCurso ? (
           <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-info)]"><i aria-hidden className="alm-late size-2 rounded-full bg-[var(--color-info)]" />En curso</span>
-        ) : m && <StatusBadge label={m.texto} tone={m.tone} />}
+        ) : quitar || (m && <StatusBadge label={m.texto} tone={m.tone} />)}
       </div>
       <dl className="grid grid-cols-3 gap-1 text-xs">
         <div><dt className="text-[var(--color-text-muted)]">Callao</dt><dd className="tabular-nums">{fechaCorta(imp?.llegada_callao)}</dd></div>
@@ -618,7 +683,7 @@ function TarjetaAgenda({ p, pesadaKg, fecha }: { p: api.PackingOperaciones; pesa
         <div><dt className="text-[var(--color-text-muted)]">Vence</dt><dd className="tabular-nums">{fechaCorta(imp?.vencimiento)}</dd></div>
       </dl>
       <p className="text-xs text-[var(--color-text-muted)]">
-        {numero(imp?.cajas ?? p.gnrl?.cajas)} cajas · {numero(toneladas(p), 1)} t
+        {agregadoAMano(p) ? 'Aún no está en el Excel de importaciones.' : <>{numero(imp?.cajas ?? p.gnrl?.cajas)} cajas · {numero(toneladas(p), 1)} t</>}
         {p.gnrl?.pesadas ? <> · <span className="text-[var(--color-warning)]">{numero(p.gnrl.pesadas)} cajas de más de {pesadaKg} kg (la mayor, {numero(p.gnrl.caja_max, 1)} kg)</span></> : null}
       </p>
       {!enCurso && fecha}

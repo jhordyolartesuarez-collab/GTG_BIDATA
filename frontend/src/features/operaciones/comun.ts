@@ -67,21 +67,28 @@ export const errores = (alertas: Alerta[]) => alertas.filter((a) => a.nivel === 
 /** «P2026-108» -> «108». */
 export const corto = (packingId: string) => packingId.replace(/^P\d{4}-/, '')
 
-/** Retirar una descarga registrada por error: pregunta antes y dice si se retiró. */
+/** Lo agregó operaciones: importaciones todavía no lo puso en su Excel. */
+export const agregadoAMano = (p: PackingOperaciones) => !p.importaciones && !p.gnrl
+
+/** Deshacer lo registrado por error, preguntando antes: una descarga se retira; un packing agregado a mano que todavía no
+ * se descarga se quita de la agenda. */
 export function useRetirarDescarga() {
   const qc = useQueryClient()
   const toast = useToast()
   const confirmar = useConfirm()
   const m = useMutation({
-    mutationFn: api.retirar,
-    onSuccess: (_, p) => toast.show('success', `${p.packing_id}: descarga retirada.`),
+    mutationFn: (p: PackingOperaciones) => (p.registro?.fecha_real ? api.retirar(p) : api.quitar(p)),
+    onSuccess: (_, p) => toast.show('success', `${p.packing_id}: ${p.registro?.fecha_real ? 'descarga retirada' : 'quitado de la agenda'}.`),
     onError: (e) => toast.show('error', describeApiError(e)),
     onSettled: () => qc.invalidateQueries({ queryKey: api.CLAVE }),
   })
   const retirar = async (p: PackingOperaciones) => {
-    if (await confirmar(`¿Retirar la descarga de ${p.packing_id} (${fechaCorta(p.registro?.fecha_real)})? Se borra lo que se registró: `
-      + 'fecha, horas, personas, cajas y observaciones. Solo queda la fecha programada, y se puede volver a registrar.',
-    { tono: 'danger', textoConfirmar: 'Retirar' })) m.mutate(p)
+    const descargado = Boolean(p.registro?.fecha_real)
+    if (await confirmar(descargado
+      ? `¿Retirar la descarga de ${p.packing_id} (${fechaCorta(p.registro?.fecha_real)})? Se borra lo que se registró: `
+        + 'fecha, horas, personas, cajas y observaciones. Solo queda la fecha programada, y se puede volver a registrar.'
+      : `¿Quitar ${p.packing_id} de la agenda? Se agregó a mano; si importaciones lo pone en su Excel, vuelve a aparecer solo.`,
+    { tono: 'danger', textoConfirmar: descargado ? 'Retirar' : 'Quitar' })) m.mutate(p)
   }
   return { retirar, ocupado: m.isPending }
 }

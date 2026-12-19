@@ -98,6 +98,8 @@ export interface TableroOperaciones {
   /** De cuándo es el Excel de importaciones que lee GTG. */
   excel_de: string
   packings: PackingOperaciones[]
+  /** De otros años, pero todavía en la agenda. Falta mientras el servidor no se actualiza. */
+  otros?: PackingOperaciones[]
 }
 
 export interface DetalleOperaciones extends PackingOperaciones {
@@ -128,5 +130,9 @@ export const ponerFecha = (p: PackingOperaciones, campo: 'fecha_real' | 'fecha_p
 /** Deja la descarga como si no se hubiera registrado; solo queda la fecha programada (el servidor vacía lo que no se manda). */
 export const retirar = (p: PackingOperaciones) =>
   guardar(p.packing_id, { fecha_programada: p.registro?.fecha_programada ?? null }, p.registro?.actualizado_at ?? '')
+/** Un packing por descargar que importaciones todavía no puso en su Excel. Si ya tenía algo registrado, 409. */
+export const agregar = (packingId: string, fechaProgramada: string) => guardar(packingId, { fecha_programada: fechaProgramada }, '')
+/** Quita de la agenda uno agregado a mano (todo vacío: el servidor deja de contarlo). */
+export const quitar = (p: PackingOperaciones) => guardar(p.packing_id, {}, p.registro?.actualizado_at ?? '')
 export const reloj = (packingId: string, accion: AccionReloj) =>
   apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}/reloj`, { method: 'POST', body: { accion } })

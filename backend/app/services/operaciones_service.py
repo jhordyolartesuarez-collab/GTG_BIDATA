@@ -297,6 +297,11 @@ def _registros(settings: Settings) -> dict[str, dict]:
         return {f["packing_id"]: dict(f) for f in conn.execute("SELECT * FROM descargas_operaciones")}
 
 
+def _ids(lib, regs: dict[str, dict]) -> set[str]:
+    """Los del Excel de importaciones y los que agregó operaciones. Uno que operaciones quitó (todo vacío) no cuenta."""
+    return {*lib.contenedores, *(i for i, r in regs.items() if any(r[c] for c in _CAMPOS))}
+
+
 def _fecha_excel(settings: Settings) -> str:
     """De cuándo es el Excel de importaciones que GTG está leyendo (se suba con el botón o se reemplace el archivo)."""
     return datetime.fromtimestamp(Path(dc._config(settings)["source_excel"]).stat().st_mtime).date().isoformat()
@@ -315,7 +320,8 @@ def _contenido(lineas) -> list[dict]:
 
 
 def tablero(settings: Settings, anio: Optional[int] = None) -> dict:
-    """Todos los packings de un año (por omisión el actual), del más nuevo al más viejo."""
+    """Todos los packings de un año (por omisión el actual), del más nuevo al más viejo. `otros`: los de otros años que
+    siguen en la agenda (por descargar o de los últimos 30 días); sin ellos, el 1 de enero desaparecían de la lista."""
     lib = dc.libro(settings)
     ahora = _ahora()
     hoy = ahora.date().isoformat()
@@ -323,13 +329,17 @@ def tablero(settings: Settings, anio: Optional[int] = None) -> dict:
     regs = _registros(settings)
     gnrl = _gnrl(lib.filas)
     calidad = _fechas_calidad(settings, lib, hoy)
-    ids = {i for i in (*lib.contenedores, *regs) if _orden(i)[0] == anio}
-    anios = sorted({_orden(i)[0] for i in (*lib.contenedores, *regs) if _orden(i)[0]}, reverse=True)
+    todos = _ids(lib, regs)
+    anios = sorted({_orden(i)[0] for i in todos if _orden(i)[0]}, reverse=True)
+    hace30 = (ahora.date() - timedelta(days=30)).isoformat()
+    en_agenda = lambda f: f["estado"] in ("PENDIENTE", "EN_CURSO") or (f["fecha_descarga"] or "") >= hace30  # noqa: E731
+    ids = [i for i in todos if _orden(i)[0] in (anio, ahora.year - 1, ahora.year, ahora.year + 1)]
     filas = [_fila(i, _importaciones(lib.contenedores[i]) if i in lib.contenedores else None, gnrl.get(i), regs.get(i),
                    calidad.get(i), hoy)
              for i in sorted(ids, key=_orden, reverse=True)]
     return {"anio": anio, "anios": anios, "hoy": hoy, "ahora": ahora.isoformat(), "caja_pesada_kg": CAJA_PESADA_KG,
-            "excel_de": _fecha_excel(settings), "packings": filas}
+            "excel_de": _fecha_excel(settings), "packings": [f for f in filas if _orden(f["packing_id"])[0] == anio],
+            "otros": [f for f in filas if _orden(f["packing_id"])[0] != anio and en_agenda(f)]}
 
 
 def fechas_descarga(settings: Settings) -> dict[str, dict]:
@@ -339,7 +349,7 @@ def fechas_descarga(settings: Settings) -> dict[str, dict]:
     lib, regs, hoy = dc.libro(settings), _registros(settings), _ahora().date().isoformat()
     calidad = _fechas_calidad(settings, lib, hoy)
     out = {}
-    for i in {*lib.contenedores, *regs}:
+    for i in _ids(lib, regs):
         imp = _importaciones(lib.contenedores[i]) if i in lib.contenedores else None
         reg = regs.get(i)
         prevista = (reg or {}).get("fecha_programada") or (imp or {}).get("fecha_descarga")

@@ -8,7 +8,7 @@ administrador). Relacionado: [[DESCARGA_CONTENEDORES]], [[OT_GARANTIAS]].
 
 | Pantalla | Ruta | Para qué |
 |---|---|---|
-| Tablero | `/operaciones` | Año, mes, empresa y búsqueda. Primero, packings descargados (del periodo y de todo el año, con lo que falta confirmar y descargar). Cifras: toneladas, unidades y SKUs, cumplimiento, cajas por hora y por persona·hora, sobre estadía. Toneladas por mes (tocar un mes filtra), comparar packings por la medida que se elija, peso por marca. Dos tablas: «Packings» y «Descargas registradas» (todas las columnas del «Detalle por packing» de su Excel, con totales) |
+| Tablero | `/operaciones` | Año, mes, empresa y búsqueda. Primero, packings y contenedores descargados, cada uno en su cuadro (del periodo y de todo el año, con lo que falta confirmar y descargar). Cifras: toneladas, unidades y SKUs, cumplimiento, cajas por hora y por persona·hora, sobre estadía. Toneladas por mes (tocar un mes filtra), comparar packings por la medida que se elija, peso por marca. Dos tablas: «Packings» y «Descargas registradas» (todas las columnas del «Detalle por packing» de su Excel, con totales) |
 | Agenda | `/operaciones/agenda` | Lo que falta descargar, ordenado por margen hasta el vencimiento de la sobre estadía; «Por confirmar»: lo de los últimos 30 días que ya se habría descargado, con su fecha editable y un botón. «Confirmar los N que Calidad ya fotografió» pone al día todo junto |
 | Calidad de datos | `/operaciones/calidad` | Lo que no cuadra entre la hoja del año, GNRL y lo contado; cajas pesadas para planear personas y equipo |
 | Registrar descarga | `/operaciones/P2026-108` | Lo de importaciones (se llena solo), el reloj (empezar, pausar, terminar), el formulario, las cajas pesadas y el contenido del packing de mayor a menor peso |
@@ -57,6 +57,12 @@ administrador lo revisa con «Ver como OPERACIONES» (pantalla Usuarios, manual 
 - **Packings descargados (2026-12-19, prioridad de Jhordy):** cuenta lo que registró operaciones y lo de hace más de 30
   días sin registrar (`yaDescargado`: los meses de antes de usar GTG; la tarjeta dice cuántos son). Lo de los últimos 30
   días sin registrar no se cuenta: va aparte, «por confirmar» (`porConfirmar`, lo mismo que pide la Agenda).
+- **Packings que faltan en el Excel (2026-12-19, pedido de Jhordy):** operaciones los agrega en la Agenda con número y
+  fecha («+ Agregar packing», `api.agregar`); es un registro con solo la fecha programada. Cuando llega el Excel se junta
+  por el número y se llena solo. «Quitar» solo sale en los agregados a mano: deja el registro vacío y
+  `operaciones_service._ids` ya no lo cuenta. Los del Excel no se quitan, se reprograman.
+- **Cambio de año (2026-12-19):** el tablero es de un año, pero la Agenda suma `otros`: lo de otros años que sigue por
+  descargar o es de los últimos 30 días. Sin eso, el 1 de enero desaparecía lo pendiente de 2026.
 - **Cumplimiento solo con fecha propia:** se mide frente a la que programó operaciones. La de importaciones se corrige
   después de descargar: al confirmar en bloque daría 100 % sin haber medido nada.
 - **El reloj usa la hora del servidor** (`operaciones_service.reloj`): empezar pone la fecha y la hora de inicio,
