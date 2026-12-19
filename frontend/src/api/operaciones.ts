@@ -125,5 +125,8 @@ export const guardar = (packingId: string, campos: Partial<CamposRegistro>, base
 /** Solo una fecha, con lo demás del registro como está (el servidor guarda todo junto). */
 export const ponerFecha = (p: PackingOperaciones, campo: 'fecha_real' | 'fecha_programada', fecha: string) =>
   guardar(p.packing_id, { ...p.registro, [campo]: fecha }, p.registro?.actualizado_at ?? '')
+/** Deja la descarga como si no se hubiera registrado; solo queda la fecha programada (el servidor vacía lo que no se manda). */
+export const retirar = (p: PackingOperaciones) =>
+  guardar(p.packing_id, { fecha_programada: p.registro?.fecha_programada ?? null }, p.registro?.actualizado_at ?? '')
 export const reloj = (packingId: string, accion: AccionReloj) =>
   apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}/reloj`, { method: 'POST', body: { accion } })

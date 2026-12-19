@@ -51,6 +51,9 @@ administrador lo revisa con «Ver como OPERACIONES» (pantalla Usuarios, manual 
   día es el archivo que lee GTG (`operaciones_service._fecha_excel`).
 - **Nada se confirma solo:** GTG propone la fecha y operaciones la confirma o la corrige. Hasta hoy, el botón dice «Se
   descargó»; con una fecha futura, «Reprogramar», y el packing vuelve a «Por descargar».
+- **Retirar una descarga (2026-12-19, JCORTEZ registró el P2026-129 sin querer):** «Retirar» en «Registradas hoy» de la
+  Agenda y «Retirar descarga» en la ficha (`useRetirarDescarga`, `api.retirar`). Pregunta antes; es un `guardar` que solo
+  manda la fecha programada, así que respeta el 409. Lo borrado no se guarda en otro lado.
 - **Cumplimiento solo con fecha propia:** se mide frente a la que programó operaciones. La de importaciones se corrige
   después de descargar: al confirmar en bloque daría 100 % sin haber medido nada.
 - **El reloj usa la hora del servidor** (`operaciones_service.reloj`): empezar pone la fecha y la hora de inicio,

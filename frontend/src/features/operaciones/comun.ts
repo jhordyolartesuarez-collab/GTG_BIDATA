@@ -1,3 +1,8 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import * as api from '../../api/operaciones'
+import { useConfirm } from '../../components/feedback/ConfirmDialog'
+import { describeApiError } from '../../components/feedback/StateViews'
+import { useToast } from '../../components/feedback/ToastProvider'
 import type { BadgeTone } from '../../components/common/StatusBadge'
 import type { Alerta, EstadoDescarga, PackingOperaciones, Puntualidad } from '../../api/operaciones'
 
@@ -51,6 +56,25 @@ export const errores = (alertas: Alerta[]) => alertas.filter((a) => a.nivel === 
 
 /** «P2026-108» -> «108». */
 export const corto = (packingId: string) => packingId.replace(/^P\d{4}-/, '')
+
+/** Retirar una descarga registrada por error: pregunta antes y dice si se retiró. */
+export function useRetirarDescarga() {
+  const qc = useQueryClient()
+  const toast = useToast()
+  const confirmar = useConfirm()
+  const m = useMutation({
+    mutationFn: api.retirar,
+    onSuccess: (_, p) => toast.show('success', `${p.packing_id}: descarga retirada.`),
+    onError: (e) => toast.show('error', describeApiError(e)),
+    onSettled: () => qc.invalidateQueries({ queryKey: api.CLAVE }),
+  })
+  const retirar = async (p: PackingOperaciones) => {
+    if (await confirmar(`¿Retirar la descarga de ${p.packing_id} (${fechaCorta(p.registro?.fecha_real)})? Se borra lo que se registró: `
+      + 'fecha, horas, personas, cajas y observaciones. Solo queda la fecha programada, y se puede volver a registrar.',
+    { tono: 'danger', textoConfirmar: 'Retirar' })) m.mutate(p)
+  }
+  return { retirar, ocupado: m.isPending }
+}
 
 /** De dónde sale la fecha de un packing sin registrar. */
 export function origenFecha(p: PackingOperaciones): string {

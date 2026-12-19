@@ -15,7 +15,7 @@ import { describeApiError, EmptyState, ErrorBanner, LoadingBlock } from '../../c
 import { useToast } from '../../components/feedback/ToastProvider'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { usePersistente } from '../almacen/comun'
-import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, origenFecha, toneladas } from './comun'
+import { ALERTA, ESTADO, MESES, PUNTUALIDAD, cajasDe, corto, errores, fechaCorta, margen, mesDe, numero, origenFecha, toneladas, useRetirarDescarga } from './comun'
 
 export type Vista = 'tablero' | 'agenda' | 'calidad'
 const TITULOS: Record<Vista, string> = { tablero: 'Tablero', agenda: 'Agenda de descargas', calidad: 'Calidad de datos' }
@@ -427,6 +427,11 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
   const sinRegistro = datos.packings.filter((p) => p.estado === 'SIN_REGISTRO' && (p.fecha_descarga ?? '') >= hace30)
   const [todos, setTodos] = useState(false)
   const { hoy } = datos
+  // Lo recién registrado sigue a la vista: si fue un toque sin querer, se retira desde aquí mismo.
+  const deHoy = datos.packings.filter((p) => p.estado === 'DESCARGADO' && p.registro?.actualizado_at?.startsWith(hoy))
+    .sort((a, b) => b.registro!.actualizado_at!.localeCompare(a.registro!.actualizado_at!))
+  const [todosHoy, setTodosHoy] = useState(false)
+  const { retirar, ocupado: retirando } = useRetirarDescarga()
   // Lo que se cambió en cada fila y todavía no se guardó: «Confirmar todos» usa la fecha que se ve.
   const [fechas, setFechas] = useState<Record<string, string>>({})
   const fechaDe = (p: api.PackingOperaciones) => fechas[p.packing_id] ?? p.fecha_descarga ?? p.fecha_programada ?? ''
@@ -500,6 +505,24 @@ function Agenda({ datos }: { datos: api.TableroOperaciones }) {
         )}
         {sinRegistro.length > 6 && <VerTodos todos={todos} total={sinRegistro.length} onCambio={setTodos} />}
       </section>
+      {deHoy.length > 0 && (
+        <section aria-labelledby="ops-de-hoy" className="flex flex-col gap-2">
+          <h2 id="ops-de-hoy" className="text-sm font-semibold">Registradas hoy <span className="font-normal text-[var(--color-text-muted)]">· {deHoy.length}</span></h2>
+          <ListaViva className="table-shell divide-y divide-[var(--color-border)]">
+            {(todosHoy ? deHoy : deHoy.slice(0, 6)).map((p) => (
+              <li key={p.packing_id} className="flex items-center gap-x-3 px-3 py-1.5 text-sm">
+                <Link to={`/operaciones/${p.packing_id}`} className="w-24 shrink-0 font-medium text-[var(--color-info)] hover:underline">{p.packing_id}</Link>
+                <span className="min-w-0 flex-1 text-[var(--color-text-muted)]">
+                  Descargado el {fechaCorta(p.fecha_descarga)} · {p.registro!.actualizado_por}, {p.registro!.actualizado_at!.slice(11, 16)}
+                </span>
+                <button type="button" disabled={retirando} onClick={() => void retirar(p)} aria-label={`Retirar la descarga de ${p.packing_id}`}
+                  className="btn-secondary !min-h-9 !px-2 !py-1 text-sm text-[var(--color-danger)]">Retirar</button>
+              </li>
+            ))}
+          </ListaViva>
+          {deHoy.length > 6 && <VerTodos todos={todosHoy} total={deHoy.length} onCambio={setTodosHoy} />}
+        </section>
+      )}
     </>
   )
 }
