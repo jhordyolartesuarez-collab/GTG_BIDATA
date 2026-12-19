@@ -9,8 +9,7 @@ import { ErrorBanner, EmptyState } from '../../components/feedback/StateViews'
 import { StatusBadge, toneForFtWeb, toneForVigente } from '../../components/common/StatusBadge'
 import { useAuth } from '../auth/AuthContext'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
-import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
-import { DryRunPanel } from '../../components/audit/DryRunPanel'
+import { AuditSelectionPanel } from '../../components/audit/AuditSelectionPanel'
 import { ProductResultActions } from '../../components/export/ProductResultActions'
 import type { ProductFilters } from '../../utils/productFilters'
 import {
@@ -272,12 +271,11 @@ function AccumulatedChangesPanel() {
   // marcado por defecto, sin tener que sincronizar la lista a mano.
   const [excluidos, setExcluidos] = useState<Set<string>>(new Set())
   const seleccionados = modelos.filter((m) => !excluidos.has(m))
+  const auditarFilas = (filas: Record<string, string | null>[]) =>
+    auditApi.previewEdit({ filas, usuario: user?.username ?? 'desconocido' })
+  // Se recuerda qué se auditó: los borradores siguen cambiando por detrás.
   const auditMutation = useMutation({
-    mutationFn: () =>
-      auditApi.previewEdit({
-        filas: seleccionados.map((m) => workspace.cambiosLocales[m]),
-        usuario: user?.username ?? 'desconocido',
-      }),
+    mutationFn: (auditado: { modelos: string[]; filas: Record<string, string>[] }) => auditarFilas(auditado.filas),
   })
 
   if (modelos.length === 0) return null
@@ -306,8 +304,13 @@ function AccumulatedChangesPanel() {
     })
   }
 
-  function handleCommitted() {
-    for (const m of seleccionados) discardLocalChanges(m)
+  // Solo se descarta lo que entró en el guardado. Antes se descartaba lo
+  // marcado en ese momento: un borrador llegado después de auditar se perdía.
+  function handleCommitted(indicesGuardados: number[]) {
+    for (const i of indicesGuardados) {
+      const modelo = auditMutation.variables?.modelos[i - 1]
+      if (modelo) discardLocalChanges(modelo)
+    }
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     void queryClient.invalidateQueries({ queryKey: ['products'] })
     auditMutation.reset()
@@ -351,7 +354,12 @@ function AccumulatedChangesPanel() {
         <button
           type="button"
           disabled={auditMutation.isPending || seleccionados.length === 0}
-          onClick={() => auditMutation.mutate()}
+          onClick={() =>
+            auditMutation.mutate({
+              modelos: seleccionados,
+              filas: seleccionados.map((m) => workspace.cambiosLocales[m]),
+            })
+          }
           aria-busy={auditMutation.isPending}
           className="btn-primary"
         >
@@ -360,17 +368,12 @@ function AccumulatedChangesPanel() {
       )}
       {auditMutation.isError && <ErrorBanner error={auditMutation.error} />}
       {auditMutation.data && (
-        <>
-          <AuditPreviewPanel preview={auditMutation.data.data} />
-          <DryRunPanel
-            previewId={auditMutation.data.previewId}
-            puedeGuardarse={auditMutation.data.data.resumen.puede_guardarse}
-            requiereRevision={auditMutation.data.data.resumen.requiere_revision}
-            productos={auditMutation.data.data.resumen.total_recibidos}
-            celdas={auditMutation.data.data.resumen.celdas_modificadas}
-            onCommitted={handleCommitted}
-          />
-        </>
+        <AuditSelectionPanel
+          auditoria={auditMutation.data}
+          obtenerFilas={() => auditMutation.variables.filas}
+          auditar={auditarFilas}
+          onCommitted={handleCommitted}
+        />
       )}
     </div>
   )

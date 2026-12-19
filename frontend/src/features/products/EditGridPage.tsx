@@ -7,14 +7,13 @@ import * as auditApi from '../../api/audit'
 import * as metadataApi from '../../api/metadata'
 import { useAuth } from '../auth/AuthContext'
 import { ErrorBanner, LoadingBlock } from '../../components/feedback/StateViews'
-import { AuditPreviewPanel } from '../../components/audit/AuditPreviewPanel'
-import { DryRunPanel } from '../../components/audit/DryRunPanel'
+import { AuditSelectionPanel } from '../../components/audit/AuditSelectionPanel'
 import { ProductExcelGrid, type ProductExcelGridHandle } from '../../components/grid/ProductExcelGrid'
 import { buildServerIssuesFromPreview, productToGridRow } from '../../components/grid/gridRowBuilders'
 import { usePrecargarCambiosLocales } from '../../components/grid/usePrecargarCambiosLocales'
 import { TechnicalSheetPreview, type TechnicalSheetPreviewProduct } from '../../components/technical-sheet/TechnicalSheetPreview'
 import { buildTechnicalSheetData } from '../../utils/technicalSheetMapping'
-import { discardLocalChanges, useSearchWorkspace } from '../search/searchWorkspace'
+import { discardLocalChanges, saveLocalChanges, useSearchWorkspace } from '../search/searchWorkspace'
 import { useVolver } from '../../utils/useVolver'
 import type { ColumnChange, ProductAuditDetail, TipoBusqueda } from '../../types/api'
 
@@ -43,7 +42,7 @@ export function EditGridPage() {
   const [tipo, setTipo] = useState<TipoBusqueda>('auto')
   const gridRef = useRef<ProductExcelGridHandle>(null)
   const [changeSummary, setChangeSummary] = useState({ totalChangedCells: 0, totalDirtyRows: 0 })
-  const [guardado, setGuardado] = useState(false)
+  const [guardado, setGuardado] = useState<{ pendientes: number } | null>(null)
 
   const metadataQuery = useQuery({
     queryKey: ['metadata', 'workbook'],
@@ -73,13 +72,9 @@ export function EditGridPage() {
     listo: Boolean(metadataQuery.data),
   })
 
-  const previewMutation = useMutation({
-    mutationFn: () =>
-      auditApi.previewEdit({
-        filas: gridRef.current?.getPayloadRows() ?? [],
-        usuario: user?.username ?? 'desconocido',
-      }),
-  })
+  const auditarFilas = (filas: Record<string, string | null>[]) =>
+    auditApi.previewEdit({ filas, usuario: user?.username ?? 'desconocido' })
+  const previewMutation = useMutation({ mutationFn: auditarFilas, onMutate: () => setGuardado(null) })
 
   const serverIssues = useMemo(
     () => (previewMutation.data ? buildServerIssuesFromPreview(previewMutation.data.data, rows) : undefined),
@@ -151,13 +146,29 @@ export function EditGridPage() {
     gridRef.current?.focusCell(productoId, `campo${numero}`)
   }
 
-  function handleGuardado() {
-    for (const row of rows) {
-      if (row.modelo) discardLocalChanges(row.modelo)
+  // Lo guardado deja de ser borrador; lo que no se eligió (o quedó bloqueado)
+  // pasa a "Pendientes de auditar", para no perderse al salir de la grilla.
+  function handleGuardado(indicesGuardados: number[]) {
+    const guardados = new Set(indicesGuardados)
+    let pendientes = 0
+    for (const d of previewMutation.data?.data.detalle ?? []) {
+      const modelo = rows[d.indice_original - 1]?.modelo
+      if (!modelo) continue
+      if (guardados.has(d.indice_original)) {
+        discardLocalChanges(modelo)
+      } else if (d.clasificacion !== 'SIN_CAMBIOS') {
+        pendientes++
+        const fila = previewMutation.variables?.[d.indice_original - 1] ?? {}
+        saveLocalChanges(
+          modelo,
+          Object.fromEntries(Object.entries(fila).map(([campo, valor]) => [campo, valor ?? ''])),
+          'Grilla',
+        )
+      }
     }
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     void queryClient.invalidateQueries({ queryKey: ['products'] })
-    setGuardado(true)
+    setGuardado({ pendientes })
   }
 
   return (
@@ -274,7 +285,7 @@ export function EditGridPage() {
             <button
               type="button"
               disabled={changeSummary.totalChangedCells === 0 || previewMutation.isPending}
-              onClick={() => previewMutation.mutate()}
+              onClick={() => previewMutation.mutate(gridRef.current?.getPayloadRows() ?? [])}
               aria-busy={previewMutation.isPending}
               className="btn-primary"
             >
@@ -286,20 +297,15 @@ export function EditGridPage() {
 
           {previewMutation.data && (
             <>
-              <AuditPreviewPanel
-                preview={previewMutation.data.data}
+              <AuditSelectionPanel
+                auditoria={previewMutation.data}
+                obtenerFilas={() => previewMutation.variables}
+                auditar={auditarFilas}
                 onFocusChange={handleFocusChange}
                 onViewTechnicalSheet={(detail) => {
                   const row = rows[detail.indice_original - 1]
                   if (row) abrirFichaTecnica(row.rowId)
                 }}
-              />
-              <DryRunPanel
-                previewId={previewMutation.data.previewId}
-                puedeGuardarse={previewMutation.data.data.resumen.puede_guardarse}
-                requiereRevision={previewMutation.data.data.resumen.requiere_revision}
-                productos={previewMutation.data.data.resumen.total_recibidos}
-                celdas={previewMutation.data.data.resumen.celdas_modificadas}
                 onCommitted={handleGuardado}
               />
               {guardado && (
@@ -307,7 +313,11 @@ export function EditGridPage() {
                   role="status"
                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-success)] bg-[var(--color-success-bg)] px-3 py-2 text-sm text-[var(--color-success)]"
                 >
-                  <span className="font-medium">Guardado ✓</span>
+                  <span>
+                    <span className="font-medium">Guardado ✓</span>
+                    {guardado.pendientes > 0 &&
+                      ` Quedan ${guardado.pendientes} producto(s) sin guardar: siguen en la grilla y en «Pendientes de auditar» de Buscar.`}
+                  </span>
                   <button
                     type="button"
                     onClick={() => volver()}
