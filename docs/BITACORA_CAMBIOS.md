@@ -5,6 +5,7 @@ Una linea por cambio, **la mas reciente arriba**: `- AAAA-MM-DD · que cambio ·
 «Desplegado: NO» es lo que valia el dia en que se escribio la linea. Para saber que corre hoy: `git log -1` en la
 carpeta de produccion y la hora de arranque del backend.
 
+- 2026-12-19 · Operaciones agrega packings por descargar que faltan en el Excel; contenedores descargados en su cuadro; la Agenda no pierde lo pendiente al cambiar de año. Ver [[OPERACIONES]] · Desplegado: NO · Pendiente: ACTUALIZAR + reinicio
 - 2026-12-19 · El Tablero de Operaciones abre con los packings descargados, del periodo y del año. Ver [[OPERACIONES]] · Solo pantallas: sale al fusionar, sin reinicio
 - 2026-12-19 · Operaciones puede retirar una descarga registrada por error. Ver [[OPERACIONES]] · Solo pantallas: sale al fusionar, sin reinicio
 - 2026-12-19 · Los avisos llegan a los iPhone: Apple rechazaba al remitente inventado (`PUSH_REMITENTE`). Ver [[NOTIFICATIONS]] · Desplegado: NO · Pendiente: ACTUALIZAR + reinicio; que JSERNA confirme
