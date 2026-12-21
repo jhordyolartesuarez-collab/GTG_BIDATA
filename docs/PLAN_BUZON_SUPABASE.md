@@ -1,7 +1,8 @@
 # Plan: Supabase como buzon entre internet y la PC (sin Funnel)
 
-Estado: aprobado (2026-10-15). Plan Supabase: GRATUITO (solo intermediario). 2026-10-16: etapa 1 + login minimo
-de solo lectura en codigo (ver "Etapa 1: como quedo"), sin desplegar. Reemplaza la fase 6 de
+Estado (2026-12-21): en uso la etapa 1 (consultar productos sin PC) y la 4 (Operaciones sin PC); la 2 y la 3 (Calidad)
+se retiraron. La entrada ya no es Netlify ni el Funnel sino [[ENTRADA_CLOUDFLARE]]: donde abajo dice Netlify, leer
+Cloudflare. Aprobado el 2026-10-15. Plan Supabase: GRATUITO (solo intermediario). Reemplaza la fase 6 de
 [[MIGRACION_SUPABASE_PLAN]] (backend en la nube): el backend sigue en la PC, pero ya no se expone a internet.
 
 ## Por que
@@ -125,6 +126,6 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
 - Limite: plan gratuito, 1 GB de Storage. La PC vacia el bucket en cada vuelta al estar encendida.
 
 ## Etapa 4: Operaciones sin PC (2026-12-21)
-Copia de sus pantallas (`operaciones_copia`, `lectores_operaciones`) y buzon tipo `DESCARGA`, migracion 0007 (SIN APLICAR al
-escribir esto), bandera `SUPABASE_OPERACIONES`, que reemplaza a `SUPABASE_BUZON`. A diferencia de las otras, una DESCARGA aplicada se borra al instante, no a
-los 30 dias. El detalle esta en «Sin PC» de [[OPERACIONES]].
+Copia de sus pantallas (`operaciones_copia`, `lectores_operaciones`) y buzon tipo `DESCARGA`, migracion 0007 (APLICADA el
+2026-12-21), bandera `SUPABASE_OPERACIONES`, que reemplaza a `SUPABASE_BUZON`. A diferencia de las otras, una DESCARGA
+aplicada se borra al instante, no a los 30 dias. El detalle esta en «Sin PC» de [[OPERACIONES]].

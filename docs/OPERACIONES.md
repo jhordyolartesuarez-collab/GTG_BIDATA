@@ -108,9 +108,18 @@ mismas pantallas (Agenda, Tablero, Calidad de datos y la ficha con el reloj), le
 - **Solo Operaciones registra sin PC (2026-12-21, decisión de Jhordy):** Calidad no lo iba a usar. Se quitaron sus fotos y
   su revisión fuera de horario; con la PC apagada, los demás solo consultan productos. En el registro de la PC (desde el
   2026-12-17) no había ningún envío de Calidad. Las fotos que un celular no alcanzó a subir las retoma la app normal.
-- **Activarlo:** aplicar `supabase/migrations/0007_operaciones_sin_pc.sql`, ACTUALIZAR, `SUPABASE_OPERACIONES=true` en el
-  `.env` y reiniciar. En ese orden: sin la migración solo se anota un aviso en el log, nada se rompe. `SUPABASE_BUZON` ya
-  no se usa.
+- **En el código:** la PC, `supabase_buzon.procesar_pendientes` (cada 20 s) y `operaciones_sin_pc.copiar`; el celular,
+  `api/operacionesSinPc.ts` (`juntar` pone lo pendiente encima de la copia, `aplicarEnvio` lo aplica) y
+  `OperacionesSinPc.tsx`. Las pantallas son las mismas: `usarSinPc` en `api/operaciones.ts` les cambia la fuente.
+- **Activo desde el 2026-12-21 09:55** (PR #193): migración `0007_operaciones_sin_pc.sql` aplicada por Jhordy y
+  `SUPABASE_OPERACIONES=true` en el `.env`, que reemplaza a `SUPABASE_BUZON`. Para apagarlo: `false` y reiniciar.
+- **Probado en real:** con el sistema detenido y Windows encendido, Jhordy vio los datos cargar normal; sin cuenta, las
+  tablas nuevas responden 401. **Falta ver** el primer registro real pasar a la PC y la PC apagada del todo: el guardado
+  solo se probó con un Supabase simulado.
+- **Cómo revisarlo:** en `logs/backend.log`, «Operaciones sin PC: N filas copiadas a Supabase» al arrancar y cuando cambia
+  algo; «Buzon: solicitud N de X (P2026-…) -> APLICADO» por cada registro recogido.
+- **Si alguien no puede entrar sin PC** («usuario o contraseña incorrectos»): que entre una vez con la PC encendida. DISEÑO
+  no tiene cuenta: Supabase la rechazó el 2026-12-18, probablemente por la «ñ»; solo le impide consultar productos.
 
 ## Pendiente (preguntas a Jhordy)
 
