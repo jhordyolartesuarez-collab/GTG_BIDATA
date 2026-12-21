@@ -66,7 +66,7 @@ el archivo completo.
 
 ## Copilot, TOGroup y notificaciones
 - [[CAPTURA_FUENTES_EQUIPO]] -- fotos del equipo (MAN/ESPEC/ALLI) por packing o independiente, spec 2026-09-22
-- [[OPERACIONES]] -- rol OPERACIONES: tablero, agenda y registro de descargas de contenedores (reloj en el celular), calidad de datos de importaciones, cajas pesadas
+- [[OPERACIONES]] -- rol OPERACIONES: tablero, agenda y registro de descargas de contenedores (reloj en el celular), calidad de datos de importaciones, cajas pesadas; «Sin PC»: cómo trabaja con la PC apagada
 - [[DESCARGA_CONTENEDORES]] -- importar el Excel de importaciones desde la web, datos por packing, GNRL corregido
 - [[CASOS_FOTOS_FUENTES]] -- QUITADOS 2026-12-01 (reemplazados por [[OT_GARANTIAS]]; historia): casos desde una observacion: estados, quien decide (EVENTURA/JSERNA), OT opcional, auditoria, menciones, tiempo real (SSE), ventana propia
 - [[OT_GARANTIAS]] -- OT real en Garantias desde una observacion de packing: como guarda Garantias, decisiones (Calidad, SF/IE, collage), OT de prueba; menciones al crearla, control /ot-garantias y estado leido de Garantias (avisos, anulada = otra OT)
@@ -128,7 +128,7 @@ el archivo completo.
 - [[FUTURE_CLOUDFLARE_PREREQUISITES]] -- requisitos de una publicacion futura
 - [[INFRASTRUCTURE_DECISION_RECORD]] -- decision de infraestructura
 - [[MIGRACION_SUPABASE_PLAN]] -- plan (propuesta) para que Supabase reemplace al Excel
-- [[PLAN_BUZON_SUPABASE]] -- reemplazar el Funnel por Supabase como buzon (la PC solo sale a internet)
+- [[PLAN_BUZON_SUPABASE]] -- Supabase como buzon cuando la PC esta apagada: que esta en uso (productos, Operaciones) y que se retiro (Calidad)
 
 ## Ejecucion local y aceptacion
 - [[LOCAL_PRODUCTION_BUILD]] -- build y arranque de produccion local

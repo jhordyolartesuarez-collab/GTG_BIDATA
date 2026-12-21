@@ -27,10 +27,16 @@ rol y sin guardar. Se decide en el servidor (`deps._ver_como`, cookie `gtg_ver_c
 ven también los 403 que vería esa persona, y el «no se guarda» vale para fotos y descargas. Nunca sube permisos ni
 muestra los chats o avisos de otro. Manual §11.
 
+**Operaciones sin PC (2026-12-21, decisión de Jhordy), desplegado ese día.** La PC servidora no puede quedar encendida toda
+la noche y Operaciones a veces trabaja de madrugada: con la PC apagada ve su agenda y registra descargas en Supabase, y al
+encender la PC las guarda y las borra de ahí ([[OPERACIONES]], «Sin PC»). Solo Operaciones y el administrador registran sin
+PC; lo de Calidad (fotos y revisión) se quitó porque no se iba a usar. Si en la PC cambió el mismo dato, no se pisa: se
+rechaza y se avisa. `SUPABASE_OPERACIONES` reemplaza a `SUPABASE_BUZON`.
+
 **Rol OPERACIONES (2026-12-18, pedido de Jhordy), desplegado ese día.** Descargas de contenedores: tablero,
 agenda, registro con reloj y calidad de datos ([[OPERACIONES]]). Lo de importaciones se lee del Excel; lo de
 operaciones va a `descargas_operaciones`. Candados: `require_operaciones`, y en lectura `require_ver_packing` y
-`require_ver_productos`. Sin almacén ni chats. Se crea con `crear_usuario.py USUARIO --rol OPERACIONES --temporal`.
+`require_ver_productos`. Sin almacén; chats de los packings desde el 2026-12-19. Se crea con `crear_usuario.py USUARIO --rol OPERACIONES --temporal`.
 
 **Rol IMPORTACIONES (2026-12-03, pedido de Jhordy), pendiente de desplegar.** El área de importaciones ve la descarga de
 contenedores (Control Packing UL en lectura, como MARKETING), busca productos y abre la ficha en lectura, y conversa en

@@ -109,7 +109,7 @@ flowchart LR
 | Acceso remoto | Cloudflare Tunnel (`cloudflared`, servicio de Windows con inicio automático) | `app.gtgbidata.org/api/*` y `api.gtgbidata.org` → `127.0.0.1:8000`. Reemplazó al Funnel el 2026-11-07. `TAILSCALE_FUNNEL=false` en `.env`. |
 | Pantallas en Cloudflare | `wrangler.jsonc` | Entrega la página en `app.gtgbidata.org`. Publica sola cada fusión a `master`. |
 | Netlify (respaldo) | `netlify.toml` | La entrada anterior: sirve la página y reenvía `/api/*` a `api.gtgbidata.org`. Cada despliegue gasta créditos. Corta las peticiones a los ~26 s. |
-| Supabase | `SUPABASE_URL` en `.env` | Espejo de lectura y buzón. Un guardado **nunca** depende de Supabase. |
+| Supabase | `SUPABASE_URL` en `.env` | Espejo de lectura y buzón de Operaciones: con `SUPABASE_OPERACIONES=true` la PC copia sus pantallas y recoge cada 20 s lo que registraron con la PC apagada (docs/OPERACIONES.md, «Sin PC»). Un guardado **nunca** depende de Supabase. |
 | Garantías | PHP de la red interna (`GARANTIAS_URL`) | GTG crea OT y lee TK/OT/PR con el usuario de Garantías de cada persona (docs/OT_GARANTIAS.md). |
 | Automatizaciones | Chrome + Selenium | Copilot (fichas), recolector de repuestos (AMS/togroup) y bot TOGroup (`Documents\TOTAL_JADEVER_UI\bot_togroup.py`, fuera del repositorio). |
 | Código | GitHub privado `jhordyolartesuarez-collab/GTG_BIDATA`, rama `master` | La carpeta del servidor es un clon de `master`. |
@@ -164,7 +164,7 @@ flowchart TD
 | **Internet caído en la oficina** | La oficina sigue entrando por `127.0.0.1`; los celulares no. Copilot, TOGroup y Supabase se detienen. | No. | Vuelve solo cuando vuelve internet; verificar (§6). |
 | **Cloudflare Tunnel caído** (servicio `cloudflared` detenido o Cloudflare con problemas) | La PC servidora entra; los celulares no. | No. | §8. Si el servicio está detenido, TI lo inicia desde `services.msc`. |
 | **Netlify caído** | `gtg-bidata.netlify.app` no carga. | No. | Entrar por `https://app.gtgbidata.org`. |
-| **Supabase caído** | Nada visible: el espejo se pone al día después. | No. | Solo. |
+| **Supabase caído** | Nada visible: el espejo se pone al día después. Con la PC también apagada, no hay modo sin PC. | No. | Solo. |
 | **Carpeta de red `192.168.2.30` caída** | Fallan BIGDATA y la copia para diseño; el resto funciona (los Excel productivos están en `C:`). | No. | Sola, al volver la red. |
 | **Disco lleno** | Los guardados fallan (`BACKUP_FAILED` / `TEMP_WRITE_FAILED`) sin tocar el Excel. | No. | Liberar espacio **fuera** de `data\` y `backups\`, y avisar al responsable. |
 

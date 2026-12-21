@@ -26,6 +26,10 @@ Son tres piezas sobre el mismo nombre, así la cookie de sesión es del mismo or
 | Ruta `app.gtgbidata.org/*` → Worker `gtg-bidata` | `wrangler.jsonc` (se crea sola al publicar) | Entrega las pantallas, también con la PC apagada |
 | Ruta `app.gtgbidata.org/api/*` → **sin Worker** | Panel: dominio > Workers Routes | Gana por ser más específica: `/api` salta las pantallas y va al túnel |
 
+**Con la PC apagada** el túnel cae y `/api` responde **530** (error 1033 de Cloudflare); con solo el backend detenido, 502.
+La app reconoce los dos (`sinBackend` en `AuthContext`, desde el 2026-12-21) y abre el modo sin PC: consultar productos y,
+para Operaciones, su agenda y sus registros ([[OPERACIONES]], «Sin PC»).
+
 Sin la tercera, `/api` devuelve el `index.html` con 200 y la app no puede ingresar. `INSPECTOR_CONEXION.cmd` lo marca como
 «200 pero no es la API».
 
@@ -48,7 +52,7 @@ anterior no falló durante el cambio. Queda como receta por si hay que rehacerla
    - Nombre `gtg-bidata` (igual que en `wrangler.jsonc`), rama de producción `master`, carpeta raíz `/`.
    - Compilar: `cd frontend && npm ci && npm run build`. Publicar: `npx wrangler deploy`.
    - Variables de compilación `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY`, copiadas de Netlify > Environment variables.
-     Sin ellas no hay modo solo lectura. Pegar solo el valor (la clave pública son 46 caracteres).
+     Sin ellas no hay modo sin PC. Pegar solo el valor (la clave pública son 46 caracteres).
    - *Enable Preview builds* apagado. La app de GitHub de Cloudflare tiene acceso solo a `GTG_BIDATA`.
 5. **Comprobar** (Git Bash):
 
@@ -99,4 +103,4 @@ versión vieja hasta correr `ACTUALIZAR_DESDE_GITHUB.cmd`.
 
 - **Falla la entrada nueva:** volver a `https://gtg-bidata.netlify.app`. No hubo que tocarla.
 - **Fallan solo las pantallas nuevas:** en el Worker > Deployments, volver a la versión anterior. O borrar la ruta
-  `app.gtgbidata.org/*`: la PC entrega las pantallas directamente (sin modo solo lectura).
+  `app.gtgbidata.org/*`: la PC entrega las pantallas directamente (y ya no hay modo sin PC).

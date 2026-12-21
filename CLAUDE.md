@@ -193,6 +193,8 @@ y en el documento que cada línea nombra.
 - **Roles MARKETING y GARANTIAS**: solo ven packings; `deps.require_ver_packing` rechaza toda escritura salvo los dos POST
   del informe de marketing, que no guardan nada, y el chat del packing (todas las áreas, 2026-12-19). IMPORTACIONES y
   OPERACIONES además buscan productos (solo GET); sin almacén.
+- **Operaciones sin PC** (2026-12-21): con la PC apagada registran en Supabase y la PC lo recoge y lo borra al encender
+  (`SUPABASE_OPERACIONES`). Solo Operaciones y el administrador; Calidad ya no. docs/OPERACIONES.md, «Sin PC».
 - **Excel DESCARGA CONTENEDORES**: se importa desde la web; el Excel de importaciones nunca se escribe.
   docs/DESCARGA_CONTENEDORES.md.
 - **Usuarios** (`/usuarios`): rol, acceso y permisos desde la web; reglas solo en `usuarios_service`, registro en
