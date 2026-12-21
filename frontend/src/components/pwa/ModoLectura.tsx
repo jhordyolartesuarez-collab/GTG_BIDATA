@@ -1,11 +1,9 @@
 // Reemplaza a ServerUnavailableScreen en las pantallas de Cloudflare: con la PC apagada se puede seguir consultando
-// productos (solo lectura) desde la copia en Supabase. Se envían las fotos, la revisión de calidad y, quien entra a
-// Operaciones, sus descargas (OperacionesSinPc): quedan en el buzón hasta que la PC las aplique; el resto la espera.
+// productos (solo lectura) desde la copia en Supabase. Quien entra a Operaciones además registra sus descargas
+// (OperacionesSinPc): quedan en el buzón hasta que la PC las aplique. Calidad no registra sin PC (2026-12-21, Jhordy).
 import { useEffect, useState, type FormEvent } from 'react'
 import { alPerderSesion, buscarProductos, esOperaciones, iniciarSesionLectura, LecturaError, retomarSesion, type Producto } from '../../api/supabaseLectura'
-import { FotosSinPc } from './FotosSinPc'
 import { OperacionesSinPc } from './OperacionesSinPc'
-import { RevisionBuzon } from './RevisionBuzon'
 
 const CAMPOS: [string, string][] = [
   ['modelo', 'Modelo'],
@@ -31,8 +29,7 @@ function pares(p: Producto): [string, string][] {
   return out
 }
 
-const VISTAS = { operaciones: 'Operaciones', productos: 'Productos', fotos: 'Fotos de packing', revision: 'Revisión de calidad' }
-type Vista = keyof typeof VISTAS
+const VISTAS = { operaciones: 'Operaciones', productos: 'Productos' }
 
 export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
   const [token, setToken] = useState<string | null>(null)
@@ -41,8 +38,7 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
   const [elegido, setElegido] = useState<Producto | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
-  const [vista, setVista] = useState<Vista>('productos')
-  const [usuario, setUsuario] = useState('')
+  const [vista, setVista] = useState<keyof typeof VISTAS>('productos')
   const [operaciones, setOperaciones] = useState(false)
 
   useEffect(() => {
@@ -63,24 +59,22 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
     }
   }
 
-  async function abrir(u: string, t: string) {
+  async function abrir(t: string) {
     const ops = await esOperaciones()
     setOperaciones(ops)
-    if (ops) setVista('operaciones')
-    setUsuario(u)
+    setVista(ops ? 'operaciones' : 'productos')
     setToken(t)
   }
 
   // Al recargar la página, la sesión de esta pestaña sigue.
   useEffect(() => {
-    void retomarSesion().then((s) => s && abrir(s.usuario, s.token)).catch(() => undefined)
+    void retomarSesion().then((t) => (t ? abrir(t) : undefined)).catch(() => undefined)
   }, [])
 
   function entrar(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault()
     const f = new FormData(ev.currentTarget)
-    const u = String(f.get('usuario'))
-    void correr(async () => abrir(u, await iniciarSesionLectura(u, String(f.get('clave')))))
+    void correr(async () => abrir(await iniciarSesionLectura(String(f.get('usuario')), String(f.get('clave')))))
   }
 
   function buscar(ev: FormEvent) {
@@ -96,8 +90,8 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
     <div className="page-shell min-h-screen bg-[var(--color-bg)] p-3 text-[var(--color-text)]">
       <div role="status" className="mb-3 flex items-center gap-3 rounded border border-[var(--color-border)] p-2 text-sm">
         <span className="min-w-0 flex-1">
-          La PC de GTG.BIDATA está apagada o no responde. <strong>Modo sin PC</strong>: consultas productos y registras{' '}
-          {operaciones ? 'descargas, ' : ''}fotos de packing y revisiones de calidad; la PC las aplica al encender.
+          La PC de GTG.BIDATA está apagada o no responde. <strong>Modo sin PC</strong>:{' '}
+          {operaciones ? 'registras descargas y consultas productos; la PC lo guarda al encender.' : 'solo puedes consultar productos.'}
         </span>
         <button type="button" className="btn-secondary shrink-0" onClick={onRetry} disabled={retrying} aria-busy={retrying}
           title="Ver si la PC ya encendió">
@@ -128,16 +122,15 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
         </form>
       ) : (
         <>
-          <div className="mb-3 flex gap-2 max-sm:overflow-x-auto max-sm:whitespace-nowrap max-sm:pb-1" role="tablist">
-            {([...(operaciones ? ['operaciones' as const] : []), 'productos', 'fotos', 'revision'] as const).map((v) => (
+          {operaciones && <div className="mb-3 flex gap-2" role="tablist">
+            {(['operaciones', 'productos'] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={vista === v}
-                className={`${vista === v ? 'btn-primary' : 'btn-secondary'} shrink-0`} onClick={() => setVista(v)}>
+                className={vista === v ? 'btn-primary' : 'btn-secondary'} onClick={() => setVista(v)}>
                 {VISTAS[v]}
               </button>
             ))}
-          </div>
-          {vista === 'operaciones' ? <OperacionesSinPc /> : vista === 'fotos' ? <FotosSinPc token={token} usuario={usuario} />
-            : vista === 'revision' ? <RevisionBuzon token={token} correr={correr} /> : <>
+          </div>}
+          {vista === 'operaciones' ? <OperacionesSinPc /> : <>
           <form onSubmit={buscar} className="mb-4 flex gap-2">
             <input
               aria-label="Buscar por modelo, SKU o descripción"

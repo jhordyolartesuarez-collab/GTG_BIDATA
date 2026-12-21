@@ -30,7 +30,7 @@ it('una descarga larga no pide otra vez la contraseña: la sesión se renueva un
 
 it('recargar la página conserva la sesión; si le quitaron el acceso, vuelve a pedirla', async () => {
   await (await cargar()).iniciarSesionLectura('jcortez', 'x')
-  expect(await (await cargar()).retomarSesion()).toEqual({ usuario: 'jcortez', token: 'A1' })
+  expect(await (await cargar()).retomarSesion()).toBe('A1')
   vi.advanceTimersByTime(HORA)
   red.mockImplementation(async () => responder(400, { error: 'invalid_grant' }))
   const l = await cargar()

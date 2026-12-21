@@ -213,10 +213,8 @@ class Settings(BaseSettings):
     SUPABASE_SYNC: bool = False
     #: Etapa 1 del buzon: cuenta espejo de solo lectura en Supabase Auth al iniciar sesion (app/services/supabase_lectura.py).
     SUPABASE_LECTURA_WEB: bool = False
-    #: Etapa 2 del buzon: la PC aplica los veredictos enviados con la PC apagada (app/services/supabase_buzon.py).
-    SUPABASE_BUZON: bool = False
-    #: Operaciones con la PC apagada: copiar sus pantallas a Supabase (app/services/operaciones_sin_pc.py). Necesita la
-    #: migracion 0007 y SUPABASE_BUZON, que es quien aplica lo registrado.
+    #: Operaciones con la PC apagada: copia sus pantallas a Supabase y aplica lo que registraron ahi
+    #: (app/services/operaciones_sin_pc.py y supabase_buzon.py). Necesita la migracion 0007. Reemplaza a SUPABASE_BUZON.
     SUPABASE_OPERACIONES: bool = False
     #: Copia .xlsx de solo lectura para diseno tras cada guardado real (vacio = apagada). Ruta fija en la red.
     DESIGN_COPY_PATH: str = ""

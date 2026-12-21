@@ -5,7 +5,7 @@ Una linea por cambio, **la mas reciente arriba**: `- AAAA-MM-DD · que cambio ·
 «Desplegado: NO» es lo que valia el dia en que se escribio la linea. Para saber que corre hoy: `git log -1` en la
 carpeta de produccion y la hora de arranque del backend.
 
-- 2026-12-21 · Operaciones sigue con la PC apagada: ve su agenda y tablero y registra descargas; al encender, la PC lo guarda y vacía Supabase. La app ya reconoce el error 530 y abre el modo sin PC para todos. Ver «Sin PC» en [[OPERACIONES]] · Desplegado: NO · Pendiente: migración 0007, ACTUALIZAR, `SUPABASE_OPERACIONES=true` y reinicio
+- 2026-12-21 · Operaciones sigue con la PC apagada: ve su agenda y tablero y registra descargas; al encender, la PC lo guarda y vacía Supabase. La app ya reconoce el error 530 y abre el modo sin PC para todos. Calidad deja de registrar con la PC apagada (fotos y revisión): no se iba a usar. Ver «Sin PC» en [[OPERACIONES]] · Desplegado: NO · Pendiente: migración 0007, ACTUALIZAR, `SUPABASE_OPERACIONES=true` y reinicio
 - 2026-12-19 · La auditoría previa deja elegir qué productos se guardan; un bloqueado ya no frena al lote (Agregar, Híbrido, Editar en grilla y pendientes de Buscar). Ver [[SEARCH_EDIT_WORKSPACE]] · Solo pantallas: sale al fusionar, sin reinicio
 - 2026-12-19 · Tablero de Operaciones: top de marcas descargadas. Ver [[OPERACIONES]] · Solo pantallas: sale al fusionar, sin reinicio
 - 2026-12-19 · Operaciones agrega packings por descargar que faltan en el Excel; contenedores descargados en su cuadro; la Agenda no pierde lo pendiente al cambiar de año. Ver [[OPERACIONES]] · Desplegado: NO · Pendiente: ACTUALIZAR + reinicio

@@ -105,8 +105,12 @@ mismas pantallas (Agenda, Tablero, Calidad de datos y la ficha con el reloj), le
   mostraba un error en vez del modo sin PC. Corregido en `AuthContext` (`sinBackend`) para todas las áreas.
 - **La sesión sin PC** se renueva sola y sobrevive a recargar la página (sessionStorage); se pierde al cerrar la pestaña.
 - **Si la PC se apaga con la app abierta**, hay que recargar la página para pasar al modo sin PC.
+- **Solo Operaciones registra sin PC (2026-12-21, decisión de Jhordy):** Calidad no lo iba a usar. Se quitaron sus fotos y
+  su revisión fuera de horario; con la PC apagada, los demás solo consultan productos. En el registro de la PC (desde el
+  2026-12-17) no había ningún envío de Calidad. Las fotos que un celular no alcanzó a subir las retoma la app normal.
 - **Activarlo:** aplicar `supabase/migrations/0007_operaciones_sin_pc.sql`, ACTUALIZAR, `SUPABASE_OPERACIONES=true` en el
-  `.env` y reiniciar. En ese orden: sin la migración solo se anota un aviso en el log, nada se rompe.
+  `.env` y reiniciar. En ese orden: sin la migración solo se anota un aviso en el log, nada se rompe. `SUPABASE_BUZON` ya
+  no se usa.
 
 ## Pendiente (preguntas a Jhordy)
 

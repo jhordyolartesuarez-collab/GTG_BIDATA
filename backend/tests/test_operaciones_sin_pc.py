@@ -31,7 +31,7 @@ def ops(s, monkeypatch):  # noqa: F811
                                       ("NUEVO", "OPERACIONES", True), ("CALI", "CONTROL_CALIDAD", False)):
             if auth_service.get_user(conn, nombre) is None:
                 auth_service.create_user(conn, username=nombre, password="clave-segura-1", role=rol, debe_cambiar_password=temporal)
-    return s.model_copy(update={"SUPABASE_OPERACIONES": True})
+    return s
 
 
 def _envio(id_, payload, usuario="jcortez", creado="2026-12-26T07:00:00.5+00:00", packing="P2026-104"):
@@ -49,7 +49,7 @@ def test_la_pc_guarda_lo_mismo_que_se_vio_sin_ella(ops, caso):
         with history_db.session(ops.META_DB_PATH) as conn:
             op._escribir(conn, "P2026-104", caso["registro"], "OPS1", None)
     for e in caso["envios"]:
-        assert buzon._resolver(ops, {**_envio(e["id"], e["payload"]), "creado_at": e["creado_at"]}, None) == ("APLICADO", None)
+        assert buzon._resolver(ops, {**_envio(e["id"], e["payload"]), "creado_at": e["creado_at"]}) == ("APLICADO", None)
     reg = _reg(ops)
     assert {k: reg[k] for k in caso["esperado"]} == caso["esperado"] and reg["actualizado_por"] == "JCORTEZ"
     imp = caso["importaciones"]
@@ -60,15 +60,15 @@ def test_la_pc_guarda_lo_mismo_que_se_vio_sin_ella(ops, caso):
 def test_aplicarlo_dos_veces_no_cambia_nada(ops):
     toques = [_envio(1, {"accion": "iniciar"}), _envio(2, {"accion": "terminar"}, creado="2026-12-26T09:00:00.5+00:00")]
     for fila in [*toques, *toques]:  # la PC se apagó antes de borrarlas de Supabase
-        assert buzon._resolver(ops, fila, None) == ("APLICADO", None)
+        assert buzon._resolver(ops, fila) == ("APLICADO", None)
     assert (_reg(ops)["hora_inicio"], _reg(ops)["hora_fin"]) == ("02:00", "04:00")
 
 
 def test_no_pisa_el_dato_que_otro_cambio_en_la_pc_pero_si_junta_los_distintos(ops):
     op.guardar(ops, "P2026-104", {"personas": 5, "precinto": "A1"}, "JEFE")
-    estado, motivo = buzon._resolver(ops, _envio(1, {"campos": {"personas": 3}, "antes": {"personas": None}}), None)
+    estado, motivo = buzon._resolver(ops, _envio(1, {"campos": {"personas": 3}, "antes": {"personas": None}}))
     assert estado == "RECHAZADO" and "JEFE" in motivo and "personas" in motivo
-    assert buzon._resolver(ops, _envio(2, {"campos": {"cajas_contadas": 80}, "antes": {"cajas_contadas": None}}), None)[0] == "APLICADO"
+    assert buzon._resolver(ops, _envio(2, {"campos": {"cajas_contadas": 80}, "antes": {"cajas_contadas": None}}))[0] == "APLICADO"
     r = _reg(ops)
     assert (r["personas"], r["precinto"], r["cajas_contadas"]) == (5, "A1", 80)
 
@@ -83,7 +83,7 @@ def test_no_pisa_el_dato_que_otro_cambio_en_la_pc_pero_si_junta_los_distintos(op
     (_envio(1, {"campos": {"personas": -1}, "antes": {}}), "enteros"),
 ])
 def test_rechaza_con_motivo_sin_tocar_nada(ops, fila, texto):
-    estado, motivo = buzon._resolver(ops, fila, None)
+    estado, motivo = buzon._resolver(ops, fila)
     assert estado == "RECHAZADO" and texto in motivo and _reg(ops) == {}
 
 
@@ -142,12 +142,15 @@ class Nube:
 
 def test_al_encender_aplica_en_orden_actualiza_la_copia_vacia_el_buzon_y_avisa_lo_rechazado(ops, monkeypatch):
     nube = Nube([_envio(1, {"accion": "iniciar"}), _envio(2, {"accion": "terminar"}, creado="2026-12-26T09:00:00.5+00:00"),
-                 _envio(3, {"accion": "iniciar"}, creado="2026-12-26T09:01:00.5+00:00")])
+                 _envio(3, {"accion": "iniciar"}, creado="2026-12-26T09:01:00.5+00:00"),
+                 {**_envio(4, {}), "payload": "basura"},  # no puede trabar la cola
+                 {**_envio(5, {}), "tipo": "FOTO"}])  # calidad ya no registra sin PC: no se toca
     monkeypatch.setattr(buzon, "_cliente", lambda _s: nube)
-    assert buzon.procesar_pendientes(ops) == 3
+    assert buzon.procesar_pendientes(ops) == 4
     assert _reg(ops)["hora_fin"] == "04:00"
     # Lo aplicado ya no está en Supabase; lo rechazado sigue ahí con su motivo, para no perder lo escrito.
-    assert [(f["id"], f["estado"]) for f in nube.t["buzon"].values()] == [(3, "RECHAZADO")]
+    assert [(f["id"], f["estado"]) for f in nube.t["buzon"].values()] == [
+        (3, "RECHAZADO"), (4, "RECHAZADO"), (5, "PENDIENTE")]
     assert nube.pasos[-1] == "borra buzon 2"  # la copia nueva ya había subido
     [p] = [x for x in nube.t["operaciones_copia"]["tablero"]["datos"]["packings"] if x["packing_id"] == "P2026-104"]
     assert p["estado"] == "DESCARGADO" and "contenido" in nube.t["operaciones_copia"]["P2026-104"]["datos"]
