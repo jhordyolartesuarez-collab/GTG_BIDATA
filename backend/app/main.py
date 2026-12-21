@@ -116,7 +116,7 @@ async def lifespan(app: FastAPI):
         # Respuestas ya dadas por el usuario que el reinicio dejó sin enviar.
         copilot_bridge_service.reanudar_respondidas_sin_coordinador(settings)
     if supabase_buzon.iniciar(settings):
-        logger.info("Buzon de Supabase: revisando veredictos enviados con la PC apagada cada %d s.", supabase_buzon.INTERVALO)
+        logger.info("Operaciones sin PC: copiando a Supabase y recogiendo lo registrado cada %d s.", supabase_buzon.INTERVALO)
     if ot_packing_service.iniciar(settings):
         logger.info("OT en Garantías: leyendo su estado cada %d min.", settings.OT_ESTADO_CADA_MIN)
     yield

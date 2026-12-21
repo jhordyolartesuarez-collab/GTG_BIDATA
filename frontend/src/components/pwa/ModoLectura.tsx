@@ -1,10 +1,9 @@
-// Reemplaza a ServerUnavailableScreen en el build de Netlify: con la PC apagada se puede seguir consultando
-// productos (solo lectura) desde la copia en Supabase. Solo se envía la revisión de calidad (RevisionBuzon):
-// queda en el buzón hasta que la PC la aplique; el resto de cambios espera a la PC.
-import { useState, type FormEvent } from 'react'
-import { buscarProductos, iniciarSesionLectura, LecturaError, type Producto } from '../../api/supabaseLectura'
-import { FotosSinPc } from './FotosSinPc'
-import { RevisionBuzon } from './RevisionBuzon'
+// Reemplaza a ServerUnavailableScreen en las pantallas de Cloudflare: con la PC apagada se puede seguir consultando
+// productos (solo lectura) desde la copia en Supabase. Quien entra a Operaciones además registra sus descargas
+// (OperacionesSinPc): quedan en el buzón hasta que la PC las aplique. Calidad no registra sin PC (2026-12-21, Jhordy).
+import { useEffect, useState, type FormEvent } from 'react'
+import { alPerderSesion, buscarProductos, esOperaciones, iniciarSesionLectura, LecturaError, retomarSesion, type Producto } from '../../api/supabaseLectura'
+import { OperacionesSinPc } from './OperacionesSinPc'
 
 const CAMPOS: [string, string][] = [
   ['modelo', 'Modelo'],
@@ -30,6 +29,8 @@ function pares(p: Producto): [string, string][] {
   return out
 }
 
+const VISTAS = { operaciones: 'Operaciones', productos: 'Productos' }
+
 export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
   const [token, setToken] = useState<string | null>(null)
   const [texto, setTexto] = useState('')
@@ -37,8 +38,13 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
   const [elegido, setElegido] = useState<Producto | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [ocupado, setOcupado] = useState(false)
-  const [vista, setVista] = useState<'productos' | 'revision' | 'fotos'>('productos')
-  const [usuario, setUsuario] = useState('')
+  const [vista, setVista] = useState<keyof typeof VISTAS>('productos')
+  const [operaciones, setOperaciones] = useState(false)
+
+  useEffect(() => {
+    alPerderSesion(() => setToken(null))
+    return () => alPerderSesion(null)
+  }, [])
 
   async function correr(accion: () => Promise<void>) {
     setOcupado(true)
@@ -53,14 +59,22 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
     }
   }
 
+  async function abrir(t: string) {
+    const ops = await esOperaciones()
+    setOperaciones(ops)
+    setVista(ops ? 'operaciones' : 'productos')
+    setToken(t)
+  }
+
+  // Al recargar la página, la sesión de esta pestaña sigue.
+  useEffect(() => {
+    void retomarSesion().then((t) => (t ? abrir(t) : undefined)).catch(() => undefined)
+  }, [])
+
   function entrar(ev: FormEvent<HTMLFormElement>) {
     ev.preventDefault()
     const f = new FormData(ev.currentTarget)
-    const u = String(f.get('usuario'))
-    void correr(async () => {
-      setToken(await iniciarSesionLectura(u, String(f.get('clave'))))
-      setUsuario(u)
-    })
+    void correr(async () => abrir(await iniciarSesionLectura(String(f.get('usuario')), String(f.get('clave')))))
   }
 
   function buscar(ev: FormEvent) {
@@ -73,14 +87,15 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
   }
 
   return (
-    <div className="page-shell min-h-screen bg-[var(--color-bg)] text-[var(--color-text)]">
-      <div role="status" className="mb-4 flex flex-wrap items-center gap-3 rounded border border-[var(--color-border)] p-3 text-sm">
-        <span>
-          La PC de GTG.BIDATA está apagada o no responde. <strong>Modo solo lectura</strong>: puedes consultar
-          productos, tomar fotos de packing y dejar revisiones de calidad; la PC las aplica al encender.
+    <div className="page-shell min-h-screen bg-[var(--color-bg)] p-3 text-[var(--color-text)]">
+      <div role="status" className="mb-3 flex items-center gap-3 rounded border border-[var(--color-border)] p-2 text-sm">
+        <span className="min-w-0 flex-1">
+          La PC de GTG.BIDATA está apagada o no responde. <strong>Modo sin PC</strong>:{' '}
+          {operaciones ? 'registras descargas y consultas productos; la PC lo guarda al encender.' : 'solo puedes consultar productos.'}
         </span>
-        <button type="button" className="btn-secondary" onClick={onRetry} disabled={retrying} aria-busy={retrying}>
-          {retrying ? 'Reintentando…' : 'Reintentar conexión'}
+        <button type="button" className="btn-secondary shrink-0" onClick={onRetry} disabled={retrying} aria-busy={retrying}
+          title="Ver si la PC ya encendió">
+          {retrying ? 'Probando…' : 'Reintentar'}
         </button>
       </div>
 
@@ -107,16 +122,15 @@ export function ModoLectura({ retrying, onRetry }: { retrying: boolean; onRetry:
         </form>
       ) : (
         <>
-          <div className="mb-4 flex flex-wrap gap-2" role="tablist">
-            {(['productos', 'fotos', 'revision'] as const).map((v) => (
+          {operaciones && <div className="mb-3 flex gap-2" role="tablist">
+            {(['operaciones', 'productos'] as const).map((v) => (
               <button key={v} type="button" role="tab" aria-selected={vista === v}
                 className={vista === v ? 'btn-primary' : 'btn-secondary'} onClick={() => setVista(v)}>
-                {v === 'productos' ? 'Productos' : v === 'fotos' ? 'Fotos de packing' : 'Revisión de calidad'}
+                {VISTAS[v]}
               </button>
             ))}
-          </div>
-          {vista === 'fotos' ? <FotosSinPc token={token} usuario={usuario} />
-            : vista === 'revision' ? <RevisionBuzon token={token} correr={correr} /> : <>
+          </div>}
+          {vista === 'operaciones' ? <OperacionesSinPc /> : <>
           <form onSubmit={buscar} className="mb-4 flex gap-2">
             <input
               aria-label="Buscar por modelo, SKU o descripción"

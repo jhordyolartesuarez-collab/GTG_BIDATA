@@ -957,6 +957,11 @@ CREATE TABLE IF NOT EXISTS descargas_operaciones (
     actualizado_por TEXT,
     actualizado_at TEXT
 );
+-- Envíos del buzón de Supabase ya aplicados aquí (tipo DESCARGA, `operaciones_service.aplicar_envio`).
+CREATE TABLE IF NOT EXISTS buzon_aplicados (
+    envio_id INTEGER PRIMARY KEY,      -- buzon.id en Supabase
+    aplicado_at TEXT NOT NULL
+);
 
 -- Medidas por modelo (2026-11-03, ver descarga_contenedores_service): la última que
 -- registró calidad de cada modelo, en cualquier packing o captura independiente. El

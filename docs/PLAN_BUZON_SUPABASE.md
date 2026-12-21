@@ -86,6 +86,8 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
   usuario entra una vez con la PC encendida -> sitio Netlify con las 2 variables -> probar con la PC apagada.
 
 ## Etapa 2: como quedo (2026-10-16)
+**RETIRADA el 2026-12-21 (Jhordy: no se iba a usar), igual que la etapa 3.** Lo que sigue es historia. La tabla
+`packing_modelos` y el bucket `fotos-transito` quedan en Supabase sin uso y cerrados (migracion 0007); se pueden borrar.
 - `supabase/migrations/0004_buzon.sql` (APLICADA en gtg-bidata): tabla `buzon` (id, usuario, tipo, payload, estado
   PENDIENTE/APLICADO/RECHAZADO, motivo, creado_at, procesado_at, cliente_id unico). El navegador solo inserta
   `tipo`, `payload` y `cliente_id` (privilegio por columna): `usuario` sale del token y no puede fijar estado ni
@@ -104,7 +106,7 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
 - Activar: merge + ACTUALIZAR + `SUPABASE_BUZON=true` en `.env` + reinicio. Salida de la etapa: N dias sin perdidas
   ni duplicados comparando el log con la tabla.
 
-## Etapa 3: como quedo (2026-10-16)
+## Etapa 3: como quedo (2026-10-16) -- RETIRADA el 2026-12-21
 - `supabase/migrations/0005_fotos_transito.sql` (APLICADA): tabla `packing_modelos` (copia de solo lectura de los
   ultimos 10 packings, por ano y numero), bucket privado `fotos-transito` (15 MB, solo imagenes declaradas) donde
   cada usuario sube SOLO a `<usuario>/...` sin poder leer, pisar ni borrar lo ajeno, y buzon con tipo `FOTO`.
@@ -121,3 +123,8 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
   haya borrado; mirar el listado del bucket, no un GET.
 - Prueba real (cuentas y BIGDATA temporales, todo borrado): 18/18.
 - Limite: plan gratuito, 1 GB de Storage. La PC vacia el bucket en cada vuelta al estar encendida.
+
+## Etapa 4: Operaciones sin PC (2026-12-21)
+Copia de sus pantallas (`operaciones_copia`, `lectores_operaciones`) y buzon tipo `DESCARGA`, migracion 0007 (SIN APLICAR al
+escribir esto), bandera `SUPABASE_OPERACIONES`, que reemplaza a `SUPABASE_BUZON`. A diferencia de las otras, una DESCARGA aplicada se borra al instante, no a
+los 30 dias. El detalle esta en «Sin PC» de [[OPERACIONES]].

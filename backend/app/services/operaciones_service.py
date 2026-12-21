@@ -422,13 +422,13 @@ def _limpiar(datos: dict) -> dict:
     return out
 
 
-def _escribir(conn, packing_id: str, valores: dict, usuario: str, base: Optional[str]) -> dict:
+def _escribir(conn, packing_id: str, valores: dict, usuario: str, base: Optional[str], cuando: Optional[str] = None) -> dict:
     actual = conn.execute("SELECT * FROM descargas_operaciones WHERE packing_id = ?", (packing_id,)).fetchone()
     if base is not None and (actual["actualizado_at"] if actual else "") != base:
         raise ConflictoError(f"{actual['actualizado_por'] if actual else 'Alguien'} cambió esta descarga mientras la "
                              "editabas. Se recargó lo último; revisa y vuelve a guardar.")
     fila = {**(dict(actual) if actual else {}), **valores, "packing_id": packing_id,
-            "actualizado_por": usuario, "actualizado_at": _ahora().isoformat()}
+            "actualizado_por": usuario, "actualizado_at": cuando or _ahora().isoformat()}
     columnas = [c for c in fila if c in (*_CAMPOS, "pausa_desde", "packing_id", "actualizado_por", "actualizado_at")]
     conn.execute(
         f"INSERT INTO descargas_operaciones ({', '.join(columnas)}) VALUES ({', '.join('?' * len(columnas))}) "
@@ -448,36 +448,66 @@ def guardar(settings: Settings, packing_id: str, datos: dict, usuario: str, base
         return _escribir(conn, packing_id, valores, usuario, base)
 
 
+def _cambios_reloj(reg: dict, accion: str, ahora: datetime) -> dict:
+    """Lo que cambia en el registro al empezar, pausar, seguir o terminar a esa hora."""
+    if accion not in ACCIONES:
+        raise OperacionesError("Acción no válida.")
+    en_curso = bool(reg.get("hora_inicio") and not reg.get("hora_fin"))
+    pausa = reg.get("pausa_desde")
+    cerrar_pausa = lambda: (reg.get("pausa_min") or 0) + max(0, round((ahora - datetime.fromisoformat(pausa)).total_seconds() / 60))  # noqa: E731
+    if accion == "iniciar":
+        if en_curso:
+            raise OperacionesError("La descarga ya empezó.")
+        if reg.get("hora_fin"):
+            raise OperacionesError("Esta descarga ya terminó; corrige las horas en el formulario.")
+        return {"fecha_real": ahora.date().isoformat(), "hora_inicio": ahora.strftime("%H:%M"),
+                "hora_fin": None, "pausa_min": 0, "pausa_desde": None}
+    if not en_curso:
+        raise OperacionesError("La descarga no está en curso.")
+    if accion == "pausar":
+        if pausa:
+            raise OperacionesError("Ya está en pausa.")
+        return {"pausa_desde": ahora.isoformat()}
+    if accion == "reanudar":
+        if not pausa:
+            raise OperacionesError("No está en pausa.")
+        return {"pausa_min": cerrar_pausa(), "pausa_desde": None}
+    return {"hora_fin": ahora.strftime("%H:%M"), "pausa_desde": None, **({"pausa_min": cerrar_pausa()} if pausa else {})}
+
+
 def reloj(settings: Settings, packing_id: str, accion: str, usuario: str) -> dict:
     """Iniciar / pausar / reanudar / terminar la descarga con la hora del servidor (pantalla del celular)."""
     _validar_id(packing_id)
-    if accion not in ACCIONES:
-        raise OperacionesError("Acción no válida.")
-    ahora = _ahora()
     with history_db.session(settings.META_DB_PATH) as conn:
         fila = conn.execute("SELECT * FROM descargas_operaciones WHERE packing_id = ?", (packing_id,)).fetchone()
+        return _escribir(conn, packing_id, _cambios_reloj(dict(fila) if fila else {}, accion, _ahora()), usuario, None)
+
+
+def aplicar_envio(settings: Settings, envio_id: int, envio: dict, usuario: str, enviado: datetime) -> None:
+    """Lo que operaciones registró con la PC apagada (`supabase_buzon`): un toque del reloj (`accion`) o los campos que
+    cambió (`campos`) con lo que veía en ellos (`antes`). Vale la hora del envío, no la de ahora.
+
+    Un campo que otra persona cambió mientras tanto no se pisa: `ConflictoError`. El envío queda anotado en la MISMA
+    transacción que el cambio: si después falla borrarlo de internet, no se aplica dos veces."""
+    packing_id = _validar_id(str(envio.get("packing_id") or ""))
+    with history_db.session(settings.META_DB_PATH) as conn:
+        if conn.execute("SELECT 1 FROM buzon_aplicados WHERE envio_id = ?", (envio_id,)).fetchone():
+            return
+        fila = conn.execute("SELECT * FROM descargas_operaciones WHERE packing_id = ?", (packing_id,)).fetchone()
         reg = dict(fila) if fila else {}
-        en_curso = bool(reg.get("hora_inicio") and not reg.get("hora_fin"))
-        pausa = reg.get("pausa_desde")
-        cerrar_pausa = lambda: (reg.get("pausa_min") or 0) + max(0, round((ahora - datetime.fromisoformat(pausa)).total_seconds() / 60))  # noqa: E731
-        if accion == "iniciar":
-            if en_curso:
-                raise OperacionesError("La descarga ya empezó.")
-            if reg.get("hora_fin"):
-                raise OperacionesError("Esta descarga ya terminó; corrige las horas en el formulario.")
-            cambios = {"fecha_real": ahora.date().isoformat(), "hora_inicio": ahora.strftime("%H:%M"),
-                       "hora_fin": None, "pausa_min": 0, "pausa_desde": None}
-        elif not en_curso:
-            raise OperacionesError("La descarga no está en curso.")
-        elif accion == "pausar":
-            if pausa:
-                raise OperacionesError("Ya está en pausa.")
-            cambios = {"pausa_desde": ahora.isoformat()}
-        elif accion == "reanudar":
-            if not pausa:
-                raise OperacionesError("No está en pausa.")
-            cambios = {"pausa_min": cerrar_pausa(), "pausa_desde": None}
+        if envio.get("accion"):
+            cambios = _cambios_reloj(reg, str(envio["accion"]), enviado)
         else:
-            cambios = {"hora_fin": ahora.strftime("%H:%M"), "pausa_desde": None,
-                       **({"pausa_min": cerrar_pausa()} if pausa else {})}
-        return _escribir(conn, packing_id, cambios, usuario, None)
+            campos, antes = envio.get("campos"), envio.get("antes")
+            if not isinstance(campos, dict) or not isinstance(antes, dict) or not campos or set(campos) - set(_CAMPOS):
+                raise OperacionesError("Solicitud incompleta.")
+            cambios = _limpiar({**{c: reg.get(c) for c in _CAMPOS}, **campos})
+            vacio = lambda c, v: (v or 0) if c == "pausa_min" else (None if v == "" else v)  # noqa: E731
+            pisados = [c for c in campos if vacio(c, reg.get(c)) not in (vacio(c, antes.get(c)), cambios[c])]
+            if pisados:
+                raise ConflictoError(f"{reg.get('actualizado_por') or 'Otra persona'} cambió en la PC lo mismo que tú "
+                                     f"({', '.join(c.replace('_', ' ') for c in pisados)}); no se pisó.")
+            if cambios["hora_fin"] or not cambios["hora_inicio"]:
+                cambios["pausa_desde"] = None
+        _escribir(conn, packing_id, cambios, usuario, None, enviado.isoformat(timespec="microseconds"))
+        conn.execute("INSERT INTO buzon_aplicados (envio_id, aplicado_at) VALUES (?, ?)", (envio_id, _ahora().isoformat()))

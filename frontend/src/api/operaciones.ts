@@ -114,16 +114,27 @@ export interface DetalleOperaciones extends PackingOperaciones {
 export type CamposRegistro = Omit<Registro, 'pausa_desde' | 'actualizado_por' | 'actualizado_at'>
 export type AccionReloj = 'iniciar' | 'pausar' | 'reanudar' | 'terminar'
 
+/** De dónde salen y a dónde van los datos cuando no es el servidor: con la PC apagada, `api/operacionesSinPc.ts`. */
+export interface Fuente {
+  tablero: () => Promise<TableroOperaciones>
+  detalle: (packingId: string) => Promise<DetalleOperaciones>
+  guardar: (packingId: string, campos: Partial<CamposRegistro>, base: string) => Promise<Registro>
+  reloj: (packingId: string, accion: AccionReloj) => Promise<Registro>
+}
+let sinPc: Fuente | null = null
+export const usarSinPc = (fuente: Fuente | null) => { sinPc = fuente }
+export const esSinPc = () => sinPc !== null
+
 const P = '/api/operaciones'
 export const CLAVE = ['operaciones']
 
 export const tablero = (anio: number | undefined, signal?: AbortSignal) =>
-  apiRequest<TableroOperaciones>(P, { signal, query: anio ? { anio } : undefined })
+  sinPc ? sinPc.tablero() : apiRequest<TableroOperaciones>(P, { signal, query: anio ? { anio } : undefined })
 export const detalle = (packingId: string, signal?: AbortSignal) =>
-  apiRequest<DetalleOperaciones>(`${P}/packing/${encodeURIComponent(packingId)}`, { signal })
+  sinPc ? sinPc.detalle(packingId) : apiRequest<DetalleOperaciones>(`${P}/packing/${encodeURIComponent(packingId)}`, { signal })
 /** `base`: el `actualizado_at` que se vio al abrir; si otro guardó antes, el servidor responde 409 y no pisa nada. */
 export const guardar = (packingId: string, campos: Partial<CamposRegistro>, base: string | null) =>
-  apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}`, { method: 'POST', body: { ...campos, base: base ?? '' } })
+  sinPc ? sinPc.guardar(packingId, campos, base ?? '') : apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}`, { method: 'POST', body: { ...campos, base: base ?? '' } })
 /** Solo una fecha, con lo demás del registro como está (el servidor guarda todo junto). */
 export const ponerFecha = (p: PackingOperaciones, campo: 'fecha_real' | 'fecha_programada', fecha: string) =>
   guardar(p.packing_id, { ...p.registro, [campo]: fecha }, p.registro?.actualizado_at ?? '')
@@ -135,4 +146,4 @@ export const agregar = (packingId: string, fechaProgramada: string) => guardar(p
 /** Quita de la agenda uno agregado a mano (todo vacío: el servidor deja de contarlo). */
 export const quitar = (p: PackingOperaciones) => guardar(p.packing_id, {}, p.registro?.actualizado_at ?? '')
 export const reloj = (packingId: string, accion: AccionReloj) =>
-  apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}/reloj`, { method: 'POST', body: { accion } })
+  sinPc ? sinPc.reloj(packingId, accion) : apiRequest<Registro>(`${P}/packing/${encodeURIComponent(packingId)}/reloj`, { method: 'POST', body: { accion } })
