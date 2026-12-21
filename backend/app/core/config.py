@@ -215,6 +215,9 @@ class Settings(BaseSettings):
     SUPABASE_LECTURA_WEB: bool = False
     #: Etapa 2 del buzon: la PC aplica los veredictos enviados con la PC apagada (app/services/supabase_buzon.py).
     SUPABASE_BUZON: bool = False
+    #: Operaciones con la PC apagada: copiar sus pantallas a Supabase (app/services/operaciones_sin_pc.py). Necesita la
+    #: migracion 0007 y SUPABASE_BUZON, que es quien aplica lo registrado.
+    SUPABASE_OPERACIONES: bool = False
     #: Copia .xlsx de solo lectura para diseno tras cada guardado real (vacio = apagada). Ruta fija en la red.
     DESIGN_COPY_PATH: str = ""
     # Ahora es un PISO, no el único criterio: la cookie es Secure si esto es

@@ -81,6 +81,33 @@ administrador lo revisa con «Ver como OPERACIONES» (pantalla Usuarios, manual 
   como P2026 («25-22» se leía como P2026-22 y mezclaba fechas y cajas). Ahora el año sale del número («26-108»). Esto
   también corrige las fechas de importaciones que muestra Control Packing UL en los packings de número bajo.
 
+## Sin PC (2026-12-21)
+
+Operaciones a veces trabaja de madrugada y la PC no puede quedar encendida toda la noche (Jhordy). Con la PC apagada,
+`app.gtgbidata.org` abre el modo sin PC de siempre ([[PLAN_BUZON_SUPABASE]]) con una pestaña más, «Operaciones»: las
+mismas pantallas (Agenda, Tablero, Calidad de datos y la ficha con el reloj), leyendo una copia y registrando en Supabase.
+
+- **La copia:** mientras está encendida, la PC deja en `operaciones_copia` lo que muestran las pantallas
+  (`operaciones_sin_pc.copiar`, en cada vuelta del buzón, solo si cambió algo). Con los datos reales: 22 filas, 261 KB;
+  mirar si cambió toma 7 ms. Sin fotos, documentos ni chat. Solo el año en curso y lo pendiente de otros.
+- **Quién entra:** `lectores_operaciones`, que escribe la PC con los mismos que deja pasar `deps.require_operaciones`.
+  Cada persona tiene que haber entrado una vez con la PC encendida: ahí se crea su cuenta de Supabase.
+- **Registrar:** cada guardado o toque del reloj es una fila del `buzon` (tipo `DESCARGA`): solo los campos que cambió y lo
+  que veía en ellos. Vale la hora en que Supabase la recibió, no la del celular. Entre ellos se ven al momento.
+- **Al encender:** la PC aplica en orden (`operaciones_service.aplicar_envio`), rehace la copia y borra las filas: Supabase
+  queda vacío en cada vuelta. `buzon_aplicados` se escribe en la misma transacción que el cambio: si se corta antes de
+  borrar, no se aplica dos veces.
+- **Nada se pisa:** si alguien cambió en la PC ese mismo campo, no se guarda y avisa por la campana y al celular con lo que
+  había escrito; campos distintos se juntan. Lo rechazado queda 30 días en Supabase con su motivo.
+- **Lo que se calcula** (horas efectivas, productividad, puntualidad) sale cuando la PC enciende: no se reimplementa.
+  `frontend/src/api/operacionesSinPc.casos.json` comprueba en los dos lados que lo visto sin PC es lo que después se guarda.
+- **Arreglo de entrada:** con la PC apagada Cloudflare responde 530 (túnel caído), y la app solo reconocía 502 a 504:
+  mostraba un error en vez del modo sin PC. Corregido en `AuthContext` (`sinBackend`) para todas las áreas.
+- **La sesión sin PC** se renueva sola y sobrevive a recargar la página (sessionStorage); se pierde al cerrar la pestaña.
+- **Si la PC se apaga con la app abierta**, hay que recargar la página para pasar al modo sin PC.
+- **Activarlo:** aplicar `supabase/migrations/0007_operaciones_sin_pc.sql`, ACTUALIZAR, `SUPABASE_OPERACIONES=true` en el
+  `.env` y reiniciar. En ese orden: sin la migración solo se anota un aviso en el log, nada se rompe.
+
 ## Pendiente (preguntas a Jhordy)
 
 - Qué datos escribe de verdad operaciones: los campos sin equivalente en su Excel (pausas, cuadrilla, cajas contadas y

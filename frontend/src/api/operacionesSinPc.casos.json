@@ -1,0 +1,61 @@
+[
+  {
+    "nombre": "toda la descarga con el reloj, pasada la medianoche",
+    "hoy": "2026-12-22", "importaciones": { "fecha_descarga": "2026-12-22", "vencimiento": "2026-12-24" }, "fecha_calidad": null,
+    "registro": null,
+    "envios": [
+      { "id": 1, "creado_at": "2026-12-22T04:50:10.5+00:00", "payload": { "accion": "iniciar" } },
+      { "id": 2, "creado_at": "2026-12-22T05:30:10.5+00:00", "payload": { "accion": "pausar" } },
+      { "id": 3, "creado_at": "2026-12-22T05:45:20.5+00:00", "payload": { "accion": "reanudar" } },
+      { "id": 4, "creado_at": "2026-12-22T08:05:00.123456+00:00", "payload": { "accion": "terminar" } }
+    ],
+    "esperado": { "fecha_real": "2026-12-21", "hora_inicio": "23:50", "hora_fin": "03:05", "pausa_min": 15, "pausa_desde": null, "actualizado_at": "2026-12-22T03:05:00.123456" },
+    "estado": { "estado": "DESCARGADO", "fecha_descarga": "2026-12-21", "margen_vencimiento": null, "sobre_estadia": false }
+  },
+  {
+    "nombre": "empieza de madrugada y queda en pausa",
+    "hoy": "2026-12-26", "importaciones": { "fecha_descarga": "2026-12-26", "vencimiento": "2026-12-24" }, "fecha_calidad": null,
+    "registro": { "fecha_programada": "2026-12-25" },
+    "envios": [
+      { "id": 1, "creado_at": "2026-12-26T07:00:00.25+00:00", "payload": { "accion": "iniciar" } },
+      { "id": 2, "creado_at": "2026-12-26T07:30:00.25+00:00", "payload": { "accion": "pausar" } }
+    ],
+    "esperado": { "fecha_programada": "2026-12-25", "fecha_real": "2026-12-26", "hora_inicio": "02:00", "hora_fin": null, "pausa_min": 0, "pausa_desde": "2026-12-26T02:30:00.250000" },
+    "estado": { "estado": "EN_CURSO", "fecha_descarga": "2026-12-26", "margen_vencimiento": -2, "sobre_estadia": true }
+  },
+  {
+    "nombre": "empezó con la PC encendida; sin ella la terminan en pausa y anotan personas y cajas",
+    "hoy": "2026-12-22", "importaciones": { "fecha_descarga": "2026-12-21", "vencimiento": null }, "fecha_calidad": null,
+    "registro": { "fecha_real": "2026-12-21", "hora_inicio": "17:00", "pausa_min": 5, "pausa_desde": "2026-12-21T17:50:00", "personas": 3 },
+    "envios": [
+      { "id": 1, "creado_at": "2026-12-21T23:20:00.5+00:00", "payload": { "accion": "terminar" } },
+      { "id": 2, "creado_at": "2026-12-21T23:25:00.5+00:00", "payload": { "campos": { "personas": 4, "cajas_contadas": 900, "observaciones": "2 cajas mojadas" }, "antes": { "personas": 3, "cajas_contadas": null, "observaciones": null } } }
+    ],
+    "esperado": { "fecha_real": "2026-12-21", "hora_fin": "18:20", "pausa_min": 35, "pausa_desde": null, "personas": 4, "cajas_contadas": 900, "observaciones": "2 cajas mojadas" },
+    "estado": { "estado": "DESCARGADO", "fecha_descarga": "2026-12-21", "margen_vencimiento": null, "sobre_estadia": false }
+  },
+  {
+    "nombre": "retira una descarga registrada por error",
+    "hoy": "2026-12-22", "importaciones": { "fecha_descarga": "2026-12-20", "vencimiento": "2026-12-30" }, "fecha_calidad": null,
+    "registro": { "fecha_programada": "2026-12-23", "fecha_real": "2026-12-21", "personas": 2 },
+    "envios": [{ "id": 1, "creado_at": "2026-12-22T07:00:00.5+00:00", "payload": { "campos": { "fecha_real": null, "personas": null }, "antes": { "fecha_real": "2026-12-21", "personas": 2 } } }],
+    "esperado": { "fecha_programada": "2026-12-23", "fecha_real": null, "personas": null },
+    "estado": { "estado": "PENDIENTE", "fecha_descarga": null, "margen_vencimiento": 8, "sobre_estadia": false }
+  },
+  {
+    "nombre": "agrega un packing que falta en el Excel",
+    "hoy": "2026-12-22", "importaciones": null, "fecha_calidad": null,
+    "registro": null,
+    "envios": [{ "id": 1, "creado_at": "2026-12-22T07:00:00.5+00:00", "payload": { "campos": { "fecha_programada": "2026-12-28" }, "antes": { "fecha_programada": null } } }],
+    "esperado": { "fecha_programada": "2026-12-28", "fecha_real": null, "pausa_min": 0 },
+    "estado": { "estado": "PENDIENTE", "fecha_descarga": null, "margen_vencimiento": null, "sobre_estadia": false }
+  },
+  {
+    "nombre": "Calidad ya lo fotografió: al quitar la fecha real vuelve a «sin registro»",
+    "hoy": "2026-12-22", "importaciones": { "fecha_descarga": "2026-12-21", "vencimiento": "2026-12-20" }, "fecha_calidad": "2026-12-19",
+    "registro": { "fecha_real": "2026-12-21" },
+    "envios": [{ "id": 1, "creado_at": "2026-12-22T07:00:00.5+00:00", "payload": { "campos": { "fecha_real": null }, "antes": { "fecha_real": "2026-12-21" } } }],
+    "esperado": { "fecha_real": null },
+    "estado": { "estado": "SIN_REGISTRO", "fecha_descarga": "2026-12-19", "margen_vencimiento": null, "sobre_estadia": false }
+  }
+]

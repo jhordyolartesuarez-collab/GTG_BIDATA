@@ -155,7 +155,7 @@ flowchart TD
 
 | Situación | Qué ve el usuario | ¿Se pierden datos? | Cómo vuelve |
 |---|---|---|---|
-| **Corte de luz o apagado** | Nadie entra: ni la oficina ni los celulares. Cloudflare (o Netlify) puede mostrar la app en **solo lectura** (Supabase). | No. Si justo había un guardado en curso, queda para conciliación (§10.3). | Encender la PC, iniciar sesión como CALIDAD y verificar (§5, §6). |
+| **Corte de luz o apagado** | Nadie entra: ni la oficina ni los celulares. Cloudflare (o Netlify) puede mostrar la app **sin PC** (Supabase): consultar productos y dejar fotos, revisiones y descargas de Operaciones, que la PC aplica al encender. | No. Si justo había un guardado en curso, queda para conciliación (§10.3). | Encender la PC, iniciar sesión como CALIDAD y verificar (§5, §6). |
 | **Reinicio por Windows Update** | Igual que un corte. | No. | Igual: alguien tiene que iniciar sesión. Conviene programar los reinicios fuera de horario. |
 | **Cerrar la sesión de Windows** (o "cambiar de usuario" y cerrarla) | Se cae todo: el backend vive en la sesión de CALIDAD. | No. | Volver a iniciar sesión (se arranca solo) o ejecutar `ARRANCAR_GTG.cmd`. |
 | **Cerrar la ventana minimizada "GTG.BIDATA - remoto"** | Se cae todo: esa ventana **es** el backend. | No. | `ARRANCAR_GTG.cmd`. |

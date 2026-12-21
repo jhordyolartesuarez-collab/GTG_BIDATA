@@ -121,3 +121,8 @@ Celular/PC -> Netlify (frontend estatico) -> Supabase (espejo de lectura + buzon
   haya borrado; mirar el listado del bucket, no un GET.
 - Prueba real (cuentas y BIGDATA temporales, todo borrado): 18/18.
 - Limite: plan gratuito, 1 GB de Storage. La PC vacia el bucket en cada vuelta al estar encendida.
+
+## Etapa 4: Operaciones sin PC (2026-12-21)
+Copia de sus pantallas (`operaciones_copia`, `lectores_operaciones`) y buzon tipo `DESCARGA`, migracion 0007 (SIN APLICAR al
+escribir esto), bandera `SUPABASE_OPERACIONES`. A diferencia de las otras, una DESCARGA aplicada se borra al instante, no a
+los 30 dias. El detalle esta en «Sin PC» de [[OPERACIONES]].

@@ -66,7 +66,9 @@ export function describeApiError(err: unknown): string {
       case 503:
         return `El servicio no está disponible en este momento: ${err.message}`
       case 0:
-        return 'No se pudo conectar con el backend. Verifica que esté en ejecución.'
+        return err.codigo === 'SIN_INTERNET' ? err.message : 'No se pudo conectar con el backend. Verifica que esté en ejecución.'
+      case 530: // Cloudflare: túnel caído. Al recargar se abre el modo sin PC (AuthContext).
+        return 'La PC de GTG.BIDATA está apagada. Recarga la página para seguir sin ella.'
       default:
         return err.message
     }

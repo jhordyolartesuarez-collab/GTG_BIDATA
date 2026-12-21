@@ -10,6 +10,8 @@ las aplica por el MISMO `foto_fuentes_service` (mismas validaciones) y escribe A
   duplica) y RECIEN despues de marcarla APLICADO se borra del bucket.
 - Nunca reintenta en bucle: un error inesperado tambien queda RECHAZADO ("vuelve a enviarlo"), en el log el tipo.
   Si falla marcar el estado tras aplicar, la proxima vuelta la reaplica identica.
+- Descarga de contenedores (2026-12-21, docs/OPERACIONES.md «Sin PC»): se aplica con `operaciones_service.aplicar_envio`
+  y se borra de Supabase apenas queda en la base de la PC. Una rechazada avisa a quien la envio, con lo que escribio.
 - Las resueltas (y sus archivos) se borran a los `RETENCION_DIAS`. Ademas copia a `packing_modelos` la lista de
   los ultimos `PACKINGS_ESPEJO` packings cuando cambia el Excel de contenedores, para elegir modelo sin PC.
 - Apagado por defecto (SUPABASE_BUZON=false). Hilo propio: un fallo de red solo se registra.
@@ -17,6 +19,7 @@ las aplica por el MISMO `foto_fuentes_service` (mismas validaciones) y escribe A
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
@@ -28,6 +31,7 @@ from app.core.logging import get_logger
 from app.services import auth_service, history_db
 from app.services import foto_fuentes_service as fotos
 from app.services import informe_calidad_service as informe
+from app.services import notification_service, operaciones_service, operaciones_sin_pc
 
 logger = get_logger()
 
@@ -36,6 +40,8 @@ RETENCION_DIAS = 30
 # ponytail: los ultimos 10 packings por numero; ampliar si se trabaja sin PC en packings mas viejos.
 PACKINGS_ESPEJO = 10
 BUCKET = "fotos-transito"
+#: Supabase guarda en UTC; las descargas se registran con la hora de Lima (sin horario de verano), como en la PC.
+LIMA = timezone(timedelta(hours=-5))
 _ROLES = ("ADMINISTRADOR", "CONTROL_CALIDAD")
 _parar = threading.Event()
 _firma_espejo: Optional[tuple] = None
@@ -55,11 +61,11 @@ def _instante(texto: str) -> datetime:
     return datetime.strptime(t, "%Y-%m-%dT%H:%M:%S.%f%z")
 
 
-def _usuario(settings: Settings, nombre: str) -> str:
+def _usuario(settings: Settings, nombre: str, roles: tuple = _ROLES, que: str = "revisar calidad") -> str:
     with history_db.session(settings.META_DB_PATH) as conn:
         u = auth_service.get_user(conn, nombre)
-    if u is None or not u["active"] or u["debe_cambiar_password"] or u["role"] not in _ROLES:
-        raise Rechazo("Tu usuario no puede revisar calidad (inactivo, sin permiso o con contraseña temporal).")
+    if u is None or not u["active"] or u["debe_cambiar_password"] or u["role"] not in roles:
+        raise Rechazo(f"Tu usuario no puede {que} (inactivo, sin permiso o con contraseña temporal).")
     return u["username"]
 
 
@@ -120,18 +126,49 @@ def _aplicar_foto(settings: Settings, fila: dict, descargar: Descargar) -> None:
                                     prefijo=prefijo, numero=numero)
 
 
+def _aplicar_descarga(settings: Settings, fila: dict) -> None:
+    usuario = _usuario(settings, fila["usuario"], operaciones_sin_pc.ROLES, "registrar descargas")
+    enviado = _instante(fila["creado_at"]).astimezone(LIMA).replace(tzinfo=None)
+    operaciones_service.aplicar_envio(settings, fila["id"], fila["payload"], usuario, enviado)
+
+
+def _avisar_rechazo(settings: Settings, fila: dict, motivo: Optional[str]) -> None:
+    """Con la PC encendida ya nadie mira el modo sin PC: el rechazo llega por la campana y al celular, con lo escrito."""
+    try:
+        p = fila["payload"]
+        packing = str(p.get("packing_id"))
+        campos = p.get("campos") or {}
+        envio = p.get("accion") or ", ".join(f"{k.replace('_', ' ')}: {v}" for k, v in campos.items())
+        mensaje = f"{packing}: lo que registraste con la PC apagada no se guardó. {motivo} Enviaste: {envio}."
+        with history_db.session(settings.META_DB_PATH) as conn:
+            u = auth_service.get_user(conn, fila["usuario"])
+            if u is None:
+                return
+            notification_service.notificar_usuario(conn, u["username"], "DESCARGA_RECHAZADA", mensaje,
+                                                   f"/operaciones/{packing}", referencia=f"buzon:{fila['id']}")
+        notification_service.push_a_usuario(settings, u["username"], "Operaciones", mensaje, f"/operaciones/{packing}",
+                                            categoria=None)
+    except Exception as exc:  # noqa: BLE001 -- la solicitud sigue en Supabase con su motivo
+        logger.warning("Buzon: no se pudo avisar el rechazo de %s (%s)", fila.get("id"), type(exc).__name__)
+
+
 def _resolver(settings: Settings, fila: dict, descargar: Descargar) -> tuple[str, Optional[str]]:
     try:
         if fila["tipo"] == "VEREDICTO":
             _aplicar_veredicto(settings, fila)
         elif fila["tipo"] == "FOTO":
             _aplicar_foto(settings, fila, descargar)
+        elif fila["tipo"] == "DESCARGA":
+            _aplicar_descarga(settings, fila)
         else:
             raise Rechazo("Tipo de solicitud no soportado.")
         return "APLICADO", None
-    except (Rechazo, fotos.FotoFuenteError) as exc:
+    except (Rechazo, fotos.FotoFuenteError, operaciones_service.OperacionesError,
+            operaciones_service.ConflictoError) as exc:
         return "RECHAZADO", str(exc)
     except Exception as exc:  # noqa: BLE001 -- nunca reintentar en bucle
+        if fila["tipo"] == "DESCARGA" and isinstance(exc, sqlite3.OperationalError):
+            raise  # base ocupada un momento: sigue PENDIENTE y se aplica en la proxima vuelta, en su orden
         logger.warning("Buzon: error inesperado en la solicitud %s (%s)", fila.get("id"), type(exc).__name__)
         return "RECHAZADO", "Error en la PC al aplicarlo. Vuelve a enviarlo o avisa al administrador."
 
@@ -166,8 +203,18 @@ def procesar_pendientes(settings: Settings) -> int:
         r.raise_for_status()
         filas = r.json()
         descargar = _descargador(c)
+        aplicadas: list[int] = []
         for fila in filas:
-            estado, motivo = _resolver(settings, fila, descargar)
+            try:
+                estado, motivo = _resolver(settings, fila, descargar)
+            except sqlite3.OperationalError:
+                logger.warning("Buzon: base ocupada; la solicitud %s y las siguientes esperan.", fila["id"])
+                break
+            if fila["tipo"] == "DESCARGA" and estado == "APLICADO":
+                aplicadas.append(fila["id"])
+                logger.info("Buzon: solicitud %s de %s (DESCARGA %s) -> APLICADO", fila["id"], fila["usuario"],
+                            fila["payload"].get("packing_id"))
+                continue
             ahora = datetime.now(timezone.utc).isoformat()
             c.patch(
                 "/rest/v1/buzon", params={"id": f"eq.{fila['id']}", "estado": "eq.PENDIENTE"},
@@ -175,11 +222,16 @@ def procesar_pendientes(settings: Settings) -> int:
             ).raise_for_status()
             logger.info("Buzon: solicitud %s de %s (%s) -> %s %s", fila["id"], fila["usuario"], fila["tipo"],
                         estado, motivo or "")
+            if fila["tipo"] == "DESCARGA":
+                _avisar_rechazo(settings, fila, motivo)
             if fila["tipo"] == "FOTO" and estado == "APLICADO":
                 try:
                     _borrar_archivos(c, _rutas(fila))
                 except Exception as exc:  # noqa: BLE001 -- ya esta en BIGDATA; la purga de 30 dias lo reintenta
                     logger.warning("Buzon: no se pudo borrar la foto %s del bucket (%s)", fila["id"], type(exc).__name__)
+        if aplicadas:
+            _copiar_operaciones(settings, c)  # antes de borrar: quien mira sin PC nunca ve desaparecer lo suyo
+            c.delete("/rest/v1/buzon", params={"id": f"in.({','.join(map(str, aplicadas))})"}).raise_for_status()
         limite = (datetime.now(timezone.utc) - timedelta(days=RETENCION_DIAS)).isoformat()
         viejas = {"estado": "neq.PENDIENTE", "procesado_at": f"lt.{limite}"}
         r = c.get("/rest/v1/buzon", params={**viejas, "tipo": "eq.FOTO", "select": "payload"})
@@ -187,6 +239,21 @@ def procesar_pendientes(settings: Settings) -> int:
         _borrar_archivos(c, [ruta for f in r.json() for ruta in _rutas(f)])
         c.delete("/rest/v1/buzon", params=viejas).raise_for_status()
     return len(filas)
+
+
+def _copiar_operaciones(settings: Settings, c: httpx.Client) -> None:
+    """Un fallo al copiar no frena el buzon: se reintenta en la proxima vuelta."""
+    if not settings.SUPABASE_OPERACIONES:
+        return
+    try:
+        operaciones_sin_pc.copiar(settings, c)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Operaciones sin PC: no se pudo copiar a Supabase (%s)", type(exc).__name__)
+
+
+def copiar_operaciones(settings: Settings) -> None:
+    with _cliente(settings) as c:
+        _copiar_operaciones(settings, c)
 
 
 def _filas_espejo(settings: Settings) -> Optional[list[dict]]:
@@ -241,7 +308,7 @@ def espejar_packings(settings: Settings) -> int:
 def _bucle(settings: Settings) -> None:
     global _firma_espejo
     while not _parar.wait(INTERVALO):
-        for tarea in (procesar_pendientes, espejar_packings):
+        for tarea in (procesar_pendientes, copiar_operaciones, espejar_packings):
             try:
                 tarea(settings)
             except Exception as exc:  # noqa: BLE001 -- sin red o Supabase pausado: se reintenta en la proxima vuelta

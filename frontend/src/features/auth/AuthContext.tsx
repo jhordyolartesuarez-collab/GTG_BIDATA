@@ -23,8 +23,10 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-/** Sin respuesta del backend: fetch falló (0) o el proxy de Netlify no llegó a la PC (502/503/504). */
-const sinBackend = (err: unknown) => err instanceof ApiClientError && (err.status === 0 || [502, 503, 504].includes(err.status))
+/** Sin respuesta del backend: fetch falló (0) o Cloudflare no llegó a la PC: 502/503/504 con el backend detenido, 530
+ * con la PC apagada (túnel caído, error 1033) y 521 a 523 si no logra conectarse. */
+const sinBackend = (err: unknown) =>
+  err instanceof ApiClientError && [0, 502, 503, 504, 521, 522, 523, 530].includes(err.status)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserPublic | null>(null)

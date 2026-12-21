@@ -332,8 +332,8 @@ function Calculado({ d }: { d: api.DetalleOperaciones }) {
   const p = d.productividad
   return (
     <div className="rounded-md bg-[var(--color-calculated-bg)] p-2.5 text-[var(--color-calculated)]">
-      <p className="mb-1 text-xs font-semibold">Se calcula al guardar</p>
-      {!p ? <p className="text-xs">Con la hora de inicio, la de fin y las personas, aquí salen las horas efectivas y la productividad.</p> : (
+      <p className="mb-1 text-xs font-semibold">{api.esSinPc() ? 'Se calcula en la PC' : 'Se calcula al guardar'}</p>
+      {!p ? <p className="text-xs">{api.esSinPc() ? 'Las horas efectivas y la productividad se calculan cuando la PC vuelva a encender.' : <>Con la hora de inicio, la de fin y las personas, aquí salen las horas efectivas y la productividad.</>}</p> : (
         <dl className="grid grid-cols-2 gap-1 text-sm sm:grid-cols-4">
           <Dato t="Horas efectivas">{numero(p.horas, 1)} h</Dato>
           <Dato t="Cajas por hora">{numero(p.cajas_hora, 1)}</Dato>

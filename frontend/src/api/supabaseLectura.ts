@@ -23,6 +23,80 @@ export class LecturaError extends Error {
   }
 }
 
+// La sesión dura 1 h y se renueva sola: una descarga de madrugada dura más. Vive en la pestaña (sessionStorage), así
+// recargar no obliga a escribir la contraseña con las manos ocupadas; al cerrarla se pierde.
+interface Sesion { usuario: string; token: string; renovar: string; vence: number }
+const CLAVE_SESION = 'gtg-sin-pc'
+let sesion: Sesion | null = null
+let renovando: Promise<string> | null = null
+let alPerder: (() => void) | null = null
+/** Avisa cuando la sesión ya no se puede renovar (le quitaron el acceso o pasó demasiado tiempo). */
+export const alPerderSesion = (f: (() => void) | null) => { alPerder = f }
+
+function recordar(usuario: string, r: { access_token: string; refresh_token?: string; expires_in?: number }): string {
+  sesion = { usuario, token: r.access_token, renovar: r.refresh_token ?? '', vence: Date.now() + (r.expires_in ?? 3600) * 1000 }
+  try { sessionStorage.setItem(CLAVE_SESION, JSON.stringify(sesion)) } catch { /* solo no se recuerda */ }
+  return sesion.token
+}
+
+function olvidar() {
+  sesion = null
+  try { sessionStorage.removeItem(CLAVE_SESION) } catch { /* nada que borrar */ }
+  alPerder?.()
+}
+
+/** Un token que sirve. Una sola renovación a la vez: cada token de renovación vale una vez. */
+export async function tokenVigente(): Promise<string> {
+  const s = sesion
+  if (!s) throw new ApiClientError(401, 'SESION_VENCIDA', 'La sesión venció. Vuelve a entrar.')
+  if (Date.now() < s.vence - 60_000) return s.token
+  renovando ??= (async () => {
+    const r = await fetch(`${URL_SUPABASE}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: { apikey: CLAVE_PUBLICA, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: s.renovar }),
+    }).catch(() => null)
+    if (!r || r.status >= 500 || r.status === 429) throw new ApiClientError(0, 'SIN_INTERNET', 'Sin conexión a Internet.')
+    if (!r.ok) {
+      olvidar()
+      throw new ApiClientError(401, 'SESION_VENCIDA', 'La sesión venció. Vuelve a entrar.')
+    }
+    return recordar(s.usuario, (await r.json()) as { access_token: string })
+  })().finally(() => { renovando = null })
+  return renovando
+}
+
+/** La sesión de esta pestaña antes de recargar, si todavía vale. */
+export async function retomarSesion(): Promise<{ usuario: string; token: string } | null> {
+  try {
+    sesion ??= JSON.parse(sessionStorage.getItem(CLAVE_SESION) ?? 'null') as Sesion | null
+    return sesion && { usuario: sesion.usuario, token: await tokenVigente() }
+  } catch {
+    return null
+  }
+}
+
+/** Lee una tabla o, con `cuerpo`, agrega una fila y devuelve cómo quedó. */
+export async function rest<T>(tabla: string, consulta: Record<string, string>, cuerpo?: unknown): Promise<T> {
+  const url = new URL(`${URL_SUPABASE}/rest/v1/${tabla}`)
+  for (const [k, v] of Object.entries(consulta)) url.searchParams.set(k, v)
+  const headers = cabeceras(await tokenVigente())
+  const r = await pedir(url.toString(), cuerpo === undefined ? { headers }
+    : { method: 'POST', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify(cuerpo) },
+  cuerpo === undefined ? 'leer la copia de internet' : 'guardar en internet')
+  return (await r.json()) as T
+}
+
+/** ¿Esta persona entra a Operaciones? La lista la mantiene la PC (`operaciones_sin_pc.lectores`). */
+export async function esOperaciones(): Promise<boolean> {
+  try {
+    return (await rest<unknown[]>('lectores_operaciones', { select: 'usuario' })).length > 0
+  } catch (e) {
+    if (e instanceof ApiClientError && e.status === 0) throw new LecturaError('Sin conexión a Internet.')
+    return false // todavía sin la copia de Operaciones: el resto del modo sin PC sigue igual
+  }
+}
+
 export async function iniciarSesionLectura(usuario: string, contrasena: string): Promise<string> {
   const r = await fetch(`${URL_SUPABASE}/auth/v1/token?grant_type=password`, {
     method: 'POST',
@@ -35,7 +109,7 @@ export async function iniciarSesionLectura(usuario: string, contrasena: string):
       'Usuario o contraseña incorrectos. Si nunca entraste con la PC encendida desde este cambio, hazlo una vez primero.',
     )
   if (!r.ok) throw new LecturaError(`No se pudo iniciar sesión (error ${r.status}).`)
-  return ((await r.json()) as { access_token: string }).access_token
+  return recordar(usuario, (await r.json()) as { access_token: string })
 }
 
 /** Busca por modelo, SKU o descripción (contiene, sin distinguir mayúsculas). */
@@ -109,7 +183,7 @@ export interface ModeloPacking {
 
 async function pedir(url: string, init: RequestInit, que: string): Promise<Response> {
   const r = await fetch(url, init).catch(() => null)
-  if (!r) throw new ApiClientError(0, 'SIN_CONEXION', 'Sin conexión a Internet.')
+  if (!r) throw new ApiClientError(0, 'SIN_INTERNET', 'Sin conexión a Internet.')
   if (r.status === 401) throw new ApiClientError(401, 'SESION_VENCIDA', 'La sesión venció. Vuelve a entrar.')
   if (!r.ok && r.status !== 409) throw new ApiClientError(r.status, `HTTP_${r.status}`, `No se pudo ${que} (error ${r.status}).`)
   return r
@@ -140,7 +214,7 @@ async function subirArchivo(token: string, ruta: string, b: Blob): Promise<strin
     headers: { apikey: CLAVE_PUBLICA, Authorization: `Bearer ${token}`, 'Content-Type': b.type || 'image/jpeg' },
     body: b,
   }).catch(() => null)
-  if (!r) throw new ApiClientError(0, 'SIN_CONEXION', 'Sin conexión a Internet.')
+  if (!r) throw new ApiClientError(0, 'SIN_INTERNET', 'Sin conexión a Internet.')
   if (!r.ok && !(r.status === 409 || /Duplicate/i.test(await r.text().catch(() => '')))) {
     if (r.status === 401) throw new ApiClientError(401, 'SESION_VENCIDA', 'La sesión venció. Vuelve a entrar.')
     throw new ApiClientError(r.status, `HTTP_${r.status}`, `No se pudo subir la foto (error ${r.status}).`)
